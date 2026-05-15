@@ -210,6 +210,21 @@ export async function changeTier(args: {
     },
   }).catch((e) => logger.warn("MembershipTierEngine", "audit failed", { error: String(e) }));
 
+  // Task #2498 — best-effort sync av roller til Discord/Slack/Discourse.
+  // Vi blokkerer ikke admin/checkout-flyten på dette; en feilet adapter
+  // logges som warning og tas igjen ved neste lifecycle-tikk eller
+  // manuelt admin-resync.
+  void (async () => {
+    try {
+      const { syncMembershipRoles } = await import("./community-bridge");
+      await syncMembershipRoles(args.tenantId, membership.customerId);
+    } catch (err) {
+      logger.warn("MembershipTierEngine", "community sync etter tier-bytte feilet", {
+        membershipId: membership.id, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  })();
+
   return { membership: updated, proration: { ...proration, proratedAmountOre }, fromTier, toTier };
 }
 
@@ -257,6 +272,22 @@ export async function cancelTier(args: {
       reason: args.reason ?? null,
     },
   }).catch((e) => logger.warn("MembershipTierEngine", "audit failed", { error: String(e) }));
+
+  // Task #2498 — best-effort role-revocation ved kansellering. Hvis
+  // atPeriodEnd=true beholder vi tilgang til perioden går ut og lar
+  // lifecycle-tick fjerne roller når status flippes til 'expired'.
+  if (!atPeriodEnd) {
+    void (async () => {
+      try {
+        const { syncMembershipRoles } = await import("./community-bridge");
+        await syncMembershipRoles(args.tenantId, membership.customerId);
+      } catch (err) {
+        logger.warn("MembershipTierEngine", "community sync etter cancel feilet", {
+          membershipId: membership.id, error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    })();
+  }
 
   return updated;
 }

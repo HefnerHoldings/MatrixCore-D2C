@@ -386,6 +386,202 @@ function DonorTab() {
   );
 }
 
+// =====================================================================
+// Task #2498 — Community-bridges (Discourse / Discord / Slack)
+// =====================================================================
+
+type CommunityBridge = {
+  id: string;
+  provider: string;
+  label: string | null;
+  baseUrl: string | null;
+  config: Record<string, unknown>;
+  status: string;
+};
+
+function CommunityBridgesTab() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { data, isLoading } = useQuery<{ bridges: CommunityBridge[] }>({
+    queryKey: ["/api/admin/membership/community/bridges"],
+  });
+
+  const upsert = useMutation({
+    mutationFn: async (body: Partial<CommunityBridge>) => {
+      const res = await apiRequest("POST", "/api/admin/membership/community/bridges", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/membership/community/bridges"] });
+      toast({ title: "Lagret", description: "Community-bro oppdatert." });
+    },
+    onError: (err) => toast({ title: "Kunne ikke lagre", description: String(err), variant: "destructive" }),
+  });
+
+  const remove = useMutation({
+    mutationFn: async (provider: string) => {
+      const res = await apiRequest("DELETE", `/api/admin/membership/community/bridges/${provider}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/membership/community/bridges"] });
+      toast({ title: "Slettet", description: "Bro fjernet." });
+    },
+  });
+
+  type BridgeField = { name: string; label: string; placeholder?: string; json?: boolean; helper?: string };
+  const providers: Array<{ key: string; title: string; helper: string; fields: BridgeField[] }> = [
+    {
+      key: "discourse",
+      title: "Discourse SSO",
+      helper: "MatrixCORE blir SSO-provider for forumet. Kopier secret fra Discourse-admin → Login → enable_sso.",
+      fields: [
+        { name: "ssoSecret", label: "SSO-secret", placeholder: "min. 10 tegn" },
+      ],
+    },
+    {
+      key: "discord",
+      title: "Discord",
+      helper: "Bot-token + guild-id. roleMap mapper logiske tier-roller til Discord role-id-er; hvis tom prøver vi navn-matching mot guild-rollene.",
+      fields: [
+        { name: "botToken", label: "Bot-token" },
+        { name: "guildId",  label: "Guild-id" },
+        { name: "roleMap",  label: "roleMap (JSON)", json: true,
+          placeholder: '{"member":"123","tier:gold":"456"}',
+          helper: "JSON-objekt fra logisk rolle → Discord role-id." },
+      ],
+    },
+    {
+      key: "slack",
+      title: "Slack",
+      helper: "Bot-token + groupMap. groupMap mapper logiske roller til Slack usergroup-id-er; uten kart prøver vi handle/navn-match.",
+      fields: [
+        { name: "botToken",   label: "Bot-token" },
+        { name: "workspaceId", label: "Workspace-id" },
+        { name: "groupMap",   label: "groupMap (JSON)", json: true,
+          placeholder: '{"member":"S0123","tier:gold":"S0456"}',
+          helper: "JSON-objekt fra logisk rolle → Slack usergroup-id." },
+      ],
+    },
+  ];
+
+  const findBridge = (key: string) => data?.bridges.find((b) => b.provider === key);
+
+  return (
+    <div className="space-y-4">
+      {isLoading && <Card>Laster …</Card>}
+      {providers.map((p) => {
+        const existing = findBridge(p.key);
+        return (
+          <Card key={p.key} title={p.title} subtitle={p.helper}>
+            <form
+              className="grid gap-3 sm:grid-cols-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const fd = new FormData(e.currentTarget);
+                const config: Record<string, unknown> = {};
+                for (const f of p.fields) {
+                  const v = String(fd.get(f.name) ?? "").trim();
+                  if (!v) continue;
+                  if (f.json) {
+                    try {
+                      config[f.name] = JSON.parse(v);
+                    } catch {
+                      toast({ title: "Ugyldig JSON", description: `${f.label} må være gyldig JSON.`, variant: "destructive" });
+                      return;
+                    }
+                  } else {
+                    config[f.name] = v;
+                  }
+                }
+                upsert.mutate({
+                  provider: p.key,
+                  label: String(fd.get("label") ?? "") || null,
+                  baseUrl: String(fd.get("baseUrl") ?? "") || null,
+                  config,
+                  status: String(fd.get("status") ?? "active"),
+                });
+              }}
+            >
+              <div>
+                <Label>Visningsnavn</Label>
+                <Input name="label" defaultValue={existing?.label ?? ""} data-testid={`input-bridge-label-${p.key}`} />
+              </div>
+              {p.key === "discourse" && (
+                <div>
+                  <Label>Forum-URL</Label>
+                  <Input name="baseUrl" defaultValue={existing?.baseUrl ?? ""}
+                    placeholder="https://forum.example.com"
+                    data-testid={`input-bridge-baseurl-${p.key}`} />
+                </div>
+              )}
+              {p.fields.map((f) => {
+                const raw = existing?.config?.[f.name];
+                const defaultVal = f.json && raw && typeof raw === "object"
+                  ? JSON.stringify(raw, null, 2)
+                  : (typeof raw === "string" ? raw : "");
+                return (
+                  <div key={f.name} className={f.json ? "sm:col-span-2" : undefined}>
+                    <Label>{f.label}</Label>
+                    {f.json ? (
+                      <textarea
+                        name={f.name}
+                        defaultValue={defaultVal}
+                        placeholder={f.placeholder}
+                        rows={4}
+                        className="w-full rounded border bg-background px-2 py-1 text-xs font-mono"
+                        data-testid={`textarea-bridge-${p.key}-${f.name}`}
+                      />
+                    ) : (
+                      <Input
+                        name={f.name}
+                        defaultValue={defaultVal}
+                        placeholder={f.placeholder}
+                        data-testid={`input-bridge-${p.key}-${f.name}`}
+                      />
+                    )}
+                    {f.helper && <p className="mt-1 text-xs text-muted-foreground">{f.helper}</p>}
+                  </div>
+                );
+              })}
+              <div>
+                <Label>Status</Label>
+                <select name="status" defaultValue={existing?.status ?? "active"}
+                  className="h-9 w-full rounded border bg-background px-2 text-sm"
+                  data-testid={`select-bridge-status-${p.key}`}>
+                  <option value="active">Aktiv</option>
+                  <option value="disabled">Pause</option>
+                </select>
+              </div>
+              <div className="flex items-end gap-2 sm:col-span-2">
+                <Button type="submit" disabled={upsert.isPending} data-testid={`button-bridge-save-${p.key}`}>
+                  Lagre
+                </Button>
+                {existing && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(p.key)}
+                    data-testid={`button-bridge-delete-${p.key}`}
+                  >
+                    Fjern
+                  </Button>
+                )}
+                {existing && (
+                  <span className="text-xs text-muted-foreground">
+                    Konfigurert. Secret-felt vises som ••• — la stå tomt for å beholde.
+                  </span>
+                )}
+              </div>
+            </form>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function MembershipHub() {
   return (
     <NerveShell
@@ -406,12 +602,14 @@ export default function MembershipHub() {
             <TabsTrigger value="content" data-testid="tab-content">Innhold</TabsTrigger>
             <TabsTrigger value="lifecycle" data-testid="tab-lifecycle">Hendelser</TabsTrigger>
             <TabsTrigger value="donor" data-testid="tab-donor">Donor</TabsTrigger>
+            <TabsTrigger value="community" data-testid="tab-community">Community</TabsTrigger>
           </TabsList>
           <TabsContent value="tiers"><TiersTab /></TabsContent>
           <TabsContent value="members"><MembersTab /></TabsContent>
           <TabsContent value="content"><ContentTab /></TabsContent>
           <TabsContent value="lifecycle"><LifecycleTab /></TabsContent>
           <TabsContent value="donor"><DonorTab /></TabsContent>
+          <TabsContent value="community"><CommunityBridgesTab /></TabsContent>
         </Tabs>
       </div>
     </NerveShell>

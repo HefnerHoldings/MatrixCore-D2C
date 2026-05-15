@@ -23,6 +23,7 @@ import {
   NORWAY_TAX_DEDUCTION_MIN_ORE,
 } from "../services/membership/donor";
 import { syncMembershipRoles } from "../services/membership/community-bridge";
+import { insertCommunityBridgeSchema } from "@shared/schema";
 import * as tierEngine from "../services/membership/tier-engine";
 import { logAudit } from "../audit";
 import {
@@ -437,7 +438,38 @@ async function xmlExportHandler(req: Request, res: Response) {
       receiptNumber: r.receiptNumber,
     })),
   });
+  // Persistert snapshot — slik at vi kan laste ned akkurat den filen
+  // som ble innrapportert, selv om donations endrer seg senere.
+  await membershipStore.saveTaxReportArtifact({
+    tenantId,
+    year: parsed.data.year,
+    receiptCount: receipts.length,
+    totalAmountOre: receipts.reduce((s, r) => s + (r.totalAmountOre ?? 0), 0),
+    source: "manual",
+    xml,
+  });
   res.type("application/xml").send(xml);
+}
+
+async function listTaxReportArtifactsHandler(req: Request, res: Response) {
+  const tenantId = tenantOf(req);
+  const year = Number(req.query.year);
+  const artifacts = await membershipStore.listTaxReportArtifacts(
+    tenantId,
+    Number.isFinite(year) ? year : undefined,
+  );
+  // Ikke send hele XML i listen — bare metadata. Klient laster ned via :id.
+  res.json({ artifacts: artifacts.map(({ xml: _xml, ...rest }) => rest) });
+}
+
+async function downloadTaxReportArtifactHandler(req: Request, res: Response) {
+  const tenantId = tenantOf(req);
+  const artifact = await membershipStore.getTaxReportArtifact(tenantId, req.params.id);
+  if (!artifact) return res.status(404).json({ error: "not_found" });
+  res
+    .type("application/xml")
+    .set("Content-Disposition", `attachment; filename="skatt-${artifact.year}-${artifact.id}.xml"`)
+    .send(artifact.xml);
 }
 
 // =====================================================================
@@ -464,6 +496,71 @@ async function syncRolesHandler(req: Request, res: Response) {
   const tenantId = tenantOf(req);
   const result = await syncMembershipRoles(tenantId, req.params.customerId);
   res.json(result);
+}
+
+// ===== Task #2498 — community_bridges CRUD =====
+
+const bridgeBodySchema = insertCommunityBridgeSchema.omit({ tenantId: true }).partial();
+
+async function listBridgesHandler(req: Request, res: Response) {
+  const tenantId = tenantOf(req);
+  const bridges = await membershipStore.listCommunityBridges(tenantId);
+  // Maskér secrets før vi sender til frontend — admin kan rotere men
+  // ikke lese eksisterende secret-verdi.
+  const masked = bridges.map((b) => {
+    const cfg = (b.config ?? {}) as Record<string, unknown>;
+    const out: Record<string, unknown> = { ...cfg };
+    for (const key of Object.keys(out)) {
+      if (/secret|token/i.test(key) && typeof out[key] === "string" && (out[key] as string).length > 0) {
+        out[key] = "•••";
+      }
+    }
+    return { ...b, config: out };
+  });
+  res.json({ bridges: masked });
+}
+
+async function upsertBridgeHandler(req: Request, res: Response) {
+  const tenantId = tenantOf(req);
+  const parsed = bridgeBodySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+  if (!parsed.data.provider) return res.status(400).json({ error: "provider_required" });
+  const fullParsed = insertCommunityBridgeSchema.safeParse({ ...parsed.data, tenantId });
+  if (!fullParsed.success) return res.status(400).json({ error: "validation_failed", details: fullParsed.error.flatten() });
+
+  // Secret-retention: bevar eksisterende secret/token-verdier hvis
+  // klienten enten (a) sender masken "•••" eller (b) utelater nøkkelen
+  // helt. Uten (b) ville et PATCH-style payload uten secret-feltene
+  // overskrevet config-objektet og dermed slettet bot-tokens i jsonb.
+  const existing = await membershipStore.getCommunityBridge(tenantId, fullParsed.data.provider);
+  const incomingCfg = (fullParsed.data.config ?? {}) as Record<string, unknown>;
+  if (existing) {
+    const existingCfg = (existing.config ?? {}) as Record<string, unknown>;
+    // (a) demaskering
+    for (const k of Object.keys(incomingCfg)) {
+      if (/secret|token/i.test(k) && incomingCfg[k] === "•••" && typeof existingCfg[k] === "string") {
+        incomingCfg[k] = existingCfg[k];
+      }
+    }
+    // (b) bevar utelatte secret/token-felter
+    for (const k of Object.keys(existingCfg)) {
+      if (/secret|token/i.test(k) && !(k in incomingCfg) && typeof existingCfg[k] === "string") {
+        incomingCfg[k] = existingCfg[k];
+      }
+    }
+  }
+  const bridge = await membershipStore.upsertCommunityBridge({
+    ...fullParsed.data,
+    config: incomingCfg,
+  });
+  res.status(201).json({ bridge });
+}
+
+async function deleteBridgeHandler(req: Request, res: Response) {
+  const tenantId = tenantOf(req);
+  const ok = await membershipStore.deleteCommunityBridge(tenantId, req.params.provider);
+  if (!ok) return res.status(404).json({ error: "not_found" });
+  res.json({ ok: true });
 }
 
 // =====================================================================
@@ -507,9 +604,16 @@ export function registerAdminMembershipRoutes(app: Express): void {
   app.post("/api/admin/membership/donor/tax-receipts/issue", requireAdmin, asyncHandler(issueTaxReceiptHandler));
   app.get("/api/admin/membership/donor/tax-receipts", requireAdmin, asyncHandler(listTaxReceiptsHandler));
   app.post("/api/admin/membership/donor/skatteetaten-export", requireAdmin, asyncHandler(xmlExportHandler));
+  app.get("/api/admin/membership/donor/skatteetaten-artifacts", requireAdmin, asyncHandler(listTaxReportArtifactsHandler));
+  app.get("/api/admin/membership/donor/skatteetaten-artifacts/:id", requireAdmin, asyncHandler(downloadTaxReportArtifactHandler));
 
   // Community bridge
   app.get("/api/admin/membership/community/links/:customerId", requireAdmin, asyncHandler(listCommunityLinksHandler));
   app.post("/api/admin/membership/community/links", requireAdmin, asyncHandler(upsertCommunityLinkHandler));
   app.post("/api/admin/membership/community/sync/:customerId", requireAdmin, asyncHandler(syncRolesHandler));
+
+  // Task #2498 — community_bridges (Discourse / Discord / Slack-config).
+  app.get("/api/admin/membership/community/bridges", requireAdmin, asyncHandler(listBridgesHandler));
+  app.post("/api/admin/membership/community/bridges", requireAdmin, asyncHandler(upsertBridgeHandler));
+  app.delete("/api/admin/membership/community/bridges/:provider", requireAdmin, asyncHandler(deleteBridgeHandler));
 }

@@ -21,8 +21,15 @@ import { asyncHandler } from "./shared";
 import * as membershipStore from "../storage/membership";
 import { resolveEntitlements } from "../services/membership/entitlements";
 import { decideAccess } from "../services/membership/gating";
-import { maybeIssueCertificate } from "../services/membership/certificates";
+import {
+  maybeIssueCertificate,
+  verifyCertificateToken,
+} from "../services/membership/certificates";
 import * as tierEngine from "../services/membership/tier-engine";
+import {
+  verifyIncomingSso,
+  buildSsoReturn,
+} from "../services/membership/discourse-sso";
 
 // Returnerer tenantId hvis fronten har en tenant-binding, ellers null.
 // Caller MÅ håndtere null som "ingen kontekst" — fail-closed.
@@ -408,5 +415,159 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
     if (!customerId) return res.status(401).json({ error: "not_authenticated" });
     const list = await membershipStore.listCertificatesForCustomer(tenantId, customerId);
     res.json({ certificates: list });
+  }));
+
+  // ===== Task #2498 — verifiserbart sertifikat =====
+  // Public, ikke-tenant-scopet (vi ønsker at QR-kode/lenke i PDF skal
+  // virke uavhengig av sesjonen og av hvilken front som serveres).
+  // Token-basert autentisering hindrer at man kan enumerere på id alene.
+  app.get(`${base}/certificates/verify/:id`, asyncHandler(async (req: Request, res: Response) => {
+    const id = req.params.id;
+    const token = typeof req.query.token === "string" ? req.query.token : "";
+    if (!token || !verifyCertificateToken(id, token)) {
+      return res.status(401).json({ valid: false, error: "invalid_token" });
+    }
+    const cert = await membershipStore.getCertificateById(id);
+    if (!cert) return res.status(404).json({ valid: false, error: "not_found" });
+    res.json({
+      valid: true,
+      certificate: {
+        id: cert.id,
+        certificateNumber: cert.certificateNumber,
+        recipientName: cert.recipientName,
+        contentId: cert.contentId,
+        issuedAt: cert.issuedAt,
+      },
+    });
+  }));
+
+  // ===== Task #2498 — donor-profil + course-progress for /min-side =====
+
+  // GET /me/donations — historikk + total skattefradrag-grunnlag for året.
+  app.get(`${base}/me/donations`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const all = await membershipStore.listDonationsForCustomer(tenantId, customerId);
+    const year = new Date().getUTCFullYear();
+    const yearTotalOre = all
+      .filter((d) => d.status === "confirmed" && d.taxDeductible && d.confirmedAt
+        && new Date(d.confirmedAt).getUTCFullYear() === year)
+      .reduce((sum, d) => sum + d.amountOre, 0);
+    res.json({
+      donations: all.map((d) => ({
+        id: d.id,
+        amountOre: d.amountOre,
+        currency: d.currency,
+        status: d.status,
+        taxDeductible: d.taxDeductible,
+        campaignId: d.campaignId,
+        confirmedAt: d.confirmedAt,
+        createdAt: d.createdAt,
+      })),
+      summary: { year, yearTotalOre, count: all.length },
+    });
+  }));
+
+  // GET /me/courses — fremdrift på alle gated content-elementer.
+  // Kombinerer progress-tabellen med content-metadata slik at frontend
+  // kan vise tittel/threshold uten ekstra rundtur per item.
+  app.get(`${base}/me/courses`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const progress = await membershipStore.listProgressForCustomer(customerId);
+    const items = await Promise.all(progress.map(async (p) => {
+      const item = await membershipStore.getContentItem(tenantId, p.contentId);
+      // Filtrer bort progress mot innhold fra andre tenants (kunden kan
+      // ha kjøpt flere medlemskap på tvers av MatrixCORE-tenants).
+      if (!item) return null;
+      return {
+        contentId: p.contentId,
+        slug: item.slug,
+        title: item.title,
+        progressPct: p.progressPct,
+        unitsCompleted: p.unitsCompleted,
+        completedAt: p.completedAt,
+        certificateThresholdPct: item.certificationThresholdPct,
+        issuesCertificate: item.issuesCertificate,
+      };
+    }));
+    res.json({ courses: items.filter((x): x is NonNullable<typeof x> => x !== null) });
+  }));
+
+  // ===== Task #2498 — Discourse SSO =====
+  //
+  // Endpoint som forumet sender brukeren til. Vi krever en aktiv sesjon
+  // (kunden må være logget inn på storefront-en). Hvis ikke: 401 — i
+  // praksis vil forumet/storefronten redirecte til login med
+  // ?returnTo=<denne URL-en>.
+  app.get(`${base}/discourse/sso`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const sso = typeof req.query.sso === "string" ? req.query.sso : "";
+    const sig = typeof req.query.sig === "string" ? req.query.sig : "";
+    if (!sso || !sig) {
+      return res.status(400).json({ error: "missing_sso_params" });
+    }
+    const bridge = await membershipStore.getCommunityBridge(tenantId, "discourse");
+    if (!bridge || bridge.status !== "active") {
+      return res.status(503).json({ error: "discourse_bridge_not_configured" });
+    }
+    const cfg = (bridge.config ?? {}) as Record<string, unknown>;
+    const ssoSecret = typeof cfg.ssoSecret === "string" ? cfg.ssoSecret : "";
+    if (!ssoSecret) {
+      return res.status(503).json({ error: "discourse_sso_secret_missing" });
+    }
+
+    let payload;
+    try {
+      payload = verifyIncomingSso({ sso, sig, ssoSecret });
+    } catch (err) {
+      return res.status(400).json({ error: "invalid_sso", reason: err instanceof Error ? err.message : "unknown" });
+    }
+
+    const customerId = customerIdOf(req);
+    if (!customerId) {
+      // Caller (forum eller front-app) ansvarlig for å sende brukeren
+      // til login først. Vi returnerer 401 + en hint om hvor å redirecte
+      // tilbake — frontend kan så bygge login-URL med returnTo.
+      return res.status(401).json({ error: "not_authenticated", returnTo: req.originalUrl });
+    }
+
+    const rows = await db.select({
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      email: customers.email,
+    }).from(customers).where(eq(customers.id, customerId)).limit(1);
+    const c = rows[0];
+    if (!c?.email) return res.status(400).json({ error: "customer_missing_email" });
+
+    const ent = await resolveEntitlements(tenantId, customerId);
+    const groups: string[] = [];
+    if (ent.tierId && ["trialing", "active", "past_due"].includes(ent.status)) {
+      groups.push("member");
+      if (ent.tierSlug) groups.push(`tier_${ent.tierSlug}`);
+    }
+    const removeGroups = ent.status === "expired" || ent.status === "cancelled" ? ["member"] : [];
+
+    const returnSsoUrl = payload.returnSsoUrl
+      ?? (bridge.baseUrl ? `${bridge.baseUrl.replace(/\/$/, "")}/session/sso_login` : null);
+    if (!returnSsoUrl) {
+      return res.status(503).json({ error: "no_return_url" });
+    }
+    const { url } = buildSsoReturn({
+      ssoSecret,
+      returnSsoUrl,
+      nonce: payload.nonce,
+      externalId: customerId,
+      email: c.email,
+      name: [c.firstName, c.lastName].filter(Boolean).join(" ").trim() || c.email,
+      addGroups: groups,
+      removeGroups,
+    });
+    res.redirect(302, url);
   }));
 }

@@ -363,6 +363,10 @@ async function runHourlyTasks(): Promise<void> {
     // (Europe/Oslo). Selve funksjonen no-op'er utenfor 06:xx, så å kalle
     // den hver time er trygt og garanterer at vi treffer vinduet uten å
     // være avhengig av når runDailyTasks (UTC-basert) faktisk kjører.
+    // Task #2498 — årlig batch for norske skattefradrag-kvitteringer.
+    // No-op'er utenfor januar (Europe/Oslo) og utenfor første kjøring
+    // pr. dag. Trygt å kalle hver time.
+    const { processAnnualTaxReceiptsJob } = await import("./membership-tax-receipts");
     const { processDailyNightReport } = await import("./daily-night-report");
     // Task #735 — egen lavt-lager-rapport pr. front, splittet ut fra
     // natt-rapporten slik at hver partner-front får sine egne SKU-er
@@ -491,9 +495,10 @@ async function runHourlyTasks(): Promise<void> {
       // Task #2496 — DAM rights-management: 30-dagers varsel + auto-hide.
       (await import("./dam-license-expiry")).processDamLicenseExpiryJob(),
       runHelpdeskWeeklyReport({ trigger: "scheduler" }),
+      processAnnualTaxReceiptsJob(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -1017,6 +1022,8 @@ export async function runScheduler(): Promise<void> {
 let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
+let communityBridgeRetryInterval: NodeJS.Timeout | null = null;
+let isCommunityBridgeRetryRunning = false;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
 let emailOutboxInterval: NodeJS.Timeout | null = null;
 let isEmailOutboxRunning = false;
@@ -1078,6 +1085,25 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isHourlyTasksRunning = false;
     }
   }, 60 * 60 * 1000);
+
+  // Task #2498 — community-bridge retry-pipeline. Hver 60. sekund
+  // re-synker community_links der memberships endret tier etter
+  // siste sync, slik at rolle-konvergens skjer innen ett minutt.
+  communityBridgeRetryInterval = setInterval(async () => {
+    if (isCommunityBridgeRetryRunning) return;
+    isCommunityBridgeRetryRunning = true;
+    try {
+      const { runCommunityBridgeRetry } = await import("./community-bridge-retry");
+      const res = await runCommunityBridgeRetry();
+      if (res.retried > 0) {
+        logger.info("Scheduler", "CommunityBridgeRetry", res);
+      }
+    } catch (err) {
+      logger.warn("Scheduler", "CommunityBridgeRetry feilet", { error: String(err) });
+    } finally {
+      isCommunityBridgeRetryRunning = false;
+    }
+  }, 60 * 1000);
   
   fullSchedulerInterval = setInterval(async () => {
     if (isSchedulerRunning) return;
@@ -1170,6 +1196,10 @@ export function stopScheduler(): void {
   if (hourlyTasksInterval) {
     clearInterval(hourlyTasksInterval);
     hourlyTasksInterval = null;
+  }
+  if (communityBridgeRetryInterval) {
+    clearInterval(communityBridgeRetryInterval);
+    communityBridgeRetryInterval = null;
   }
   if (trackingFlushInterval) {
     clearInterval(trackingFlushInterval);
