@@ -1501,6 +1501,25 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// Task #2465 — CSAT-invitasjon ved lukking av helpdesk-sak.
+DEFAULT_TEMPLATES.push({
+  type: "helpdesk_csat_invite",
+  name: "CSAT — undersøkelse etter lukket sak",
+  subject: "Hvordan opplevde du saken vår, {{firstName}}?",
+  variables: ["firstName", "ticketNumber", "subject", "csatUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Takk for at du tok kontakt, {{firstName}}.</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Saken din (#{{ticketNumber}} — {{subject}}) er nå lukket. Vi setter stor pris på om du tar 30 sekunder til å fortelle oss hvordan vi gjorde det.
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{csatUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Gi tilbakemelding</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:14px 0 0;text-align:center;word-break:break-all">{{csatUrl}}</p>
+  <p style="color:#999;font-size:12px;margin:18px 0 0;text-align:center">Linken er gyldig i 14 dager.</p>
+</div>`),
+});
+
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
   return DEFAULT_TEMPLATES.find(t => t.type === type);
 }

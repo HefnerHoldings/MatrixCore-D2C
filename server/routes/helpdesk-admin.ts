@@ -14,15 +14,18 @@ import {
   businessHolidays,
   helpdeskTickets,
   helpdeskKbArticles,
+  helpdeskTicketCsat,
 } from "@shared/schema";
 import {
   getKbArticle, listKbArticles, searchKbArticles, slugify, incrementKbUsage,
 } from "../services/helpdesk/kb";
 import {
   appendMessage,
+  dispatchCsatForTicket,
   getTicketWithMessages,
   listTickets,
 } from "../services/helpdesk/ticket-store";
+import { gte } from "drizzle-orm";
 import {
   assignTicket, claimTicket, releaseTicket, setTicketPriority, setTicketStatus,
 } from "../services/helpdesk/queue-service";
@@ -475,6 +478,62 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     const t = requireTenant(req, res); if (!t) return;
     await incrementKbUsage(t, req.params.id);
     res.json({ ok: true });
+  });
+
+  // ---------- CSAT (Task #2465) ----------
+  app.get("/api/admin/helpdesk/csat", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const days = Math.min(180, Math.max(1, parseInt(String(req.query.days ?? 30), 10) || 30));
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const rows = await db.select({
+      id: helpdeskTicketCsat.id,
+      ticketId: helpdeskTicketCsat.ticketId,
+      ticketNumber: helpdeskTickets.ticketNumber,
+      subject: helpdeskTickets.subject,
+      contactEmail: helpdeskTickets.contactEmail,
+      contactName: helpdeskTickets.contactName,
+      channel: helpdeskTicketCsat.channel,
+      recipient: helpdeskTicketCsat.recipient,
+      score: helpdeskTicketCsat.score,
+      comment: helpdeskTicketCsat.comment,
+      sentAt: helpdeskTicketCsat.sentAt,
+      answeredAt: helpdeskTicketCsat.answeredAt,
+    })
+      .from(helpdeskTicketCsat)
+      .innerJoin(helpdeskTickets, eq(helpdeskTickets.id, helpdeskTicketCsat.ticketId))
+      .where(and(eq(helpdeskTicketCsat.tenantId, t), gte(helpdeskTicketCsat.sentAt, since)))
+      .orderBy(desc(helpdeskTicketCsat.sentAt))
+      .limit(500);
+    const answered = rows.filter((r) => r.score != null);
+    const total = rows.length;
+    const totalAnswered = answered.length;
+    const sum = answered.reduce((acc, r) => acc + (r.score ?? 0), 0);
+    const avg = totalAnswered > 0 ? sum / totalAnswered : 0;
+    const dist: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    for (const r of answered) if (r.score != null) dist[r.score] = (dist[r.score] ?? 0) + 1;
+    const responseRate = total > 0 ? totalAnswered / total : 0;
+    res.json({
+      rows,
+      stats: {
+        total, totalAnswered,
+        average: Number(avg.toFixed(2)),
+        responseRate: Number(responseRate.toFixed(3)),
+        distribution: dist,
+        days,
+      },
+    });
+  });
+
+  app.post("/api/admin/helpdesk/tickets/:id/csat-resend", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    // Slett evt. eksisterende ubesvart CSAT-rad slik at ny utsending kan skje.
+    await db.delete(helpdeskTicketCsat).where(and(
+      eq(helpdeskTicketCsat.tenantId, t),
+      eq(helpdeskTicketCsat.ticketId, req.params.id),
+    ));
+    const result = await dispatchCsatForTicket(t, req.params.id);
+    await logAudit(req, "helpdesk_csat_resent", "helpdesk_ticket", req.params.id, { result });
+    res.json(result);
   });
 
   // ---------- Channels (read-only list for MVP) ----------

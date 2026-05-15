@@ -630,6 +630,23 @@ export function registerDriftKonsollRoutes(app: Express): void {
       }
       const { token: _t, ...row } = parsed.data;
       const [inserted] = await db.insert(csatResponses).values(row).returning();
+      // Task #2465 — CSAT-svar på helpdesk-saker speiles til
+      // helpdesk_ticket_csat så admin-rapporten i HelpdeskInnboks viser
+      // svaret pr. ticket. Prefiks `helpdesk:<ticketId>` settes ved
+      // utsending i `dispatchCsatForTicket`.
+      try {
+        if (parsed.data.ticketRef.startsWith("helpdesk:")) {
+          const ticketId = parsed.data.ticketRef.slice("helpdesk:".length);
+          const { helpdeskTicketCsat } = await import("@shared/schema");
+          await db.update(helpdeskTicketCsat).set({
+            score: parsed.data.score,
+            comment: parsed.data.comment ?? null,
+            answeredAt: new Date(),
+          }).where(eq(helpdeskTicketCsat.ticketId, ticketId));
+        }
+      } catch (mirrorErr) {
+        logger.error("DriftKonsoll", `csat-helpdesk-mirror: ${String(mirrorErr)}`);
+      }
       res.status(201).json({ ok: true, id: inserted.id });
     } catch (err) { fail(res, "POST /api/csat/submit", err); }
   });

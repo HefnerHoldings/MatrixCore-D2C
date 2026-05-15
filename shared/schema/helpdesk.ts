@@ -195,6 +195,26 @@ export const insertHelpdeskKbArticleSchema = createInsertSchema(helpdeskKbArticl
 export type InsertHelpdeskKbArticle = z.infer<typeof insertHelpdeskKbArticleSchema>;
 export type HelpdeskKbArticle = typeof helpdeskKbArticles.$inferSelect;
 
+// Task #2465 — CSAT pr. helpdesk-sak. Én rad pr. ticket (unique). sentAt
+// settes når invitasjonen sendes; score/comment/answeredAt populeres når
+// kunden svarer via /csat/<token>.
+export const helpdeskTicketCsat = pgTable("helpdesk_ticket_csat", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  ticketId: varchar("ticket_id").notNull().references(() => helpdeskTickets.id, { onDelete: "cascade" }),
+  channel: text("channel").notNull(), // email|sms|web_chat ...
+  recipient: text("recipient"),       // e-postadressen / telefonnr. invitasjonen ble sendt til
+  score: integer("score"),            // 1..5, null inntil besvart
+  comment: text("comment"),
+  sentAt: timestamp("sent_at").defaultNow().notNull(),
+  answeredAt: timestamp("answered_at"),
+}, (t) => [
+  uniqueIndex("helpdesk_ticket_csat_ticket_uq").on(t.ticketId),
+  index("helpdesk_ticket_csat_tenant_idx").on(t.tenantId, t.answeredAt),
+]);
+
+export type HelpdeskTicketCsat = typeof helpdeskTicketCsat.$inferSelect;
+
 export const insertHelpdeskTicketSchema = createInsertSchema(helpdeskTickets).omit({
   id: true, createdAt: true, updatedAt: true, ticketNumber: true,
 });

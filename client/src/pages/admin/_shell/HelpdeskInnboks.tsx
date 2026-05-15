@@ -1,4 +1,5 @@
 // Task #2445 — Helpdesk: kø + ticket-detalj.
+// Task #2465 — CSAT-fane: rapport over CSAT-invitasjoner og svar.
 // Task #2467 — Live-oppdatering via /ws/helpdesk?mode=admin. Polling
 // brukes kun som fallback (60 s) hvis WS-koblingen ikke er åpen.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -53,9 +54,12 @@ function fmtTime(iso: string): string {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("nb-NO");
 }
 
+type Tab = "queue" | "csat";
+
 export default function HelpdeskInnboks() {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const [tab, setTab] = useState<Tab>("queue");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -155,6 +159,19 @@ export default function HelpdeskInnboks() {
       accent={accent}
       activeHub="nettbutikk"
     >
+      <div className="mb-3 flex gap-2 text-sm">
+        <button
+          data-testid="tab-queue"
+          onClick={() => setTab("queue")}
+          className={`px-3 py-1 rounded border ${tab === "queue" ? "border-amber-500/60 bg-amber-500/10 text-amber-100" : "border-amber-700/30 text-amber-200/60"}`}
+        >Innboks</button>
+        <button
+          data-testid="tab-csat"
+          onClick={() => setTab("csat")}
+          className={`px-3 py-1 rounded border ${tab === "csat" ? "border-amber-500/60 bg-amber-500/10 text-amber-100" : "border-amber-700/30 text-amber-200/60"}`}
+        >CSAT</button>
+      </div>
+      {tab === "csat" ? <CsatReport /> : (
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-12 lg:col-span-5 xl:col-span-4">
           <Card title="Kø" subtitle={`${ticketsQ.data?.total ?? 0} sak(er)`}>
@@ -217,7 +234,144 @@ export default function HelpdeskInnboks() {
           )}
         </div>
       </div>
+      )}
     </NerveShell>
+  );
+}
+
+interface CsatRow {
+  id: string;
+  ticketId: string;
+  ticketNumber: number;
+  subject: string;
+  contactEmail: string | null;
+  contactName: string | null;
+  channel: string;
+  recipient: string | null;
+  score: number | null;
+  comment: string | null;
+  sentAt: string;
+  answeredAt: string | null;
+}
+
+interface CsatReportData {
+  rows: CsatRow[];
+  stats: {
+    total: number;
+    totalAnswered: number;
+    average: number;
+    responseRate: number;
+    distribution: Record<string, number>;
+    days: number;
+  };
+}
+
+function CsatReport() {
+  const [days, setDays] = useState(30);
+  const csatQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/csat", days],
+    queryFn: () => fetchJson<CsatReportData>(`/api/admin/helpdesk/csat?days=${days}`),
+    refetchInterval: 30000,
+  });
+  const data = csatQ.data;
+  const dist = data?.stats.distribution ?? { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const max = Math.max(1, ...Object.values(dist).map((v) => Number(v)));
+
+  return (
+    <div className="grid grid-cols-12 gap-4">
+      <div className="col-span-12 lg:col-span-4">
+        <Card title="CSAT — sammendrag" subtitle={`Siste ${days} dager`}>
+          <div className="flex gap-2 mb-3 text-xs">
+            {[7, 30, 90, 180].map((d) => (
+              <button
+                key={d}
+                data-testid={`csat-range-${d}`}
+                onClick={() => setDays(d)}
+                className={`px-2 py-1 rounded border ${days === d ? "border-amber-500/60 bg-amber-500/10" : "border-amber-700/30 text-amber-200/60"}`}
+              >{d} d</button>
+            ))}
+          </div>
+          {data ? (
+            <div className="space-y-3">
+              <div>
+                <div className="text-3xl font-semibold text-amber-100" data-testid="text-csat-average">{data.stats.average.toFixed(2)}</div>
+                <div className="text-xs text-amber-200/60">Snitt-score (1–5)</div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div>
+                  <div className="text-amber-100" data-testid="text-csat-total">{data.stats.total}</div>
+                  <div className="text-xs text-amber-200/60">Sendt</div>
+                </div>
+                <div>
+                  <div className="text-amber-100" data-testid="text-csat-answered">{data.stats.totalAnswered}</div>
+                  <div className="text-xs text-amber-200/60">Besvart</div>
+                </div>
+                <div>
+                  <div className="text-amber-100">{Math.round(data.stats.responseRate * 100)}%</div>
+                  <div className="text-xs text-amber-200/60">Svarrate</div>
+                </div>
+              </div>
+              <div className="pt-2">
+                <div className="text-xs text-amber-200/60 mb-1">Fordeling</div>
+                {[5, 4, 3, 2, 1].map((s) => {
+                  const v = Number(dist[s as unknown as keyof typeof dist] ?? 0);
+                  const w = Math.round((v / max) * 100);
+                  return (
+                    <div key={s} className="flex items-center gap-2 mb-1 text-xs">
+                      <span className="w-4 text-amber-200/80">{s}</span>
+                      <div className="flex-1 h-2 rounded bg-black/30 overflow-hidden">
+                        <div className="h-full bg-amber-500/70" style={{ width: `${w}%` }} />
+                      </div>
+                      <span className="w-6 text-right text-amber-200/60">{v}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="text-sm text-amber-200/60">Laster…</div>
+          )}
+        </Card>
+      </div>
+      <div className="col-span-12 lg:col-span-8">
+        <Card title="Svar pr. sak" subtitle={`${data?.rows.length ?? 0} rad(er)`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-amber-200/60">
+                <tr className="text-left">
+                  <th className="py-1 pr-3">Sak</th>
+                  <th className="py-1 pr-3">Kunde</th>
+                  <th className="py-1 pr-3">Score</th>
+                  <th className="py-1 pr-3">Kommentar</th>
+                  <th className="py-1 pr-3">Sendt</th>
+                  <th className="py-1 pr-3">Besvart</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-700/10">
+                {(data?.rows ?? []).map((r) => (
+                  <tr key={r.id} data-testid={`csat-row-${r.id}`}>
+                    <td className="py-1 pr-3 align-top">
+                      <div className="text-amber-100">#{r.ticketNumber}</div>
+                      <div className="text-amber-200/50 truncate max-w-[160px]">{r.subject}</div>
+                    </td>
+                    <td className="py-1 pr-3 align-top">{r.contactName ?? r.recipient ?? r.contactEmail ?? "—"}</td>
+                    <td className="py-1 pr-3 align-top">
+                      {r.score == null ? <span className="text-amber-200/40">venter</span> : <span className="text-amber-100 font-semibold">{r.score}/5</span>}
+                    </td>
+                    <td className="py-1 pr-3 align-top text-amber-200/70 max-w-[280px]">{r.comment ?? "—"}</td>
+                    <td className="py-1 pr-3 align-top text-amber-200/50">{fmtTime(r.sentAt)}</td>
+                    <td className="py-1 pr-3 align-top text-amber-200/50">{r.answeredAt ? fmtTime(r.answeredAt) : "—"}</td>
+                  </tr>
+                ))}
+                {(data?.rows.length ?? 0) === 0 && (
+                  <tr><td colSpan={6} className="py-4 text-center text-amber-200/50">Ingen CSAT-utsendinger i perioden.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+    </div>
   );
 }
 

@@ -4,6 +4,7 @@ import { db } from "../../db";
 import { helpdeskTickets } from "@shared/schema";
 import type { HelpdeskTicket } from "@shared/schema";
 import { helpdeskEventBus } from "./helpdesk-event-bus";
+import { maybeDispatchCsatOnClose } from "./ticket-store";
 
 function emitUpdate(row: HelpdeskTicket | null, change: Record<string, unknown>): void {
   if (!row) return;
@@ -43,12 +44,22 @@ export async function assignTicket(tenantId: string, ticketId: string, userId: s
 }
 
 export async function setTicketStatus(tenantId: string, ticketId: string, status: string): Promise<HelpdeskTicket | null> {
+  // Les forrige status først så vi kan oppdage terminal-overgang og
+  // trigge CSAT (Task #2465) kun ved første lukking.
+  const [prev] = await db.select({ status: helpdeskTickets.status }).from(helpdeskTickets)
+    .where(and(eq(helpdeskTickets.tenantId, tenantId), eq(helpdeskTickets.id, ticketId))).limit(1);
+  const previousStatus = prev?.status ?? "";
+
   const upd: Record<string, unknown> = { status, updatedAt: new Date() };
-  if (status === "solved" || status === "closed") upd.resolvedAt = new Date();
+  if (status === "solved" || status === "closed" || status === "resolved") upd.resolvedAt = new Date();
   const [row] = await db.update(helpdeskTickets).set(upd)
     .where(and(eq(helpdeskTickets.tenantId, tenantId), eq(helpdeskTickets.id, ticketId)))
     .returning();
   emitUpdate(row ?? null, { change: "status" });
+  if (row) {
+    // Best-effort CSAT-utsending — ingen await-feil bobler opp.
+    void maybeDispatchCsatOnClose(tenantId, ticketId, status, previousStatus);
+  }
   return row ?? null;
 }
 

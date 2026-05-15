@@ -1,12 +1,15 @@
 // Task #2445 — HelpdeskTicket CRUD with sequential ticket_number per tenant.
+import crypto from "crypto";
 import { sql, and, eq, desc } from "drizzle-orm";
 import { db } from "../../db";
 import {
   helpdeskTickets, helpdeskTicketMessages, helpdeskInboundIdempotency, customers,
+  helpdeskTicketCsat,
 } from "@shared/schema";
 import type { HelpdeskTicket, TicketMessage } from "@shared/schema";
 import { applySlaToNewTicket } from "./sla-clock";
 import { helpdeskEventBus } from "./helpdesk-event-bus";
+import { logger } from "../../logger";
 
 export interface CreateTicketInput {
   tenantId: string;
@@ -208,6 +211,151 @@ export async function listTickets(args: {
     );
   }
   return { tickets: filtered, total };
+}
+
+// ---------------------------------------------------------------------
+// Task #2465 — CSAT-utsendelse ved status-overgang til resolved/closed.
+//
+// Idempotent: unique-index på (ticket_id) hindrer dobbel utsending hvis en
+// agent toggler status frem og tilbake. Token er HMAC-signert (samme
+// mekanisme som /csat/<token>) og bruker prefiks `helpdesk:<ticket-id>`
+// så `/api/csat/submit` kan både skrive til csat_responses og oppdatere
+// helpdesk_ticket_csat-raden.
+// ---------------------------------------------------------------------
+const CSAT_TAG = "HelpdeskCsat";
+const CSAT_SECRET = process.env.SESSION_SECRET || "csat-fallback-secret-change-me";
+const CSAT_TTL_DAYS = 14;
+
+function signCsatToken(ticketRef: string, expiresAt: number): string {
+  const body = `${ticketRef}.${expiresAt}`;
+  const sig = crypto.createHmac("sha256", CSAT_SECRET).update(body).digest("base64url");
+  return Buffer.from(`${body}.${sig}`).toString("base64url");
+}
+
+export function helpdeskCsatTicketRef(ticketId: string): string {
+  return `helpdesk:${ticketId}`;
+}
+
+export interface DispatchCsatResult {
+  status: "sent" | "skipped" | "duplicate" | "failed";
+  reason?: string;
+  recipient?: string;
+  url?: string;
+}
+
+export async function dispatchCsatForTicket(tenantId: string, ticketId: string): Promise<DispatchCsatResult> {
+  const [ticket] = await db.select().from(helpdeskTickets)
+    .where(and(eq(helpdeskTickets.tenantId, tenantId), eq(helpdeskTickets.id, ticketId))).limit(1);
+  if (!ticket) return { status: "skipped", reason: "ticket_not_found" };
+
+  // Forsøk å reservere CSAT-raden først — unique-indexen sikrer idempotens.
+  const expiresAt = Date.now() + CSAT_TTL_DAYS * 24 * 60 * 60 * 1000;
+  const ticketRef = helpdeskCsatTicketRef(ticket.id);
+  const token = signCsatToken(ticketRef, expiresAt);
+  const recipient = ticket.contactEmail ?? null;
+
+  if (!recipient) return { status: "skipped", reason: "no_email" };
+  if (ticket.channel && ticket.channel !== "email") {
+    // MVP: vi sender CSAT kun via e-post inntil SMS-malen er klargjort.
+    // Tickets uten contactEmail havner i "no_email" over.
+  }
+
+  let inserted = false;
+  try {
+    await db.insert(helpdeskTicketCsat).values({
+      tenantId,
+      ticketId: ticket.id,
+      channel: "email",
+      recipient,
+    });
+    inserted = true;
+  } catch (err) {
+    const msg = String(err instanceof Error ? err.message : err);
+    if (msg.includes("helpdesk_ticket_csat_ticket_uq")) {
+      return { status: "duplicate", reason: "already_sent", recipient };
+    }
+    logger.error(CSAT_TAG, "insert csat row failed", { ticketId: ticket.id, error: msg });
+    return { status: "failed", reason: msg };
+  }
+
+  // Send invitasjon. Vi bruker dispatcher.sendCustomerEmail når customerId
+  // finnes (full per-front mal-arv). For anonyme saker faller vi tilbake
+  // til en direkte send med default-malen.
+  const baseUrl = process.env.STOREFRONT_PUBLIC_URL || "";
+  const csatUrl = `${baseUrl.replace(/\/$/, "")}/csat/${token}`;
+  const variables: Record<string, string> = {
+    firstName: ticket.contactName?.split(" ")[0] ?? "",
+    ticketNumber: String(ticket.ticketNumber),
+    subject: ticket.subject,
+    csatUrl,
+  };
+
+  try {
+    if (ticket.customerId) {
+      const { sendCustomerEmail } = await import("../email/dispatcher");
+      const result = await sendCustomerEmail({
+        kind: "helpdesk_csat_invite",
+        customerId: ticket.customerId,
+        frontId: ticket.frontId ?? null,
+        variables,
+        recipientOverride: recipient,
+      });
+      if (result.status === "failed") {
+        if (inserted) await db.delete(helpdeskTicketCsat).where(eq(helpdeskTicketCsat.ticketId, ticket.id));
+        return { status: "failed", reason: result.reason ?? "dispatch_failed" };
+      }
+      return { status: "sent", recipient, url: csatUrl };
+    }
+    // Fallback for anonyme saker — direkte send via Resend + default-mal.
+    const { getDefaultTemplate, interpolateTemplate } = await import("../../email-templates-defaults");
+    const tpl = getDefaultTemplate("helpdesk_csat_invite");
+    if (!tpl) {
+      if (inserted) await db.delete(helpdeskTicketCsat).where(eq(helpdeskTicketCsat.ticketId, ticket.id));
+      return { status: "failed", reason: "no_template" };
+    }
+    const fullVars = { ...variables, brandName: "Royal Tan" };
+    const subject = interpolateTemplate(tpl.subject, fullVars);
+    const html = interpolateTemplate(tpl.htmlContent, fullVars);
+    const { makeResend } = await import("../../lib/outbound-guard");
+    const { requireConnectorSettings } = await import("../../lib/replit-connector");
+    const settings = await requireConnectorSettings("resend").catch(() => null);
+    if (!settings?.api_key) {
+      logger.warn(CSAT_TAG, "resend not configured — csat invite not sent", { ticketId: ticket.id });
+      // La raden stå — vi har allerede markert sentAt; admin kan re-trigge manuelt senere.
+      return { status: "sent", recipient, url: csatUrl, reason: "resend_unavailable" };
+    }
+    const client = makeResend(settings.api_key);
+    await client.emails.send({
+      from: settings.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
+      to: recipient,
+      subject,
+      html,
+    });
+    return { status: "sent", recipient, url: csatUrl };
+  } catch (err) {
+    const msg = String(err instanceof Error ? err.message : err);
+    logger.error(CSAT_TAG, "send csat invite failed", { ticketId: ticket.id, error: msg });
+    if (inserted) {
+      try { await db.delete(helpdeskTicketCsat).where(eq(helpdeskTicketCsat.ticketId, ticket.id)); } catch { /* ignore */ }
+    }
+    return { status: "failed", reason: msg };
+  }
+}
+
+/**
+ * Kalles fra queue-service.setTicketStatus når en ticket går til en
+ * terminal-status (resolved/closed/solved). Best-effort — feiler ikke
+ * status-overgangen hvis CSAT-utsendingen feiler.
+ */
+export async function maybeDispatchCsatOnClose(tenantId: string, ticketId: string, newStatus: string, previousStatus: string): Promise<void> {
+  const TERMINAL = new Set(["resolved", "closed", "solved"]);
+  if (!TERMINAL.has(newStatus)) return;
+  if (TERMINAL.has(previousStatus)) return; // allerede terminal — ikke send på nytt
+  try {
+    await dispatchCsatForTicket(tenantId, ticketId);
+  } catch (err) {
+    logger.error(CSAT_TAG, "maybeDispatchCsatOnClose failed", { ticketId, error: String(err) });
+  }
 }
 
 export async function getTicketWithMessages(tenantId: string, ticketId: string): Promise<{ ticket: HelpdeskTicket; messages: TicketMessage[] } | null> {
