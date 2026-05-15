@@ -1,0 +1,68 @@
+2. Strategiske utvidelses-kategorier
+A. Backend-as-a-Service (gjør MatrixCORE til API-først plattform)
+Mål: enhver frontend (web, mobil-app, kiosk, POS, smart-TV) kan bygges på MatrixCORE som rent API-lag.
+
+Public REST + GraphQL API med per-tenant API-nøkler, scopes, rate-limit, audit
+WebSocket / SSE-feed for sanntid (ordre, lager, push)
+OAuth 2.0 for tredjeparts-apper som vil snakke med en tenants data
+Webhook-system for tenanter (ikke bare oss-til-andre, men tenanten kan abonnere på egne events)
+Idempotency-keys på alle muterende endpoints
+B. Multi-channel salg (ut over egne fronter)
+Selg samme katalog på mange flater.
+
+Marketplace-konnektorer: Amazon, eBay, Finn, Etsy, Komplett
+Social commerce: Instagram Shop, TikTok Shop, Facebook Shop, Pinterest
+Google Shopping + Merchant Center
+Live shopping (egen widget + integrasjon mot Bambuser/CommentSold)
+POS / fysisk retail (kasseapp + barcode + kvittering)
+Kiosk-modus (selvbetjente terminaler i butikk)
+C. PIM + DAM som sannhetskilde
+For at multi-channel skal fungere må produkt-data være ren ett sted.
+
+Sentralt produkt-master (PIM): én produkt-rekord, mange kanal-projeksjoner
+Variantmatrise (størrelse × farge × materiale med per-variant SKU/EAN)
+DAM (Digital Asset Manager) med smart-tagging via AI
+Channel-mapping (norske felter → engelske Amazon-felter, AI-oversettelse)
+Product feeds (Google Shopping XML, Meta CSV, Klaviyo, etc.)
+Approval-workflow (kladd → review → publisert)
+D. B2B-funksjonalitet
+Gir tilgang til hele B2B-vertikalen.
+
+Kundespesifikke priser + rabatter
+Bedriftskontoer (én konto, flere innkjøpere, kjøps-godkjenning)
+Pris-listener (NOK, EUR, USD, kunde-segmenter)
+Kreditt-vilkår + faktura-betingelser (NET 30/60/90)
+Tilbudsmotor (RFQ → tilbud → ordre)
+Kontrakts-priser (volumrabatt-trapper)
+E. Booking, events, tjeneste-salg
+Åpner for klinikker, frisører, restauranter, kursarrangører, gymtimer.
+
+Kalender-ressurser (rom, ansatt, utstyr)
+Tilgjengelighetsmotor (åpningstider, blackout, kapasitet)
+Booking-flyt (velg tjeneste → tid → ressurs → betal)
+Reminder-flow (e-post/SMS før time)
+No-show-håndtering (deposits, automatisk omdebitering)
+Event-billetter (engangs-event, sesongspass, abonnements-medlemskap)
+F. Membership + paid community
+For sider hvor produktet er tilgang, ikke fysisk vare.
+
+Medlemskaps-tier (gratis, basic, premium, VIP)
+Innholds-gating (artikler/video bak medlemskap)
+Forum / community (eller integrasjon mot Discourse/Discord)
+Donor-management (for veldedige org / non-profit)
+G. Søk + anbefalinger
+Forventet baseline i moderne netthandel.
+
+Søk-as-a-service (Typesense eller Meilisearch under panseret)
+Synonym-ordbøker per språk + bransje
+Stavekontroll, fuzzy match, "mente du..."
+Recommendation engine ("kjøpt sammen", "ofte sett etter", "personlig for deg")
+A/B-testbar relevans-tuning
+H. Customer Data Platform (CDP) — formaliser det vi har
+Vi har segmenter, men ikke et fullverdig CDP.
+
+Identity resolution på tvers av kilder (e-post, telefon, device-id, cookie)
+Event-stream-bibliotek (alle interaksjoner samlet)
+Predictive scoring (churn, LTV, neste kjøp — vi har RFM, kan utvides)
+Audience-eksport til Meta, Google, Klaviyo (vi har CAPI inn — utvid utgående)
+Reverse ETL (push segmenter til alle kanaler i ett klikk)
