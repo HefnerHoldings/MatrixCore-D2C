@@ -213,6 +213,8 @@ async function runQuickTasks(): Promise<void> {
     // Task #824 — Quiz-konverterings-trakt: 2-timers påminnelse-jobb.
     // Idempotent via `reminder_sent_at`; plukker maks 50 om gangen.
     const { processQuizOfferReminders } = await import("../services/quiz-funnel");
+    // Task #2298 — Booking-reminders + auto-cancel + no-show-deteksjon.
+    const { processBookingTick } = await import("./booking-jobs");
     // Daglig invitasjons-dispatcher for undersøkelser.
     const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
     // Reminder + utløp + drift-alert for åpne survey-tilbud.
@@ -267,6 +269,7 @@ async function runQuickTasks(): Promise<void> {
       processPendingAutomationStepsJob(),
       runInboxSignalsTick(),
       processQuizOfferReminders(),
+      processBookingTick(),
       processSurveyInvitationDispatch(),
       processSurveyOfferReminders(),
       processSurveySentimentBucketing(),

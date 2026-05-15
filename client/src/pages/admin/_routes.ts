@@ -211,6 +211,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // (Tvister, Inkasso, MVA per land, Delbetaling og senere) som
       // beholder sine egne URL-er.
       "okonomi-detaljer": "Avstemming",
+      // Task #2298 — Booking + events.
+      "booking-kalender": "BookingKalender",
+      "booking-tjenester": "BookingTjenester",
+      "booking-no-show": "BookingNoShow",
+      events: "Events",
+      "event-scan": "EventScan",
     },
   },
   innhold: {

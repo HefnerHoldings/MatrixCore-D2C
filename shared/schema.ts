@@ -28,6 +28,8 @@ export * from "./schema/live-shopping";
 export * from "./schema/ai-prompts";
 export * from "./schema/store-import";
 export * from "./schema/tracking-test-results";
+export * from "./schema/booking";
+export * from "./schema/events";
 export * from "./schema/admin-i18n-cache";
 export * from "./schema/ai-suggestion-cache";
 export * from "./schema/mockup-hub";

@@ -249,6 +249,17 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       ],
     },
     {
+      // Task #2298 — Booking + events.
+      label: "Booking & events",
+      items: [
+        { id: "booking-kalender", label: "Booking-kalender", icon: <span>▤</span>, active: isActive("booking-kalender") },
+        { id: "booking-tjenester", label: "Tjenester", icon: <span>◇</span>, active: isActive("booking-tjenester") },
+        { id: "booking-no-show", label: "No-show-policy", icon: <span>◔</span>, active: isActive("booking-no-show") },
+        { id: "events", label: "Events", icon: <span>♪</span>, active: isActive("events") },
+        { id: "event-scan", label: "Billett-scan", icon: <span>⌖</span>, active: isActive("event-scan") },
+      ],
+    },
+    {
       label: "nav.sections.economy",
       // Task #1661 — Avstemming, Tvister, Inkasso, MVA per land og Delbetaling
       // og senere er konsolidert til faner under én "Økonomi-detaljer"-side
