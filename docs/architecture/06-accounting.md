@@ -288,6 +288,102 @@ export interface CollectionsPartner {
 Ny partner = ny modul som eksporterer en `CollectionsPartner`-instans.
 Cron'en velger partner basert på `system_settings.collections_default`.
 
+## Tripletex-konnektor (Task #2376)
+
+Tripletex er den første eksterne regnskaps-konnektoren med ekte API-kall.
+Implementasjonen ligger i `server/services/accounting/connectors/tripletex.ts`
+og bruker `tripletex-client.ts` for auth + retry.
+
+### Auth (session-token)
+
+Tripletex bruker en to-token-modell + en kort-levd session-token:
+
+1. Admin lagrer `consumerToken` (utstedt av Tripletex til API-konsumenten)
+   og `employeeToken` (personlig nøkkel for brukeren som skal eie postene)
+   på konnektor-raden i admin-UI. Tokens lever i SecretStore via
+   `resolveAccountingConnectorConfig`. Som siste utvei leses
+   `TRIPLETEX_CONSUMER_TOKEN` / `TRIPLETEX_EMPLOYEE_TOKEN` fra env.
+2. `getSessionToken()` slår `PUT /v2/token/session/:create?consumerToken=…&employeeToken=…&expirationDate=…`
+   og cacher resultatet pr. `(consumerToken, employeeToken, apiBase)` til
+   `expirationDate - 60 s`. Refresh skjer ved 401 eller når cachen utløper.
+3. Alle øvrige kall sender `Authorization: Basic base64("0:<sessionToken>")`.
+
+### Retry / feilhåndtering
+
+`tripletexFetch()` håndterer:
+
+- **5xx** og **429** retries med eksponentiell backoff (200 ms → 600 ms → 1.8 s,
+  maks 3 forsøk). Honorer `Retry-After`-header når den finnes.
+- **401** trigger ett refresh-forsøk og deretter retry uten å telles som
+  vanlig forsøk.
+- **4xx** (utenom 401/429) er permanent feil og kastes som `TripletexApiError`.
+  Konnektor-laget logger feilen i `automation_runs` med `kind='tripletex_<op>'`
+  og `status='failed'`.
+
+### Idempotens
+
+To-lags vern: lokal tabell + Tripletex-side oppslag.
+
+Lokal tabell `accounting_sync_log` (`shared/schema/accounting.ts`,
+migrasjon `migrations/0044_accounting_sync_log.sql`):
+
+| kolonne | bruk |
+|---|---|
+| `connector_row_id` | FK mot `accounting_connectors.id` |
+| `kind` | `voucher` \| `customer` \| `attachment` \| `period_close` \| `payments_pull` |
+| `ref` | lokal nøkkel (`${period}#${voucherNumber}`, `customerId`, `invoiceId`, `period`) |
+| `external_id` | ID returnert av Tripletex |
+| `synced_at`, `status`, `error_message`, `payload` | audit |
+
+`UNIQUE(connector_row_id, kind, ref)` gjør at andre kall til samme push
+finner eksisterende rad og hopper over Tripletex-kallet. `pushJournal`
+splitter `PeriodCloseReport.vouchers` i ett bilag per `voucherNumber` og
+sjekker hver `ref` før den POSTer.
+
+**Tripletex-side recovery** (krasjer mellom POST og lokal `recordSync`):
+
+- `pushJournal` sender lokal ref i feltet `externalVoucherNumber`. Før POST
+  spør den `GET /ledger/voucher?dateFrom&dateTo&fields=id,externalVoucherNumber`;
+  treff betyr at forrige push lyktes, vi gjenbruker `id` og logger lokalt.
+- `syncCustomer` slår opp på `organizationNumber` (eller `email`) før POST.
+- `attachVoucherFile` slår opp `/ledger/voucher/{id}?fields=id,attachment`;
+  finnes vedlegg allerede, regnes operasjonen som fullført.
+
+Alle Tripletex-side oppslag bruker `maxAttempts: 1` og degraderer stille
+til "fall gjennom til POST" hvis selve oppslaget feiler — slik at midlertidige
+nettverksfeil ikke blokkerer hovedflyten.
+
+For kunde-mapping speiles `external_id` også til `connector_customer_links`
+(brukt av toveis-pull i Task #455).
+
+### Endepunkter brukt
+
+| Operasjon | HTTP | Path |
+|---|---|---|
+| `pushJournal` | POST | `/ledger/voucher?sendToLedger=true` |
+| `attachVoucherFile` | POST (multipart) | `/ledger/voucher/{id}/attachment` |
+| `fetchPayments` | GET | `/bank/statement/transaction?dateFrom=…&dateTo=…` |
+| `syncCustomer` | POST/PUT | `/customer` / `/customer/{id}` |
+| `fetchCustomers` | GET | `/customer?changedSince=…` |
+| `closePeriod` | PUT | `/ledger/accountingPeriod/{id}` (med `lockDate`) |
+| `fetchChartOfAccounts` | GET | `/ledger/account` |
+| `testConnection` | GET | `/token/session/>whoAmI` |
+
+### Stub-fallback
+
+Hvis verken row-config eller env-variabler gir både `consumerToken` og
+`employeeToken`, faller alle metoder tilbake til en logging-stub som
+returnerer `ok=true` med syntetiske `tripletex-stub:*`-referanser. Det
+gjør det trygt å ha Tripletex installert i dev/test-miljø uten ekte
+hemmeligheter.
+
+### Admin-status
+
+`GET /api/admin/accounting/connectors/:id/sync-summary` returnerer
+"Tilkoblet"-status (basert på `last_test_ok`) + siste vellykkede synk
+pr. `kind`. NerveShell-siden `RegnskapsKonnektor.tsx` viser dette under
+hver Tripletex-konnektor-card.
+
 ## Verifisert flyt (smoke-test 2026-04-29)
 
 1. `POST /api/admin/accounting/seed` → kontoplan seedet med 9 NS4102-rader (1500, 1920, 2700, 2710, 2720, 3000, 3100, 3200, 7830).

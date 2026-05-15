@@ -282,6 +282,32 @@ export function registerAccountingReportsRoutes(app: Express): void {
     res.json({ connectors: masked });
   });
 
+  // GET /api/admin/accounting/connectors/:id/sync-summary — Task #2376.
+  // Tilkoblings-status + siste vellykkede synk pr. type for én konnektor.
+  // UI bruker dette til å vise "Tilkoblet"/"Ikke tilkoblet" + "Sist X-synk".
+  app.get("/api/admin/accounting/connectors/:id/sync-summary", requireAdmin, async (req, res) => {
+    try {
+      const [row] = await db.select().from(accountingConnectors).where(eq(accountingConnectors.id, req.params.id));
+      if (!row) return res.status(404).json({ error: "Konnektor ikke funnet" });
+      const { loadTripletexSyncSummary } = await import("../services/accounting/connectors/tripletex");
+      const summary = row.connectorId === "tripletex"
+        ? await loadTripletexSyncSummary(row.id)
+        : [];
+      const connected = row.lastTestOk === true;
+      res.json({
+        connectorId: row.connectorId,
+        connected,
+        lastTestAt: row.lastTestAt,
+        lastTestOk: row.lastTestOk,
+        lastTestMessage: row.lastTestMessage,
+        syncSummary: summary,
+      });
+    } catch (err) {
+      logger.error(TAG, "sync-summary feilet", { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   const upsertConnectorSchema = z.object({
     connectorId: z.string().min(1),
     displayName: z.string().min(1),

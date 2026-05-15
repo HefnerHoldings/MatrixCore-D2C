@@ -350,3 +350,27 @@ export const insertConnectorInvoiceVoucherSchema = createInsertSchema(connectorI
 });
 export type InsertConnectorInvoiceVoucher = z.infer<typeof insertConnectorInvoiceVoucherSchema>;
 export type ConnectorInvoiceVoucher = typeof connectorInvoiceVouchers.$inferSelect;
+
+// =====================================================================
+// accounting_sync_log — generell idempotens-logg for ekstern push.
+// (kind, ref) er unik per connector; lagrer ekstern ID + tidsstempel
+// slik at retry av samme push aldri dobbel-bokfører i regnskaps-systemet.
+// Brukes av Tripletex-konnektoren (Task #2376) for voucher / customer /
+// attachment / period-close, og er åpen for andre konnektorer.
+// =====================================================================
+export const accountingSyncLog = pgTable("accounting_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  connectorRowId: varchar("connector_row_id").notNull(),
+  kind: text("kind").notNull(),                     // 'voucher' | 'customer' | 'attachment' | 'period_close' | 'payments_pull'
+  ref: text("ref").notNull(),                       // lokal nøkkel (voucherNumber, customerId, invoiceId, periodSpec)
+  externalId: text("external_id"),                  // ID fra Tripletex
+  syncedAt: timestamp("synced_at").defaultNow().notNull(),
+  status: text("status").notNull().default("ok"),   // 'ok' | 'failed'
+  errorMessage: text("error_message"),
+  payload: jsonb("payload"),                        // request- eller response-shape, debug
+}, (table) => [
+  uniqueIndex("accounting_sync_log_uq").on(table.connectorRowId, table.kind, table.ref),
+  index("accounting_sync_log_kind_idx").on(table.connectorRowId, table.kind, table.syncedAt),
+]);
+
+export type AccountingSyncLogRow = typeof accountingSyncLog.$inferSelect;

@@ -20,6 +20,7 @@ Se `docs/multi-tenant-arkitektur.md` for full arkitektur, datadeling, tilgangsmo
 - **Kommunikasjon**: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `TWILIO_STATUS_CALLBACK_URL`
 - **Push**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - **Frakt — PostNord/Bring**: `POSTNORD_API_KEY`, `POSTNORD_API_BASE_URL`, `POSTNORD_SERVICE_CODE`, `POSTNORD_SANDBOX`, `BRING_API_UID`, `BRING_API_KEY`, `BRING_CUSTOMER_NUMBER`, `BRING_API_BASE_URL`, `BRING_PRODUCT_CODE`, `BRING_SANDBOX`
+- **Regnskap — Tripletex (fallback — primær config i `accounting_connectors.config`)**: `TRIPLETEX_CONSUMER_TOKEN`, `TRIPLETEX_EMPLOYEE_TOKEN`
 - **Avsender**: `SHIPPING_FROM_NAME`, `SHIPPING_FROM_STREET`, `SHIPPING_FROM_ZIP`, `SHIPPING_FROM_CITY`, `SHIPPING_FROM_COUNTRY`, `SHIPPING_FROM_EMAIL`, `SHIPPING_FROM_PHONE`, `SHIPPING_DEFAULT_CARRIER`, `SHIPPING_DEFAULT_WEIGHT_GRAMS`
 - **Admin**: `ADMIN_USERNAME`, `ADMIN_EMAIL`
 - **TikTok Ads**: `TIKTOK_ACCESS_TOKEN`, `TIKTOK_ADVERTISER_ID`, `TIKTOK_APP_ID`, `TIKTOK_SECRET` (fallback — primær config i `ad_platform_connections`-raden med `platform = 'tiktok'`)
@@ -95,6 +96,10 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Drizzle DDL-grenser**: Kolonne-renames og kompliserte endringer kan blokkere `db:push` — fall tilbake på direkte `ALTER TABLE`. **`orders` har ingen `updatedAt`** — ikke inkluder den i update-operasjoner.
 - **Pris-felter er ØRE i DB** *(kritisk)*: `orders.order_value` og alle aggregater (`totalRevenue`, `pendingRevenue`, `averageOrderValue`, `currency-breakdown.revenue`, `customers.total_revenue`) lagres som **øre**. WooCommerce-import gjør `Math.round(total*100)`. Bruk `formatCurrency(amountInOre, currency)` (i `useAdminApi.ts`) eller `formatOreAsKr()`. **`formatNok()` er deprecated** — bruk kun for kr-felter (faktura.amount, accounting.totalAmount, adCampaigns.spend/budget). Schema-konvensjon: `_ore`-suffiks ⇒ ØRE. **Unntak:** `sales_offers.subtotal_ex_vat`, `vat_total`, `total_inc_vat` er ØRE selv uten `_ore`-suffiks.
 - **Fraud Engine**: `composite_fraud_score` og `signature_match_ids` på `orders` oppdateres via raw SQL (ikke i Drizzle-schema).
+
+### Regnskap
+
+- **Tripletex-konnektor (Task #2376)**: Bruker session-token (consumer + employee → cachet til 60 s før expiry, refresh ved 401). 5xx/429 retries med eksponentiell backoff (200/600/1800 ms), 4xx er permanent feil og logges i `automation_runs` med `kind='tripletex_<op>'`. Idempotens via `accounting_sync_log` (UNIQUE `connector_row_id+kind+ref`) — `pushJournal` splitter periode-rapporten i ett bilag per `voucherNumber` og hopper over allerede pushede rader. Mangler tokens (verken row-config eller env) ⇒ stub-fallback returnerer `tripletex-stub:*`-refs uten å kalle ut. Se `docs/architecture/06-accounting.md`.
 
 ### Sikkerhet & integrasjoner
 
