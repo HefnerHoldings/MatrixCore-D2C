@@ -1687,6 +1687,19 @@
         "reply": "Svar",
         "replyTitle": "Svar i tråden",
         "replyPlaceholder": "Skriv et svar… (bruk @brukernavn for å varsle)",
+        "editedByPill": "redigert av {{name}}",
+        "editedTooltip": "Sist redigert av {{name}} {{at}}",
+        "relative": {
+          "now": "nå",
+          "minutes_one": "{{count}} min siden",
+          "minutes_other": "{{count}} min siden",
+          "hours_one": "{{count}} t siden",
+          "hours_other": "{{count}} t siden",
+          "days_one": "{{count}} d siden",
+          "days_other": "{{count}} d siden",
+          "months_one": "{{count}} mnd siden",
+          "months_other": "{{count}} mnd siden"
+        },
         "conflict": {
           "updatedBy": "{{name}} oppdaterte denne kommentaren mens du redigerte den",
           "deletedBy": "{{name}} slettet denne kommentaren mens du redigerte den",

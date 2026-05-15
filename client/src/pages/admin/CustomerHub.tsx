@@ -255,6 +255,23 @@ function daysSince(dateStr: string | null): number | null {
   return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
 }
 
+// Task #2432 — kort relativ tid for "redigert"-pille på inline-kommentarer.
+// Vi viser en tett form i pillen ("nå", "5 min", "3 t", "2 d") og lar full
+// tidsstempel ligge i tooltip (`title`-attributt) på hover.
+function formatRelativeShort(dateStr: string | null, t: (k: string, opts?: any) => string): string {
+  if (!dateStr) return "";
+  const diffMs = Date.now() - new Date(dateStr).getTime();
+  if (diffMs < 60_000) return t("customers.hub.timeline.relative.now");
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return t("customers.hub.timeline.relative.minutes", { count: mins });
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return t("customers.hub.timeline.relative.hours", { count: hours });
+  const days = Math.floor(hours / 24);
+  if (days < 30) return t("customers.hub.timeline.relative.days", { count: days });
+  const months = Math.floor(days / 30);
+  return t("customers.hub.timeline.relative.months", { count: months });
+}
+
 function RfmBadge({ segment }: { segment: string | null }) {
   const segs = useRfmSegments();
   if (!segment) return <span className="text-xs text-stone-500">—</span>;
@@ -1270,13 +1287,25 @@ function TimelineTab({ customerId }: { customerId: string }) {
                           {" · "}
                           <span>{formatDateTime(c.createdAt)}</span>
                           {c.updatedAt && (
-                            <span data-testid={`text-comment-updated-${c.id}`} className="text-stone-400">
-                              {" · "}
-                              {t("customers.hub.notes.editedBy", {
-                                name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
-                                at: formatDateTime(c.updatedAt),
-                              })}
-                            </span>
+                            <>
+                              {" "}
+                              <span
+                                data-testid={`text-comment-updated-${c.id}`}
+                                title={t("customers.hub.timeline.editedTooltip", {
+                                  name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
+                                  at: formatDateTime(c.updatedAt),
+                                })}
+                                className="inline-flex items-center gap-1 align-middle ml-1 px-1.5 py-0.5 text-[11px] text-stone-600 bg-stone-100 border border-stone-200 rounded-sm cursor-help"
+                              >
+                                <Pencil size={10} className="shrink-0" />
+                                <span>
+                                  {t("customers.hub.timeline.editedByPill", {
+                                    name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
+                                  })}
+                                </span>
+                                <span className="text-stone-400">· {formatRelativeShort(c.updatedAt, t)}</span>
+                              </span>
+                            </>
                           )}
                         </div>
                         {editing ? (

@@ -1687,6 +1687,19 @@
         "reply": "Reply",
         "replyTitle": "Reply in thread",
         "replyPlaceholder": "Write a reply… (use @username to notify)",
+        "editedByPill": "edited by {{name}}",
+        "editedTooltip": "Last edited by {{name}} {{at}}",
+        "relative": {
+          "now": "now",
+          "minutes_one": "{{count}} min ago",
+          "minutes_other": "{{count}} min ago",
+          "hours_one": "{{count}} h ago",
+          "hours_other": "{{count}} h ago",
+          "days_one": "{{count}} d ago",
+          "days_other": "{{count}} d ago",
+          "months_one": "{{count}} mo ago",
+          "months_other": "{{count}} mo ago"
+        },
         "conflict": {
           "updatedBy": "{{name}} updated this comment while you were editing it",
           "deletedBy": "{{name}} deleted this comment while you were editing it",
