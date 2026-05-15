@@ -83,3 +83,9 @@ id = "u-Ft5EdJrsoz_YYm6RjOy"
 uri = "file://docs/strategy/PLATTFORM-BESKRIVELSE.md"
 type = "text"
 title = "Plattformbeskrivelse — konsernets tre stack-er"
+
+[[outputs]]
+id = "uZSfe87TA5f6eEH3HBFv8"
+uri = "file://docs/systemkart-og-opprydningsplan.md"
+type = "text"
+title = "Systemkart og opprydningsplan"
