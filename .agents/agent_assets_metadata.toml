@@ -113,3 +113,57 @@ id = "Q7A6OQKhDCsRFYj8G9v41"
 uri = "file://docs/utvidelsesmuligheter-backend.md"
 type = "text"
 title = "Utvidelsesmuligheter — bredere plattform-backend"
+
+[[outputs]]
+id = "1B8WO9nBtlsnbeQUDwQtR"
+uri = "file://docs/utvidelser/README.md"
+type = "text"
+title = "Oversikt — utvidelses-kategorier"
+
+[[outputs]]
+id = "hxxC8e3w3PinbSN6WkeLU"
+uri = "file://docs/utvidelser/A-baas.md"
+type = "text"
+title = "A. Backend-as-a-Service"
+
+[[outputs]]
+id = "NCDblb7xg37vjCgpZoIYW"
+uri = "file://docs/utvidelser/B-multi-channel-salg.md"
+type = "text"
+title = "B. Multi-channel salg"
+
+[[outputs]]
+id = "O5tZ45xvihlF8ABfk0wVH"
+uri = "file://docs/utvidelser/C-pim-dam.md"
+type = "text"
+title = "C. PIM + DAM"
+
+[[outputs]]
+id = "TRI26WPAHrTC6n3e9mEMn"
+uri = "file://docs/utvidelser/D-b2b.md"
+type = "text"
+title = "D. B2B"
+
+[[outputs]]
+id = "aljGWsn9Lezl-vMQjb5jy"
+uri = "file://docs/utvidelser/E-booking-events.md"
+type = "text"
+title = "E. Booking + events"
+
+[[outputs]]
+id = "6ZkS4kbrGKbOQFNeEXei0"
+uri = "file://docs/utvidelser/F-membership.md"
+type = "text"
+title = "F. Membership + community"
+
+[[outputs]]
+id = "60muwYX_SLOuh6YqWOmfn"
+uri = "file://docs/utvidelser/G-sok-anbefalinger.md"
+type = "text"
+title = "G. Søk + anbefalinger"
+
+[[outputs]]
+id = "18skGuy2fNdq7ye6KyVim"
+uri = "file://docs/utvidelser/H-cdp.md"
+type = "text"
+title = "H. Customer Data Platform"
