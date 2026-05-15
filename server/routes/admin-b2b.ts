@@ -1,0 +1,522 @@
+// Task #2297 — Admin-API for B2B-funksjonalitet.
+//
+// Alle by-id-endepunkter scopes til kallerens tenantId (jf. tenant-scope-
+// middleware). Mutasjoner verifiserer at ressursen tilhører tenant før
+// oppdatering — uten dette kunne en admin på tenant A endre/slette en
+// ressurs på tenant B (IDOR).
+
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { and, eq, desc } from "drizzle-orm";
+import { db } from "../db";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import {
+  b2bPriceLists,
+  b2bPriceListItems,
+  customerPriceListAssignments,
+  contractPricingAgreements,
+  businessAccounts,
+  customers,
+  insertBusinessAccountSchema,
+  insertBusinessUserSchema,
+  insertB2bPriceListSchema,
+  insertB2bPriceListItemSchema,
+  insertCustomerPriceListAssignmentSchema,
+  insertContractPricingAgreementSchema,
+  contractTierSchema,
+  B2B_QUOTE_STATUSES,
+} from "@shared/schema";
+import {
+  listBusinessAccounts,
+  getBusinessAccount,
+  createBusinessAccount,
+  updateBusinessAccount,
+  deleteBusinessAccount,
+  listBusinessUsers,
+  addBusinessUser,
+  updateBusinessUser,
+  removeBusinessUser,
+} from "../services/b2b/business-accounts";
+import { runCreditCheck, getOutstandingBalanceOre } from "../services/b2b/credit";
+import {
+  createQuote,
+  sendQuote,
+  acceptQuote,
+  rejectQuote,
+  listQuotes,
+  getQuoteWithLines,
+} from "../services/b2b/quotes";
+import {
+  listPendingApprovals,
+  decideApproval,
+} from "../services/b2b/purchase-approvals";
+import { resolvePrice } from "../services/b2b/price-resolver";
+import { buildDunningActions, actionsToCollectionsCsv } from "../services/b2b/dunning";
+import { ensureB2BTables } from "../services/b2b-ensure";
+
+function rowCount(res: unknown): number {
+  return (res as { rowCount?: number | null })?.rowCount ?? 0;
+}
+
+function tenantIdFor(req: Request): string {
+  // tenant-scope-middleware setter req.tenantContext (typed globalt i
+  // server/middleware/tenant-scope.ts). Faller tilbake på session.tenantId
+  // for legacy single-tenant før middleware er på plass.
+  const ctx = req.tenantContext;
+  return ctx?.tenantId ?? req.session?.tenantId ?? "default";
+}
+
+function bad(res: Response, status: number, error: string, details?: unknown) {
+  return res.status(status).json({ error, details });
+}
+
+// Verifiserer at en pris-liste tilhører kallerens tenant.
+async function priceListBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
+  const rows = await db.select({ id: b2bPriceLists.id }).from(b2bPriceLists)
+    .where(and(eq(b2bPriceLists.id, id), eq(b2bPriceLists.tenantId, tenantId))).limit(1);
+  return rows.length > 0;
+}
+
+async function assignmentBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
+  const rows = await db.select({ id: customerPriceListAssignments.id })
+    .from(customerPriceListAssignments)
+    .innerJoin(b2bPriceLists, eq(b2bPriceLists.id, customerPriceListAssignments.priceListId))
+    .where(and(eq(customerPriceListAssignments.id, id), eq(b2bPriceLists.tenantId, tenantId))).limit(1);
+  return rows.length > 0;
+}
+
+async function businessAccountBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
+  const rows = await db.select({ id: businessAccounts.id }).from(businessAccounts)
+    .where(and(eq(businessAccounts.id, id), eq(businessAccounts.tenantId, tenantId))).limit(1);
+  return rows.length > 0;
+}
+
+async function customerBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
+  // customers.tenant_id kan være NULL på legacy-rader (multi-tenant-bootstrap
+  // backfiller, men gamle rader kan ennå ikke ha rukket det). Aksepter både
+  // eksplisitt match og NULL → faller tilbake på single-tenant default.
+  const rows = await db.select({ id: customers.id, tenantId: customers.tenantId }).from(customers)
+    .where(eq(customers.id, id)).limit(1);
+  if (rows.length === 0) return false;
+  const ct = rows[0].tenantId;
+  return ct === null || ct === tenantId;
+}
+
+async function contractBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
+  const rows = await db.select({ id: contractPricingAgreements.id })
+    .from(contractPricingAgreements)
+    .where(and(eq(contractPricingAgreements.id, id), eq(contractPricingAgreements.tenantId, tenantId))).limit(1);
+  return rows.length > 0;
+}
+
+export function registerAdminB2BRoutes(app: Express) {
+  // Sikre at tabellene finnes — fail-safe for prod-noder uten db:push.
+  ensureB2BTables().catch((err) => logger.warn("[admin-b2b/ensure] " + (err as Error).message));
+
+  // -------------------------------------------------------------------
+  // BUSINESS ACCOUNTS
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/business-accounts", requireAdmin, async (req, res) => {
+    try {
+      const rows = await listBusinessAccounts(tenantIdFor(req));
+      res.json({ items: rows });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/b2b/business-accounts", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const parsed = insertBusinessAccountSchema.safeParse({ ...req.body, tenantId });
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    try {
+      const row = await createBusinessAccount(parsed.data);
+      res.status(201).json(row);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.get("/api/admin/b2b/business-accounts/:id", requireAdmin, async (req, res) => {
+    const row = await getBusinessAccount(req.params.id, tenantIdFor(req));
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  app.patch("/api/admin/b2b/business-accounts/:id", requireAdmin, async (req, res) => {
+    const parsed = insertBusinessAccountSchema.partial().safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const row = await updateBusinessAccount(req.params.id, tenantIdFor(req), parsed.data);
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  app.delete("/api/admin/b2b/business-accounts/:id", requireAdmin, async (req, res) => {
+    const ok = await deleteBusinessAccount(req.params.id, tenantIdFor(req));
+    if (!ok) return bad(res, 404, "Ikke funnet");
+    res.status(204).end();
+  });
+
+  app.get("/api/admin/b2b/business-accounts/:id/users", requireAdmin, async (req, res) => {
+    const rows = await listBusinessUsers(req.params.id, tenantIdFor(req));
+    res.json({ items: rows });
+  });
+
+  app.post("/api/admin/b2b/business-accounts/:id/users", requireAdmin, async (req, res) => {
+    const parsed = insertBusinessUserSchema.safeParse({
+      ...req.body,
+      businessAccountId: req.params.id,
+    });
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const tenantId = tenantIdFor(req);
+    // Eierskaps-validering: kunden som tilknyttes må også tilhøre samme
+    // tenant som bedriftskontoen. Bedriftskonto-eierskapet sjekkes inni
+    // addBusinessUser via tenantId-parameteren.
+    if (!(await customerBelongsToTenant(parsed.data.customerId, tenantId))) {
+      return bad(res, 403, "customerId tilhører ikke din tenant");
+    }
+    try {
+      const row = await addBusinessUser(parsed.data, tenantId);
+      if (!row) return bad(res, 404, "Bedriftskonto ikke funnet");
+      res.status(201).json(row);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.patch("/api/admin/b2b/business-users/:id", requireAdmin, async (req, res) => {
+    const parsed = insertBusinessUserSchema.partial().safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const row = await updateBusinessUser(req.params.id, tenantIdFor(req), parsed.data);
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  app.delete("/api/admin/b2b/business-users/:id", requireAdmin, async (req, res) => {
+    const ok = await removeBusinessUser(req.params.id, tenantIdFor(req));
+    if (!ok) return bad(res, 404, "Ikke funnet");
+    res.status(204).end();
+  });
+
+  app.post("/api/admin/b2b/business-accounts/:id/credit-check", requireAdmin, async (req, res) => {
+    // Verifiser at kontoen tilhører tenant før vi kjører kreditt-sjekk.
+    const account = await getBusinessAccount(req.params.id, tenantIdFor(req));
+    if (!account) return bad(res, 404, "Ikke funnet");
+    try {
+      const result = await runCreditCheck({ businessAccountId: req.params.id });
+      res.json(result);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.get("/api/admin/b2b/business-accounts/:id/credit-status", requireAdmin, async (req, res) => {
+    try {
+      const account = await getBusinessAccount(req.params.id, tenantIdFor(req));
+      if (!account) return bad(res, 404, "Ikke funnet");
+      const outstanding = await getOutstandingBalanceOre(req.params.id);
+      res.json({
+        businessAccountId: req.params.id,
+        creditLimitOre: account.creditLimitOre,
+        outstandingOre: outstanding,
+        remainingOre: Math.max(0, account.creditLimitOre - outstanding),
+        currency: account.creditCurrency,
+        paymentTermsDays: account.paymentTermsDays,
+        status: account.status,
+      });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // PRICE LISTS
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/price-lists", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const rows = await db.select().from(b2bPriceLists).where(eq(b2bPriceLists.tenantId, tenantId)).orderBy(desc(b2bPriceLists.createdAt));
+    res.json({ items: rows });
+  });
+
+  app.post("/api/admin/b2b/price-lists", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const parsed = insertB2bPriceListSchema.safeParse({ ...req.body, tenantId });
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const [row] = await db.insert(b2bPriceLists).values(parsed.data).returning();
+    res.status(201).json(row);
+  });
+
+  app.patch("/api/admin/b2b/price-lists/:id", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const parsed = insertB2bPriceListSchema.partial().safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const { tenantId: _ignore, ...safe } = parsed.data;
+    const [row] = await db.update(b2bPriceLists)
+      .set({ ...safe, updatedAt: new Date() })
+      .where(and(eq(b2bPriceLists.id, req.params.id), eq(b2bPriceLists.tenantId, tenantId)))
+      .returning();
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  app.delete("/api/admin/b2b/price-lists/:id", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const result = await db.delete(b2bPriceLists)
+      .where(and(eq(b2bPriceLists.id, req.params.id), eq(b2bPriceLists.tenantId, tenantId)));
+    if (rowCount(result) === 0) return bad(res, 404, "Ikke funnet");
+    res.status(204).end();
+  });
+
+  app.get("/api/admin/b2b/price-lists/:id/items", requireAdmin, async (req, res) => {
+    if (!(await priceListBelongsToTenant(req.params.id, tenantIdFor(req)))) return bad(res, 404, "Ikke funnet");
+    const rows = await db.select().from(b2bPriceListItems).where(eq(b2bPriceListItems.priceListId, req.params.id));
+    res.json({ items: rows });
+  });
+
+  // PUT: erstatt alle linjer i pris-arket atomært.
+  app.put("/api/admin/b2b/price-lists/:id/items", requireAdmin, async (req, res) => {
+    if (!(await priceListBelongsToTenant(req.params.id, tenantIdFor(req)))) return bad(res, 404, "Ikke funnet");
+    const itemSchema = insertB2bPriceListItemSchema.omit({ priceListId: true });
+    const parsed = z.array(itemSchema).safeParse(req.body?.items ?? []);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    try {
+      await db.transaction(async (tx) => {
+        await tx.delete(b2bPriceListItems).where(eq(b2bPriceListItems.priceListId, req.params.id));
+        if (parsed.data.length > 0) {
+          await tx.insert(b2bPriceListItems).values(parsed.data.map((i) => ({ ...i, priceListId: req.params.id })));
+        }
+      });
+      const items = await db.select().from(b2bPriceListItems).where(eq(b2bPriceListItems.priceListId, req.params.id));
+      res.json({ items });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/b2b/price-lists/:id/assignments", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    if (!(await priceListBelongsToTenant(req.params.id, tenantId))) return bad(res, 404, "Ikke funnet");
+    const parsed = insertCustomerPriceListAssignmentSchema.safeParse({
+      ...req.body,
+      priceListId: req.params.id,
+    });
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    // Eierskaps-validering: customerId/businessAccountId må tilhøre samme
+    // tenant som prislisten — ellers kunne en admin på tenant A binde sin
+    // prisliste til en kunde i tenant B.
+    if (parsed.data.customerId
+        && !(await customerBelongsToTenant(parsed.data.customerId, tenantId))) {
+      return bad(res, 403, "customerId tilhører ikke din tenant");
+    }
+    if (parsed.data.businessAccountId
+        && !(await businessAccountBelongsToTenant(parsed.data.businessAccountId, tenantId))) {
+      return bad(res, 403, "businessAccountId tilhører ikke din tenant");
+    }
+    const [row] = await db.insert(customerPriceListAssignments).values(parsed.data).returning();
+    res.status(201).json(row);
+  });
+
+  app.delete("/api/admin/b2b/price-list-assignments/:id", requireAdmin, async (req, res) => {
+    if (!(await assignmentBelongsToTenant(req.params.id, tenantIdFor(req)))) return bad(res, 404, "Ikke funnet");
+    const result = await db.delete(customerPriceListAssignments).where(eq(customerPriceListAssignments.id, req.params.id));
+    if (rowCount(result) === 0) return bad(res, 404, "Ikke funnet");
+    res.status(204).end();
+  });
+
+  app.post("/api/admin/b2b/price-resolver/preview", requireAdmin, async (req, res) => {
+    const schema = z.object({
+      productId: z.string().min(1),
+      variantId: z.string().nullable().optional(),
+      quantity: z.number().int().positive(),
+      currency: z.string().optional(),
+      customerId: z.string().nullable().optional(),
+      businessAccountId: z.string().nullable().optional(),
+      segmentKeys: z.array(z.string()).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    try {
+      const result = await resolvePrice({ tenantId: tenantIdFor(req), ...parsed.data });
+      res.json({ resolved: result });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // QUOTES
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/quotes", requireAdmin, async (req, res) => {
+    const status = (B2B_QUOTE_STATUSES as readonly string[]).includes(String(req.query.status ?? ""))
+      ? (req.query.status as typeof B2B_QUOTE_STATUSES[number])
+      : undefined;
+    const rows = await listQuotes({ tenantId: tenantIdFor(req), status, limit: 200 });
+    res.json({ items: rows });
+  });
+
+  app.post("/api/admin/b2b/quotes", requireAdmin, async (req, res) => {
+    const lineSchema = z.object({
+      productId: z.string().nullable().optional(),
+      variantId: z.string().nullable().optional(),
+      description: z.string().min(1),
+      sku: z.string().nullable().optional(),
+      quantity: z.number().int().positive(),
+      unitPriceOre: z.number().int().nonnegative(),
+      discountOre: z.number().int().nonnegative().optional(),
+      vatRate: z.number().int().min(0).max(100).optional(),
+    });
+    const schema = z.object({
+      businessAccountId: z.string().nullable().optional(),
+      customerId: z.string().nullable().optional(),
+      currency: z.string().optional(),
+      validUntil: z.string().datetime().nullable().optional(),
+      notesInternal: z.string().nullable().optional(),
+      notesCustomer: z.string().nullable().optional(),
+      lines: z.array(lineSchema).min(1),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const tenantId = tenantIdFor(req);
+    // Verifiser eierskap på tvers av tenant — kalleren kan ikke knytte
+    // tilbud til en bedriftskonto eller kunde fra annen tenant.
+    if (parsed.data.businessAccountId
+        && !(await businessAccountBelongsToTenant(parsed.data.businessAccountId, tenantId))) {
+      return bad(res, 403, "businessAccountId tilhører ikke din tenant");
+    }
+    if (parsed.data.customerId
+        && !(await customerBelongsToTenant(parsed.data.customerId, tenantId))) {
+      return bad(res, 403, "customerId tilhører ikke din tenant");
+    }
+    try {
+      const result = await createQuote({
+        tenantId,
+        businessAccountId: parsed.data.businessAccountId ?? null,
+        customerId: parsed.data.customerId ?? null,
+        currency: parsed.data.currency,
+        validUntil: parsed.data.validUntil ? new Date(parsed.data.validUntil) : null,
+        notesInternal: parsed.data.notesInternal ?? null,
+        notesCustomer: parsed.data.notesCustomer ?? null,
+        createdByUserId: req.session?.userId ?? null,
+        lines: parsed.data.lines,
+      });
+      res.status(201).json(result);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.get("/api/admin/b2b/quotes/:id", requireAdmin, async (req, res) => {
+    const result = await getQuoteWithLines(req.params.id, tenantIdFor(req));
+    if (!result) return bad(res, 404, "Ikke funnet");
+    res.json(result);
+  });
+
+  app.post("/api/admin/b2b/quotes/:id/send", requireAdmin, async (req, res) => {
+    const row = await sendQuote(req.params.id, tenantIdFor(req));
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  app.post("/api/admin/b2b/quotes/:id/accept", requireAdmin, async (req, res) => {
+    const row = await acceptQuote(req.params.id, tenantIdFor(req), { convertedOrderId: req.body?.convertedOrderId ?? null });
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  app.post("/api/admin/b2b/quotes/:id/reject", requireAdmin, async (req, res) => {
+    const row = await rejectQuote(req.params.id, tenantIdFor(req));
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  // -------------------------------------------------------------------
+  // PURCHASE APPROVALS
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/approvals", requireAdmin, async (req, res) => {
+    try {
+      const rows = await listPendingApprovals(tenantIdFor(req));
+      res.json({ items: rows });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/b2b/approvals/:id/decision", requireAdmin, async (req, res) => {
+    // UI-en sender enten { approve: boolean } eller { decision: "approve"|"reject" }.
+    // decidedByCustomerId er valgfri — defaulter til admin-brukerens userId for
+    // sporing i audit-feltet (admin-override).
+    const schema = z.object({
+      approve: z.boolean().optional(),
+      decision: z.enum(["approve", "reject"]).optional(),
+      decidedByCustomerId: z.string().min(1).optional(),
+      comment: z.string().optional(),
+    }).refine((d) => d.approve !== undefined || d.decision !== undefined, {
+      message: "Mangler approve eller decision",
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const approve = parsed.data.approve ?? parsed.data.decision === "approve";
+    const decidedBy = parsed.data.decidedByCustomerId ?? req.session?.userId ?? "system";
+    const row = await decideApproval({
+      approvalId: req.params.id,
+      tenantId: tenantIdFor(req),
+      decidedByCustomerId: decidedBy,
+      approve,
+      comment: parsed.data.comment,
+    });
+    if (!row) return bad(res, 404, "Ikke funnet eller allerede behandlet");
+    res.json(row);
+  });
+
+  // -------------------------------------------------------------------
+  // CONTRACT PRICING AGREEMENTS
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/contract-pricing", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const rows = await db.select().from(contractPricingAgreements)
+      .where(eq(contractPricingAgreements.tenantId, tenantId))
+      .orderBy(desc(contractPricingAgreements.createdAt));
+    res.json({ items: rows });
+  });
+
+  app.post("/api/admin/b2b/contract-pricing", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const parsed = insertContractPricingAgreementSchema.safeParse({ ...req.body, tenantId });
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const tiers = z.array(contractTierSchema).safeParse(parsed.data.tiers ?? []);
+    if (!tiers.success) return bad(res, 400, "Ugyldige volum-trinn", tiers.error.flatten());
+    // Eierskap: bedriftskontoen MÅ tilhøre kallerens tenant — ellers
+    // kunne en admin på tenant A binde en kontrakts-pris til tenant B.
+    if (parsed.data.businessAccountId
+        && !(await businessAccountBelongsToTenant(parsed.data.businessAccountId, tenantId))) {
+      return bad(res, 403, "businessAccountId tilhører ikke din tenant");
+    }
+    const [row] = await db.insert(contractPricingAgreements).values(parsed.data).returning();
+    res.status(201).json(row);
+  });
+
+  app.patch("/api/admin/b2b/contract-pricing/:id", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    if (!(await contractBelongsToTenant(req.params.id, tenantId))) return bad(res, 404, "Ikke funnet");
+    const parsed = insertContractPricingAgreementSchema.partial().safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    if (parsed.data.tiers) {
+      const tiers = z.array(contractTierSchema).safeParse(parsed.data.tiers);
+      if (!tiers.success) return bad(res, 400, "Ugyldige volum-trinn", tiers.error.flatten());
+    }
+    const { tenantId: _ignore, ...safe } = parsed.data;
+    const [row] = await db.update(contractPricingAgreements)
+      .set({ ...safe, updatedAt: new Date() })
+      .where(and(eq(contractPricingAgreements.id, req.params.id), eq(contractPricingAgreements.tenantId, tenantId)))
+      .returning();
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  // -------------------------------------------------------------------
+  // DUNNING (forfalls-pipeline)
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/dunning", requireAdmin, async (req, res) => {
+    const actions = await buildDunningActions(tenantIdFor(req));
+    res.json({
+      items: actions,
+      summary: {
+        step1: actions.filter((a) => a.step === 1).length,
+        step2: actions.filter((a) => a.step === 2).length,
+        step3: actions.filter((a) => a.step === 3).length,
+        collections: actions.filter((a) => a.step === "collections").length,
+      },
+    });
+  });
+
+  app.get("/api/admin/b2b/dunning/collections.csv", requireAdmin, async (req, res) => {
+    const actions = await buildDunningActions(tenantIdFor(req));
+    const csv = actionsToCollectionsCsv(actions);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="inkasso-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(csv);
+  });
+}

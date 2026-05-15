@@ -1130,6 +1130,10 @@ export async function registerRoutes(
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
+  // Task #2297 — B2B-funksjonalitet (bedriftskontoer, pris-listener, tilbud,
+  // godkjenninger, kontrakts-priser, forfalls-pipeline).
+  const { registerAdminB2BRoutes } = await import("./routes/admin-b2b");
+  registerAdminB2BRoutes(app);
   registerAdminReplenishmentRoutes(app);
   registerAdminReorderInvitationsRoutes(app);
   registerContentCategoryRoutes(app);

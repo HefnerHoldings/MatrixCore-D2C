@@ -134,6 +134,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #451 — salgsmotor
       tilbud: "Tilbud",
       prislister: "Prislister",
+      b2b: "B2B",
       "mva-land": "MvaLand",
       ref: "Refusjoner",
       svindel: "SvindelSenter",
