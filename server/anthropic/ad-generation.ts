@@ -44,7 +44,7 @@ Returner kun JSON-array (ingen markdown):
   "recommendedCTA": "Kjøp nå|Les mer|Bestill nå|Prøv gratis|Se mer"
 }]`;
 
-  const aiResult = await callAI({
+  const aiResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 2048,
     messages: [{ role: 'user', content: prompt }],
@@ -131,7 +131,7 @@ Returner kun JSON-array (ingen markdown):
   "callToAction": "SHOP_NOW|LEARN_MORE|SIGN_UP|ORDER_NOW"
 }]`;
 
-  const adCopyResult = await callAI({
+  const adCopyResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: adCopyPrompt }],
@@ -174,7 +174,7 @@ Returner kun JSON-array (ingen markdown):
   "lookalikeSeed": "Kilde for lookalike (om relevant)"
 }]`;
 
-  const targetingResult = await callAI({
+  const targetingResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: targetingPrompt }],
@@ -254,7 +254,7 @@ Vær hjelpsom, konkret og effektiv. Snakk norsk.`;
     content: m.content,
   }));
 
-  const aiResult = await callAI({
+  const aiResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     system: systemPrompt,
@@ -314,7 +314,7 @@ Returner kun JSON (ingen markdown):
   "angle": "Kort beskrivelse av vinklingen (f.eks. Vitenskapelig, Sosial bevis, Emosjonell)"
 }]`;
 
-  const aiResult = await callAI({
+  const aiResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 1500,
     messages: [{ role: 'user', content: prompt }],
@@ -360,7 +360,7 @@ Returner kun JSON (ingen markdown):
   "patternInsights": ["Mønster 1: ...", "Mønster 2: ..."]
 }`;
 
-  const analysisResult = await callAI({
+  const analysisResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 2048,
     messages: [{ role: 'user', content: analysisPrompt }],
@@ -395,7 +395,7 @@ Svar i JSON-format:
   "actionItems": ["Konkrete tiltak..."]
 }`;
 
-  const aiResult = await callAI({
+  const aiResult = await callAI({ module: "ad",
     model: "claude-sonnet-4-20250514",
     maxTokens: 2000,
     messages: [{ role: "user", content: prompt }],
@@ -440,7 +440,7 @@ Returner kun JSON-array (ingen markdown):
   "emotionalTrigger": "Den primære emosjonelle triggeren (f.eks. FOMO, tilhørighet, selvtillit, nysgjerrighet)"
 }]`;
 
-  const aiResult = await callAI({
+  const aiResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
@@ -529,7 +529,7 @@ Returner kun JSON-array (ingen markdown):
   }
 }]`;
 
-  const aiResult = await callAI({
+  const aiResult = await callAI({ module: "ad",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],

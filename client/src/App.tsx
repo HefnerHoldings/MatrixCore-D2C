@@ -57,6 +57,7 @@ const VendorPortalPage = lazy(() => import("@/pages/vendor/VendorPortal"));
 // staff/automasjon/e-post bruker direkte.
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const StatusPage = lazy(() => import("@/pages/StatusPage"));
+const TenantStatusPage = lazy(() => import("@/pages/TenantStatusPage"));
 const CsatSubmitPage = lazy(() => import("@/pages/CsatSubmitPage"));
 const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
 const PublicOfferPage = lazy(() => import("@/pages/PublicOffer"));
@@ -293,6 +294,7 @@ function Router() {
 
         {/* Staff-/transaksjons-ruter (tokeniserte URL-er fra e-post) */}
         <Route path="/status" component={StatusPage} />
+        <Route path="/status/:slug" component={TenantStatusPage} />
         <Route path="/csat/:token" component={CsatSubmitPage} />
         <Route path="/rapport/:token" component={RapportPage} />
         <Route path="/accept-invite/:token" component={AcceptInvitePage} />

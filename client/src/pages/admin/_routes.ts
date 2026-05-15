@@ -107,6 +107,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       backup:              "Backup",
       // Task #1060 — In-memory cache-statistikk (rating-aggregat).
       "cache-stats":       "CacheStatistikk",
+      // Task #2489 — Observability + cost-attribution.
+      "kost-forbruk":      "KostOgForbruk",
+      "tenant-feil":       "TenantFeil",
+      "perf-budsjett":     "PerformanceBudsjett",
       // Task #590 — Siste skrivefeil fra storefront-v1 (checkout/submit,
       // consent, reviews) for on-call uten log-aggregator.
       "storefront-v1-failures": "StorefrontV1Failures",

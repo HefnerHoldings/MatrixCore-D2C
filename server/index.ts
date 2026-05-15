@@ -136,11 +136,48 @@ app.use((req, res, next) => {
 
 process.on('uncaughtException', (err) => {
   logger.error("Process", "Uncaught exception", { error: err.message, stack: err.stack });
+  // Task #2489 — Persistér i tenant_errors (best-effort, ingen tenant-kontekst).
+  void import("./services/observability/error-tracker").then(({ recordTenantError }) =>
+    recordTenantError({
+      tenantId: null,
+      organizationId: null,
+      frontId: null,
+      requestId: null,
+      method: null,
+      path: null,
+      statusCode: null,
+      errorName: err.name,
+      errorMessage: err.message,
+      stackTrace: err.stack ?? null,
+      source: "uncaught",
+      userAgent: null,
+      ipAddress: null,
+    }),
+  ).catch(() => { /* never throw */ });
   gracefulShutdown('uncaughtException');
 });
 
-process.on('unhandledRejection', (reason, promise) => {
-  logger.error("Process", "Unhandled promise rejection", { reason: reason instanceof Error ? reason.message : String(reason) });
+process.on('unhandledRejection', (reason) => {
+  const r = reason instanceof Error ? reason : new Error(String(reason));
+  logger.error("Process", "Unhandled promise rejection", { reason: r.message });
+  // Task #2489 — Persistér også unhandled-rejections.
+  void import("./services/observability/error-tracker").then(({ recordTenantError }) =>
+    recordTenantError({
+      tenantId: null,
+      organizationId: null,
+      frontId: null,
+      requestId: null,
+      method: null,
+      path: null,
+      statusCode: null,
+      errorName: r.name,
+      errorMessage: r.message,
+      stackTrace: r.stack ?? null,
+      source: "unhandled-rejection",
+      userAgent: null,
+      ipAddress: null,
+    }),
+  ).catch(() => { /* never throw */ });
 });
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
@@ -270,11 +307,32 @@ function gracefulShutdown(signal: string) {
     logger.warn("Bootstrap", "PSP billing-adapter kunne ikke aktiveres", { error: err instanceof Error ? err.message : String(err) });
   }
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return;
     const status = err.status || err.statusCode || 500;
     const message = status >= 500 ? "Internal Server Error" : (err.message || "An error occurred");
     logger.error("Express", err.message || String(err), status >= 500 ? { stack: err.stack } : undefined);
+    // Task #2489 — fanger 5xx i `tenant_errors`. Best-effort.
+    if (status >= 500) {
+      void (async () => {
+        try {
+          const { recordTenantError, extractTenantFromRequest } = await import("./services/observability/error-tracker");
+          const tenantInfo = extractTenantFromRequest(req);
+          await recordTenantError({
+            ...tenantInfo,
+            method: req.method,
+            path: req.originalUrl ?? req.url,
+            statusCode: status,
+            errorName: err.name,
+            errorMessage: err.message || String(err),
+            stackTrace: err.stack ?? null,
+            source: "express",
+            userAgent: req.header?.("user-agent") ?? null,
+            ipAddress: req.ip ?? null,
+          });
+        } catch { /* swallow */ }
+      })();
+    }
     res.status(status).json({ error: message });
   });
 

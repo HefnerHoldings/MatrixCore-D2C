@@ -130,6 +130,8 @@ import { registerMarketplaceWebhookRoutes } from "./routes/marketplace-webhooks"
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerAdminCacheStatsRoutes } from "./routes/admin-cache-stats";
+import { registerObservabilityAdminRoutes } from "./routes/observability-admin";
+import { registerObservabilityPublicRoutes } from "./routes/observability-public";
 import { registerAdminI18nTranslateRoutes } from "./routes/admin-i18n-translate";
 import { registerAdminStorefrontV1FailuresRoutes } from "./routes/admin-storefront-v1-failures";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
@@ -612,6 +614,16 @@ export async function registerRoutes(
     });
   } catch (err: unknown) {
     logger.error("MultiTenant", "ensureMultiTenantBootstrap failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2489 — Observability + cost-attribution. Idempotent CREATE TABLE
+  // IF NOT EXISTS speiler shared/schema/observability.ts.
+  try {
+    const { ensureObservabilityTables } = await import("./services/observability/ensure-tables");
+    await ensureObservabilityTables();
+    logger.info("Observability", "Tables ensured");
+  } catch (err: unknown) {
+    logger.error("Observability", "ensureObservabilityTables failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #2300 — CDP MVP. Idempotent CREATE TABLE IF NOT EXISTS for fresh DB-er.
@@ -1451,6 +1463,8 @@ export async function registerRoutes(
   })();
   registerDriftKonsollRoutes(app);
   registerAdminCacheStatsRoutes(app);
+  registerObservabilityAdminRoutes(app);
+  registerObservabilityPublicRoutes(app);
   registerAdminI18nTranslateRoutes(app);
   registerAdminStorefrontV1FailuresRoutes(app);
   registerMarketingOrchestrationRoutes(app);
