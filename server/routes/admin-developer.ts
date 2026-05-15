@@ -245,6 +245,43 @@ export function registerAdminDeveloperRoutes(app: Express): void {
     }),
   );
 
+  // Sanntids-tellere for "Leveringer"-fanen — pending / delivered / failed /
+  // dead_letter siste 24 timer, pluss antall endepunkter nær BROKEN_THRESHOLD
+  // (10 påfølgende feil — se webhook-dispatcher.ts).
+  app.get(
+    "/api/admin/developer/deliveries/stats",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const counts = await db.execute(sql`
+        SELECT
+          SUM(CASE WHEN status = 'pending'     THEN 1 ELSE 0 END)::int AS pending,
+          SUM(CASE WHEN status = 'delivered'   THEN 1 ELSE 0 END)::int AS delivered,
+          SUM(CASE WHEN status = 'failed'      THEN 1 ELSE 0 END)::int AS failed,
+          SUM(CASE WHEN status = 'dead_letter' THEN 1 ELSE 0 END)::int AS dead_letter
+        FROM baas_webhook_deliveries
+        WHERE tenant_id = ${tenantId} AND created_at > NOW() - INTERVAL '24 hours'
+      `);
+      const failing = await db.execute(sql`
+        SELECT COUNT(*)::int AS endpoints_near_broken
+        FROM baas_webhook_endpoints
+        WHERE tenant_id = ${tenantId} AND consecutive_failures > 5
+      `);
+      const c = ((counts as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [])[0] ?? {};
+      const f = ((failing as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [])[0] ?? {};
+      res.json({
+        data: {
+          pending: Number(c.pending ?? 0),
+          delivered: Number(c.delivered ?? 0),
+          failed: Number(c.failed ?? 0),
+          dead_letter: Number(c.dead_letter ?? 0),
+          endpoints_near_broken: Number(f.endpoints_near_broken ?? 0),
+        },
+      });
+    }),
+  );
+
   app.post(
     "/api/admin/developer/deliveries/:id/replay",
     requireAdmin,

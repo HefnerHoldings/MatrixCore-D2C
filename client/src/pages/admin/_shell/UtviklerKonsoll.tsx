@@ -295,12 +295,24 @@ function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
             <tr><th className="py-2">URL</th><th>Events</th><th>Status</th><th>Feilet</th><th></th></tr>
           </thead>
           <tbody>
-            {(rows ?? []).map((e) => (
+            {(rows ?? []).map((e) => {
+              const fails = e.consecutiveFailures ?? 0;
+              const warn = fails > 5;
+              return (
               <tr key={e.id} className="border-t border-white/5" data-testid={`row-webhook-${e.id}`}>
                 <td className="py-2 font-mono break-all">{e.url}</td>
                 <td className="text-xs opacity-70">{e.eventTypes.join(", ")}</td>
                 <td>{e.enabled ? "aktiv" : (e.disabledReason ?? "av")}</td>
-                <td>{e.consecutiveFailures ?? 0}</td>
+                <td>
+                  <span className={warn ? "text-amber-400 font-semibold" : ""} data-testid={`text-failures-${e.id}`}>{fails}</span>
+                  {warn && (
+                    <span
+                      className="ml-2 text-xs rounded px-1.5 py-0.5 bg-amber-500/15 border border-amber-500/40 text-amber-300"
+                      title={`Nær auto-deaktivering ved 10 påfølgende feil (nå ${fails}).`}
+                      data-testid={`badge-warn-${e.id}`}
+                    >nær broken</span>
+                  )}
+                </td>
                 <td className="space-x-3">
                   <button onClick={() => toggle(e.id, !e.enabled)} className="text-sm underline" data-testid={`button-toggle-${e.id}`}>
                     {e.enabled ? "Deaktiver" : "Aktiver"}
@@ -308,7 +320,8 @@ function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
                   <button onClick={() => remove(e.id)} className="text-sm text-red-400 underline" data-testid={`button-delete-${e.id}`}>Slett</button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
             {rows && rows.length === 0 && <tr><td colSpan={5} className="py-4 opacity-60">Ingen webhook-endepunkter.</td></tr>}
           </tbody>
         </table>
@@ -374,26 +387,49 @@ function CreateWebhookModal({ eventTypes, onClose, onCreated }: { eventTypes: st
   );
 }
 
+type DeliveryStats = {
+  pending: number; delivered: number; failed: number; dead_letter: number;
+  endpoints_near_broken: number;
+};
+
 function DeliveriesTab() {
   const [rows, setRows] = useState<Delivery[] | null>(null);
+  const [stats, setStats] = useState<DeliveryStats | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const loadStats = () => api<{ data: DeliveryStats }>("/deliveries/stats")
+    .then((r) => setStats(r.data)).catch(() => {});
   const load = () => {
     const q = statusFilter ? `?status=${statusFilter}` : "";
     return api<{ data: Delivery[] }>(`/deliveries${q}`).then((r) => setRows(r.data));
   };
   useEffect(() => { load().catch(() => setRows([])); }, [statusFilter]);
+  // Sanntids-tellere: hent ved mount og poll hvert 15. sekund.
+  useEffect(() => {
+    loadStats();
+    const id = setInterval(loadStats, 15_000);
+    return () => clearInterval(id);
+  }, []);
 
   const replay = async (id: string) => {
     await api(`/deliveries/${id}/replay`, { method: "POST" });
     load();
+    loadStats();
   };
   const processNow = async () => {
     await api(`/deliveries/process-due`, { method: "POST" });
     load();
+    loadStats();
   };
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <KpiCard accent={accent} label="Pending (24t)" value={String(stats?.pending ?? 0)} testId="kpi-deliveries-pending" />
+        <KpiCard accent={accent} label="Levert (24t)" value={String(stats?.delivered ?? 0)} testId="kpi-deliveries-delivered" />
+        <KpiCard accent={accent} label="Feilet (24t)" value={String(stats?.failed ?? 0)} testId="kpi-deliveries-failed" />
+        <KpiCard accent={accent} label="Dead-letter (24t)" value={String(stats?.dead_letter ?? 0)} testId="kpi-deliveries-dead-letter" />
+        <KpiCard accent={accent} label="Endepunkter nær broken" value={String(stats?.endpoints_near_broken ?? 0)} testId="kpi-endpoints-near-broken" />
+      </div>
       <div className="flex justify-between items-center gap-3">
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="bg-black/40 border border-white/10 rounded px-2 py-1.5 text-sm" data-testid="select-status-filter">
           <option value="">Alle status</option>
