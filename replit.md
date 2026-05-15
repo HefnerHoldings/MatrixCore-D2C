@@ -1,6 +1,8 @@
-# Royal Tan Command Center
+# MatrixCORE
 
-Royal Tan er en luksuriøs norsk e-handels-plattform for abonnement-baserte beta-karoten-tilskudd. Målet er å maksimere konvertering og strømlinjeforme drift.
+MatrixCORE er en multi-tenant e-handels- og innholdsplattform. Plattformen drifter Hefner Holdings sine egne sider (Royal Tan, Vita Pura, fremtidige selskaper) og skal også kunne tilbys som SaaS til eksterne kunder. Hierarki: **Tenant → Organization → Brand → Front (side)**. Royal Tan og Vita Pura er bare to fronter blant mange — ingen av dem er hjertet i systemet.
+
+Se `docs/multi-tenant-arkitektur.md` for full arkitektur, datadeling, tilgangsmodell og SaaS-leveransen. Plattform-superadmin: `andre@hefnerholdings.com`.
 
 ## Run & Operate
 

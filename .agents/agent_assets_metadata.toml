@@ -95,3 +95,9 @@ id = "wswceOtP7F0nnWTFAWftZ"
 uri = "file://docs/ny-side-dokumentasjonsplan.md"
 type = "text"
 title = "Dokumentasjonsplan for nye sider"
+
+[[outputs]]
+id = "rr5CckgBeUWbPDvVDbhds"
+uri = "file://docs/multi-tenant-arkitektur.md"
+type = "text"
+title = "MatrixCORE multi-tenant arkitektur"
