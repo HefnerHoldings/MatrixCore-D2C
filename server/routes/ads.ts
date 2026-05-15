@@ -3,7 +3,24 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { isValidId } from "./shared";
 import { generateAdCopy, generateAdAngles, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
-import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema } from "@shared/schema";
+import {
+  insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema,
+  type InsertAdCampaign, type InsertAdCreative, type AdCreative,
+} from "@shared/schema";
+
+// Task #2388 — duplicate-handler trenger å droppe publiserings-meta-felter på
+// AdCreative som ikke nødvendigvis er på basis-typen (kan være lagt til via
+// migrations / ensure-only kolonner). Vi modellerer dem som optional her så
+// destrukturering blir typesikker uten any-cast.
+type AdCreativeWithPublishMeta = AdCreative & {
+  externalAdId?: string | null;
+  externalCampaignId?: string | null;
+  externalAdSetId?: string | null;
+  publishStatus?: string | null;
+  publishedAt?: Date | string | null;
+  reviewStatus?: string | null;
+  reviewFeedback?: string | null;
+};
 import { z } from "zod";
 import crypto from "crypto";
 import multer from "multer";
@@ -178,6 +195,121 @@ export function registerAdsRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to delete ad campaign:", error);
       res.status(500).json({ error: "Kunne ikke slette kampanje" });
+    }
+  });
+
+  // Task #2388 — Dupliser kampanje. KampanjeHub UI poster hit.
+  // Vi kopierer kampanje-feltene (uten id/createdAt/updatedAt/spend),
+  // setter status til "draft" og legger "(kopi)" på navnet, og kopierer
+  // alle creatives slik at den nye kampanjen er et komplett startpunkt.
+  // Performance-snapshots, varianter og eksterne publiserings-IDer kopieres
+  // IKKE — kopien skal være en frisk draft som kan endres og publiseres på
+  // nytt uten å forstyrre den opprinnelige kampanjen sine annonse-IDer.
+  // Atomicitet: hvis kopiering av creatives feiler ruller vi tilbake ved å
+  // slette den nylig opprettede kampanjen så vi aldri lar en halvkopi ligge
+  // igjen i DB. (Vi har ikke en multi-statement-tx via storage-laget, så vi
+  // bruker compensating delete istedenfor en ekte Postgres-transaksjon.)
+  app.post("/api/admin/ads/campaigns/:id/duplicate", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const original = await storage.getAdCampaign(id);
+      if (!original) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      // Drop felter som hører til den opprinnelige raden eller som skal
+      // nullstilles for kopien. `InsertAdCampaign` aksepterer overflødige
+      // optional-felter (Drizzle ignorerer ukjente), så vi trenger ikke
+      // matche schemaet 1:1 — bare unngå id/timestamps/spend som vil
+      // konfliktere eller skjevdele KPI-er.
+      const {
+        id: _omitId,
+        createdAt: _omitCreated,
+        updatedAt: _omitUpdated,
+        spend: _omitSpend,
+        // shareToken har UNIQUE-constraint i ad_campaigns — kan aldri kopieres.
+        // Sett til null så kopien kan generere ny token via /generate-share-token.
+        shareToken: _omitShareToken,
+        // Auto-repush-koblingen følger original-kampanjen og skal ikke arves
+        // av en frisk draft (ellers vil kopien selv prøve å re-pushe seg
+        // basert på original-kampanjens livssyklus).
+        sourceCampaignId: _omitSourceCampaignId,
+        autoRepush: _omitAutoRepush,
+        autoRepushPaused: _omitAutoRepushPaused,
+        lastAutoRepushedAt: _omitLastAutoRepushedAt,
+        ...cloneable
+      } = original;
+      void _omitId; void _omitCreated; void _omitUpdated; void _omitSpend;
+      void _omitShareToken; void _omitSourceCampaignId;
+      void _omitAutoRepush; void _omitAutoRepushPaused; void _omitLastAutoRepushedAt;
+
+      const copyName = `${original.name ?? "Kampanje"} (kopi)`;
+      const draft: InsertAdCampaign = {
+        ...(cloneable as InsertAdCampaign),
+        name: copyName,
+        status: "draft",
+        spend: 0,
+        shareToken: null,
+        sourceCampaignId: null,
+        autoRepush: false,
+        autoRepushPaused: false,
+        lastAutoRepushedAt: null,
+      };
+
+      const newCampaign = await storage.createAdCampaign(draft);
+
+      // Kopier creatives — uten eksterne publiserings-IDer / status, slik at
+      // kopien må re-publiseres for å få nye Meta/Google/TikTok-annonse-IDer.
+      // Hvis dette feiler, slett kampanjen og returner 500 (ikke etterlat en
+      // kampanje uten creatives som ser ut som en "vellykket" duplisering).
+      let copiedCreatives = 0;
+      try {
+        const creatives = await storage.getAdCreativesByCampaign(id);
+        for (const c of creatives) {
+          const {
+            id: _cId,
+            campaignId: _cCampaign,
+            createdAt: _cCreated,
+            updatedAt: _cUpdated,
+            externalAdId: _cExtId,
+            externalCampaignId: _cExtCamp,
+            externalAdSetId: _cExtSet,
+            publishStatus: _cPubStatus,
+            publishedAt: _cPubAt,
+            reviewStatus: _cReviewStatus,
+            reviewFeedback: _cReviewFeedback,
+            ...creativeData
+          } = c as AdCreativeWithPublishMeta;
+          void _cId; void _cCampaign; void _cCreated; void _cUpdated;
+          void _cExtId; void _cExtCamp; void _cExtSet;
+          void _cPubStatus; void _cPubAt; void _cReviewStatus; void _cReviewFeedback;
+          await storage.createAdCreative({
+            ...(creativeData as InsertAdCreative),
+            campaignId: newCampaign.id,
+            publishStatus: "draft",
+          });
+          copiedCreatives += 1;
+        }
+      } catch (creativeErr) {
+        console.error("Failed to copy creatives during duplicate, rolling back campaign:", creativeErr);
+        try {
+          await storage.deleteAdCampaign(newCampaign.id);
+        } catch (rollbackErr) {
+          console.error("Rollback of duplicated campaign failed:", rollbackErr);
+        }
+        return res.status(500).json({ error: "Kunne ikke duplisere kampanje (creatives feilet)" });
+      }
+
+      await logAudit(req, "ad_campaign.duplicated", "ad_campaign", newCampaign.id, {
+        sourceCampaignId: id,
+        sourceName: original.name,
+        copyName,
+        copiedCreatives,
+      });
+
+      res.status(201).json(newCampaign);
+    } catch (error) {
+      console.error("Failed to duplicate ad campaign:", error);
+      res.status(500).json({ error: "Kunne ikke duplisere kampanje" });
     }
   });
 
