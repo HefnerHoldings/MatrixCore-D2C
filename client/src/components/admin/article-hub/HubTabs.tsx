@@ -1,5 +1,5 @@
 import i18n from "@/i18n";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -750,10 +750,14 @@ export function ContentTab({
   article,
   blueprintOutline,
   onSectionRewritten,
+  auditLogs,
+  onJumpToHistory,
 }: {
   article: ArticleData;
   blueprintOutline?: BlueprintOutlineSection[] | null;
   onSectionRewritten?: (newHtml: string) => void;
+  auditLogs?: AuditLog[];
+  onJumpToHistory?: (logId: string) => void;
 }) {
   const html = processWidgets(sanitizeHtml(article.content));
   const actualHeadings = blueprintOutline && blueprintOutline.length > 0
@@ -762,6 +766,11 @@ export function ContentTab({
   const showOutlineDiff = !!blueprintOutline && blueprintOutline.length > 0;
   return (
     <div className="space-y-4" data-testid="tab-innhold">
+      <HumanPassInlineBanner
+        articleId={article.id}
+        auditLogs={auditLogs ?? []}
+        onJumpToHistory={onJumpToHistory}
+      />
       <div className="bg-white border border-stone-200">
         <div className="px-6 py-4 border-b border-stone-200 flex items-start justify-between gap-3">
           <div>
@@ -785,6 +794,137 @@ export function ContentTab({
       {showOutlineDiff && (
         <OutlineDiffPanel planned={blueprintOutline!} actual={actualHeadings} articleId={article.id} />
       )}
+    </div>
+  );
+}
+
+// Task #2431 — Inline-banner i Innholds-fanen som viser hvor mange fyllord
+// human-pass fjernet sist, lar redaktøren hoppe direkte til diffen i
+// AI-historie-fanen, og tilbyr Tilbakestill rett fra editor-konteksten.
+// Henter siste `human_pass`-rad med fjernede fraser fra `auditLogs`.
+function HumanPassInlineBanner({
+  articleId,
+  auditLogs,
+  onJumpToHistory,
+}: {
+  articleId: string;
+  auditLogs: AuditLog[];
+  onJumpToHistory?: (logId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const latest = useMemo(() => {
+    const candidates = auditLogs
+      .filter((l) => l.action === "human_pass")
+      .map((l) => ({ log: l, diff: parseHumanPassDiff(l) }))
+      .filter((x): x is { log: AuditLog; diff: HumanPassDiffMeta } =>
+        x.diff !== null && x.diff.removedPhrases.length > 0,
+      );
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => new Date(b.log.createdAt).getTime() - new Date(a.log.createdAt).getTime());
+    return candidates[0];
+  }, [auditLogs]);
+
+  const rollback = useMutation({
+    mutationFn: async (auditId: string) =>
+      apiRequest(`/api/admin/article-hub/${articleId}/human-pass/${auditId}/rollback`, {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      toast({
+        title: t("articleHub.aiHistoryTab.rollbackOk", "Tilbakestilt"),
+        description: t("articleHub.aiHistoryTab.rollbackOkDesc", "AI-originalen er gjenopprettet"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({
+        title: t("articleHub.aiHistoryTab.rollbackFailed", "Kunne ikke tilbakestille"),
+        description: msg,
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (!latest) return null;
+
+  const { log, diff } = latest;
+  const totalRemoved = diff.removedPhrases.reduce((sum, r) => sum + r.count, 0);
+  const canRollback = diff.originalHtml !== null && diff.polishedHtml !== null;
+
+  return (
+    <div
+      className="border border-amber-200 bg-amber-50 px-4 py-3"
+      data-testid="banner-human-pass-removed"
+    >
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-start gap-2 min-w-0">
+          <Wand2 size={14} className="text-amber-700 mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-amber-900">
+              {t("articleHub.contentTab.humanPassBannerTitle", "Human-pass fjernet {{count}} fyllord", { count: totalRemoved })}
+            </div>
+            <div
+              className="mt-1 flex flex-wrap gap-1"
+              data-testid="banner-human-pass-phrases"
+            >
+              {diff.removedPhrases.slice(0, 8).map((r, idx) => (
+                <span
+                  key={`bnr-${log.id}-${idx}`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] border ${
+                    r.category === "connector"
+                      ? "border-amber-300 bg-white text-amber-800"
+                      : "border-rose-200 bg-white text-rose-800"
+                  }`}
+                  data-testid={`banner-human-pass-phrase-${idx}`}
+                >
+                  <X size={9} />
+                  <span className="line-through decoration-stone-500">«{r.phrase}»</span>
+                  {r.count > 1 && <span className="opacity-70">×{r.count}</span>}
+                </span>
+              ))}
+              {diff.removedPhrases.length > 8 && (
+                <span className="text-[10px] text-amber-800 px-1 py-0.5">
+                  +{diff.removedPhrases.length - 8}
+                </span>
+              )}
+            </div>
+            <div className="text-[10px] text-amber-800/80 mt-1">
+              {new Date(log.createdAt).toLocaleString("nb-NO")}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {onJumpToHistory && (
+            <button
+              type="button"
+              onClick={() => onJumpToHistory(log.id)}
+              className="text-[11px] px-2 py-1 border border-amber-300 bg-white hover:bg-amber-100 inline-flex items-center gap-1"
+              data-testid="button-banner-jump-to-diff"
+            >
+              <Eye size={11} />
+              {t("articleHub.contentTab.humanPassBannerShowDiff", "Vis diff i historikk")}
+            </button>
+          )}
+          {canRollback && (
+            <button
+              type="button"
+              onClick={() => rollback.mutate(log.id)}
+              disabled={rollback.isPending}
+              className="text-[11px] px-2 py-1 border border-amber-400 bg-amber-100 hover:bg-amber-200 disabled:opacity-50 inline-flex items-center gap-1"
+              data-testid="button-banner-rollback"
+            >
+              {rollback.isPending
+                ? <Loader2 size={11} className="animate-spin" />
+                : <Undo2 size={11} />}
+              {t("articleHub.aiHistoryTab.rollback", "Tilbakestill")}
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1083,11 +1223,36 @@ export function PerformanceTab({ article, viewCount }: { article: ArticleData; v
   );
 }
 
-export function AiHistoryTab({ logs, articleId }: { logs: AuditLog[]; articleId?: string }) {
+export function AiHistoryTab({
+  logs,
+  articleId,
+  initialExpandedLogId,
+  onInitialExpandConsumed,
+}: {
+  logs: AuditLog[];
+  articleId?: string;
+  initialExpandedLogId?: string | null;
+  onInitialExpandConsumed?: () => void;
+}) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [expandedDiff, setExpandedDiff] = useState<string | null>(null);
+  const [expandedDiff, setExpandedDiff] = useState<string | null>(initialExpandedLogId ?? null);
+  const logRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+
+  // Task #2431 — Når Innholds-fanens human-pass-banner sender brukeren hit,
+  // utvider vi den valgte loggen og scroller den inn i view. Kaller deretter
+  // `onInitialExpandConsumed` så foreldre-state nullstilles og senere
+  // manuelle besøk i AI-historie-fanen ikke auto-utvider samme logg igjen.
+  useEffect(() => {
+    if (!initialExpandedLogId) return;
+    setExpandedDiff(initialExpandedLogId);
+    const el = logRefs.current.get(initialExpandedLogId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    onInitialExpandConsumed?.();
+  }, [initialExpandedLogId, onInitialExpandConsumed]);
 
   const rollbackHumanPass = useMutation({
     mutationFn: async (auditId: string) => {
@@ -1210,7 +1375,15 @@ export function AiHistoryTab({ logs, articleId }: { logs: AuditLog[]; articleId?
                 && Boolean(articleId);
               const isExpanded = expandedDiff === l.id;
               return (
-                <li key={l.id} className="border border-stone-200 px-3 py-2" data-testid={`log-${l.id}`}>
+                <li
+                  key={l.id}
+                  ref={(el) => {
+                    if (el) logRefs.current.set(l.id, el);
+                    else logRefs.current.delete(l.id);
+                  }}
+                  className="border border-stone-200 px-3 py-2"
+                  data-testid={`log-${l.id}`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-stone-800">{l.action}</span>
                     <div className="flex items-center gap-2">

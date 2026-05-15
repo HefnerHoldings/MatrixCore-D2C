@@ -169,6 +169,10 @@ export default function ArticleHub() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<HubTab>("innhold");
+  // Task #2431 — Når human-pass-banneret i Innholds-fanen klikker "Vis diff",
+  // bytter vi til AI-historie-fanen og forteller den hvilken logg som skal
+  // utvides og scrolles inn i view.
+  const [historyTargetLogId, setHistoryTargetLogId] = useState<string | null>(null);
   const [criticResult, setCriticResult] = useState<CriticResult | null>(null);
   const [variants, setVariants] = useState<Variant[]>([]);
   const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
@@ -469,6 +473,11 @@ export default function ArticleHub() {
               onSectionRewritten={() => {
                 queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
               }}
+              auditLogs={hub.auditLogs}
+              onJumpToHistory={(logId) => {
+                setHistoryTargetLogId(logId);
+                setActiveTab("ai-historie");
+              }}
             />
           )}
           {activeTab === "bilder" && <ImagesTab article={article} />}
@@ -484,7 +493,14 @@ export default function ArticleHub() {
               articleNoveltyReport={article.noveltyReport ?? null}
             />
           )}
-          {activeTab === "ai-historie" && <AiHistoryTab logs={hub.auditLogs} articleId={articleId} />}
+          {activeTab === "ai-historie" && (
+            <AiHistoryTab
+              logs={hub.auditLogs}
+              articleId={articleId}
+              initialExpandedLogId={historyTargetLogId}
+              onInitialExpandConsumed={() => setHistoryTargetLogId(null)}
+            />
+          )}
           {activeTab === "varianter" && (
             <VariantsTab
               variants={variants}
