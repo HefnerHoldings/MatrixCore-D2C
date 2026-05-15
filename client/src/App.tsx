@@ -64,6 +64,8 @@ const PublicOfferPage = lazy(() => import("@/pages/PublicOffer"));
 // Task #2328 — Standalone POS-PWA. Egen rute uten admin-shell, kun
 // pairing-token + PIN. Service worker registreres ved boot.
 const PosPwa = lazy(() => import("@/pages/pos/PosPwa"));
+// Task #2495 — Kiosk-modus PWA. Fullskjerm, 60s auto-reset, Stripe Terminal.
+const KioskPwa = lazy(() => import("@/pages/kiosk/KioskPwa"));
 
 
 interface ErrorBoundaryState {
@@ -307,6 +309,8 @@ function Router() {
         <Route path="/vendor/aktiver/:token" component={VendorActivatePage} />
         <Route path="/vendor/login" component={VendorLoginPage} />
         <Route path="/vendor/:rest*" component={VendorPortalPage} />
+        {/* Task #2495 — Kiosk-modus. Fullskjerm selvbetjening med auto-reset. */}
+        <Route path="/kiosk" component={KioskPwa} />
         {/* Task #2443 — alias for å matche acceptance-spec
             (`/admin/salg/kanaler/...`). Eksisterende sider bor under
             `/admin/nettbutikk/kanaler` og `/admin/nettbutikk/kanal/:id`. */}

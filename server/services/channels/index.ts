@@ -12,6 +12,7 @@ import { metaCommerceAdapter } from "./meta-commerce-adapter";
 import { amazonAdapter } from "./amazon-adapter";
 import { ebayAdapter } from "./ebay-adapter";
 import { etsyAdapter } from "./etsy-adapter";
+import { komplettAdapter } from "./komplett-adapter";
 import { tiktokShopAdapter } from "./tiktok-shop-adapter";
 import { pinterestAdapter } from "./pinterest-adapter";
 import { bambuserAdapter } from "./bambuser-adapter";
@@ -28,6 +29,7 @@ const adapters: Record<string, ChannelAdapter> = {
   amazon: amazonAdapter,
   ebay: ebayAdapter,
   etsy: etsyAdapter,
+  komplett: komplettAdapter,
   tiktok_shop: tiktokShopAdapter,
   pinterest: pinterestAdapter,
   pos: posAdapter,

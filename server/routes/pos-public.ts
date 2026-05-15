@@ -154,6 +154,11 @@ async function recordTransactionPublic(req: PosPublicRequest, res: Response) {
       metadata: z.record(z.unknown()).optional(),
       // Idempotency-nøkkel fra PWA-en. Samme uuid → samme rad.
       clientUuid: z.string().min(8).max(64),
+      // Task #2495 — Stripe Terminal-betalinger MÅ ledsages av en
+      // PaymentIntent-id som serveren verifiserer mot Stripe før
+      // transaksjonen registreres. Forhindrer at klient (kiosk eller
+      // POS) markerer salg som betalt uten reell kort-godkjenning.
+      stripePaymentIntentId: z.string().optional(),
     });
     const parsed = schema.parse(req.body);
     const t = req.posTerminal!;
@@ -161,6 +166,13 @@ async function recordTransactionPublic(req: PosPublicRequest, res: Response) {
     if (!shift) return res.status(404).json({ error: "Skift ikke funnet" });
     if (shift.terminalId !== t.id) return res.status(403).json({ error: "Skift tilhører annen terminal" });
     if (shift.closedAt) return res.status(409).json({ error: "Skiftet er lukket" });
+    // Stripe Terminal: krev verifisert PaymentIntent som tilhører
+    // denne terminalen (verifiseres via metadata satt ved opprettelse).
+    if (parsed.paymentMethod === "stripe_terminal" && !parsed.refundOfId) {
+      const verify = await verifyStripePaymentIntent(parsed.stripePaymentIntentId, parsed.amountOre, parsed.currency, t.id, t.tenantId);
+      if (!verify.ok) return res.status(402).json({ error: verify.error });
+      parsed.metadata = { ...(parsed.metadata ?? {}), stripe_payment_intent_id: verify.id, stripe_charge_id: verify.chargeId };
+    }
     // Sjekk eksisterende rad først (for idempotent svar uten konflikt-feil).
     const [existing] = await db.select().from(posTransactions)
       .where(eq(posTransactions.clientUuid, parsed.clientUuid)).limit(1);
@@ -354,6 +366,153 @@ async function stripeConnectionToken(req: PosPublicRequest, res: Response) {
   }
 }
 
+// Task #2495 — server-mediated Stripe Terminal PaymentIntent. Klienten
+// (kiosk/POS) ber om en PaymentIntent for ønsket beløp, kjører
+// `terminal.collectPaymentMethod` + `processPayment` mot leseren via
+// @stripe/terminal-js, og henter status via `getStripePaymentIntent`
+// før transaksjonen sendes til `/transactions`. Server-laget verifiserer
+// alltid status mot Stripe på nytt før vi persisterer — vi stoler aldri
+// på at klienten har "lov til å markere som betalt".
+async function createStripePaymentIntent(req: PosPublicRequest, res: Response) {
+  const apiKey = process.env.STRIPE_SECRET_KEY;
+  if (!apiKey) return res.status(503).json({ error: "Stripe Terminal ikke konfigurert" });
+  try {
+    const { amountOre, currency } = z.object({
+      amountOre: z.number().int().positive(),
+      currency: z.string().default("NOK"),
+    }).parse(req.body);
+    const t = req.posTerminal!;
+    const body = new URLSearchParams();
+    body.set("amount", String(amountOre));
+    body.set("currency", currency.toLowerCase());
+    body.append("payment_method_types[]", "card_present");
+    body.set("capture_method", "automatic");
+    body.set("metadata[terminal_id]", t.id);
+    body.set("metadata[tenant_id]", t.tenantId ?? "");
+    const r = await fetch("https://api.stripe.com/v1/payment_intents", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    const json = await r.json() as { id?: string; client_secret?: string; status?: string; error?: { message?: string } };
+    if (!r.ok || !json.id) return res.status(502).json({ error: json.error?.message ?? "Stripe-feil" });
+    res.json({ id: json.id, clientSecret: json.client_secret, status: json.status });
+  } catch (err) {
+    res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+}
+
+async function cancelStripePaymentIntent(req: PosPublicRequest, res: Response) {
+  // Brukes av kiosk-PWA når kunden forlater terminalen midt i en
+  // kort-flyt (60s inactivity-reset). Vi avbryter PaymentIntent-en
+  // best-effort så Stripe ikke holder en åpen `requires_payment_method`-
+  // intent som kan bli `succeeded` etter at UI-en er nullstilt.
+  const apiKey = process.env.STRIPE_SECRET_KEY;
+  if (!apiKey) return res.status(503).json({ error: "Stripe Terminal ikke konfigurert" });
+  const id = String(req.params.id ?? "");
+  if (!/^pi_[A-Za-z0-9_]+$/.test(id)) return res.status(400).json({ error: "Ugyldig PaymentIntent-id" });
+  const t = req.posTerminal!;
+  try {
+    // Verifiser ownership først så en terminal ikke kan kansellere
+    // en annen terminal sin PaymentIntent.
+    const lookup = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    const lookupJson = await lookup.json() as { id?: string; metadata?: Record<string, string | undefined>; error?: { message?: string } };
+    if (!lookup.ok || !lookupJson.id) return res.status(502).json({ error: lookupJson.error?.message ?? "Stripe-feil" });
+    if (lookupJson.metadata?.terminal_id !== t.id) return res.status(403).json({ error: "PaymentIntent tilhører ikke denne terminalen" });
+    const r = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ cancellation_reason: "abandoned" }),
+    });
+    const json = await r.json() as { id?: string; status?: string; error?: { message?: string } };
+    // Stripe returnerer feil hvis intent allerede er succeeded/cancelled
+    // — det er greit å rapportere som 200 fordi UI ikke har noe å gjøre.
+    if (!r.ok && json.error?.message && !/cannot be canceled/i.test(json.error.message)) {
+      return res.status(502).json({ error: json.error.message });
+    }
+    res.json({ id: json.id ?? id, status: json.status ?? "canceled" });
+  } catch (err) {
+    res.status(502).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+}
+
+async function getStripePaymentIntent(req: PosPublicRequest, res: Response) {
+  const apiKey = process.env.STRIPE_SECRET_KEY;
+  if (!apiKey) return res.status(503).json({ error: "Stripe Terminal ikke konfigurert" });
+  const id = String(req.params.id ?? "");
+  if (!/^pi_[A-Za-z0-9_]+$/.test(id)) return res.status(400).json({ error: "Ugyldig PaymentIntent-id" });
+  const t = req.posTerminal!;
+  try {
+    const r = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    const json = await r.json() as {
+      id?: string; status?: string; amount?: number; currency?: string;
+      metadata?: Record<string, string | undefined>;
+      error?: { message?: string };
+    };
+    if (!r.ok || !json.id) return res.status(502).json({ error: json.error?.message ?? "Stripe-feil" });
+    // Terminal-ownership: status-endepunktet må være konsistent med
+    // cancel/transactions — ellers kunne en terminal pollet en annen
+    // terminal sin PaymentIntent ved å gjette pi_-id.
+    if (json.metadata?.terminal_id !== t.id) return res.status(403).json({ error: "PaymentIntent tilhører ikke denne terminalen" });
+    if (t.tenantId && json.metadata?.tenant_id && json.metadata.tenant_id !== t.tenantId) {
+      return res.status(403).json({ error: "PaymentIntent tilhører ikke denne tenanten" });
+    }
+    res.json({ id: json.id, status: json.status, amount: json.amount, currency: json.currency });
+  } catch (err) {
+    res.status(502).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+}
+
+interface StripeIntentVerification { ok: true; id: string; chargeId: string | null }
+interface StripeIntentRejection { ok: false; error: string }
+
+async function verifyStripePaymentIntent(
+  id: string | undefined,
+  expectedAmountOre: number,
+  expectedCurrency: string,
+  expectedTerminalId: string,
+  expectedTenantId: string | null,
+): Promise<StripeIntentVerification | StripeIntentRejection> {
+  if (!id) return { ok: false, error: "stripe_payment_intent_id mangler — Stripe Terminal-betaling kan ikke registreres uten verifisert PaymentIntent" };
+  if (!/^pi_[A-Za-z0-9_]+$/.test(id)) return { ok: false, error: "Ugyldig PaymentIntent-id" };
+  const apiKey = process.env.STRIPE_SECRET_KEY;
+  if (!apiKey) return { ok: false, error: "Stripe Terminal ikke konfigurert" };
+  try {
+    const r = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(id)}?expand[]=latest_charge`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    const json = await r.json() as {
+      id?: string; status?: string; amount?: number; currency?: string;
+      metadata?: Record<string, string | undefined>;
+      latest_charge?: { id?: string; status?: string; paid?: boolean } | string;
+      error?: { message?: string };
+    };
+    if (!r.ok || !json.id) return { ok: false, error: json.error?.message ?? "Stripe-verifisering feilet" };
+    if (json.status !== "succeeded") return { ok: false, error: `PaymentIntent har status "${json.status}" — kortet er ikke godkjent ennå` };
+    if (typeof json.amount === "number" && json.amount !== expectedAmountOre) return { ok: false, error: `Beløp på Stripe (${json.amount}) matcher ikke transaksjonen (${expectedAmountOre})` };
+    if (typeof json.currency === "string" && json.currency.toLowerCase() !== expectedCurrency.toLowerCase()) return { ok: false, error: `Valuta på Stripe (${json.currency}) matcher ikke transaksjonen (${expectedCurrency})` };
+    // Tenant/terminal-ownership: PaymentIntent MÅ ha blitt opprettet
+    // av denne terminalen. Forhindrer at en gyldig pi_-id fra én
+    // terminal kan replays-brukes av en annen — selv innen samme tenant.
+    const piTerminal = json.metadata?.terminal_id;
+    const piTenant = json.metadata?.tenant_id;
+    if (!piTerminal || piTerminal !== expectedTerminalId) {
+      return { ok: false, error: "PaymentIntent tilhører ikke denne terminalen" };
+    }
+    if (expectedTenantId && piTenant && piTenant !== expectedTenantId) {
+      return { ok: false, error: "PaymentIntent tilhører ikke denne tenanten" };
+    }
+    const charge = typeof json.latest_charge === "object" ? json.latest_charge : null;
+    return { ok: true, id: json.id, chargeId: charge?.id ?? null };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
 async function vippsCharge(req: PosPublicRequest, res: Response) {
   // Vipps i butikk: Vipps eCom QR / "Vipps på stedet". Reell integrasjon
   // krever Vipps Merchant API-credentials + agreement. Vi returnerer en
@@ -426,6 +585,9 @@ export function registerPosPublicRoutes(app: Express) {
   app.get("/api/pos/public/transactions/:id/receipt", requireTerminalAuth, getReceiptText);
   app.post("/api/pos/public/receipt", requireTerminalAuth, sendReceipt);
   app.post("/api/pos/public/stripe/connection-token", requireTerminalAuth, stripeConnectionToken);
+  app.post("/api/pos/public/stripe/payment-intents", requireTerminalAuth, createStripePaymentIntent);
+  app.get("/api/pos/public/stripe/payment-intents/:id", requireTerminalAuth, getStripePaymentIntent);
+  app.post("/api/pos/public/stripe/payment-intents/:id/cancel", requireTerminalAuth, cancelStripePaymentIntent);
   app.post("/api/pos/public/vipps/charge", requireTerminalAuth, vippsCharge);
   // Task #2443 — barcode/SKU-oppslag for kasse-PWA. Slår opp i
   // `product_inventory` (SKU = barcode/EAN ved import) og returnerer

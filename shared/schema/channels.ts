@@ -25,6 +25,7 @@ export const CHANNEL_TYPES = [
   "amazon",
   "ebay",
   "etsy",
+  "komplett",
   "tiktok_shop",
   "pinterest",
   "pos",
