@@ -682,6 +682,12 @@ async function runDailyTasks(): Promise<void> {
     const { processSynonymAiSuggestionLoop } = await import("./synonym-ai-suggestion");
     // Task #2326 — Nattlig CDP ML-modell-trening + drift-eval.
     const { processCdpModelTraining } = await import("./cdp-model-training");
+    // Task #2361 — nattlig prune av `cdp_model_accuracy_history` så
+    // drift-evaluerings-historikken ikke vokser ubegrenset. Default
+    // retention 365 dager, konfigurerbar via system_settings
+    // (`cdp_accuracy_history_retention`) eller env
+    // (`CDP_ACCURACY_HISTORY_RETENTION_DAYS`, range 30–730).
+    const { processCdpAccuracyHistoryPrune } = await import("./cdp-accuracy-history-prune");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -746,6 +752,7 @@ async function runDailyTasks(): Promise<void> {
       processProductEmbeddingsRefresh(),
       processSynonymAiSuggestionLoop(),
       processCdpModelTraining(),
+      processCdpAccuracyHistoryPrune(),
     ]);
 
     const tasks = [
@@ -802,6 +809,7 @@ async function runDailyTasks(): Promise<void> {
       "ProductEmbeddingsRefresh",
       "SynonymAiSuggestionLoop",
       "CdpModelTraining",
+      "CdpAccuracyHistoryPrune",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
