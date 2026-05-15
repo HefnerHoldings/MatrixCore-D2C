@@ -337,6 +337,11 @@ export const driftskoAlertDispatches = pgTable("driftsko_alert_dispatches", {
   message: text("message").notNull(),
   errorMessage: text("error_message"),
   dispatchedAt: timestamp("dispatched_at").notNull().defaultNow(),
+  // Task #2384 — Bekreftelse fra driftsansvarlig. Når en alarm er sett og
+  // håndtert kan operatøren kvittere ut raden; UI viser hvem og når.
+  acknowledgedAt: timestamp("acknowledged_at"),
+  acknowledgedBy: text("acknowledged_by"),
+  acknowledgmentNote: text("acknowledgment_note"),
 }, (table) => [
   index("driftsko_alert_dispatches_lookup_idx").on(table.kind, table.entityKey, table.dispatchedAt.desc()),
 ]);

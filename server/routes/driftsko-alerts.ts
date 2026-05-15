@@ -11,11 +11,14 @@ import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import {
+  acknowledgeAlertDispatch,
   ALERT_KINDS,
   driftskoAlertSettingsSchema,
   getConsentDuplicateGuardStatus,
   getDriftskoAlertSettings,
+  getSyncFailureTrend,
   listAlertSnoozes,
+  listFailedSyncsInWindow,
   listRecentDispatches,
   listSnoozeHistory,
   processDriftskoAlerts,
@@ -181,6 +184,66 @@ export function registerDriftskoAlertRoutes(app: Express): void {
     } catch (err) {
       logger.error("DriftskoAlerts", "DELETE snooze feilet", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke aktivere varselet igjen" });
+    }
+  });
+
+  // Task #2384 — Bekreft (acknowledge) en alarm-rad. Driftsansvarlig
+  // kvitterer ut at varselet er sett og håndtert; UI viser hvem og når.
+  app.post("/api/admin/driftsko-alerts/dispatches/:id/ack", requireAdmin, async (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) return res.status(400).json({ error: "Mangler dispatch-id" });
+    const noteRaw = (req.body as { note?: unknown } | undefined)?.note;
+    const note = typeof noteRaw === "string" && noteRaw.trim().length > 0
+      ? noteRaw.trim().slice(0, 500)
+      : null;
+    try {
+      const session = req.session as { userId?: string | null; username?: string | null } | undefined;
+      const actor = session?.username ?? session?.userId ?? "ukjent";
+      const result = await acknowledgeAlertDispatch({ id, actor, note });
+      if (!result.ok) return res.status(404).json({ error: "Fant ikke varselet" });
+      res.json({ ok: true, alreadyAcked: result.alreadyAcked });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "POST ack feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke kvittere varselet" });
+    }
+  });
+
+  // Task #2384 — Trend-bøtter for sync-feilrate-grafen i drifts-konsollen.
+  app.get("/api/admin/driftsko-alerts/sync-failure-trend", requireAdmin, async (req, res) => {
+    const windowMinutes = Math.max(5, Math.min(
+      Number.parseInt(String(req.query.windowMinutes ?? "360"), 10) || 360,
+      1440 * 7,
+    ));
+    const bucketMinutes = Math.max(1, Math.min(
+      Number.parseInt(String(req.query.bucketMinutes ?? "15"), 10) || 15,
+      windowMinutes,
+    ));
+    try {
+      const buckets = await getSyncFailureTrend({ windowMinutes, bucketMinutes });
+      res.json({ buckets, windowMinutes, bucketMinutes });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "GET sync-failure-trend feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente trend" });
+    }
+  });
+
+  // Task #2384 — Drilldown fra trend-graf til faktiske feilede sync-rader.
+  app.get("/api/admin/driftsko-alerts/failed-syncs", requireAdmin, async (req, res) => {
+    const fromIso = String(req.query.from ?? "");
+    const toIso = String(req.query.to ?? "");
+    if (!fromIso || !toIso || Number.isNaN(Date.parse(fromIso)) || Number.isNaN(Date.parse(toIso))) {
+      return res.status(400).json({ error: "from/to må være ISO-timestamp" });
+    }
+    const limit = Math.max(1, Math.min(
+      Number.parseInt(String(req.query.limit ?? "200"), 10) || 200,
+      500,
+    ));
+    try {
+      const rows = await listFailedSyncsInWindow({ fromIso, toIso, limit });
+      res.json({ rows });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "GET failed-syncs feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente feilede sync-jobber" });
     }
   });
 
