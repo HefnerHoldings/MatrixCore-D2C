@@ -667,6 +667,17 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
     await db.update(orders).set({ status: "completed", updatedAt: new Date() })
       .where(eq(orders.id, ship.orderId));
 
+    // Task #2373 — Lønnsomhetsmotor Fase 2: snapshot faktisk margin når
+    // ordren faktisk er levert. Best-effort + idempotent (UPSERT).
+    try {
+      const { snapshotOrderEconomics, attachMarketingCac } =
+        await import("../profit-engine/order-economics");
+      await attachMarketingCac(ship.orderId).catch(() => null);
+      await snapshotOrderEconomics(ship.orderId);
+    } catch (err: unknown) {
+      logger.warn(TAG, "profit-engine snapshotOrderEconomics failed", { orderId: ship.orderId, error: String(err) });
+    }
+
     // Task #2004 (RR-2) — marker abo-første-leveranse hvis ordren tilhører
     // et abonnement og feltet ikke er satt enda. Idempotent. Best-effort:
     // feiler vi her skal det ikke ta tracking-flyten med seg.

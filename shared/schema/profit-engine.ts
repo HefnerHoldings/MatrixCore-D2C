@@ -205,3 +205,51 @@ export const insertPricingRuleSchema = createInsertSchema(pricingRules).omit({
 });
 export type InsertPricingRule = z.infer<typeof insertPricingRuleSchema>;
 export type PricingRule = typeof pricingRules.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Task #2373 — Lønnsomhetsmotor Fase 2: snapshot av faktisk margin per ordre.
+// `order_id` er PK; én rad pr. ordre. Alle øre-felter er ØRE.
+// `scenario_snapshot` lagrer ProfitScenario som JSON for audit/replay.
+// `recomputed_at` settes ved retur eller annen sen-justering.
+// ---------------------------------------------------------------------------
+import { jsonb, primaryKey } from "drizzle-orm/pg-core";
+export const ordersActualEconomics = pgTable("orders_actual_economics", {
+  orderId: varchar("order_id").notNull(),
+  productId: varchar("product_id").notNull(),
+  tenantId: varchar("tenant_id"),
+  frontId: varchar("front_id"),
+  brandId: varchar("brand_id"),
+  channel: text("channel"),
+  fulfillmentMethod: text("fulfillment_method"),
+  cycleIndex: integer("cycle_index"),
+  quantity: integer("quantity").notNull().default(1),
+  cogsOre: integer("cogs_ore").notNull().default(0),
+  inboundFreightOre: integer("inbound_freight_ore").notNull().default(0),
+  fulfillmentOre: integer("fulfillment_ore").notNull().default(0),
+  outboundFreightOre: integer("outbound_freight_ore").notNull().default(0),
+  pspFeeOre: integer("psp_fee_ore").notNull().default(0),
+  marketingCacOre: integer("marketing_cac_ore").notNull().default(0),
+  returnReserveOre: integer("return_reserve_ore").notNull().default(0),
+  returnCostOre: integer("return_cost_ore").notNull().default(0),
+  overheadAllocationOre: integer("overhead_allocation_ore").notNull().default(0),
+  grossRevenueOre: integer("gross_revenue_ore").notNull().default(0),
+  vatOre: integer("vat_ore").notNull().default(0),
+  netRevenueOre: integer("net_revenue_ore").notNull().default(0),
+  totalCostOre: integer("total_cost_ore").notNull().default(0),
+  contributionMarginOre: integer("contribution_margin_ore").notNull().default(0),
+  contributionMarginPct: numeric("contribution_margin_pct"),
+  estimatedMarginOre: integer("estimated_margin_ore"),
+  estimatedMarginPct: numeric("estimated_margin_pct"),
+  scenarioSnapshot: jsonb("scenario_snapshot").notNull().default(sql`'{}'::jsonb`),
+  computedAt: timestamp("computed_at").defaultNow().notNull(),
+  recomputedAt: timestamp("recomputed_at"),
+}, (table) => [
+  primaryKey({ columns: [table.orderId, table.productId] }),
+  index("oae_tenant_idx").on(table.tenantId),
+  index("oae_front_idx").on(table.frontId),
+  index("oae_brand_idx").on(table.brandId),
+  index("oae_product_idx").on(table.productId),
+  index("oae_channel_idx").on(table.channel, table.fulfillmentMethod),
+  index("oae_computed_idx").on(table.computedAt),
+]);
+export type OrdersActualEconomics = typeof ordersActualEconomics.$inferSelect;

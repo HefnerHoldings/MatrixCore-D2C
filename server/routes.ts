@@ -625,6 +625,11 @@ export async function registerRoutes(
     );
     await ensureProfitEngineTables();
     await backfillProfitEngineFromExisting();
+    // Task #2373 — Fase 2: snapshot-tabell + ekstra ordre-/linje-kolonner.
+    const { ensureOrderEconomicsTables } = await import(
+      "./services/profit-engine/ensure-order-economics-tables"
+    );
+    await ensureOrderEconomicsTables();
     logger.info("ProfitEngine", "Tables ensured + backfill done");
   } catch (err: unknown) {
     logger.error("ProfitEngine", "ensure/backfill failed", { error: err instanceof Error ? err.message : String(err) });
@@ -1203,6 +1208,9 @@ export async function registerRoutes(
   // CRUD for komponenter/rate-cards/PSP-fees/pricing-rules.
   const { registerAdminProfitEngineRoutes } = await import("./routes/admin-profit-engine");
   registerAdminProfitEngineRoutes(app);
+  // Task #2373 — Lønnsomhetsmotor Fase 2 rapport-API.
+  const { registerAdminProfitEngineReportRoutes } = await import("./routes/admin-profit-engine-report");
+  registerAdminProfitEngineReportRoutes(app);
 
   // Task #2296 — PIM + DAM + product-feeds + public feeds.
   const { registerAdminPimRoutes } = await import("./routes/admin-pim");

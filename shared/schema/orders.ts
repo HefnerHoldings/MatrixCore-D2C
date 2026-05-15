@@ -738,6 +738,13 @@ export const orders = pgTable("orders", {
     () => reorderInvitations.id,
     { onDelete: "set null" },
   ),
+  // Task #2373 — Lønnsomhetsmotor Fase 2. Snapshot av faktiske kost-tall.
+  // Settes ved konvertering (CAC fra UTM/ad_spend) og ved fulfillment-event
+  // (frakt-ut + fulfillment-kost). Detalj-stack ligger i
+  // `orders_actual_economics`. NB: orders har INGEN `updated_at` — disse
+  // settes via direkte UPDATE uten å sette en updated_at-kolonne.
+  marketingAcquisitionCostOre: integer("marketing_acquisition_cost_ore"),
+  fulfillmentCostOre: integer("fulfillment_cost_ore"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -839,6 +846,12 @@ export const orderItems = pgTable("order_items", {
   bundleInstanceId: text("bundle_instance_id"),
   bundleComponentId: varchar("bundle_component_id"),
   variantSku: text("variant_sku"),
+  // Task #2373 — Snapshot av faktisk landed-kost (cogs + frakt-inn) per
+  // linje, samt hvilken fulfillment-metode + lager linja faktisk ble
+  // levert via. Settes av `snapshotOrderEconomics`.
+  landedCostOre: integer("landed_cost_ore"),
+  fulfillmentMethod: text("fulfillment_method"),
+  originWarehouseId: varchar("origin_warehouse_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("order_items_order_idx").on(table.orderId),

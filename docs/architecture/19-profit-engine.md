@@ -97,3 +97,55 @@ Alle sider ligger i `client/src/pages/admin/_shell/` med `admin-nerve-scope`-sty
 - **`fulfillment_kind`** eksisterer på `warehouses`-tabellen via Drizzle (ikke bare ensure-script). `db:push` vil bevare den.
 - **Beløp eller prosent — aldri begge.** API-en avviser `amount_ore` + `amount_pct` i samme rad.
 - **Prosent-ledd avhenger av prisen.** `computePriceForMargin` itererer 3 ganger for å få konvergens når pricing-stacken inneholder pct-baserte ledd (PSP-fee / platform-fee).
+
+---
+
+# Fase 2 — Snapshot av faktisk margin per ordre (Task #2373)
+
+> Status: Fase 2 — Snapshot ved fulfillment + retur, admin-rapport på `/admin/nettbutikk/lonnsomhet-rapport`.
+
+## Hva ble lagt til
+
+- `orders_actual_economics` (`shared/schema/profit-engine.ts`): én rad pr. ordre med snapshot av cost-stack og margin (alle øre-felter). `scenario_snapshot jsonb` lagrer `ProfitScenario` for replay/audit. PK = `order_id`. Idempotent UPSERT.
+- Nye kolonner på `orders`: `marketing_acquisition_cost_ore`, `fulfillment_cost_ore`. NB: orders har INGEN `updated_at` — disse settes via direkte UPDATE uten å berøre noen updated-kolonne.
+- Nye kolonner på `order_items`: `landed_cost_ore`, `fulfillment_method`, `origin_warehouse_id`. Settes pr. linje i samme snapshot-jobb.
+- DDL er idempotent via `server/services/profit-engine/ensure-order-economics-tables.ts` (kjøres ved boot, etter `ensureProfitEngineTables`).
+
+## Tre offentlige hooks
+
+`server/services/profit-engine/order-economics.ts`:
+
+| Funksjon | Når kjøres | Effekt |
+|---|---|---|
+| `attachMarketingCac(orderId)` | Best-effort ved konvertering / fulfillment | Setter `orders.marketing_acquisition_cost_ore` basert på UTM ↔ `ad_spend` (samme dag, samme platform). |
+| `snapshotOrderEconomics(orderId)` | Ved status → completed (i `shipment-service` etter delivered-event) | Resolver kost-stacken pr. linje (kanal/fulfillment/cycle-index utledet fra ordren), oppsummerer COGS/inbound/fulfillment/outbound/PSP/CAC/return-reserve, beregner net revenue + contribution margin og UPSERTer i `orders_actual_economics`. Snapshotter også `landed_cost_ore` på linjene + `fulfillment_cost_ore` på ordren. |
+| `recomputeOrderEconomics(orderId)` | I `return-auto-decision` ved approved/refunded | Re-attacher CAC og re-snapshotter. `return_cost_ore` reflekterer nå faktisk refundert sum. `recomputed_at` settes. |
+
+Bakgrunnsjobb `processOrderEconomicsBackfill()` kjøres nattlig fra `runDailyTasks` (kind `order_economics_backfill` i `automation_runs`) — fanger ordre i terminal-status uten snapshot, eller hvor snapshot er > 7 dager gammelt og uten recompute.
+
+## Utledning av scenario fra ordren
+
+- `channel`: `subscription` hvis `subscriptionId`/`isRenewal`, `b2b` hvis `kind='b2b'` eller `priceListId`, `campaign` hvis `subscriptionCampaignId`, ellers `b2c`.
+- `fulfillmentMethod`: slått opp via `warehouses.fulfillment_kind` (own_warehouse/threepl/dropship_supplier/dropship_production/cross_dock). Default `own_warehouse`.
+- `cycleIndex`: 1 hvis `sourceKind='new'` og ikke renewal; 2 ved renewal (matcher cycle_index_min=2-komponenter).
+- `paymentMethod` → provider/scheme: vipps→wallet, klarna/invoice→invoice, stripe/card→card.
+- VAT trekkes fra brutto med `vatRateOverride` (default 25 %).
+
+## Admin-rapport
+
+Side: `client/src/pages/admin/_shell/LonnsomhetRapport.tsx`, registrert i `_routes.ts` som `nettbutikk → lonnsomhet-rapport`. Tabs:
+
+1. **Produkter** — omsetning/kost/margin pr. produkt + diff vs estimat.
+2. **Kanaler** — brutt på (kanal × cycle 1/2+), inkl. CAC og retur-kost.
+3. **Fulfillment** — frakt + fulfillment-kost pr. metode.
+4. **Margin-erosjon** — daglig estimert vs. faktisk margin (linje for å spotte erosjon).
+5. **Retur-tap** — produkter med faktisk retur-kost > 0, sortert.
+
+CSV-eksport via `GET /api/admin/profit-engine/report/export.csv?days=N&channel=&fulfillmentMethod=`. Alle endepunkter under `/api/admin/profit-engine/report/*` er tenant-scopet via `tenantScopeMiddleware`.
+
+## Gotchas
+
+- **Ingen `orders.updatedAt`.** Alle UPDATE-er på `orders` her setter kun de nye snapshot-kolonnene; snapshot-tilstand bor i egen tabell med `computed_at` / `recomputed_at`.
+- **Idempotens.** Snapshot er PK på `order_id` med `ON CONFLICT DO UPDATE`. Backfill og webhook-replay er trygge.
+- **Best-effort hooks.** Snapshot- og recompute-kallene i `shipment-service` og `return-auto-decision` er pakket i try/catch — feiler de skal det ikke ta hovedflyten med seg.
+- **Outbound freight beregnes på order-nivå**, ikke pr. linje (én rate-card-resolve, ikke N).

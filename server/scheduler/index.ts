@@ -596,6 +596,11 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`STOREFRONT_PRODUCT_EVENTS_RETENTION`,
     // default 365 dager) og hver kjøring loggføres i `automation_runs`.
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
+    // Task #2373 — nattlig backfill av snapshot for terminal-status ordre
+    // som mangler rad i `orders_actual_economics` (eller hvor snapshot er
+    // > 7 dager gammelt og uten recompute). Loggføres i `automation_runs`
+    // (kind='order_economics_backfill').
+    const { processOrderEconomicsBackfill } = await import("../services/profit-engine/order-economics");
     // Task #2211 — nattlig prune av `ai_suggestion_latency_samples` så
     // tabellen ikke vokser ubegrenset (default retention 30 dager,
     // konfigurerbar via system_settings `ai_suggestion_latency_retention`
@@ -728,6 +733,10 @@ async function runDailyTasks(): Promise<void> {
       reconcileVippsSenerePayments(),
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
+      processOrderEconomicsBackfill().catch((err: unknown) => {
+        logger.warn("OrderEconomics", "Backfill feilet", { error: err instanceof Error ? err.message : String(err) });
+        return { processed: 0, failed: 0 };
+      }),
       processAiSuggestionLatencyPrune(),
       processDriftskoSnoozeHistoryPrune(),
       processStorefrontLegacyForwardsPrune(),

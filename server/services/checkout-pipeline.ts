@@ -923,6 +923,19 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       }).returning({ id: orders.id });
       const orderId = row.id;
 
+      // Task #2373 — Lønnsomhetsmotor Fase 2: fest CAC fra UTM ↔ ad_spend
+      // ved konverterings-tidspunktet. Best-effort + fire-and-forget så
+      // checkout-flyten ikke blir tregere eller blokkert. Senere recompute
+      // (ved fulfillment / retur) leser av samme felt.
+      void (async () => {
+        try {
+          const { attachMarketingCac } = await import("./profit-engine/order-economics");
+          await attachMarketingCac(orderId);
+        } catch {
+          // best-effort
+        }
+      })();
+
       // Task #1963 — audit-rad for innløsningen. Skrives ETTER ordre-
       // inserten så vi har en gyldig orderId å snapshote, og INNI samme
       // tx slik at en rollback fjerner både ordren, telleren og audit-
