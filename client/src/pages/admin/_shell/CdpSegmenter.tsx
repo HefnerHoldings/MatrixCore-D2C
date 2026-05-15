@@ -113,6 +113,7 @@ export default function CdpSegmenter() {
                 {s.memberCount} medlemmer{s.lastBuiltAt && <> · sist bygget {new Date(s.lastBuiltAt).toLocaleString()}</>}
               </div>
             </div>
+            <ExportSegmentButton segmentId={s.id} segmentName={s.name} />
             <button onClick={() => setEditing(s)} style={{ padding: "4px 10px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer" }}>
               Rediger
             </button>
@@ -121,6 +122,125 @@ export default function CdpSegmenter() {
         {list.data?.segments.length === 0 && <div style={{ color: "#888" }}>Ingen segmenter ennå.</div>}
       </div>
     </div>
+  );
+}
+
+// Task #2440 — "Eksporter"-knapp pr. segment.
+//
+// Henter destinasjoner koblet til segmentet, viser dem i en panel, og
+// trigger manuell sync mot ALLE i ett klikk via /export. Hver kjøring
+// blir audit-logget i `cdp_destination_syncs.triggered_by_user_id`.
+interface SegmentDestination {
+  id: string; name: string; type: string; status: string;
+  syncFrequency: string; lastSyncAt: string | null; lastSyncStatus: string | null;
+}
+interface ExportResult {
+  destinationId: string; name: string; status: string; syncId?: string; error?: string;
+}
+function ExportSegmentButton({ segmentId, segmentName }: { segmentId: string; segmentName: string }) {
+  const [open, setOpen] = useState(false);
+  const [destinations, setDestinations] = useState<SegmentDestination[] | null>(null);
+  const [results, setResults] = useState<ExportResult[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadDestinations() {
+    setLoading(true); setError(null);
+    try {
+      const res = await apiRequest("GET", `/api/admin/cdp/segments/${segmentId}/destinations`);
+      const json = (await res.json()) as { destinations: SegmentDestination[] };
+      setDestinations(json.destinations);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runExport() {
+    setLoading(true); setError(null); setResults(null);
+    try {
+      const res = await apiRequest("POST", `/api/admin/cdp/segments/${segmentId}/export`, {});
+      const json = (await res.json()) as { results: ExportResult[] };
+      setResults(json.results);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        data-testid={`button-export-segment-${segmentId}`}
+        onClick={() => { setOpen(true); void loadDestinations(); }}
+        style={{ padding: "4px 10px", background: "#d4af37", color: "#000", border: "1px solid #b08e1e", borderRadius: 4, cursor: "pointer", fontWeight: 600 }}
+      >
+        Eksporter
+      </button>
+      {open && (
+        <div
+          onClick={() => setOpen(false)}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: "#0f0f0f", border: "1px solid #2a2a2a", borderRadius: 8, padding: 20, width: 560, maxHeight: "80vh", overflow: "auto", color: "#eee" }}
+          >
+            <h2 style={{ fontSize: 18, marginBottom: 4 }}>Eksporter «{segmentName}»</h2>
+            <p style={{ fontSize: 12, color: "#888", marginBottom: 16 }}>
+              Trigger manuell synkronisering mot alle aktive destinasjoner som er koblet til segmentet. Resultatet logges i audit-trail.
+            </p>
+            {error && <div style={{ padding: 10, background: "#3b1a1a", border: "1px solid #6b2a2a", borderRadius: 4, marginBottom: 12, fontSize: 12 }}>{error}</div>}
+            {loading && <div style={{ color: "#888", fontSize: 12 }}>Henter…</div>}
+            {!loading && destinations && destinations.length === 0 && (
+              <div style={{ padding: 12, background: "#161616", border: "1px dashed #333", borderRadius: 4, fontSize: 12, color: "#aaa" }}>
+                Ingen destinasjoner er koblet til dette segmentet ennå. Opprett en på <a href="/admin/marked/cdp-destinasjoner" style={{ color: "#d4af37" }}>CDP-destinasjoner</a>.
+              </div>
+            )}
+            {!loading && destinations && destinations.length > 0 && (
+              <div style={{ marginBottom: 16 }}>
+                {destinations.map((d) => (
+                  <div key={d.id} data-testid={`row-export-dest-${d.id}`} style={{ padding: "8px 10px", background: "#161616", border: "1px solid #2a2a2a", borderRadius: 4, marginBottom: 6, fontSize: 12 }}>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <span style={{ flex: 1, fontWeight: 600 }}>{d.name}</span>
+                      <span style={{ color: "#888" }}>{d.type}</span>
+                      <span style={{ color: d.status === "active" ? "#7fbf7f" : "#bf7f7f" }}>{d.status}</span>
+                    </div>
+                    <div style={{ color: "#666", marginTop: 2 }}>
+                      Frekvens: {d.syncFrequency} · Sist sync: {d.lastSyncAt ? new Date(d.lastSyncAt).toLocaleString() : "aldri"} {d.lastSyncStatus && `(${d.lastSyncStatus})`}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {results && (
+              <div style={{ marginBottom: 16 }}>
+                <h3 style={{ fontSize: 13, color: "#aaa", marginBottom: 6 }}>Resultat</h3>
+                {results.map((r) => (
+                  <div key={r.destinationId} data-testid={`row-export-result-${r.destinationId}`} style={{ padding: "6px 10px", background: "#161616", border: "1px solid #2a2a2a", borderRadius: 4, marginBottom: 4, fontSize: 12 }}>
+                    <span style={{ flex: 1 }}>{r.name}</span> — <span style={{ color: r.status === "success" || r.status === "partial" ? "#7fbf7f" : "#bf7f7f" }}>{r.status}</span>
+                    {r.error && <span style={{ color: "#bf7f7f", marginLeft: 8 }}>{r.error}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button onClick={() => setOpen(false)} style={{ padding: "6px 12px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer" }}>Lukk</button>
+              <button
+                data-testid="button-confirm-export"
+                disabled={loading || !destinations || destinations.length === 0}
+                onClick={() => void runExport()}
+                style={{ padding: "6px 12px", background: "#d4af37", color: "#000", border: "1px solid #b08e1e", borderRadius: 4, cursor: "pointer", fontWeight: 600, opacity: loading || !destinations || destinations.length === 0 ? 0.5 : 1 }}
+              >
+                {results ? "Eksporter på nytt" : "Synk nå"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

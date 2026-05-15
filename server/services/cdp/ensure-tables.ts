@@ -243,4 +243,55 @@ export async function ensureCdpTables(): Promise<void> {
   `);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_accuracy_history_model_idx ON cdp_model_accuracy_history (model, evaluated_at)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_accuracy_history_tenant_idx ON cdp_model_accuracy_history (tenant_id, model, evaluated_at)`);
+
+  // Task #2440 — CDP MVP-1: source-keys + idempotency + realtime-queue.
+  await db.execute(sql`ALTER TABLE cdp_destination_syncs ADD COLUMN IF NOT EXISTS triggered_by_user_id varchar`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_source_keys (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      front_id varchar,
+      name text NOT NULL,
+      key_hash text NOT NULL,
+      prefix text NOT NULL,
+      status text NOT NULL DEFAULT 'active',
+      last_used_at timestamp,
+      created_by_user_id varchar,
+      created_at timestamp NOT NULL DEFAULT now(),
+      revoked_at timestamp
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_source_keys_hash_idx ON cdp_source_keys (key_hash)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_source_keys_tenant_idx ON cdp_source_keys (tenant_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_source_keys_status_idx ON cdp_source_keys (status)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_ingest_idempotency (
+      tenant_id varchar NOT NULL DEFAULT '__null__',
+      key text NOT NULL,
+      event_id varchar,
+      received_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_ingest_idempotency_unique_idx ON cdp_ingest_idempotency (tenant_id, key)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_ingest_idempotency_received_idx ON cdp_ingest_idempotency (received_at)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_realtime_sync_queue (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      segment_id varchar NOT NULL,
+      destination_id varchar,
+      added_profile_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      removed_profile_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      reason text,
+      status text NOT NULL DEFAULT 'pending',
+      attempts integer NOT NULL DEFAULT 0,
+      error_message text,
+      enqueued_at timestamp NOT NULL DEFAULT now(),
+      processed_at timestamp
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_realtime_sync_queue_status_idx ON cdp_realtime_sync_queue (status, enqueued_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_realtime_sync_queue_segment_idx ON cdp_realtime_sync_queue (segment_id)`);
 }

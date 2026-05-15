@@ -16,6 +16,7 @@ import { z } from "zod";
 import { logger } from "../logger";
 import { db } from "../db";
 import { ingestEvent, identifyProfile, cdpEventInputSchema } from "../services/cdp/ingest";
+import { verifySourceKey } from "../services/cdp/source-keys";
 
 // 60s in-memory cache for organization → tenant-oppslag.
 const orgTenantCache = new Map<string, { tenantId: string; expiresAt: number }>();
@@ -141,6 +142,101 @@ export function registerCdpPublicRoutes(app: Express): void {
   // Task #2305 — Predict-endpoint. Slår opp profil via customerId og
   // returnerer cached prediksjoner. Hvis ?refresh=1 re-scorer vi
   // umiddelbart (synkront, kun for én profil — billig).
+  // Task #2440 — Batch-ingest med idempotency-key + valgfri source-key.
+  //
+  // Storefronts som kjører via front-resolver (Host/X-Front-Slug) trenger
+  // ingen Authorization-header — front-stempelet brukes som før.
+  // Server-til-server-klienter kan i stedet sende `Authorization: Bearer
+  // sk_cdp_…`; nøkkelen verifiseres mot `cdp_source_keys` og overstyrer
+  // tenant/front-stempelet.
+  //
+  // Header `Idempotency-Key: <ulid|uuid>` (eller per-event `messageId`)
+  // dedupes på (tenantId, key). Allerede-prosesserte events returneres
+  // med `status: "duplicate"` uten å skrive en ny rad.
+  const batchEventSchema = publicEventSchema.extend({
+    messageId: z.string().min(1).max(120).optional(),
+  });
+  const batchBodySchema = z.object({
+    events: z.array(batchEventSchema).min(1).max(500),
+  });
+
+  app.post("/api/public/v1/cdp/events", async (req: Request, res: Response) => {
+    const parsed = batchBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "invalid_batch", issues: parsed.error.issues });
+    }
+
+    // 1) Auth — source-key OR front-resolver.
+    let tenantId: string | null = null;
+    let frontId: string | null = null;
+    const authHeader = req.headers.authorization ?? "";
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+    if (bearer) {
+      const key = await verifySourceKey(bearer);
+      if (!key) return res.status(401).json({ error: "invalid_source_key" });
+      tenantId = key.tenantId;
+      frontId = key.frontId;
+    } else {
+      const stamps = await resolveFrontStamps(req);
+      if (!stamps.frontId) return res.status(401).json({ error: "auth_required" });
+      tenantId = stamps.tenantId;
+      frontId = stamps.frontId;
+    }
+
+    const tenantKey = tenantId ?? "__null__";
+    const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim() ?? req.ip ?? null;
+    const userAgent = req.headers["user-agent"] ?? null;
+    const headerIdemKey = typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : null;
+
+    const results: Array<{ index: number; status: "accepted" | "duplicate" | "failed"; eventId?: string; profileId?: string | null; error?: string }> = [];
+
+    for (let i = 0; i < parsed.data.events.length; i++) {
+      const ev = parsed.data.events[i];
+      const idemKey = ev.messageId ?? (parsed.data.events.length === 1 ? headerIdemKey : null);
+      try {
+        if (idemKey) {
+          // Forsøk å reservere idempotency-rad. ON CONFLICT returnerer
+          // den eksisterende event_id; vi behandler det som duplicate.
+          const existing = await db.execute<{ event_id: string | null }>(sql`
+            INSERT INTO cdp_ingest_idempotency (tenant_id, key, event_id)
+            VALUES (${tenantKey}, ${idemKey}, NULL)
+            ON CONFLICT (tenant_id, key) DO UPDATE SET tenant_id = EXCLUDED.tenant_id
+            RETURNING event_id
+          `);
+          const rows = (existing as unknown as { rows: Array<{ event_id: string | null }> }).rows ?? [];
+          const previousEventId = rows[0]?.event_id ?? null;
+          if (previousEventId) {
+            results.push({ index: i, status: "duplicate", eventId: previousEventId });
+            continue;
+          }
+        }
+        const result = await ingestEvent({
+          ...ev,
+          tenantId,
+          frontId,
+          context: { ...(ev.context ?? {}), ip, userAgent },
+        });
+        if (idemKey) {
+          await db.execute(sql`
+            UPDATE cdp_ingest_idempotency
+            SET event_id = ${result.event.id}
+            WHERE tenant_id = ${tenantKey} AND key = ${idemKey}
+          `);
+        }
+        results.push({ index: i, status: "accepted", eventId: result.event.id, profileId: result.profileId });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error("CDP", "batch event failed", { index: i, error: msg });
+        results.push({ index: i, status: "failed", error: msg });
+      }
+    }
+
+    const accepted = results.filter((r) => r.status === "accepted").length;
+    const duplicates = results.filter((r) => r.status === "duplicate").length;
+    const failed = results.filter((r) => r.status === "failed").length;
+    res.json({ ok: failed === 0, accepted, duplicates, failed, results });
+  });
+
   app.get("/api/v1/customers/:id/predict", async (req: Request, res: Response) => {
     try {
       const customerId = req.params.id;

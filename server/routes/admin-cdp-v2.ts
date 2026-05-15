@@ -343,7 +343,8 @@ export function registerAdminCdpV2Routes(app: Express): void {
       const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
       const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
       if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
-      const result = await runDestinationSync(req.params.id, { trigger: "manual" });
+      const userId = (req.session as { userId?: string } | undefined)?.userId ?? null;
+      const result = await runDestinationSync(req.params.id, { trigger: "manual", triggeredByUserId: userId });
       res.json(result);
     } catch (err) {
       logger.error("AdminCDP", "manual sync failed", { error: String(err) });
