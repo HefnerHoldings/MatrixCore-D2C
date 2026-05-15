@@ -240,6 +240,11 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
   const [msg, setMsg] = useState<string | null>(null);
   const [vippsQr, setVippsQr] = useState<{ payload: string; ref: string } | null>(null);
   const [receiptModal, setReceiptModal] = useState<{ tx: SoldTx; text: string } | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const scanStreamRef = useRef<MediaStream | null>(null);
+  const scanLoopRef = useRef<number | null>(null);
   const idleTimerRef = useRef<number | null>(null);
 
   const totalOre = useMemo(() => cart.reduce((s, l) => s + l.priceOre * l.qty, 0), [cart]);
@@ -253,6 +258,87 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
   }, [token]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  // Task #2443 — Barcode-scan via MediaDevices + BarcodeDetector. Vi
+  // bruker den browser-innebygde detektoren når den finnes (Chrome/Edge/
+  // Android). Hvis ikke faller vi tilbake til at staff scanner med
+  // HID-leser, som uansett emulerer tastatur og fyller `Navn / scan EAN`-
+  // feltet direkte. Stream + RAF stoppes alltid på unmount/stop.
+  const stopBarcodeScan = useCallback(() => {
+    setScanning(false);
+    if (scanLoopRef.current !== null) {
+      cancelAnimationFrame(scanLoopRef.current);
+      scanLoopRef.current = null;
+    }
+    if (scanStreamRef.current) {
+      for (const t of scanStreamRef.current.getTracks()) t.stop();
+      scanStreamRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }, []);
+
+  const lookupBarcode = useCallback(async (raw: string) => {
+    try {
+      const r = await fetch(`/api/pos/public/products/lookup?barcode=${encodeURIComponent(raw)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (r.ok) {
+        const j = await r.json() as { product?: { name?: string }; priceOre?: number };
+        if (j.product?.name && typeof j.priceOre === "number") {
+          setCart((prev) => [...prev, { sku: raw, name: j.product!.name!, priceOre: j.priceOre!, qty: 1 }]);
+          return;
+        }
+      }
+    } catch { /* fall through til manuell input */ }
+    setScanInput((s) => ({ ...s, name: raw }));
+  }, [token]);
+
+  const startBarcodeScan = useCallback(async () => {
+    setScanError(null);
+    const Detector = (typeof window !== "undefined"
+      ? (window as unknown as { BarcodeDetector?: { new (opts?: { formats?: string[] }): { detect(s: CanvasImageSource): Promise<Array<{ rawValue: string }>> } } }).BarcodeDetector
+      : undefined);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanError("Kameraet støttes ikke i denne nettleseren. Bruk HID-skanneren.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }, audio: false,
+      });
+      scanStreamRef.current = stream;
+      setScanning(true);
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+      }
+      if (!Detector) {
+        setScanError("Live-scanning krever Chrome/Edge. Strømmen vises, men staff må taste EAN.");
+        return;
+      }
+      const detector = new Detector({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "upc_e", "qr_code"] });
+      let lastValue = ""; let lastAt = 0;
+      const tick = async () => {
+        if (!videoRef.current || !scanStreamRef.current) return;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          const found = codes[0]?.rawValue;
+          if (found && (found !== lastValue || Date.now() - lastAt > 2000)) {
+            lastValue = found; lastAt = Date.now();
+            await lookupBarcode(found);
+          }
+        } catch { /* frame failed, continue */ }
+        scanLoopRef.current = requestAnimationFrame(tick);
+      };
+      scanLoopRef.current = requestAnimationFrame(tick);
+    } catch (err) {
+      setScanError(`Kunne ikke åpne kamera: ${(err as Error).message}`);
+      stopBarcodeScan();
+    }
+  }, [lookupBarcode, stopBarcodeScan]);
+
+  useEffect(() => () => stopBarcodeScan(), [stopBarcodeScan]);
 
   // Online/offline + auto-flush
   useEffect(() => {
@@ -465,7 +551,19 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
                 data-testid="input-line-qty"
               />
               <button onClick={addLine} className="px-3 py-2 rounded bg-stone-700 text-sm" data-testid="button-add-line">+</button>
+              <button
+                onClick={() => (scanning ? stopBarcodeScan() : startBarcodeScan())}
+                className="px-3 py-2 rounded bg-cyan-700 text-sm"
+                data-testid="button-toggle-scan"
+              >{scanning ? "Stopp scan" : "Skann"}</button>
             </div>
+            {scanning && (
+              <div className="mb-3 relative bg-black rounded overflow-hidden" data-testid="container-scan-video">
+                <video ref={videoRef} className="w-full max-h-48 object-cover" muted playsInline />
+                <div className="absolute inset-0 border-2 border-cyan-500/50 pointer-events-none" />
+              </div>
+            )}
+            {scanError && <div className="text-xs text-rose-400 mb-2" data-testid="text-scan-error">{scanError}</div>}
             <ul className="flex-1 overflow-auto divide-y divide-stone-800">
               {cart.map((l, idx) => (
                 <li key={idx} className="py-2 flex justify-between text-sm" data-testid={`row-cart-line-${idx}`}>

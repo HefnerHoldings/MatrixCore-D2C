@@ -23,6 +23,8 @@ import {
   posTerminals,
   posShifts,
   posTransactions,
+  productInventory,
+  products,
   POS_PAYMENT_METHODS,
   type PosTerminal,
 } from "@shared/schema";
@@ -383,6 +385,38 @@ async function vippsCharge(req: PosPublicRequest, res: Response) {
   }
 }
 
+async function lookupProductByBarcode(req: PosPublicRequest, res: Response) {
+  const terminal = req.posTerminal!;
+  const barcode = String(req.query.barcode ?? "").trim();
+  if (!barcode) return res.status(400).json({ error: "Mangler barcode" });
+  try {
+    const [inv] = await db.select({
+      sku: productInventory.sku,
+      productName: productInventory.productName,
+      priceOre: productInventory.priceOre,
+      productId: productInventory.productId,
+      basePriceOre: products.basePriceOre,
+      productTenantId: products.tenantId,
+    })
+      .from(productInventory)
+      .leftJoin(products, eq(productInventory.productId, products.id))
+      .where(eq(productInventory.sku, barcode))
+      .limit(1);
+    if (!inv) return res.status(404).json({ error: "Ikke funnet" });
+    if (inv.productTenantId && terminal.tenantId && inv.productTenantId !== terminal.tenantId) {
+      return res.status(404).json({ error: "Ikke funnet" });
+    }
+    const priceOre = inv.priceOre ?? inv.basePriceOre ?? 0;
+    res.json({
+      product: { id: inv.productId, name: inv.productName, sku: inv.sku },
+      priceOre,
+    });
+  } catch (err) {
+    logger.error(TAG, "lookupProductByBarcode failed", { error: String(err) });
+    res.status(500).json({ error: "Intern feil" });
+  }
+}
+
 export function registerPosPublicRoutes(app: Express) {
   app.get("/api/pos/public/me", requireTerminalAuth, getMe);
   app.post("/api/pos/public/pin/verify", requireTerminalAuth, verifyPin);
@@ -393,5 +427,10 @@ export function registerPosPublicRoutes(app: Express) {
   app.post("/api/pos/public/receipt", requireTerminalAuth, sendReceipt);
   app.post("/api/pos/public/stripe/connection-token", requireTerminalAuth, stripeConnectionToken);
   app.post("/api/pos/public/vipps/charge", requireTerminalAuth, vippsCharge);
+  // Task #2443 — barcode/SKU-oppslag for kasse-PWA. Slår opp i
+  // `product_inventory` (SKU = barcode/EAN ved import) og returnerer
+  // navn + pris i øre. 404 hvis ikke funnet — kassen faller tilbake
+  // til manuell input.
+  app.get("/api/pos/public/products/lookup", requireTerminalAuth, lookupProductByBarcode);
   logger.info(TAG, "POS public routes registered");
 }

@@ -12,6 +12,7 @@ import {
   channelOrders,
   channelSyncJobs,
   productChannelAssignments,
+  tenants,
   CHANNEL_TYPES,
   CHANNEL_SYNC_TYPES,
 } from "@shared/schema";
@@ -267,6 +268,33 @@ async function publicFeedXml(req: Request, res: Response) {
   }
 }
 
+async function publicGoogleShoppingFeedByTenant(req: Request, res: Response) {
+  try {
+    const { tenantSlug } = req.params;
+    const [tenant] = await db.select({ id: tenants.id })
+      .from(tenants).where(eq(tenants.slug, tenantSlug)).limit(1);
+    if (!tenant) {
+      return res.status(404).type("text/plain").send("Tenant ikke funnet");
+    }
+    const [channel] = await db.select().from(channels)
+      .where(and(
+        eq(channels.tenantId, tenant.id),
+        eq(channels.type, "google_shopping"),
+      ))
+      .orderBy(desc(channels.updatedAt))
+      .limit(1);
+    if (!channel) {
+      return res.status(404).type("text/plain").send("Ingen Google Shopping-kanal konfigurert for tenant");
+    }
+    const { xml } = await buildGoogleShoppingFeed(channel);
+    res.set("Cache-Control", "public, max-age=600");
+    res.type("application/xml").send(xml);
+  } catch (err) {
+    logger.error(TAG, "publicGoogleShoppingFeedByTenant failed", { err: String(err) });
+    res.status(500).type("text/plain").send("Intern feil");
+  }
+}
+
 export function registerAdminChannelRoutes(app: Express) {
   app.get("/api/admin/channels", requireAdmin, listChannels);
   app.get("/api/admin/channels/summary", requireAdmin, summary);
@@ -288,6 +316,13 @@ export function registerAdminChannelRoutes(app: Express) {
 
   // Public signed feed endpoint (Google Merchant Center).
   app.get("/feeds/channels/:slug.xml", publicFeedXml);
+
+  // Task #2443 — alias-rute som matcher acceptance-spec
+  // (`/feeds/google-shopping/<tenant_slug>.xml`). Slår opp tenant via
+  // slug, finner første aktive `google_shopping`-kanal for tenanten og
+  // bygger feed-en direkte uten signering. Caches 10 min via
+  // Cache-Control så Google Merchant ikke hammer endepunktet.
+  app.get("/feeds/google-shopping/:tenantSlug.xml", publicGoogleShoppingFeedByTenant);
 
   logger.info(TAG, "Channel routes registered");
 }
