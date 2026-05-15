@@ -15,6 +15,7 @@ import {
   helpdeskTickets,
   helpdeskKbArticles,
   helpdeskTicketCsat,
+  users,
 } from "@shared/schema";
 import {
   getKbArticle, listKbArticles, searchKbArticles, slugify, incrementKbUsage,
@@ -127,7 +128,25 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     const t = requireTenant(req, res); if (!t) return;
     const data = await getTicketWithMessages(t, req.params.id);
     if (!data) return res.status(404).json({ error: "ikke funnet" });
-    res.json({ ticket: { ...data.ticket, sla: evaluateSlaState(data.ticket) }, messages: data.messages });
+    // Task #2472 — eksponer CSAT-status pr. ticket så agent ser score+kommentar i detalj-panelet.
+    const [csatRow] = await db.select({
+      score: helpdeskTicketCsat.score,
+      comment: helpdeskTicketCsat.comment,
+      sentAt: helpdeskTicketCsat.sentAt,
+      answeredAt: helpdeskTicketCsat.answeredAt,
+      channel: helpdeskTicketCsat.channel,
+    })
+      .from(helpdeskTicketCsat)
+      .where(and(
+        eq(helpdeskTicketCsat.tenantId, t),
+        eq(helpdeskTicketCsat.ticketId, data.ticket.id),
+      ))
+      .limit(1);
+    res.json({
+      ticket: { ...data.ticket, sla: evaluateSlaState(data.ticket) },
+      messages: data.messages,
+      csat: csatRow ?? null,
+    });
   });
 
   app.post("/api/admin/helpdesk/tickets", requireAdmin, async (req, res) => {
@@ -522,6 +541,76 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
         days,
       },
     });
+  });
+
+  // Task #2472 — aggregert CSAT pr. agent siste N dager. Brukes i Helpdesk-
+  // oversikten / agent-dashbordet så agenten ser sin egen snitt-score, antall
+  // svar og fordeling der de jobber til daglig.
+  app.get("/api/admin/helpdesk/csat/by-agent", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const days = Math.min(180, Math.max(1, parseInt(String(req.query.days ?? 30), 10) || 30));
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const rows = await db.select({
+      agentId: helpdeskTickets.assigneeUserId,
+      agentUsername: users.username,
+      agentDisplayName: users.displayName,
+      score: helpdeskTicketCsat.score,
+      sentAt: helpdeskTicketCsat.sentAt,
+      answeredAt: helpdeskTicketCsat.answeredAt,
+    })
+      .from(helpdeskTicketCsat)
+      .innerJoin(helpdeskTickets, eq(helpdeskTickets.id, helpdeskTicketCsat.ticketId))
+      .leftJoin(users, eq(users.id, helpdeskTickets.assigneeUserId))
+      .where(and(
+        eq(helpdeskTicketCsat.tenantId, t),
+        gte(helpdeskTicketCsat.sentAt, since),
+      ));
+
+    type AgentAgg = {
+      agentId: string | null;
+      agentName: string;
+      sent: number;
+      answered: number;
+      sum: number;
+      distribution: Record<number, number>;
+    };
+    const byAgent = new Map<string, AgentAgg>();
+    for (const r of rows) {
+      const key = r.agentId ?? "__unassigned__";
+      let agg = byAgent.get(key);
+      if (!agg) {
+        agg = {
+          agentId: r.agentId ?? null,
+          agentName: r.agentId
+            ? (r.agentDisplayName || r.agentUsername || "Ukjent agent")
+            : "Ikke tildelt",
+          sent: 0,
+          answered: 0,
+          sum: 0,
+          distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+        };
+        byAgent.set(key, agg);
+      }
+      agg.sent += 1;
+      if (r.score != null) {
+        agg.answered += 1;
+        agg.sum += r.score;
+        agg.distribution[r.score] = (agg.distribution[r.score] ?? 0) + 1;
+      }
+    }
+    const agents = Array.from(byAgent.values()).map((a) => ({
+      agentId: a.agentId,
+      agentName: a.agentName,
+      sent: a.sent,
+      answered: a.answered,
+      average: a.answered > 0 ? Number((a.sum / a.answered).toFixed(2)) : 0,
+      responseRate: a.sent > 0 ? Number((a.answered / a.sent).toFixed(3)) : 0,
+      distribution: a.distribution,
+    })).sort((a, b) => {
+      if (b.answered !== a.answered) return b.answered - a.answered;
+      return b.average - a.average;
+    });
+    res.json({ agents, days });
   });
 
   app.post("/api/admin/helpdesk/tickets/:id/csat-resend", requireAdmin, async (req, res) => {

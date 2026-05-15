@@ -41,6 +41,14 @@ interface TicketMessage {
 
 interface Macro { id: string; name: string; bodyTemplate: string }
 
+interface TicketCsat {
+  score: number | null;
+  comment: string | null;
+  sentAt: string;
+  answeredAt: string | null;
+  channel: string;
+}
+
 const STATUS_OPTIONS = ["new","awaiting_agent","in_progress","awaiting_customer","resolved","closed"];
 const STATUS_LABEL: Record<string,string> = {
   new: "Ny", awaiting_agent: "Venter agent", in_progress: "Pågår",
@@ -81,7 +89,7 @@ export default function HelpdeskInnboks() {
 
   const detailQ = useQuery({
     queryKey: ["/api/admin/helpdesk/tickets", selectedId],
-    queryFn: () => fetchJson<{ ticket: HelpdeskTicket; messages: TicketMessage[] }>(
+    queryFn: () => fetchJson<{ ticket: HelpdeskTicket; messages: TicketMessage[]; csat: TicketCsat | null }>(
       `/api/admin/helpdesk/tickets/${selectedId}`,
     ),
     enabled: !!selectedId,
@@ -266,11 +274,28 @@ interface CsatReportData {
   };
 }
 
+interface AgentCsatRow {
+  agentId: string | null;
+  agentName: string;
+  sent: number;
+  answered: number;
+  average: number;
+  responseRate: number;
+  distribution: Record<string, number>;
+}
+
 function CsatReport() {
   const [days, setDays] = useState(30);
   const csatQ = useQuery({
     queryKey: ["/api/admin/helpdesk/csat", days],
     queryFn: () => fetchJson<CsatReportData>(`/api/admin/helpdesk/csat?days=${days}`),
+    refetchInterval: 30000,
+  });
+  const agentQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/csat/by-agent", days],
+    queryFn: () => fetchJson<{ agents: AgentCsatRow[]; days: number }>(
+      `/api/admin/helpdesk/csat/by-agent?days=${days}`,
+    ),
     refetchInterval: 30000,
   });
   const data = csatQ.data;
@@ -333,7 +358,51 @@ function CsatReport() {
           )}
         </Card>
       </div>
-      <div className="col-span-12 lg:col-span-8">
+      <div className="col-span-12 lg:col-span-8 space-y-4">
+        <Card title="Pr. agent" subtitle={`Snitt-score, antall svar og fordeling siste ${days} dager`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-amber-200/60">
+                <tr className="text-left">
+                  <th className="py-1 pr-3">Agent</th>
+                  <th className="py-1 pr-3">Snitt</th>
+                  <th className="py-1 pr-3">Svar</th>
+                  <th className="py-1 pr-3">Sendt</th>
+                  <th className="py-1 pr-3">Svarrate</th>
+                  <th className="py-1 pr-3">Fordeling (5-4-3-2-1)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-700/10">
+                {(agentQ.data?.agents ?? []).map((a) => (
+                  <tr key={a.agentId ?? "__unassigned__"} data-testid={`csat-agent-row-${a.agentId ?? "unassigned"}`}>
+                    <td className="py-1 pr-3 align-top text-amber-100">{a.agentName}</td>
+                    <td
+                      className="py-1 pr-3 align-top font-semibold"
+                      data-testid={`text-csat-agent-average-${a.agentId ?? "unassigned"}`}
+                    >
+                      {a.answered > 0 ? (
+                        <span className={
+                          a.average >= 4 ? "text-emerald-300"
+                          : a.average >= 3 ? "text-amber-200"
+                          : "text-rose-300"
+                        }>{a.average.toFixed(2)}</span>
+                      ) : <span className="text-amber-200/40">—</span>}
+                    </td>
+                    <td className="py-1 pr-3 align-top text-amber-100">{a.answered}</td>
+                    <td className="py-1 pr-3 align-top text-amber-200/60">{a.sent}</td>
+                    <td className="py-1 pr-3 align-top text-amber-200/60">{Math.round(a.responseRate * 100)}%</td>
+                    <td className="py-1 pr-3 align-top text-amber-200/70 font-mono">
+                      {[5, 4, 3, 2, 1].map((s) => Number(a.distribution[s] ?? a.distribution[String(s)] ?? 0)).join(" · ")}
+                    </td>
+                  </tr>
+                ))}
+                {(agentQ.data?.agents.length ?? 0) === 0 && (
+                  <tr><td colSpan={6} className="py-4 text-center text-amber-200/50">Ingen CSAT-aktivitet pr. agent i perioden.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
         <Card title="Svar pr. sak" subtitle={`${data?.rows.length ?? 0} rad(er)`}>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -378,12 +447,12 @@ function CsatReport() {
 function TicketDetail({
   data, macros, onChange, onError,
 }: {
-  data: { ticket: HelpdeskTicket; messages: TicketMessage[] };
+  data: { ticket: HelpdeskTicket; messages: TicketMessage[]; csat: TicketCsat | null };
   macros: Macro[];
   onChange: () => void;
   onError: (msg: string) => void;
 }) {
-  const { ticket, messages } = data;
+  const { ticket, messages, csat } = data;
   const qc = useQueryClient();
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
@@ -485,7 +554,32 @@ function TicketDetail({
         )}
         {slaText && <span className={`px-2 py-1 rounded ${ticket.sla?.breached ? "bg-rose-500/20 text-rose-200" : "bg-amber-500/10 text-amber-200"}`}>{slaText}</span>}
         {ticket.handoffReason && <span className="px-2 py-1 rounded bg-amber-500/10">Eskalert: {ticket.handoffReason}</span>}
+        {csat && csat.score != null && (
+          <span
+            data-testid="badge-csat-score"
+            className={`px-2 py-1 rounded ${
+              csat.score >= 4 ? "bg-emerald-500/20 text-emerald-200"
+              : csat.score === 3 ? "bg-amber-500/20 text-amber-200"
+              : "bg-rose-500/20 text-rose-200"
+            }`}
+            title={csat.answeredAt ? `Besvart ${fmtTime(csat.answeredAt)}` : undefined}
+          >CSAT: {csat.score}/5</span>
+        )}
+        {csat && csat.score == null && (
+          <span className="px-2 py-1 rounded bg-amber-500/5 text-amber-200/60">CSAT: venter svar</span>
+        )}
       </div>
+      {csat && csat.score != null && csat.comment && (
+        <div
+          data-testid="text-csat-comment"
+          className="mb-3 rounded border border-amber-700/30 bg-black/20 p-2 text-sm text-amber-100"
+        >
+          <div className="text-xs text-amber-200/60 mb-1">
+            Kundens kommentar{csat.answeredAt ? ` · ${fmtTime(csat.answeredAt)}` : ""}
+          </div>
+          <div className="whitespace-pre-wrap">{csat.comment}</div>
+        </div>
+      )}
       <div className="space-y-2 max-h-[40vh] overflow-y-auto mb-3 pr-1">
         {messages.map((m) => (
           <div
