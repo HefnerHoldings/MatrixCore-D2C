@@ -56,6 +56,7 @@ import { registerAdminWarehouseRerouteRoutes } from "./routes/admin-warehouse-re
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
+import { registerAdminActivityRoutes } from "./routes/admin-activity";
 import { registerWooConnectionRoutes } from "./routes/woo-connection";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
@@ -1030,7 +1031,11 @@ export async function registerRoutes(
   // Task #2275 — Test-bot-bypass for testing-skillen. Endepunktet er
   // gated på `NODE_ENV !== "production"` ELLER `ENABLE_TEST_BOT_LOGIN=1` +
   // `x-test-bot-secret`-header. Se `docs/architecture/17-admin-e2e-testing.md`.
-  app.post("/api/admin/test-login", adminTestLogin);
+  // Task #2277 — samme rate-limit som vanlig admin-login (5/15min) slik
+  // at endepunktet ikke kan brute-forces når `ENABLE_TEST_BOT_LOGIN=1` er
+  // skrudd på i staging/prod-look-alike. Avviste secret-forsøk skrives
+  // til `audit_logs` i `adminTestLogin`.
+  app.post("/api/admin/test-login", loginLimiter, adminTestLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
@@ -1061,6 +1066,7 @@ export async function registerRoutes(
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
+  registerAdminActivityRoutes(app);
   registerWooConnectionRoutes(app);
   registerStoreImportRoutes(app);
   registerAdminOrgLookupRoutes(app);

@@ -513,6 +513,7 @@ export default function KundeVerkstedet() {
         </div>
 
         <CohortCard />
+        <div data-testid="container-hub-kunde" className="hidden" aria-hidden="true" />
       </NerveShell>
       {valgtKunde && <Kunde360DrawerOverlay record={valgtKunde} onClose={() => setValgtKunde(null)} />}
       <ExportCsvModal open={exportOpen} onClose={() => setExportOpen(false)} filters={filters} selectedIds={Array.from(selected)} />

@@ -1252,7 +1252,7 @@ export default function HjemskjermRouter() {
       activeHub="matrixcore"
       headerActions={headerActions}
     >
-      <div className="px-6 py-6" data-testid="hjemskjerm-router">
+      <div className="px-6 py-6" data-testid="container-hub-matrixcore">
         {editMode && (
           <div
             className="mb-4 rounded border border-cyan-300 bg-cyan-50 px-3 py-2 text-[12px] text-cyan-800"

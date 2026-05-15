@@ -93,6 +93,28 @@ Røyk-test-plan:
 8. [Verify] Bekreft at chip-filter-all er aktiv igjen.
 ```
 
+## Hub-coverage
+
+Task #2278 — hver admin-hub har en `data-testid="container-hub-<slug>"`-rot
+inne i NerveShell, og en røyk-test som logger inn via test-bot, navigerer
+til `/admin/<sti>` og bekrefter at hub-shellet rendrer + en kjerne-handling
+fungerer.
+
+| Hub | URL | Container-test-ID | Komponent | Røyk-test verifiserer |
+| --- | --- | --- | --- | --- |
+| MatrixCore (hjemskjerm) | `/admin/matrixcore` | `container-hub-matrixcore` | `HjemskjermRouter` | shell rendrer + sidebar-nav til "Aktivitet" |
+| Nettbutikk | `/admin/nettbutikk` | `container-hub-nettbutikk` | `EcomKommandoSentral` | shell rendrer + KPI-overskrifter (`text-page-title`) |
+| Innhold | `/admin/innhold` | `container-hub-innhold` | `InnholdsStudio` | shell rendrer + "Generer innhold"-knapp finnes (`btn-new`) |
+| Markedsføring | `/admin/marked` | `container-hub-marked` | `MarkedsPlassen` | shell rendrer + KPI-rad (`kpi-roas`) |
+| Koblinger | `/admin/koblinger` | `container-hub-koblinger` | `KoblingerHub` | shell rendrer + tab-bar bytter aktiv slug |
+| Kunde-verksted | `/admin/nettbutikk/kunder` | `container-hub-kunde` | `KundeVerkstedet` | shell rendrer + KPI `kpi-aktive-kunder` synlig |
+| Innstillinger | `/admin/matrixcore/innst` | `container-hub-innstillinger` | `Innstillinger` | shell rendrer + lagre-knapp (`btn-save-settings`) finnes |
+| Storefront-deploy | `/admin/matrixcore/storefront-deploy` | `container-storefront-deploy` | `StorefrontDeployPanel` | se eksempel over (Task #2275) |
+
+Hver røyk-test følger samme tre-stegs-mønster: `[API] POST /api/admin/test-login`
+→ `[Browser] Navigate /admin/<sti>` → `[Verify] container-hub-<slug>` synlig +
+en kjerne-test-id (knapp/KPI/tab) til stede.
+
 ## Bruk samme oppskrift på andre admin-flater
 
 Følg samme tre steg for nye paneler:

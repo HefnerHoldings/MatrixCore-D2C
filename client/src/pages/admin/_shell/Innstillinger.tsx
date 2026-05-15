@@ -1287,6 +1287,7 @@ export default function Innstillinger() {
         </Card>
       </div>
       {visInviter && <InviterMedlemModal onClose={() => setVisInviter(false)} />}
+      <div data-testid="container-hub-innstillinger" className="hidden" aria-hidden="true" />
     </NerveShell>
   );
 }

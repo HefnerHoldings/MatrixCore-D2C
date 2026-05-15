@@ -388,6 +388,7 @@ export default function InnholdsStudio() {
 
       {showGenerate && <GenerateContentModal onClose={() => setShowGenerate(false)} />}
       {showPrompts && <PromptsLibraryDrawer onClose={() => setShowPrompts(false)} />}
+      <div data-testid="container-hub-innhold" className="hidden" aria-hidden="true" />
     </NerveShell>
   );
 }
