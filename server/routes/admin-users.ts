@@ -11,6 +11,8 @@ import { z } from "zod";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
 import { invalidateNewsletterCaches } from "../cache";
+import { findProfileIdsByEmail, runRealtimeForProfileRemoval } from "../services/cdp/reverse-etl";
+import { resolveSurvivor } from "../services/cdp/identity-resolver";
 
 const createUserSchema = z.object({
   email: z.string().email("Ugyldig e-postadresse"),
@@ -396,6 +398,23 @@ export function registerAdminUserRoutes(app: Express) {
         status: 'unsubscribed',
       });
       invalidateNewsletterCaches();
+
+      // Task #2335 — push remove-event til realtime-destinasjoner for hver
+      // unified profile som matcher denne e-posten, slik at Meta/Google/
+      // Klaviyo m.fl. får beskjed selv om segmentet ikke rebygges.
+      void (async () => {
+        try {
+          const profileIds = await findProfileIdsByEmail(email);
+          for (const pid of profileIds) {
+            const survivor = await resolveSurvivor(pid);
+            const targetId = survivor?.id ?? pid;
+            await runRealtimeForProfileRemoval(targetId, "newsletter_unsubscribed");
+          }
+        } catch (err) {
+          logger.warn("Admin", "realtime unsubscribe dispatch failed", { error: String(err) });
+        }
+      })();
+
       res.json({ success: true });
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke avslutte abonnement", { error: String(error) });

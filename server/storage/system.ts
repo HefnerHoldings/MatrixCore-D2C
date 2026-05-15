@@ -2112,6 +2112,10 @@ export async function addSmsSuppression(args: {
   metadata?: Record<string, unknown> | null;
 }): Promise<SmsSuppression> {
   const now = new Date();
+  // Task #2335 — sjekk om nummeret allerede er supprimert FØR upsert,
+  // slik at vi bare fyrer realtime-delta til CDP-destinasjonene én gang
+  // (ikke på hver gjentatte STOP/21610-event).
+  const wasSuppressed = await isSmsSuppressed(args.phone);
   const [row] = await db
     .insert(smsSuppressions)
     .values({
@@ -2131,6 +2135,27 @@ export async function addSmsSuppression(args: {
       },
     })
     .returning();
+
+  if (!wasSuppressed) {
+    // Fire-and-forget — destinasjons-push skal ikke blokkere DLR-handler.
+    // Lazy import unngår sirkulær avhengighet (storage ↔ services/cdp).
+    void (async () => {
+      try {
+        const reverseEtl = await import("../services/cdp/reverse-etl");
+        const profileIds = await reverseEtl.findProfileIdsByPhone(args.phone);
+        for (const pid of profileIds) {
+          await reverseEtl.runRealtimeForProfileRemoval(pid, `sms_suppression:${args.source ?? "twilio_dlr"}`);
+        }
+      } catch (err) {
+        // logger via dynamic import for å unngå topp-nivå koblinger
+        try {
+          const { logger } = await import("../logger");
+          logger.warn("Storage", "realtime sms suppression dispatch failed", { error: String(err) });
+        } catch {}
+      }
+    })();
+  }
+
   return row;
 }
 

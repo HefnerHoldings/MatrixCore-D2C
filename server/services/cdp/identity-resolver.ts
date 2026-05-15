@@ -22,6 +22,7 @@ import {
   type IdentityLinkType,
 } from "@shared/schema";
 import { logger } from "../../logger";
+import { runRealtimeForProfileMerge } from "./reverse-etl";
 
 const NULL_TENANT = "__null__";
 
@@ -140,6 +141,21 @@ async function mergeProfiles(
     return;
   }
 
+  // Task #2335 — fang segment-medlemskap FØR vi flytter radene, så vi kan
+  // pushe realtime-delta til destinasjonene etter at merge er commited.
+  const segmentRowsBefore = await db.execute<{ profile_id: string; segment_id: string }>(sql`
+    SELECT profile_id, segment_id FROM cdp_segment_memberships
+    WHERE profile_id = ${mergedId} OR profile_id = ${survivingId}
+  `);
+  const segRows = (segmentRowsBefore as unknown as { rows?: { profile_id: string; segment_id: string }[] }).rows
+    ?? (segmentRowsBefore as unknown as { profile_id: string; segment_id: string }[]);
+  const segmentsMergedHad: string[] = [];
+  const segmentsSurvivorHad: string[] = [];
+  for (const row of segRows ?? []) {
+    if (row.profile_id === mergedId) segmentsMergedHad.push(row.segment_id);
+    else if (row.profile_id === survivingId) segmentsSurvivorHad.push(row.segment_id);
+  }
+
   await db.execute(sql`
     UPDATE identity_links SET profile_id = ${survivingId} WHERE profile_id = ${mergedId}
   `);
@@ -173,6 +189,22 @@ async function mergeProfiles(
     snapshot: merged as unknown as Record<string, unknown>,
   });
   logger.info("CDP", "Profiles merged", { survivingId, mergedId, reason, source });
+
+  // Task #2335 — fyrer realtime-delta mot destinasjonene fire-and-forget,
+  // slik at Meta/Google/Klaviyo m.fl. får remove for taps-id og add for
+  // survivor i de segmentene der det er relevant. Skal ikke velte merge-
+  // operasjonen hvis adapter feiler.
+  if (segmentsMergedHad.length > 0) {
+    void runRealtimeForProfileMerge({
+      survivingId,
+      mergedId,
+      segmentsMergedHad,
+      segmentsSurvivorHad,
+      reason: `profile_merged:${source}`,
+    }).catch((err) => logger.warn("CDP", "realtime merge dispatch failed", {
+      survivingId, mergedId, error: String(err),
+    }));
+  }
 }
 
 export async function resolveOrCreateProfile(input: IdentifyInput): Promise<ResolvedProfile> {

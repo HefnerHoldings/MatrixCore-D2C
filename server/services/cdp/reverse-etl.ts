@@ -365,6 +365,14 @@ export interface RealtimeDeltaInput {
   segmentId: string;
   addedProfileIds: string[];
   removedProfileIds: string[];
+  /**
+   * Task #2335 — fri-tekst-grunn for hvorfor delta'en ble trigget
+   * (f.eks. "profile_unsubscribed", "sms_suppression:stop_keyword",
+   * "profile_merged"). Legges som prefiks i `error_message`-feltet på
+   * `cdp_destination_syncs` slik at audit viser kilde selv når trigger
+   * = 'realtime' fortsatt brukes.
+   */
+  reason?: string;
 }
 
 export interface RealtimeDeltaResult {
@@ -375,7 +383,7 @@ export interface RealtimeDeltaResult {
 }
 
 export async function runRealtimeDelta(input: RealtimeDeltaInput): Promise<RealtimeDeltaResult> {
-  const { segmentId, addedProfileIds, removedProfileIds } = input;
+  const { segmentId, addedProfileIds, removedProfileIds, reason } = input;
   if (addedProfileIds.length === 0 && removedProfileIds.length === 0) {
     return { destinations: 0, succeeded: 0, failed: 0, skipped: 0 };
   }
@@ -392,7 +400,7 @@ export async function runRealtimeDelta(input: RealtimeDeltaInput): Promise<Realt
   let succeeded = 0, failed = 0, skipped = 0;
   for (const destination of targets) {
     try {
-      const r = await runRealtimeDeltaForDestination(destination, addedProfileIds, removedProfileIds);
+      const r = await runRealtimeDeltaForDestination(destination, addedProfileIds, removedProfileIds, reason);
       if (r === "success" || r === "partial") succeeded++;
       else if (r === "skipped") skipped++;
       else failed++;
@@ -408,10 +416,11 @@ async function runRealtimeDeltaForDestination(
   destination: CdpDestination,
   addedProfileIds: string[],
   removedProfileIds: string[],
+  reason?: string,
 ): Promise<"success" | "partial" | "failed" | "skipped"> {
   const adapter = getDestinationAdapter(destination.type);
   if (!adapter) {
-    await recordRealtimeSkip(destination.id, destination.segmentId, `unknown_destination_type:${destination.type}`);
+    await recordRealtimeSkip(destination.id, destination.segmentId, formatReasonMessage(reason, `unknown_destination_type:${destination.type}`));
     return "skipped";
   }
   // Task #2324 — last credentials fra SecretStore på samme måte som
@@ -421,7 +430,7 @@ async function runRealtimeDeltaForDestination(
     resolvedCredentials = await resolveDestinationCredentials(destination);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    await recordRealtimeSkip(destination.id, destination.segmentId, `credentials_unavailable:${msg}`);
+    await recordRealtimeSkip(destination.id, destination.segmentId, formatReasonMessage(reason, `credentials_unavailable:${msg}`));
     return "skipped";
   }
   const destinationWithCreds: CdpDestination = { ...destination, credentials: resolvedCredentials };
@@ -429,7 +438,7 @@ async function runRealtimeDeltaForDestination(
     adapter.validate(destinationWithCreds);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    await recordRealtimeSkip(destination.id, destination.segmentId, msg);
+    await recordRealtimeSkip(destination.id, destination.segmentId, formatReasonMessage(reason, msg));
     return "skipped";
   }
 
@@ -484,9 +493,10 @@ async function runRealtimeDeltaForDestination(
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    const annotated = formatReasonMessage(reason, msg);
     await db.execute(sql`
       UPDATE cdp_destination_syncs
-      SET status = 'failed', error_message = ${msg}, finished_at = now()
+      SET status = 'failed', error_message = ${annotated}, finished_at = now()
       WHERE id = ${syncId}
     `);
     await db.execute(sql`
@@ -504,7 +514,7 @@ async function runRealtimeDeltaForDestination(
     : totalSent === 0 && totalFailed > 0 ? "failed"
     : totalSent > 0 ? "partial"
     : "success"; // ingen added/removed som faktisk gikk gjennom (alle suppresserte)
-  const errorMessage = delta.errors[0]?.message ?? null;
+  const errorMessage = formatReasonMessage(reason, delta.errors[0]?.message ?? null);
 
   await db.execute(sql`
     UPDATE cdp_destination_syncs
@@ -528,6 +538,13 @@ async function runRealtimeDeltaForDestination(
   return status;
 }
 
+function formatReasonMessage(reason: string | undefined, message: string | null | undefined): string | null {
+  const r = reason && reason.length > 0 ? `[trigger:${reason}]` : null;
+  if (r && message) return `${r} ${message}`;
+  if (r) return r;
+  return message ?? null;
+}
+
 async function recordRealtimeSkip(destinationId: string, segmentId: string | null, reason: string): Promise<void> {
   await db.insert(cdpDestinationSyncs).values({
     destinationId,
@@ -542,6 +559,115 @@ async function recordRealtimeSkip(destinationId: string, segmentId: string | nul
     SET last_realtime_at = now(), last_realtime_status = 'skipped', updated_at = now()
     WHERE id = ${destinationId}
   `);
+}
+
+// =====================================================================
+// Task #2335 — Realtime-eventer fra opt-out og manuelle profil-merges.
+//
+// runRealtimeDelta over ble tidligere bare trigget av segment-recompute.
+// Hvis en kunde melder seg av e-post/SMS eller blir merget inn i en annen
+// profil utenom segment-rebuild, fikk destinasjonene aldri remove-eventet
+// — så Meta/Google/Klaviyo kunne fortsette å markedsføre mot nummer som
+// hadde svart STOP. Helperne under lukker glippen ved å pushe pr.-segment
+// realtime-deltaer for de berørte profilene.
+// =====================================================================
+
+async function getSegmentIdsForProfile(profileId: string): Promise<string[]> {
+  const r = await db.execute<{ segment_id: string }>(sql`
+    SELECT segment_id FROM cdp_segment_memberships WHERE profile_id = ${profileId}
+  `);
+  const rows = (r as unknown as { rows?: { segment_id: string }[] }).rows
+    ?? (r as unknown as { segment_id: string }[]);
+  const out = new Set<string>();
+  for (const row of rows ?? []) if (row.segment_id) out.add(row.segment_id);
+  return [...out];
+}
+
+export async function findProfileIdsByEmail(email: string): Promise<string[]> {
+  const value = email.trim().toLowerCase();
+  if (!value) return [];
+  const r = await db.execute<{ profile_id: string }>(sql`
+    SELECT DISTINCT profile_id FROM identity_links
+    WHERE identifier_type = 'email' AND identifier_value = ${value}
+  `);
+  const rows = (r as unknown as { rows?: { profile_id: string }[] }).rows
+    ?? (r as unknown as { profile_id: string }[]);
+  return (rows ?? []).map((row) => row.profile_id).filter((id): id is string => !!id);
+}
+
+export async function findProfileIdsByPhone(phone: string): Promise<string[]> {
+  const value = phone.replace(/[^\d+]/g, "");
+  if (!value) return [];
+  const r = await db.execute<{ profile_id: string }>(sql`
+    SELECT DISTINCT profile_id FROM identity_links
+    WHERE identifier_type = 'phone' AND identifier_value = ${value}
+  `);
+  const rows = (r as unknown as { rows?: { profile_id: string }[] }).rows
+    ?? (r as unknown as { profile_id: string }[]);
+  return (rows ?? []).map((row) => row.profile_id).filter((id): id is string => !!id);
+}
+
+export async function runRealtimeForProfileRemoval(
+  profileId: string,
+  reason: string,
+): Promise<RealtimeDeltaResult> {
+  const agg: RealtimeDeltaResult = { destinations: 0, succeeded: 0, failed: 0, skipped: 0 };
+  const segmentIds = await getSegmentIdsForProfile(profileId);
+  for (const segmentId of segmentIds) {
+    try {
+      const r = await runRealtimeDelta({
+        segmentId,
+        addedProfileIds: [],
+        removedProfileIds: [profileId],
+        reason,
+      });
+      agg.destinations += r.destinations;
+      agg.succeeded += r.succeeded;
+      agg.failed += r.failed;
+      agg.skipped += r.skipped;
+    } catch (err) {
+      logger.warn(TAG, "realtime profile removal failed", {
+        profileId, segmentId, reason, error: String(err),
+      });
+    }
+  }
+  return agg;
+}
+
+export interface RealtimeMergeInput {
+  survivingId: string;
+  mergedId: string;
+  /** Segments som taps-profilen var medlem av FØR merge flyttet rader. */
+  segmentsMergedHad: string[];
+  /** Segments survivor allerede var medlem av FØR merge. */
+  segmentsSurvivorHad: string[];
+  reason: string;
+}
+
+export async function runRealtimeForProfileMerge(input: RealtimeMergeInput): Promise<RealtimeDeltaResult> {
+  const agg: RealtimeDeltaResult = { destinations: 0, succeeded: 0, failed: 0, skipped: 0 };
+  if (input.survivingId === input.mergedId) return agg;
+  const survivorSet = new Set(input.segmentsSurvivorHad);
+  for (const segmentId of input.segmentsMergedHad) {
+    const addedProfileIds = survivorSet.has(segmentId) ? [] : [input.survivingId];
+    try {
+      const r = await runRealtimeDelta({
+        segmentId,
+        addedProfileIds,
+        removedProfileIds: [input.mergedId],
+        reason: input.reason,
+      });
+      agg.destinations += r.destinations;
+      agg.succeeded += r.succeeded;
+      agg.failed += r.failed;
+      agg.skipped += r.skipped;
+    } catch (err) {
+      logger.warn(TAG, "realtime profile merge failed", {
+        segmentId, survivingId: input.survivingId, mergedId: input.mergedId, error: String(err),
+      });
+    }
+  }
+  return agg;
 }
 
 export async function listDestinationSyncs(destinationId: string, limit = 50): Promise<unknown[]> {
