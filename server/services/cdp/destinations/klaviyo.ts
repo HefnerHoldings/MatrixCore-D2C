@@ -108,17 +108,49 @@ export const klaviyoAdapter: DestinationAdapter = {
     if (removed.length > 0) {
       // Bulk-fjerning fra liste: DELETE /lists/{id}/relationships/profiles/
       // krever profil-ID. Vi har bare e-post/telefon, så vi må slå opp
-      // profil-ID først via search. For MVP sender vi enkeltkall pr.
-      // medlem med email-search → relationship-delete.
+      // profil-ID først via search. Klaviyo støtter `any(email,[…])`-
+      // filter med opptil 100 e-poster pr. kall, og DELETE-relationships
+      // tar en array av profil-IDer i body. Vi batcher derfor
+      // SEARCH_BATCH e-poster pr. søk og DELETE_BATCH IDer pr. slett —
+      // én HTTP-runde pr. 100 medlemmer i stedet for to pr. medlem.
+      const SEARCH_BATCH = 100;
+      const DELETE_BATCH = 100;
+
+      // Først: medlemmer uten e-post kan ikke slås opp.
+      const lookupable: AudienceMember[] = [];
       for (const m of removed) {
         if (!m.email) {
           removedFailed++;
           errors.push({ memberId: `removed:${m.profileId}`, message: "no_email_for_lookup" });
-          continue;
+        } else {
+          lookupable.push(m);
         }
+      }
+
+      // E-post → liste av medlemmer (dupliserte e-poster i input
+      // skal fortsatt rapporteres pr. memberId).
+      const byEmail = new Map<string, AudienceMember[]>();
+      for (const m of lookupable) {
+        const key = m.email!.toLowerCase();
+        const arr = byEmail.get(key);
+        if (arr) arr.push(m); else byEmail.set(key, [m]);
+      }
+      const uniqueEmails = Array.from(byEmail.keys());
+
+      // profil-ID → medlemmer som mappet til denne (for feil-attribusjon).
+      const idToMembers = new Map<string, AudienceMember[]>();
+      const matchedEmails = new Set<string>();
+      // Hold styr på e-poster der search-batchen feilet/kastet — de er
+      // allerede rapportert pr. medlem og skal IKKE i tillegg bli telt
+      // som klaviyo_profile_not_found.
+      const erroredEmails = new Set<string>();
+
+      for (let i = 0; i < uniqueEmails.length; i += SEARCH_BATCH) {
+        const chunk = uniqueEmails.slice(i, i + SEARCH_BATCH);
+        const filter = `any(email,[${chunk.map((e) => `"${e.replace(/"/g, "\\\"")}"`).join(",")}])`;
         try {
           const search = await fetch(
-            `https://a.klaviyo.com/api/profiles/?filter=${encodeURIComponent(`equals(email,"${m.email}")`)}`,
+            `https://a.klaviyo.com/api/profiles/?filter=${encodeURIComponent(filter)}&page[size]=${chunk.length}`,
             {
               headers: {
                 Authorization: `Klaviyo-API-Key ${c.apiKey}`,
@@ -128,13 +160,53 @@ export const klaviyoAdapter: DestinationAdapter = {
             },
           );
           if (!search.ok) {
-            removedFailed++;
-            errors.push({ memberId: `removed:${m.profileId}`, message: `klaviyo_search_${search.status}` });
+            for (const email of chunk) {
+              erroredEmails.add(email);
+              for (const m of byEmail.get(email) ?? []) {
+                removedFailed++;
+                errors.push({ memberId: `removed:${m.profileId}`, message: `klaviyo_search_${search.status}` });
+              }
+            }
             continue;
           }
-          const j = (await search.json().catch(() => ({}))) as { data?: Array<{ id?: string }> };
-          const pid = j.data?.[0]?.id;
-          if (!pid) { removedFailed++; errors.push({ memberId: `removed:${m.profileId}`, message: "klaviyo_profile_not_found" }); continue; }
+          const j = (await search.json().catch(() => ({}))) as {
+            data?: Array<{ id?: string; attributes?: { email?: string | null } }>;
+          };
+          for (const row of j.data ?? []) {
+            const email = row.attributes?.email?.toLowerCase();
+            const pid = row.id;
+            if (!email || !pid) continue;
+            const members = byEmail.get(email);
+            if (!members) continue;
+            matchedEmails.add(email);
+            const existing = idToMembers.get(pid);
+            if (existing) existing.push(...members); else idToMembers.set(pid, [...members]);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          for (const email of chunk) {
+            erroredEmails.add(email);
+            for (const m of byEmail.get(email) ?? []) {
+              removedFailed++;
+              errors.push({ memberId: `removed:${m.profileId}`, message: msg });
+            }
+          }
+        }
+      }
+
+      // Ikke-funnet-e-poster (var i input, men kom ikke tilbake i search).
+      for (const email of uniqueEmails) {
+        if (matchedEmails.has(email) || erroredEmails.has(email)) continue;
+        for (const m of byEmail.get(email) ?? []) {
+          removedFailed++;
+          errors.push({ memberId: `removed:${m.profileId}`, message: "klaviyo_profile_not_found" });
+        }
+      }
+
+      const profileIds = Array.from(idToMembers.keys());
+      for (let i = 0; i < profileIds.length; i += DELETE_BATCH) {
+        const chunk = profileIds.slice(i, i + DELETE_BATCH);
+        try {
           const del = await fetch(
             `https://a.klaviyo.com/api/lists/${encodeURIComponent(s.listId!)}/relationships/profiles/`,
             {
@@ -145,18 +217,31 @@ export const klaviyoAdapter: DestinationAdapter = {
                 "Content-Type": "application/json",
                 accept: "application/json",
               },
-              body: JSON.stringify({ data: [{ type: "profile", id: pid }] }),
+              body: JSON.stringify({ data: chunk.map((id) => ({ type: "profile", id })) }),
             },
           );
           if (!del.ok && del.status !== 204) {
-            removedFailed++;
-            errors.push({ memberId: `removed:${m.profileId}`, message: `klaviyo_delete_${del.status}` });
+            for (const pid of chunk) {
+              for (const m of idToMembers.get(pid) ?? []) {
+                removedFailed++;
+                errors.push({ memberId: `removed:${m.profileId}`, message: `klaviyo_delete_${del.status}` });
+              }
+            }
           } else {
-            removedSent++;
+            for (const pid of chunk) {
+              for (const _m of idToMembers.get(pid) ?? []) {
+                removedSent++;
+              }
+            }
           }
         } catch (err) {
-          removedFailed++;
-          errors.push({ memberId: `removed:${m.profileId}`, message: err instanceof Error ? err.message : String(err) });
+          const msg = err instanceof Error ? err.message : String(err);
+          for (const pid of chunk) {
+            for (const m of idToMembers.get(pid) ?? []) {
+              removedFailed++;
+              errors.push({ memberId: `removed:${m.profileId}`, message: msg });
+            }
+          }
         }
       }
     }
