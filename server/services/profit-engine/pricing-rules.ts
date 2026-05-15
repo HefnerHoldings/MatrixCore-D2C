@@ -47,7 +47,27 @@ export async function evaluatePricingRulesForCreative(
   if (!r || !r.product_id || !r.base_price_ore) {
     return { block: false, evaluations: [] };
   }
-  const priceOre = r.base_price_ore;
+  // Task #2410 — Konsulter unified-resolveren først (bak
+  // UNIFIED_PRICING_ENABLED). channel="campaign" så kampanje-spesifikke
+  // prislister/kontrakter kan stramme inn referanseprisen vi sjekker
+  // pricing-rules mot. Faller tilbake til base_price_ore ved null.
+  const channel: "b2c" | "all" =
+    platform === "tiktok" || platform === "meta" || platform === "google" ? "b2c" : "all";
+  let priceOre = r.base_price_ore;
+  try {
+    const { tryResolveUnifiedPrice } = await import("./unified-pricing-shim");
+    const unified = await tryResolveUnifiedPrice({
+      productId: r.product_id,
+      quantity: 1,
+      channel: "campaign",
+    });
+    if (unified) priceOre = unified.unitPriceOre;
+  } catch (err) {
+    logger.warn("ProfitEngine", "Unified-resolver feilet for creative pricing-rule-eval; bruker base", {
+      creativeId,
+      error: String(err),
+    });
+  }
   const evaluations = await evaluatePricingRules(
     r.product_id,
     { channel: platform === "tiktok" || platform === "meta" || platform === "google" ? "b2c" : "all", fulfillmentMethod: "all" },

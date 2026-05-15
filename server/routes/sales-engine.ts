@@ -35,6 +35,8 @@ import {
 import { logger } from "../logger";
 import { withCacheInvalidation } from "../services/cache-invalidation";
 import { products } from "@shared/schema";
+// Task #2410 — Unified pris-resolver bak UNIFIED_PRICING_ENABLED.
+import { tryResolveUnifiedPriceForProduct } from "../services/profit-engine/unified-pricing-shim";
 
 const TAG = "SalesEngine";
 
@@ -423,16 +425,31 @@ export function registerSalesEngineRoutes(app: Express): void {
     // ingen liste matcher kjører vi videre med admin-input (forrige
     // oppførsel). minQty enforces — hvis admin har bestilt færre enn
     // listen krever, faller vi tilbake til admin-input for den linjen.
+    // Task #2410 — Konsulter unified-resolveren først per linje (bak
+    // UNIFIED_PRICING_ENABLED). channel = b2b når kunde-org er satt eller
+    // typen er b2b, ellers b2c. Faller tilbake til legacy ved null.
+    const isB2BManual = input.markAsB2B || input.customerType === "b2b" || !!input.orgNumber;
     const priceList = await salesStore.resolvePriceListForCustomer({
       customerId,
       orgNumber: input.orgNumber ?? null,
     });
-    let priceListId: string | null = null;
-    if (priceList) {
-      priceListId = priceList.id;
-      const newLines: OfferLine[] = [];
-      for (const l of input.lines) {
-        const basePriceOre = await basePriceForSlug(l.productSlug);
+    let priceListId: string | null = priceList?.id ?? null;
+    const newLines: OfferLine[] = [];
+    for (const l of input.lines) {
+      const basePriceOre = await basePriceForSlug(l.productSlug);
+      const unified = await tryResolveUnifiedPriceForProduct({
+        productLookup: { slug: l.productSlug ?? null, sku: l.sku ?? null },
+        customerId,
+        orgNumber: input.orgNumber ?? null,
+        quantity: l.qty,
+        channel: isB2BManual ? "b2b" : "b2c",
+      });
+      if (unified) {
+        newLines.push({ ...l, unitPriceExVat: unified.unitPriceOre });
+        if (!priceListId) priceListId = unified.priceListId;
+        continue;
+      }
+      if (priceList) {
         const lookup = await salesStore.lookupPriceListItemPrice(
           priceList.id,
           { sku: l.sku ?? null, productSlug: l.productSlug ?? null },
@@ -440,12 +457,12 @@ export function registerSalesEngineRoutes(app: Express): void {
         );
         if (lookup) {
           newLines.push({ ...l, unitPriceExVat: lookup.unitPriceExVat });
-        } else {
-          newLines.push(l);
+          continue;
         }
       }
-      input.lines = newLines;
+      newLines.push(l);
     }
+    input.lines = newLines;
 
     const totals = computeOfferTotals(input.lines);
 

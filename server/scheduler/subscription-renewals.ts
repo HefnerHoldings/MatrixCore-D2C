@@ -292,19 +292,39 @@ export async function processSubscriptionRenewals(
         let priceListId: string | null = null;
         let priceListUnitPrice: number | null = null;
         if (sub.nextPriceOverride == null) {
-          const salesEngine = await import("../storage/sales-engine");
-          const pl = await salesEngine.resolvePriceListForCustomer({
+          // Task #2410 — Konsulter unified-resolveren først (bak
+          // UNIFIED_PRICING_ENABLED). channel="subscription" + cycleIndex
+          // = neste sykkel-nummer så abonnement-ramper og cycle-filtre
+          // matcher. Faller tilbake til legacy ved null/feil.
+          const { tryResolveUnifiedPriceForProduct } = await import(
+            "../services/profit-engine/unified-pricing-shim"
+          );
+          const unified = await tryResolveUnifiedPriceForProduct({
+            productLookup: { slug: plan.productSlug ?? null },
             customerId: parentOrder.customerId ?? null,
             orgNumber: parentOrder.orgNumber ?? null,
+            quantity: sub.quantityPerDelivery || 1,
+            channel: "subscription",
+            cycleIndex: cycleNumber,
           });
-          if (pl) {
-            priceListId = pl.id;
-            const lookup = await salesEngine.lookupPriceListItemPrice(
-              pl.id,
-              { productSlug: plan.productSlug ?? null },
-              { qty: sub.quantityPerDelivery || 1, basePriceOre: basePriceOre, enforceMinQty: true },
-            );
-            if (lookup) priceListUnitPrice = lookup.unitPriceExVat;
+          if (unified) {
+            priceListId = unified.priceListId;
+            priceListUnitPrice = unified.unitPriceOre;
+          } else {
+            const salesEngine = await import("../storage/sales-engine");
+            const pl = await salesEngine.resolvePriceListForCustomer({
+              customerId: parentOrder.customerId ?? null,
+              orgNumber: parentOrder.orgNumber ?? null,
+            });
+            if (pl) {
+              priceListId = pl.id;
+              const lookup = await salesEngine.lookupPriceListItemPrice(
+                pl.id,
+                { productSlug: plan.productSlug ?? null },
+                { qty: sub.quantityPerDelivery || 1, basePriceOre: basePriceOre, enforceMinQty: true },
+              );
+              if (lookup) priceListUnitPrice = lookup.unitPriceExVat;
+            }
           }
         }
 

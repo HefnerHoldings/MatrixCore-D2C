@@ -28,6 +28,8 @@ import {
 } from "../../storage/sales-engine";
 import type { PriceList, PriceListItem } from "@shared/schema";
 import { logger } from "../../logger";
+import { tryResolveUnifiedPriceForProduct } from "../profit-engine/unified-pricing-shim";
+import type { ProfitChannel } from "@shared/schema";
 
 const TAG = "PriceListResolver";
 
@@ -230,4 +232,55 @@ export function computeBundleOverridePriceMinor(
 /** Test-only: tøm cachen mellom test-cases. */
 export function _resetPriceListResolverCacheForTests(): void {
   customerCache.clear();
+}
+
+/** Task #2410 — Forsøk å hente unified-pris (Task #2375) for et storefront-
+ *  produkt. Returnerer øre-pris hvis flagget er på OG kunden har en
+ *  matchende unified-assignment, ellers null. Storefront-call sites kjeder
+ *  dette FØR den legacy-baserte `computeOverrideUnitPriceMinor`-fallbacken,
+ *  så `unified ?? legacy ?? base` gir riktig prioritet:
+ *    1. unified (Task #2375 / kontrakt + unified_price_lists)
+ *    2. legacy storefront price-list-override (Task #1949 / price_lists)
+ *    3. produktets standardpris.
+ *
+ *  Channel defaulter til "b2c" — dette dekker både B2C-besøkende og
+ *  innloggede cross-org wholesale-kunder hvor wholesale-listen er satt
+ *  med `channel="all"`. Kalleren kan overstyre med f.eks.
+ *  "wholesale_cross_org" hvis konteksten er kjent.
+ */
+export async function tryUnifiedStorefrontPriceMinor(
+  ctx: CustomerContext | null,
+  identifier: { productId: string; productSlug?: string | null; sku?: string | null },
+  basePriceMinor: number,
+  qty = 1,
+  channel: Exclude<ProfitChannel, "all"> = "b2c",
+): Promise<number | null> {
+  // Anonyme besøkende har ingen assignment-input — unified vil alltid
+  // returnere null. Hopp over for å spare et DB-oppslag.
+  if (!ctx || (!ctx.customerId && !ctx.orgNumber)) return null;
+  const resolved = await tryResolveUnifiedPriceForProduct({
+    productId: identifier.productId,
+    productSlug: identifier.productSlug ?? null,
+    sku: identifier.sku ?? null,
+    channel,
+    quantity: qty,
+    customerId: ctx.customerId ?? null,
+    orgNumber: ctx.orgNumber ?? null,
+    productBasePriceOre: basePriceMinor,
+    skipPricingRules: true,
+  });
+  return resolved ? resolved.priceOre : null;
+}
+
+/** Snarvei som leser customer-context fra request og kaller
+ *  `tryUnifiedStorefrontPriceMinor`. */
+export async function tryUnifiedStorefrontPriceForRequest(
+  req: Request,
+  identifier: { productId: string; productSlug?: string | null; sku?: string | null },
+  basePriceMinor: number,
+  qty = 1,
+  channel: Exclude<ProfitChannel, "all"> = "b2c",
+): Promise<number | null> {
+  const ctx = await resolveCustomerContext(req);
+  return tryUnifiedStorefrontPriceMinor(ctx, identifier, basePriceMinor, qty, channel);
 }

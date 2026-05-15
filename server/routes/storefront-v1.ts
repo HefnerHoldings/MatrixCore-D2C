@@ -89,6 +89,8 @@ import {
   getPriceListForRequest,
   computeOverrideUnitPriceMinor,
   computeBundleOverridePriceMinor,
+  resolveCustomerContext,
+  tryUnifiedStorefrontPriceMinor,
   type ResolvedPriceList,
 } from "../services/storefront/price-resolver";
 // Task #1974 — discount-evaluator brukes som "base"-pris før prisliste-override.
@@ -915,10 +917,21 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Cache-Control flippes til `private` så delte caches ikke serverer
       // én kundes prisliste til en annen.
       const priceList = await getPriceListForRequest(req);
-      const productsOut = rows.map((p) => {
-        const override = priceList
+      // Task #2410 — Konsulter unified-resolveren først (bak
+      // UNIFIED_PRICING_ENABLED). Returnerer null for anonyme besøkende
+      // og når flagget er av, så legacy-pathen tar over uendret.
+      const ctx = await resolveCustomerContext(req);
+      const productsOut = await Promise.all(rows.map(async (p) => {
+        const unified = await tryUnifiedStorefrontPriceMinor(
+          ctx,
+          { productId: p.id, productSlug: p.slug },
+          p.priceMinor,
+          1,
+        );
+        const legacy = priceList
           ? computeOverrideUnitPriceMinor(priceList, { productSlug: p.slug }, p.priceMinor, 1)
           : null;
+        const override = unified ?? legacy;
         const effectivePrice = override ?? p.priceMinor;
         const effectiveCompare = override !== null && override < p.priceMinor
           ? p.priceMinor
@@ -974,7 +987,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         ),
         priceSource,
         };
-      });
+      }));
       // Task #1949 — `private` cache når en kunde har en personlig pris-
       // override; ellers beholder vi den delbare CDN-cachen.
       if (priceList) {
@@ -998,9 +1011,18 @@ export function registerStorefrontV1Routes(app: Express): void {
       if (!product) return notFound(res, "product_not_found");
       // Task #1949 — samme prisliste-override som /products-listen.
       const priceListSingle = await getPriceListForRequest(req);
-      const overrideSingle = priceListSingle
+      // Task #2410 — Unified-resolveren konsulteres først (bak flagget).
+      const ctxSingle = await resolveCustomerContext(req);
+      const unifiedSingle = await tryUnifiedStorefrontPriceMinor(
+        ctxSingle,
+        { productId: product.id, productSlug: product.slug },
+        product.priceMinor,
+        1,
+      );
+      const legacySingle = priceListSingle
         ? computeOverrideUnitPriceMinor(priceListSingle, { productSlug: product.slug }, product.priceMinor, 1)
         : null;
+      const overrideSingle = unifiedSingle ?? legacySingle;
       const effectivePriceSingle = overrideSingle ?? product.priceMinor;
       const effectiveCompareSingle = overrideSingle !== null && overrideSingle < product.priceMinor
         ? product.priceMinor
@@ -1749,15 +1771,51 @@ export function registerStorefrontV1Routes(app: Express): void {
         logger.warn("StorefrontV1", "checkout/drafts: slug-oppslag for prisliste feilet", { error: String(err) });
       }
       const slugById = new Map(slugRows.map((r) => [r.id, r.slug]));
+      // Task #2410 — Unified-resolver hentes per linje (bak flagget). Vi
+      // bruker den fellesnevneren ctx fra request.
+      const draftCtx = await resolveCustomerContext(req);
       for (const l of standaloneLines) {
         const slug = slugById.get(l.productId) ?? null;
         const base = l.unitPriceMinor ?? 0;
-        const override = computeOverrideUnitPriceMinor(draftPriceList, { productSlug: slug }, base, l.qty);
-        const unit = override ?? base;
+        const unified = await tryUnifiedStorefrontPriceMinor(
+          draftCtx,
+          { productId: l.productId, productSlug: slug },
+          base,
+          l.qty,
+        );
+        const legacy = computeOverrideUnitPriceMinor(draftPriceList, { productSlug: slug }, base, l.qty);
+        const unit = unified ?? legacy ?? base;
         standaloneTotal += unit * l.qty;
       }
     } else {
-      standaloneTotal = standaloneLines.reduce((s, l) => s + (l.unitPriceMinor ?? 0) * l.qty, 0);
+      // Task #2410 — Selv uten en legacy draftPriceList kan unified-flyten
+      // gi en pris (kontrakt eller unified-list assignment uten gammel
+      // legacy-tildeling). Forsøk per linje.
+      const draftCtxNoLegacy = await resolveCustomerContext(req);
+      let slugRows: { id: string; slug: string }[] = [];
+      try {
+        const ids = Array.from(new Set(standaloneLines.map((l) => l.productId)));
+        if (ids.length > 0) {
+          slugRows = await db
+            .select({ id: productsTable.id, slug: productsTable.slug })
+            .from(productsTable)
+            .where(inArray(productsTable.id, ids));
+        }
+      } catch (err) {
+        logger.warn("StorefrontV1", "checkout/drafts: slug-oppslag for unified-fallback feilet", { error: String(err) });
+      }
+      const slugById2 = new Map(slugRows.map((r) => [r.id, r.slug]));
+      for (const l of standaloneLines) {
+        const base = l.unitPriceMinor ?? 0;
+        const slug = slugById2.get(l.productId) ?? null;
+        const unified = await tryUnifiedStorefrontPriceMinor(
+          draftCtxNoLegacy,
+          { productId: l.productId, productSlug: slug },
+          base,
+          l.qty,
+        );
+        standaloneTotal += (unified ?? base) * l.qty;
+      }
     }
     const totalMinor = bundlePriceTotal + standaloneTotal;
 
@@ -2215,14 +2273,22 @@ export function registerStorefrontV1Routes(app: Express): void {
     // prislinjens `unitPriceExVat` (eller list-default-rabatten); ellers
     // beholdes klientens `unitPriceMinor`. `expressPriceList` ble hentet
     // ÉN gang lenger opp og deles med bundle-prisingen.
+    // Task #2410 — Unified-resolveren konsulteres først per linje (bak flagget).
+    const expressCtx = await resolveCustomerContext(req);
     for (const l of standaloneLines) {
       const baseUnit = l.unitPriceMinor ?? 0;
       const p = productById.get(l.productId);
       if (!p) return badRequest(res, "Ukjent produkt", { productId: l.productId });
-      const override = expressPriceList
+      const unifiedExp = await tryUnifiedStorefrontPriceMinor(
+        expressCtx,
+        { productId: p.id, productSlug: p.slug },
+        baseUnit,
+        l.qty,
+      );
+      const legacyExp = expressPriceList
         ? computeOverrideUnitPriceMinor(expressPriceList, { productSlug: p.slug }, baseUnit, l.qty)
         : null;
-      const unit = override ?? baseUnit;
+      const unit = unifiedExp ?? legacyExp ?? baseUnit;
       if (unit <= 0) {
         return badRequest(res, "Linje mangler gyldig unitPriceMinor", { productId: l.productId });
       }
