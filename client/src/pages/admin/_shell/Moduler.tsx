@@ -365,8 +365,10 @@ function humanizeSlug(slug: string): string {
 }
 
 // Bygg full modul-liste fra HUB_ROUTES + META + integrasjoner. Memoiseres
-// utenfor komponenten siden HUB_ROUTES er statisk på client-siden.
-const ALLE_MODULER: Modul[] = (() => {
+// utenfor komponenten siden HUB_ROUTES er statisk på client-siden. Eksporteres
+// for at unit-tester kan validere at hver `rute` peker til en gyldig (hub,
+// slug) i HUB_ROUTES.
+export const ALLE_MODULER: Modul[] = (() => {
   const acc: Modul[] = [];
   // Dedupe innen hub på komponent-navn (første slug vinner som canonical).
   const seenComponentPerHub = new Map<HubSlug, Set<string>>();
