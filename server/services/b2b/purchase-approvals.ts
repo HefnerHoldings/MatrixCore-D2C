@@ -3,7 +3,7 @@
 // fra `cart_snapshot` (samme path som vanlig B2B-checkout/quote-conversion),
 // setter `purchase_approvals.order_id` og sender bekreftelses-e-post til
 // innkjøperen. Avvist-flyt er uendret.
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
   purchaseApprovals,
@@ -24,6 +24,56 @@ export async function listPendingApprovals(tenantId: string): Promise<PurchaseAp
     .where(and(eq(businessAccounts.tenantId, tenantId), eq(purchaseApprovals.status, "pending")))
     .orderBy(desc(purchaseApprovals.requestedAt));
   return rows.map((r) => r.a);
+}
+
+// Task #2551 — listet i admin-godkjennings-fanen viser nå både ventende
+// rader OG nylig avgjorte (siste 50) slik at godkjenneren ser ordrelenken
+// for det auto-opprettede salget eller varsel hvis konvertering feilet.
+export async function listApprovalsForAdmin(tenantId: string): Promise<PurchaseApproval[]> {
+  const rows = await db.select({ a: purchaseApprovals })
+    .from(purchaseApprovals)
+    .innerJoin(businessAccounts, eq(businessAccounts.id, purchaseApprovals.businessAccountId))
+    .where(eq(businessAccounts.tenantId, tenantId))
+    .orderBy(desc(purchaseApprovals.requestedAt))
+    .limit(100);
+  return rows.map((r) => r.a);
+}
+
+// Task #2551 — manuell retry når auto-konvertering feilet ved beslutning
+// (status='approved' men order_id er null). Idempotent: returnerer null
+// hvis godkjenningen allerede har order_id eller ikke er approved.
+export async function createOrderForApprovedApproval(input: {
+  approvalId: string;
+  tenantId: string;
+}): Promise<PurchaseApproval | null> {
+  if (!(await approvalBelongsToTenant(input.approvalId, input.tenantId))) return null;
+  const [row] = await db.select().from(purchaseApprovals)
+    .where(eq(purchaseApprovals.id, input.approvalId))
+    .limit(1);
+  if (!row || row.status !== "approved" || row.orderId) return null;
+  const orderId = await convertCartSnapshotToOrder({ approval: row, tenantId: input.tenantId });
+  // Atomisk guard mot race: bare sett order_id hvis kolonnen fortsatt er
+  // null. Hvis en annen retry vant, ruller vi tilbake den nettopp
+  // opprettede ordren slik at vi ikke får duplikater.
+  const [updated] = await db.update(purchaseApprovals)
+    .set({ orderId })
+    .where(and(
+      eq(purchaseApprovals.id, row.id),
+      eq(purchaseApprovals.status, "approved"),
+      sql`${purchaseApprovals.orderId} IS NULL`,
+    ))
+    .returning();
+  if (!updated) {
+    await db.delete(orders).where(eq(orders.id, orderId)).catch((err) =>
+      logger.warn("PurchaseApprovalAutoOrder", "rollback av duplikat-ordre feilet",
+        { approvalId: row.id, orderId, err: String(err) }));
+    const [current] = await db.select().from(purchaseApprovals)
+      .where(eq(purchaseApprovals.id, row.id)).limit(1);
+    return current ?? null;
+  }
+  void notifyRequesterOrderCreated({ approval: updated, orderId })
+    .catch((err) => logger.warn("PurchaseApprovalEmail", "feilet", { err: String(err) }));
+  return updated;
 }
 
 export async function listApprovalsForAccount(businessAccountId: string, tenantId: string): Promise<PurchaseApproval[]> {

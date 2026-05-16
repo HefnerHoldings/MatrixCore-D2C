@@ -53,8 +53,9 @@ import {
   getQuoteWithLines,
 } from "../services/b2b/quotes";
 import {
-  listPendingApprovals,
+  listApprovalsForAdmin,
   decideApproval,
+  createOrderForApprovedApproval,
 } from "../services/b2b/purchase-approvals";
 import { resolvePrice } from "../services/b2b/price-resolver";
 import { buildDunningActions, actionsToCollectionsCsv } from "../services/b2b/dunning";
@@ -730,8 +731,23 @@ export function registerAdminB2BRoutes(app: Express) {
   // -------------------------------------------------------------------
   app.get("/api/admin/b2b/approvals", requireAdmin, async (req, res) => {
     try {
-      const rows = await listPendingApprovals(tenantIdFor(req));
+      // Task #2551 — returner pending + nylig avgjorte slik at admin-UI
+      // kan vise ordre-lenke for approved-rader hvor order_id er satt.
+      const rows = await listApprovalsForAdmin(tenantIdFor(req));
       res.json({ items: rows });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // Task #2551 — manuell retry når auto-konvertering feilet
+  // (status='approved' men order_id er null).
+  app.post("/api/admin/b2b/approvals/:id/create-order", requireAdmin, async (req, res) => {
+    try {
+      const row = await createOrderForApprovedApproval({
+        approvalId: req.params.id,
+        tenantId: tenantIdFor(req),
+      });
+      if (!row) return bad(res, 404, "Ikke funnet, ikke approved, eller har allerede ordre");
+      res.json(row);
     } catch (err) { bad(res, 500, (err as Error).message); }
   });
 
