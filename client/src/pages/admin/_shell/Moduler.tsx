@@ -401,6 +401,23 @@ const ALLE_MODULER: Modul[] = (() => {
   return acc;
 })();
 
+// Rute-dekning: hvor mange registrerte HUB_ROUTES-slugs er skjult som alias
+// eller `skip`. Eksponeres i UI for transparens slik at totalsummen i
+// stats-kortene kan reconcile-es mot router-tabellen.
+const ROUTE_COVERAGE = (() => {
+  let totaltRouter = 0;
+  let aliasSkjult = 0;
+  HUB_SLUGS.forEach((hub) => {
+    const def = HUB_ROUTES[hub];
+    Object.keys(def.pages).forEach((slug) => {
+      totaltRouter += 1;
+      const key = `${hub}/${slug}`;
+      if (ALIAS_SKIP[key] || META[key]?.skip) aliasSkjult += 1;
+    });
+  });
+  return { totaltRouter, aliasSkjult };
+})();
+
 type TypeFilter = "alle" | "Innebygd" | "Integrasjon" | "Innebygd + integrasjon";
 
 export default function Moduler() {
@@ -519,6 +536,12 @@ export default function Moduler() {
                   {k.navn}
                 </Button>
               ))}
+            </div>
+            <div
+              className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono pt-1"
+              data-testid="text-route-coverage"
+            >
+              Rute-dekning: {ROUTE_COVERAGE.totaltRouter - ROUTE_COVERAGE.aliasSkjult} canonical av {ROUTE_COVERAGE.totaltRouter} registrerte ruter ({ROUTE_COVERAGE.aliasSkjult} alias skjult) + {INTEGRASJONER_UTEN_RUTE.length} eksterne integrasjoner.
             </div>
           </CardContent>
         </Card>
