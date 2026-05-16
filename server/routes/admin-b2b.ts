@@ -58,6 +58,7 @@ import {
 } from "../services/b2b/purchase-approvals";
 import { resolvePrice } from "../services/b2b/price-resolver";
 import { buildDunningActions, actionsToCollectionsCsv } from "../services/b2b/dunning";
+import { getRunStatuses } from "../scheduler/run-status";
 import { ensureB2BTables } from "../services/b2b-ensure";
 
 function rowCount(res: unknown): number {
@@ -811,6 +812,9 @@ export function registerAdminB2BRoutes(app: Express) {
   // -------------------------------------------------------------------
   app.get("/api/admin/b2b/dunning", requireAdmin, async (req, res) => {
     const actions = await buildDunningActions(tenantIdFor(req));
+    // Task #2509 — eksponer siste-kjøring av `b2b_dunning_tick`-jobben
+    // så admin kan se om automatikken faktisk har gått.
+    const [jobStatus] = getRunStatuses(["b2b_dunning_tick"]);
     res.json({
       items: actions,
       summary: {
@@ -819,6 +823,7 @@ export function registerAdminB2BRoutes(app: Express) {
         step3: actions.filter((a) => a.step === 3).length,
         collections: actions.filter((a) => a.step === "collections").length,
       },
+      jobStatus,
     });
   });
 

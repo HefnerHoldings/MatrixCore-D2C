@@ -103,6 +103,26 @@ interface DunningRow {
   amountOre: number;
   daysOverdue: number;
   step: 1 | 2 | 3 | "collections";
+  // Task #2509 — sporing fra automatisk purrings-jobb.
+  stepsSent: Array<1 | 2 | 3>;
+  lastSentAt: string | null;
+  collectionsAt: string | null;
+}
+
+interface DunningJobStatus {
+  name: string;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastResult: string | null;
+  lastError: string | null;
+  ageMinutes: number | null;
+}
+
+function fmtDateTime(d: string | null | undefined): string {
+  if (!d) return "—";
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return "—";
+  return dt.toLocaleString("nb-NO");
 }
 
 function fmtDate(d: string | null | undefined): string {
@@ -1199,8 +1219,21 @@ function RfqPanel() {
 function PurringPanel() {
   const { data, isLoading } = useQuery({
     queryKey: ["b2b", "dunning"],
-    queryFn: () => getJSON<{ items: DunningRow[] }>("/api/admin/b2b/dunning"),
+    queryFn: () => getJSON<{ items: DunningRow[]; jobStatus: DunningJobStatus | null }>("/api/admin/b2b/dunning"),
   });
+
+  const jobStatus = data?.jobStatus ?? null;
+  const jobTone: "ok" | "warn" | "crit" | "neutral" = jobStatus?.lastError
+    ? "crit"
+    : jobStatus?.lastRunAt
+      ? "ok"
+      : "neutral";
+  const jobAgeText = jobStatus?.ageMinutes == null
+    ? "Aldri kjørt"
+    : jobStatus.ageMinutes < 60
+      ? `${jobStatus.ageMinutes} min siden`
+      : `${Math.floor(jobStatus.ageMinutes / 60)} t siden`;
+
   return (
     <Card
       title="Purring & inkasso"
@@ -1214,6 +1247,30 @@ function PurringPanel() {
         </a>
       }
     >
+      <div
+        className="mb-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 flex flex-wrap items-center gap-3 text-xs"
+        data-testid="card-dunning-job-status"
+      >
+        <div className="text-slate-500 uppercase tracking-wide">Auto-purring</div>
+        <StatusPill tone={jobTone}>
+          {jobStatus?.lastError ? "feilet" : jobStatus?.lastRunAt ? "ok" : "venter"}
+        </StatusPill>
+        <div data-testid="text-dunning-job-last-run">
+          <span className="text-slate-500">Sist kjørt:</span>{" "}
+          <span className="font-medium">{fmtDateTime(jobStatus?.lastRunAt)}</span>
+          {jobStatus?.lastRunAt && <span className="text-slate-400"> · {jobAgeText}</span>}
+        </div>
+        {jobStatus?.lastResult && (
+          <div className="text-slate-500" data-testid="text-dunning-job-result">
+            {jobStatus.lastResult}
+          </div>
+        )}
+        {jobStatus?.lastError && (
+          <div className="text-rose-600" data-testid="text-dunning-job-error">
+            {jobStatus.lastError}
+          </div>
+        )}
+      </div>
       {isLoading ? (
         <div className="text-sm text-slate-500 py-6">Laster...</div>
       ) : !data?.items?.length ? (
@@ -1226,6 +1283,8 @@ function PurringPanel() {
               <th className="text-right px-2 py-2">Beløp</th>
               <th className="text-right px-2 py-2">Dager forsinket</th>
               <th className="text-right px-2 py-2">Steg</th>
+              <th className="text-left px-2 py-2">Sist sendt</th>
+              <th className="text-left px-2 py-2">Inkasso</th>
             </tr>
           </thead>
           <tbody>
@@ -1238,6 +1297,28 @@ function PurringPanel() {
                   <StatusPill tone={r.step === "collections" || r.step === 3 ? "crit" : r.step === 2 ? "warn" : "info"}>
                     {r.step === "collections" ? "inkasso" : `purring ${r.step}`}
                   </StatusPill>
+                </td>
+                <td className="px-2 py-2 text-xs" data-testid={`text-dunning-last-sent-${r.orderId}`}>
+                  {r.lastSentAt ? (
+                    <div>
+                      <div>{fmtDateTime(r.lastSentAt)}</div>
+                      {r.stepsSent.length > 0 && (
+                        <div className="text-slate-400">Steg sendt: {r.stepsSent.join(", ")}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">Ikke sendt</span>
+                  )}
+                </td>
+                <td className="px-2 py-2 text-xs" data-testid={`text-dunning-collections-${r.orderId}`}>
+                  {r.collectionsAt ? (
+                    <div className="flex flex-col gap-1">
+                      <StatusPill tone="crit">Til inkasso</StatusPill>
+                      <span className="text-slate-500">{fmtDateTime(r.collectionsAt)}</span>
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
                 </td>
               </tr>
             ))}
