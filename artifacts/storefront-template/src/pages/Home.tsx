@@ -7,6 +7,7 @@ import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
+import { RecommendationBlock } from "@/components/RecommendationBlock";
 import { ProductStars } from "@/components/ProductStars";
 import { useTracking } from "@/hooks/useTracking";
 import type { Theme, ArticleSummary, Product } from "@matrixcore/storefront-sdk";
@@ -202,6 +203,12 @@ export default function Home() {
             ))}
           </ul>
         )}
+      </DesignSlot>
+
+      {/* Task #2499 — Trending-anbefalinger på Hjem (rullende 7d). Logger
+          impressions + klikk med AB-variant så lift kan måles i admin. */}
+      <DesignSlot id="trending-products" label="Trender nå" hint="Rullende 7 dagers bestselgere — automatisk fra purchase-events.">
+        <RecommendationBlock kind="trending" limit={6} testId="recommendation-block-home-trending" />
       </DesignSlot>
 
       <DesignSlot id="latest-articles" label="Siste artikler" hint="Liste over nyeste innholds-artikler.">

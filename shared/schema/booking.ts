@@ -322,6 +322,11 @@ export const bookingNoShowPolicy = pgTable(
       .default(3),
     noShowFeePct: integer("no_show_fee_pct").notNull().default(100), // % av tjenestepris
     autoChargeOnNoShow: boolean("auto_charge_on_no_show").notNull().default(false),
+    // Task #2490 — Per-tenant on/off for reminder-flow. Skrur av e-post
+    // 24t-reminderen og/eller SMS-1t-reminderen for hele tenanten. Brukes
+    // av `processBookingReminders()` som idempotent gating.
+    remindersEmailEnabled: boolean("reminders_email_enabled").notNull().default(true),
+    remindersSmsEnabled: boolean("reminders_sms_enabled").notNull().default(true),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (t) => [uniqueIndex("booking_no_show_policy_tenant_uq").on(t.tenantId)],

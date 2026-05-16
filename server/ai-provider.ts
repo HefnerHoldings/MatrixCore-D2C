@@ -160,6 +160,14 @@ export interface CallAIOptions {
   // Task #486 — front-id for tenant-billing-måling. Best-effort: hvis null,
   // telles ikke på noen kvote (system-bruk uten kjent front).
   frontId?: string | null;
+  // Task #2489 — Cost-attribution-tagger. Best-effort: brukes til å skrive
+  // én rad i `ai_cost_events` per kall så admin-dashbordet kan vise kost
+  // per tenant + modul + modell.
+  tenantId?: string | null;
+  organizationId?: string | null;
+  module?: string;
+  requestId?: string | null;
+  correlationId?: string | null;
 }
 
 export interface CallAIResult {
@@ -167,11 +175,14 @@ export interface CallAIResult {
   provider: AIProvider;
   inputTokens: number;
   outputTokens: number;
+  model: string;
+  latencyMs: number;
 }
 
 async function callAnthropic(options: CallAIOptions): Promise<CallAIResult> {
+  const model = options.model || ANTHROPIC_MODEL;
   const params: Anthropic.MessageCreateParamsNonStreaming = {
-    model: options.model || ANTHROPIC_MODEL,
+    model,
     max_tokens: options.maxTokens,
     messages: options.messages,
   };
@@ -179,6 +190,7 @@ async function callAnthropic(options: CallAIOptions): Promise<CallAIResult> {
     params.system = options.system;
   }
 
+  const t0 = Date.now();
   const msg = await anthropicClient.messages.create(params);
   const text = msg.content[0].type === "text" ? msg.content[0].text : "";
 
@@ -187,6 +199,8 @@ async function callAnthropic(options: CallAIOptions): Promise<CallAIResult> {
     provider: "anthropic",
     inputTokens: msg.usage?.input_tokens || 0,
     outputTokens: msg.usage?.output_tokens || 0,
+    model,
+    latencyMs: Date.now() - t0,
   };
 }
 
@@ -201,6 +215,7 @@ async function callOpenAI(options: CallAIOptions): Promise<CallAIResult> {
     messages.push({ role: m.role, content: m.content });
   }
 
+  const t0 = Date.now();
   const response = await openai.chat.completions.create({
     model: OPENAI_FALLBACK_MODEL,
     max_tokens: options.maxTokens,
@@ -215,7 +230,36 @@ async function callOpenAI(options: CallAIOptions): Promise<CallAIResult> {
     provider: "openai",
     inputTokens: response.usage?.prompt_tokens || 0,
     outputTokens: response.usage?.completion_tokens || 0,
+    model: OPENAI_FALLBACK_MODEL,
+    latencyMs: Date.now() - t0,
   };
+}
+
+// Task #2489 — best-effort cost-attribution per AI-kall.
+async function recordAiCostBestEffort(
+  options: CallAIOptions,
+  result: CallAIResult,
+  status: "ok" | "fallback" = "ok",
+): Promise<void> {
+  try {
+    const { recordAiCost } = await import("./services/observability/cost-tracker");
+    await recordAiCost({
+      tenantId: options.tenantId ?? null,
+      organizationId: options.organizationId ?? null,
+      frontId: options.frontId ?? null,
+      module: options.module ?? "other",
+      provider: result.provider,
+      model: result.model,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
+      requestId: options.requestId ?? null,
+      correlationId: options.correlationId ?? null,
+      latencyMs: result.latencyMs,
+      status,
+    });
+  } catch {
+    /* swallow — observability never breaks AI calls */
+  }
 }
 
 async function meterAiUsage(frontId: string | null | undefined, result: CallAIResult): Promise<void> {
@@ -233,11 +277,13 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
   if (options.forceProvider === "openai") {
     const r = await callOpenAI(options);
     await meterAiUsage(options.frontId, r);
+    await recordAiCostBestEffort(options, r);
     return r;
   }
   if (options.forceProvider === "anthropic") {
     const r = await callAnthropic(options);
     await meterAiUsage(options.frontId, r);
+    await recordAiCostBestEffort(options, r);
     return r;
   }
 
@@ -246,6 +292,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
       const result = await callAnthropic(options);
       resetOnSuccess();
       await meterAiUsage(options.frontId, result);
+      await recordAiCostBestEffort(options, result);
       return result;
     } catch (error) {
       logger.warn("AIProvider", "Anthropic call failed, attempting fallback", {
@@ -259,6 +306,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
           const retryResult = await callAnthropic(options);
           resetOnSuccess();
           await meterAiUsage(options.frontId, retryResult);
+          await recordAiCostBestEffort(options, retryResult);
           return retryResult;
         } catch (retryError) {
           logger.warn("AIProvider", "Anthropic retry failed, falling back to OpenAI", {
@@ -271,6 +319,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
         const fallbackResult = await callOpenAI(options);
         logger.info("AIProvider", "OpenAI fallback succeeded");
         await meterAiUsage(options.frontId, fallbackResult);
+        await recordAiCostBestEffort(options, fallbackResult, "fallback");
         return fallbackResult;
       } catch (openaiError) {
         logger.error("AIProvider", "OpenAI fallback also failed", {
@@ -286,6 +335,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
   try {
     const result = await callOpenAI(options);
     await meterAiUsage(options.frontId, result);
+    await recordAiCostBestEffort(options, result);
     return result;
   } catch (openaiError) {
     logger.error("AIProvider", "OpenAI call failed (primary)", {
@@ -297,6 +347,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
         const result = await callAnthropic(options);
         resetOnSuccess();
         await meterAiUsage(options.frontId, result);
+        await recordAiCostBestEffort(options, result, "fallback");
         return result;
       } catch (anthropicError) {
         logger.error("AIProvider", "Anthropic recovery attempt also failed", {

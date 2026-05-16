@@ -17,6 +17,7 @@ export interface DunningAction {
   orderId: string;
   customerId: string | null;
   amountOre: number;
+  currency: string;
   step: 1 | 2 | 3 | "collections";
   daysOverdue: number;
   invoiceNumber: string | null;
@@ -27,16 +28,20 @@ interface DunningRow {
   id: string;
   customer_id: string | null;
   order_value: number | string | null;
+  currency: string | null;
   invoice_number: string | null;
   metadata: { business_account_id?: string | null } | null;
   days_overdue: number | string | null;
 }
 
+// Task #2497-acceptance: purring etter 7 / 14 / 21 dager,
+// inkasso ved 30 dager. Sjekkes fra strengeste mot mildeste så
+// terskelen brukes så snart den er nådd.
 function decideStep(daysOverdue: number): 1 | 2 | 3 | "collections" | null {
   if (daysOverdue >= 30) return "collections";
-  if (daysOverdue >= 15) return 3;
-  if (daysOverdue >= 8) return 2;
-  if (daysOverdue >= 1) return 1;
+  if (daysOverdue >= 21) return 3;
+  if (daysOverdue >= 14) return 2;
+  if (daysOverdue >= 7) return 1;
   return null;
 }
 
@@ -48,6 +53,7 @@ export async function buildDunningActions(tenantId: string): Promise<DunningActi
         id,
         customer_id,
         order_value,
+        currency,
         invoice_number,
         metadata,
         EXTRACT(DAY FROM (NOW() - invoice_due_date))::int AS days_overdue
@@ -74,6 +80,7 @@ export async function buildDunningActions(tenantId: string): Promise<DunningActi
       orderId: r.id,
       customerId: r.customer_id ?? null,
       amountOre: Number(r.order_value ?? 0),
+      currency: r.currency ?? "NOK",
       step,
       daysOverdue: days,
       invoiceNumber: r.invoice_number ?? null,

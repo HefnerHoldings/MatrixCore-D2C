@@ -61,7 +61,7 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
   "suggestedCategory": "foreslått kategori fra: hudpleie, solbrunhet, kosthold, vitenskap, livsstil"
 }`;
 
-  const result = await callAI({
+  const result = await callAI({ module: "article",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
@@ -110,7 +110,7 @@ Fokuser på:
 Returner kun en JSON-array med søkeordene, ingen forklaring:
 ["søkeord 1", "søkeord 2", ...]`;
 
-  const result = await callAI({
+  const result = await callAI({ module: "article",
     model: DEFAULT_MODEL_STR,
     maxTokens: 1024,
     messages: [{ role: 'user', content: prompt }],
@@ -134,7 +134,7 @@ ${content}
 
 Returner kun den forbedrede artikkelen med HTML-formatering, ingen ekstra kommentarer.`;
 
-  const result = await callAI({
+  const result = await callAI({ module: "article",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
@@ -243,7 +243,7 @@ Returner kun JSON (ingen markdown):
   "callToAction": "Kort tekst for knapp eller instruksjon (maks 60 tegn)"
 }`;
 
-  const result = await callAI({
+  const result = await callAI({ module: "article",
     model: DEFAULT_MODEL_STR,
     maxTokens: 512,
     messages: [{ role: 'user', content: prompt }],
@@ -307,7 +307,7 @@ Returner kun JSON-array (ingen markdown):
   "suggestedLength": "short|medium|long"
 }]`;
 
-  const result = await callAI({
+  const result = await callAI({ module: "article",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
@@ -379,7 +379,7 @@ Returner kun JSON (ingen markdown):
   "plannedImageCount": 3
 }`;
 
-  const result = await callAI({
+  const result = await callAI({ module: "article",
     model: DEFAULT_MODEL_STR,
     maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],

@@ -7,11 +7,13 @@ import { eq, and } from "drizzle-orm";
 import { db } from "../../db";
 import {
   productTranslations,
+  productChannelProjections,
   PRODUCT_TRANSLATABLE_FIELDS,
   type ProductTranslatableField,
   products,
 } from "@shared/schema";
 import { logger } from "../../logger";
+import { logAuditSystem } from "../../audit";
 import OpenAI from "openai";
 
 const TAG = "PIM/Translations";
@@ -111,5 +113,94 @@ export async function aiTranslate(args: {
       }
     }
   }
+  // Task #2496 — Etter at translations er upsertet, projiser pr. locale
+  // til product_channel_projections så kanal-pipelines (Google Shopping,
+  // Meta Catalog) kan lese ferdig-resolved name/description/seo uten å gå
+  // via translations-laget pr. request. Vi skriver bare for `default`-
+  // kanalen her — kanal-spesifikke override-projeksjoner gjøres separat
+  // i channel-mapper.
+  for (const targetLocale of args.toLocales) {
+    if (targetLocale === args.fromLocale) continue;
+    try {
+      await projectTranslationsToChannel({
+        tenantId: p.tenantId,
+        productId: args.productId,
+        locale: targetLocale,
+        channelKey: "default",
+        source: "ai",
+      });
+    } catch (err) {
+      errors.push(`projection ${targetLocale}: ${String(err instanceof Error ? err.message : err).slice(0, 200)}`);
+    }
+  }
+
+  await logAuditSystem({
+    actor: "system:pim-ai-translate",
+    action: "pim_ai_translate",
+    entityType: "product",
+    entityId: args.productId,
+    details: { fromLocale: args.fromLocale, toLocales: args.toLocales, fields, translated, skipped, errors: errors.length },
+  });
+
   return { translated, skipped, errors };
+}
+
+/**
+ * Task #2496 — Bygg/ refresh `product_channel_projections`-rad for én
+ * (product, channel, locale) ved å aggregere translations + master.
+ * `source='ai'` på en eksisterende manuell rad overskriver IKKE — manuell
+ * vinner alltid (admin har gjort en bevisst endring).
+ */
+export async function projectTranslationsToChannel(args: {
+  tenantId: string;
+  productId: string;
+  channelKey?: string;
+  locale: string;
+  source?: "manual" | "ai";
+}): Promise<void> {
+  const channelKey = args.channelKey ?? "default";
+  const [p] = await db.select().from(products).where(eq(products.id, args.productId)).limit(1);
+  if (!p) return;
+  const trans = await db.select().from(productTranslations)
+    .where(and(eq(productTranslations.productId, args.productId), eq(productTranslations.locale, args.locale)));
+  const data: Record<string, unknown> = {
+    name: p.name,
+    description: p.description ?? null,
+  };
+  for (const t of trans) data[t.field] = t.value;
+
+  const existing = await db.select().from(productChannelProjections)
+    .where(and(
+      eq(productChannelProjections.productId, args.productId),
+      eq(productChannelProjections.channelKey, channelKey),
+      eq(productChannelProjections.locale, args.locale),
+    )).limit(1);
+
+  if (existing[0]) {
+    if (existing[0].source === "manual" && args.source === "ai") {
+      // Bevar manuell — bare merge inn nye AI-felter som mangler.
+      const merged: Record<string, unknown> = { ...data, ...(existing[0].localeData ?? {}) };
+      await db.update(productChannelProjections).set({
+        localeData: merged,
+        updatedAt: new Date(),
+      }).where(eq(productChannelProjections.id, existing[0].id));
+      return;
+    }
+    await db.update(productChannelProjections).set({
+      localeData: data,
+      source: args.source ?? "manual",
+      reviewedAt: args.source === "manual" ? new Date() : null,
+      updatedAt: new Date(),
+    }).where(eq(productChannelProjections.id, existing[0].id));
+    return;
+  }
+  await db.insert(productChannelProjections).values({
+    tenantId: args.tenantId,
+    productId: args.productId,
+    channelKey,
+    locale: args.locale,
+    localeData: data,
+    source: args.source ?? "manual",
+    reviewedAt: args.source === "manual" ? new Date() : null,
+  });
 }

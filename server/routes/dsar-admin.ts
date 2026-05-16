@@ -1,12 +1,13 @@
-// Admin-API for DSAR-saker (GDPR) — Task #449. Brukes av MatrixCore →
-// GDPR-saker-skjermen. List, detalj, godkjenn (eksporter / slett),
-// avvis, og legg til admin-notat. SLA-nedtelling beregnes klient-side
-// fra `slaDeadline`.
+// Admin-API for DSAR-saker (GDPR) — Task #449 + Task #2488.
+// Brukes av MatrixCore → GDPR-saker-skjermen. List, detalj, godkjenn
+// (eksporter / slett), avvis, og legg til admin-notat. SLA-nedtelling
+// beregnes klient-side fra `slaDeadline`.
 //
-// Sletting i V1 er konservativ: vi ANONYMISERER kunden i vår egen DB
-// (PII byttes med uuid-baserte placeholders) og merker DSAR som
-// completed. Eksterne system (Tripletex, Resend) håndteres manuelt
-// inntil videre — markeres i `auditPayload`.
+// Task #2488: bruker `buildExport`-workeren som lagrer ZIP i privat
+// object-storage og `scrubCustomer`-workeren som maskerer PII på tvers
+// av tabeller idempotent. Audit-logger hver state-overgang. Scopes
+// kø-lista på `req.tenantContext.tenantId` slik at superadmin på
+// platform-nivå ser alt, mens tenant-admins kun ser egne tenants.
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -16,17 +17,19 @@ import {
   dsarRequests,
   customers,
   customerDocuments,
-  orders,
-  subscriptions,
-  consentLog,
 } from "@shared/schema";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+import { logAudit } from "../audit";
+import { buildExport, signDownloadUrl } from "../services/gdpr/export-worker";
+import { scrubCustomer, buildPiiSnapshotHash } from "../services/gdpr/delete-worker";
+import { sendDsrCompletion } from "../services/gdpr/email";
 
 const TAG = "DsarAdmin";
 
 export function registerDsarAdminRoutes(app: Express): void {
   // GET /api/admin/dsar — kø-liste med filter på status og kind.
+  // Task #2488: scoper på tenant_id når en non-platform admin er innlogget.
   app.get("/api/admin/dsar", requireAdmin, async (req: Request, res: Response) => {
     try {
       const status = (req.query.status as string | undefined)?.split(",").filter(Boolean);
@@ -36,6 +39,20 @@ export function registerDsarAdminRoutes(app: Express): void {
       const conds = [];
       if (status && status.length > 0) conds.push(inArray(dsarRequests.status, status));
       if (kind) conds.push(eq(dsarRequests.kind, kind));
+
+      // Tenant-scoping: fail-closed. Platform-superadmin ser alt; alle
+      // andre admins MÅ ha både tenantContext og tenantId — ellers nektes
+      // tilgang. Dette hindrer cross-tenant-lekkasje hvis en route
+      // glemmer å sette tenantContext.
+      const ctx = req.tenantContext ?? null;
+      const isPlatformSuper = ctx?.roles.includes("platform_super_admin") ?? false;
+      if (!isPlatformSuper) {
+        if (!ctx || !ctx.tenantId) {
+          res.status(403).json({ error: "tenant_context_required" });
+          return;
+        }
+        conds.push(eq(dsarRequests.tenantId, ctx.tenantId));
+      }
 
       const rows = await db
         .select({ dsar: dsarRequests, customer: customers })
@@ -52,18 +69,35 @@ export function registerDsarAdminRoutes(app: Express): void {
     }
   });
 
-  // GET /api/admin/dsar/:id — full detalj inkl. relaterte dokumenter.
+  // GET /api/admin/dsar/:id — full detalj inkl. relaterte dokumenter +
+  // signed download-URL for ZIP når eksporten er klar (Task #2488).
   app.get("/api/admin/dsar/:id", requireAdmin, async (req, res) => {
     try {
       const [row] = await db.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
       if (!row) { res.status(404).json({ error: "not found" }); return; }
+      const ctx = req.tenantContext ?? null;
+      const isPlatformSuper = ctx?.roles.includes("platform_super_admin") ?? false;
+      if (!isPlatformSuper) {
+        if (!ctx || !ctx.tenantId) {
+          res.status(403).json({ error: "tenant_context_required" });
+          return;
+        }
+        if (!row.tenantId || row.tenantId !== ctx.tenantId) {
+          res.status(403).json({ error: "cross_tenant_denied" });
+          return;
+        }
+      }
       const customer = row.customerId
         ? (await db.select().from(customers).where(eq(customers.id, row.customerId)).limit(1))[0]
         : null;
       const exportDoc = row.exportDocumentId
         ? (await db.select().from(customerDocuments).where(eq(customerDocuments.id, row.exportDocumentId)).limit(1))[0]
         : null;
-      res.json({ dsar: row, customer, exportDoc });
+      let downloadUrl: string | null = null;
+      if (row.exportObjectPath && row.status === "completed") {
+        downloadUrl = await signDownloadUrl(row.exportObjectPath);
+      }
+      res.json({ dsar: row, customer, exportDoc, downloadUrl });
     } catch (err) {
       logger.error(TAG, "detail failed", { error: String(err) });
       res.status(500).json({ error: String(err) });
@@ -71,10 +105,10 @@ export function registerDsarAdminRoutes(app: Express): void {
   });
 
   // PATCH /api/admin/dsar/:id — handle DSAR.
-  // action='process_export' → bygger JSON-eksport av alt vi har om kunden,
-  //                          lagrer som customer_document (kind='dsar_export'),
-  //                          markerer completed.
-  // action='process_delete' → anonymiserer kunden og markerer completed.
+  // action='process_export' → bygger ZIP via export-worker, lagrer i privat
+  //                          object-storage med 30 d TTL, sender ferdig-mail.
+  // action='process_delete' → kjører scrub-worker (idempotent), audit-logger
+  //                          PII-snapshot-hash, sender ferdig-mail.
   // action='reject'         → markerer rejected med rejectReason.
   // action='note'           → bare admin-notat.
   const patchSchema = z.object({
@@ -82,9 +116,6 @@ export function registerDsarAdminRoutes(app: Express): void {
     adminNote: z.string().max(2000).optional(),
     rejectReason: z.string().max(2000).optional(),
     processedBy: z.string().max(100).optional(),
-    // Task #449 — admin-overstyrer 30-dagers vente-vinduet (kun for
-    // dokumenterte tilfeller der kunden eksplisitt ber om umiddelbar
-    // sletting og verifisering er gjort manuelt).
     overrideGracePeriod: z.boolean().optional(),
   });
   app.patch("/api/admin/dsar/:id", requireAdmin, async (req, res) => {
@@ -98,9 +129,23 @@ export function registerDsarAdminRoutes(app: Express): void {
       const [row] = await db.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
       if (!row) { res.status(404).json({ error: "not found" }); return; }
 
+      const ctx = req.tenantContext ?? null;
+      const isPlatformSuper = ctx?.roles.includes("platform_super_admin") ?? false;
+      if (!isPlatformSuper) {
+        if (!ctx || !ctx.tenantId) {
+          res.status(403).json({ error: "tenant_context_required" });
+          return;
+        }
+        if (!row.tenantId || row.tenantId !== ctx.tenantId) {
+          res.status(403).json({ error: "cross_tenant_denied" });
+          return;
+        }
+      }
+
+      const actor = req.session?.userId ?? parsed.data.processedBy ?? "admin";
       const updates: Record<string, unknown> = {
         adminNote: parsed.data.adminNote ?? row.adminNote,
-        processedBy: parsed.data.processedBy ?? row.processedBy ?? "admin",
+        processedBy: parsed.data.processedBy ?? actor,
         updatedAt: new Date(),
       };
 
@@ -109,51 +154,34 @@ export function registerDsarAdminRoutes(app: Express): void {
           res.status(400).json({ error: "Kan kun prosessere export på export-saker" });
           return;
         }
-        // Hent alt vi har om kunden.
-        const customerId = row.customerId;
-        const exportPayload: Record<string, unknown> = { generatedAt: new Date().toISOString(), dsarId: row.id };
-        if (customerId) {
-          const [cust] = await db.select().from(customers).where(eq(customers.id, customerId)).limit(1);
-          exportPayload.customer = cust ?? null;
-          exportPayload.orders = await db.select().from(orders).where(eq(orders.customerId, customerId));
-          exportPayload.subscriptions = await db.select().from(subscriptions).where(eq(subscriptions.customerId, customerId));
-          // Task #588 — eksporten skiller nå mellom kundens GJELDENDE
-          // samtykke (én rad per front, basert på `is_current`-flagget) og
-          // hele audit-historikken. Rapport-mottakere kan dermed lese den
-          // dedupert listen direkte uten å gjøre egen filtrering, mens den
-          // fulle historikken fortsatt er tilgjengelig for sporbarhet.
-          const allConsents = await db
-            .select()
-            .from(consentLog)
-            .where(eq(consentLog.customerId, customerId))
-            .orderBy(desc(consentLog.createdAt));
-          exportPayload.consentCurrent = allConsents.filter((c) => c.isCurrent);
-          exportPayload.consentHistory = allConsents.map((c) => ({ ...c, isCurrent: c.isCurrent }));
-          exportPayload.dsarHistory = await db.select().from(dsarRequests).where(eq(dsarRequests.customerId, customerId));
-        }
-        // Lagre som customer_document (vi bruker pdfPath som "logical path",
-        // selve dataene ligger i auditPayload — JSON last ned via portalen).
+        const result = await buildExport(row.id);
+        // Lagre referanse-rad i customer_documents for sporbarhet (samme
+        // pattern som før, men selve filen ligger nå i object-storage).
         const [doc] = await db.insert(customerDocuments).values({
           customerId: row.customerId,
           frontId: row.frontId,
           kind: "dsar_export",
-          pdfPath: `dsar/${row.id}.json`,
+          pdfPath: result.objectPath,
           recipientEmail: row.email,
-          metadata: { dsarId: row.id, kind: "export" },
+          metadata: { dsarId: row.id, kind: "export", sha256: result.sha256, sizeBytes: result.sizeBytes },
         }).returning();
         updates.exportDocumentId = doc.id;
+        updates.exportObjectPath = result.objectPath;
+        updates.exportExpiresAt = result.expiresAt;
         updates.status = "completed";
         updates.completedAt = new Date();
-        updates.auditPayload = exportPayload;
+        updates.auditPayload = {
+          generatedAt: new Date().toISOString(),
+          objectPath: result.objectPath,
+          sha256: result.sha256,
+          sizeBytes: result.sizeBytes,
+          ttlDays: 30,
+        };
       } else if (parsed.data.action === "process_delete") {
         if (row.kind !== "delete") {
           res.status(400).json({ error: "Kan kun prosessere delete på delete-saker" });
           return;
         }
-        // Task #449 — håndhev 30-dagers vente-vindu (scheduledDeleteAt).
-        // Kunden kan trekke tilbake DELETE i grace-perioden via portalen.
-        // Admin kan overstyre med `overrideGracePeriod=true` ved dokumentert
-        // verifisering (auditeres).
         const now = new Date();
         const scheduled = row.scheduledDeleteAt ? new Date(row.scheduledDeleteAt) : null;
         if (scheduled && now < scheduled && !parsed.data.overrideGracePeriod) {
@@ -166,27 +194,24 @@ export function registerDsarAdminRoutes(app: Express): void {
           return;
         }
         const customerId = row.customerId;
-        const audit: Record<string, unknown> = { processedAt: new Date().toISOString(), tablesScrubbed: [] as string[] };
-        if (customerId) {
-          // Anonymiser kunden — bytt PII med placeholders.
-          const anonId = `anon-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          await db.update(customers).set({
-            firstName: "[slettet]",
-            lastName: "[slettet]",
-            email: `${anonId}@deleted.local`,
-            phone: anonId,
-            address: null,
-            zipCode: null,
-            city: null,
-            updatedAt: new Date(),
-          }).where(eq(customers.id, customerId));
-          (audit.tablesScrubbed as string[]).push("customers");
-          audit.customerId = customerId;
+        if (!customerId) {
+          res.status(400).json({ error: "DSR mangler customer_id — kan ikke slettes automatisk." });
+          return;
         }
-        audit.externalSystemsNote = "Tripletex/Resend må håndteres manuelt — V1 begrensning";
+        // Snapshot PII-hash FØR scrub for audit (umulig i ettertid).
+        const piiHash = await buildPiiSnapshotHash(customerId);
+        const scrubResult = await scrubCustomer(customerId);
         updates.status = "completed";
         updates.completedAt = new Date();
-        updates.auditPayload = audit;
+        updates.auditPayload = {
+          processedAt: new Date().toISOString(),
+          alreadyAnonymized: scrubResult.alreadyAnonymized,
+          tablesScrubbed: scrubResult.tablesScrubbed,
+          rowsAffected: scrubResult.rowsAffected,
+          piiSnapshotHash: piiHash,
+          overrideGracePeriod: parsed.data.overrideGracePeriod ?? false,
+          financialRecordsRetained: "5 år anonymisert (regnskapslov NS 4102)",
+        };
       } else if (parsed.data.action === "reject") {
         updates.status = "rejected";
         updates.rejectReason = parsed.data.rejectReason ?? "Ikke spesifisert";
@@ -196,10 +221,62 @@ export function registerDsarAdminRoutes(app: Express): void {
       }
 
       const [updated] = await db.update(dsarRequests).set(updates).where(eq(dsarRequests.id, row.id)).returning();
+
+      // Audit-logg — hver state-overgang.
+      try {
+        await logAudit(req, `dsr.${parsed.data.action}`, "dsar_request", row.id, {
+          tenantId: row.tenantId,
+          frontId: row.frontId,
+          fromStatus: row.status,
+          toStatus: updates.status ?? row.status,
+          overrideGracePeriod: parsed.data.overrideGracePeriod ?? false,
+        });
+      } catch { /* non-fatal */ }
+
+      // Send ferdig-varsel ved fullført export/delete. For eksport krever
+      // vi en gyldig signed download-URL — ellers ville kunden få en mail
+      // med tom lenke. I så fall logges varselet og må sendes manuelt.
+      if (updates.status === "completed") {
+        try {
+          if (parsed.data.action === "process_export") {
+            const dl = updated.exportObjectPath
+              ? await signDownloadUrl(updated.exportObjectPath)
+              : null;
+            if (dl) {
+              await sendDsrCompletion(updated, dl);
+            } else {
+              logger.warn(TAG, "completion email skipped — kunne ikke signere download-URL", {
+                dsrId: updated.id,
+                objectPath: updated.exportObjectPath,
+              });
+            }
+          } else {
+            await sendDsrCompletion(updated);
+          }
+        } catch (err) {
+          logger.warn(TAG, "completion email failed", { dsrId: updated.id, error: String(err) });
+        }
+      }
+
       res.json({ dsar: updated });
     } catch (err) {
       logger.error(TAG, "patch failed", { error: String(err) });
       res.status(500).json({ error: String(err) });
     }
   });
+}
+
+// Eksportert for scheduler-jobben — finner DSR-er som mangler ack > 72 t.
+export async function findUnackedDsrs(): Promise<typeof dsarRequests.$inferSelect[]> {
+  const cutoff = new Date(Date.now() - 72 * 3600_000);
+  const rows = await db
+    .select()
+    .from(dsarRequests)
+    .where(and(
+      sql`${dsarRequests.ackedAt} IS NULL`,
+      sql`${dsarRequests.requestedAt} < ${cutoff}`,
+      inArray(dsarRequests.status, ["pending", "in_progress"]),
+    ))
+    .limit(50);
+  return rows;
 }

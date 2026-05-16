@@ -9,11 +9,12 @@
 // Vi gjenbruker `evaluateCreditForOrder` (Task #2377) for kreditt-logikken
 // og `business_accounts.approvalThresholdOre` for godkjennings-terskelen.
 
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, gte, ne } from "drizzle-orm";
 import { db } from "../../db";
-import { businessAccounts, businessUsers, purchaseApprovals, adminNotifications } from "@shared/schema";
+import { businessAccounts, businessUsers, purchaseApprovals, adminNotifications, customers } from "@shared/schema";
 import { evaluateCreditForOrder } from "./credit";
 import { writeRfqAudit } from "./rfq-audit";
+import { logger } from "../../logger";
 
 export type B2bGateDecision =
   | { decision: "allow" }
@@ -93,6 +94,18 @@ export async function enforceB2bGates(input: EnforceB2bGatesInput): Promise<B2bG
       } catch {
         // Ikke-fatalt — godkjenningen er allerede opprettet.
       }
+      // Task #2497 — varsle godkjenneren(e) via e-post. Godkjennere er
+      // (a) admins på bedriftskontoen, eller (b) brukere med personlig
+      // fullmakt som dekker beløpet. Den som faktisk ba om godkjenningen
+      // ekskluderes så vi ikke maser på dem selv.
+      void notifyApproversByEmail({
+        businessAccountId: input.businessAccountId,
+        accountName: account.name,
+        amountOre: input.amountOre,
+        currency: input.currency ?? account.creditCurrency,
+        approvalId: approval.id,
+        excludeCustomerId: input.requestingCustomerId,
+      }).catch((err) => logger.warn("B2bApproverEmail", "feilet", { err: String(err) }));
       await writeRfqAudit({
         tenantId: input.tenantId,
         approvalId: approval.id,
@@ -113,4 +126,72 @@ export async function enforceB2bGates(input: EnforceB2bGatesInput): Promise<B2bG
   }
 
   return { decision: "allow" };
+}
+
+interface NotifyApproversInput {
+  businessAccountId: string;
+  accountName: string;
+  amountOre: number;
+  currency: string;
+  approvalId: string;
+  excludeCustomerId: string;
+}
+
+async function notifyApproversByEmail(input: NotifyApproversInput): Promise<void> {
+  // Hent godkjennere: admin-rolle ELLER personlig fullmakt som dekker beløpet.
+  const approverRows = await db.select({
+    customerId: businessUsers.customerId,
+    role: businessUsers.role,
+    canApproveAboveOre: businessUsers.canApproveAboveOre,
+    email: customers.email,
+    firstName: customers.firstName,
+  })
+    .from(businessUsers)
+    .innerJoin(customers, eq(customers.id, businessUsers.customerId))
+    .where(and(
+      eq(businessUsers.businessAccountId, input.businessAccountId),
+      eq(businessUsers.isActive, true),
+      ne(businessUsers.customerId, input.excludeCustomerId),
+      or(eq(businessUsers.role, "admin"), gte(businessUsers.canApproveAboveOre, input.amountOre)),
+    ));
+
+  const recipients = approverRows.filter((r) => !!r.email);
+  if (recipients.length === 0) return;
+
+  let resend: { emails: { send: (args: Record<string, unknown>) => Promise<{ error?: unknown; data?: { id?: string } }> } } | null = null;
+  let fromAddress = "MatrixCORE <noreply@matrixcore.local>";
+  try {
+    const { requireConnectorSettings } = await import("../../lib/replit-connector");
+    const settings = await requireConnectorSettings("resend");
+    if (settings.api_key) {
+      const { Resend } = await import("resend");
+      resend = new Resend(settings.api_key) as unknown as typeof resend;
+      if (settings.from_email) fromAddress = settings.from_email;
+    }
+  } catch {
+    if (process.env.RESEND_API_KEY) {
+      const { Resend } = await import("resend");
+      resend = new Resend(process.env.RESEND_API_KEY) as unknown as typeof resend;
+      fromAddress = process.env.RESEND_FROM_EMAIL ?? fromAddress;
+    }
+  }
+  if (!resend) return;
+
+  const beløp = `${(input.amountOre / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${input.currency}`;
+  const adminUrl = `${process.env.STOREFRONT_ADMIN_BASE_URL ?? ""}/admin/b2b?tab=godkjenninger&approval=${input.approvalId}`;
+  const subject = `Godkjenning kreves: ${input.accountName} (${beløp})`;
+  const text = `Hei,\n\nEn innkjøper på bedriftskontoen ${input.accountName} har sendt et kjøp på ${beløp} til godkjenning.\n\nBehandle godkjenningen her:\n${adminUrl}\n\nMatrixCORE`;
+
+  for (const r of recipients) {
+    try {
+      await resend.emails.send({
+        from: fromAddress,
+        to: r.firstName && r.email ? `${r.firstName} <${r.email}>` : r.email!,
+        subject,
+        text,
+      });
+    } catch (err) {
+      logger.warn("B2bApproverEmail", "send feilet", { customerId: r.customerId, err: String(err) });
+    }
+  }
 }

@@ -62,6 +62,19 @@ export const assets = pgTable("assets", {
   uploadedBy: varchar("uploaded_by"),
   // Soft-delete så uhellsslett kan rulles tilbake.
   deletedAt: timestamp("deleted_at"),
+  // Task #2496 — Rights/lisens-felter. `licenseType` defaulter til 'unknown'
+  // for legacy-rader så vi kan filtrere på "trenger lisens-info" i UI.
+  // `licenseExpiresAt` driver scheduler-jobben (varsel + auto-hide).
+  // `licenseHiddenAt` settes når jobben automatisk skjuler asset-en;
+  // egen kolonne (separat fra approvalStatus) så vi kan skille admin-
+  // forkastelse fra automatisk lisens-utløp ved restore.
+  licenseType: text("license_type").notNull().default("unknown"),
+  licenseHolder: text("license_holder"),
+  licenseProofUrl: text("license_proof_url"),
+  licenseNotes: text("license_notes"),
+  licenseExpiresAt: timestamp("license_expires_at"),
+  licenseExpiryWarningSentAt: timestamp("license_expiry_warning_sent_at"),
+  licenseHiddenAt: timestamp("license_hidden_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
@@ -70,6 +83,8 @@ export const assets = pgTable("assets", {
   index("assets_status_idx").on(t.status),
   index("assets_deleted_idx").on(t.deletedAt),
   index("assets_approval_idx").on(t.approvalStatus),
+  index("assets_license_expires_idx").on(t.licenseExpiresAt),
+  index("assets_license_type_idx").on(t.licenseType),
 ]);
 
 export const insertAssetSchema = createInsertSchema(assets).omit({
@@ -218,3 +233,37 @@ export const assetTagJobs = pgTable("asset_tag_jobs", {
 ]);
 
 export type AssetTagJob = typeof assetTagJobs.$inferSelect;
+
+// =====================================================================
+// Task #2496 — DAM rights-management.
+// Hver asset utvides med lisens-felter (`assets.license_*` over). Endringer
+// audit-logges i `dam_license_history` med før/etter-snapshot, slik at vi
+// kan svare på "hvem endret lisensen til dette bildet, når og hvorfor".
+// `processDamLicenseExpiry` (scheduler) bruker `assets.license_expires_at`
+// + `assets.license_hidden_at` for to ting:
+//   1) Varsel 30 dager før utløp (én gang pr. asset, idempotent).
+//   2) Skjul fra publisering ved utløp (`approval_status='rejected'` +
+//      `license_hidden_at = now()`).
+// =====================================================================
+export const ASSET_LICENSE_TYPES = ["owned", "cc", "stockphoto", "licensed", "unknown"] as const;
+export type AssetLicenseType = (typeof ASSET_LICENSE_TYPES)[number];
+
+export const damLicenseHistory = pgTable("dam_license_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  assetId: varchar("asset_id").notNull(),
+  // Hvilken handling: 'set' (lisens-data endret), 'auto_hidden' (utløp),
+  // 'auto_expiry_warning' (30d-varsel), 'restored' (admin reverserte hide).
+  action: text("action").notNull(),
+  // Snapshot av lisens-feltene før og etter endring (null på første set).
+  beforeJson: jsonb("before_json").$type<Record<string, unknown> | null>(),
+  afterJson: jsonb("after_json").$type<Record<string, unknown>>().notNull(),
+  actorId: varchar("actor_id"),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("dam_license_history_asset_idx").on(t.assetId, t.createdAt),
+  index("dam_license_history_tenant_idx").on(t.tenantId, t.createdAt),
+]);
+
+export type DamLicenseHistory = typeof damLicenseHistory.$inferSelect;

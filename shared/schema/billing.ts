@@ -635,11 +635,18 @@ export const dsarRequests = pgTable("dsar_requests", {
   email: text("email"),
   phone: text("phone"),
   frontId: varchar("front_id"),
+  // Task #2488 — multi-tenant scoping. Snapshot av tenant_id fra fronten
+  // når DSR-en opprettes så admin-køen kan filtrere uten å re-resolve.
+  tenantId: varchar("tenant_id"),
   // 'export' | 'delete'
   kind: text("kind").notNull(),
   // 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'rejected'
   status: text("status").notNull().default("pending"),
   requestedAt: timestamp("requested_at").defaultNow().notNull(),
+  // Task #2488 — 72-timers mottak-bekreftelse (GDPR art. 12). Settes når
+  // bekreftelses-e-posten sendes. Scheduler bruker NULL+gammel-rad som
+  // signal om manglende ack.
+  ackedAt: timestamp("acked_at"),
   completedAt: timestamp("completed_at"),
   // 30 dagers SLA fra requestedAt for både export og delete.
   slaDeadline: timestamp("sla_deadline").notNull(),
@@ -647,6 +654,9 @@ export const dsarRequests = pgTable("dsar_requests", {
   scheduledDeleteAt: timestamp("scheduled_delete_at"),
   // For export: peker til ferdig generert JSON i customer_documents.
   exportDocumentId: varchar("export_document_id"),
+  // Task #2488 — privat object-storage-path til ZIP-pakken (TTL 30 d).
+  exportObjectPath: text("export_object_path"),
+  exportExpiresAt: timestamp("export_expires_at"),
   adminNote: text("admin_note"),
   rejectReason: text("reject_reason"),
   // Audit-snapshot av hva som faktisk ble eksportert/slettet.
@@ -660,6 +670,7 @@ export const dsarRequests = pgTable("dsar_requests", {
   index("dsar_requests_kind_idx").on(table.kind),
   index("dsar_requests_sla_idx").on(table.slaDeadline),
   index("dsar_requests_front_idx").on(table.frontId),
+  index("dsar_requests_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertDsarRequestSchema = createInsertSchema(dsarRequests).omit({

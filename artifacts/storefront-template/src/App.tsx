@@ -19,6 +19,9 @@ import Sok from "./pages/Sok";
 import AngrerettRetur from "./pages/AngrerettRetur";
 import ReturStatus from "./pages/ReturStatus";
 import OrdreTidslinje from "./pages/min-side/ordre/Tidslinje";
+import BookingPage from "./pages/Booking";
+import BilletterPage from "./pages/Billetter";
+import BillettPage from "./pages/min-side/Billett";
 import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
@@ -70,6 +73,9 @@ export default function App() {
           <Route path="/takk/:orderId" component={Takk} />
           <Route path="/portal" component={Portal} />
           <Route path="/min-side/ordre/:orderId" component={OrdreTidslinje} />
+          <Route path="/booking" component={BookingPage} />
+          <Route path="/billetter" component={BilletterPage} />
+          <Route path="/min-side/billetter/:id" component={BillettPage} />
           <Route path="/vilkar/:kind" component={Vilkar} />
           <Route path="/vilkar" component={Vilkar} />
           <Route path="/quiz" component={Quiz} />

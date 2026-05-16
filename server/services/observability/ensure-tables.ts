@@ -1,0 +1,114 @@
+// Task #2489 — Idempotent CREATE TABLE for observability-tabellene.
+// Speiler `shared/schema/observability.ts` så friske DB-er som ikke har
+// kjørt `npm run db:push` ennå (typisk test/CI) får tabellene ved boot.
+import { sql } from "drizzle-orm";
+import { db } from "../../db";
+
+export async function ensureObservabilityTables(): Promise<void> {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS ai_cost_events (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      organization_id varchar,
+      front_id varchar,
+      module text NOT NULL,
+      provider text NOT NULL,
+      model text NOT NULL,
+      input_tokens integer NOT NULL DEFAULT 0,
+      output_tokens integer NOT NULL DEFAULT 0,
+      cost_usd double precision NOT NULL DEFAULT 0,
+      request_id varchar,
+      correlation_id varchar,
+      latency_ms integer,
+      status text NOT NULL DEFAULT 'ok',
+      error_message text,
+      created_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ai_cost_events_tenant_created_idx ON ai_cost_events (tenant_id, created_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ai_cost_events_module_idx ON ai_cost_events (tenant_id, module, created_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ai_cost_events_model_idx ON ai_cost_events (tenant_id, model, created_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ai_cost_events_request_idx ON ai_cost_events (request_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ai_cost_events_created_idx ON ai_cost_events (created_at DESC)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS tenant_errors (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      organization_id varchar,
+      front_id varchar,
+      request_id varchar,
+      method text,
+      path text,
+      status_code integer,
+      error_name text,
+      error_message text NOT NULL,
+      stack_trace text,
+      source text NOT NULL DEFAULT 'express',
+      user_agent text,
+      ip_address text,
+      acknowledged_at timestamp,
+      acknowledged_by varchar,
+      created_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_tenant_created_idx ON tenant_errors (tenant_id, created_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_unacked_idx ON tenant_errors (tenant_id, acknowledged_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_status_idx ON tenant_errors (status_code)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_request_idx ON tenant_errors (request_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_created_idx ON tenant_errors (created_at DESC)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS tenant_uptime_incidents (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      component text NOT NULL,
+      status text NOT NULL DEFAULT 'investigating',
+      severity text NOT NULL DEFAULT 'minor',
+      title text NOT NULL,
+      description text,
+      updates jsonb DEFAULT '[]'::jsonb,
+      started_at timestamp DEFAULT now() NOT NULL,
+      resolved_at timestamp,
+      created_by varchar,
+      created_at timestamp DEFAULT now() NOT NULL,
+      updated_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_uptime_incidents_tenant_idx ON tenant_uptime_incidents (tenant_id, started_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_uptime_incidents_unresolved_idx ON tenant_uptime_incidents (tenant_id, resolved_at)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS performance_budgets (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      front_id varchar NOT NULL,
+      metric text NOT NULL,
+      budget_value double precision NOT NULL,
+      violation_rate double precision NOT NULL DEFAULT 0.1,
+      window_hours integer NOT NULL DEFAULT 24,
+      alert_enabled boolean NOT NULL DEFAULT true,
+      created_at timestamp DEFAULT now() NOT NULL,
+      updated_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS performance_budgets_front_metric_uq ON performance_budgets (front_id, metric)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS performance_budgets_tenant_idx ON performance_budgets (tenant_id)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS performance_violations (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      front_id varchar NOT NULL,
+      metric text NOT NULL,
+      observed_value double precision NOT NULL,
+      budget_value double precision NOT NULL,
+      page_url text,
+      user_agent text,
+      created_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS performance_violations_front_idx ON performance_violations (front_id, created_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS performance_violations_metric_idx ON performance_violations (front_id, metric, created_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS performance_violations_tenant_idx ON performance_violations (tenant_id, created_at DESC)`);
+}

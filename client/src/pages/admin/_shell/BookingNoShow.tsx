@@ -16,6 +16,8 @@ interface Policy {
   autoChargeOnNoShow: boolean;
   requireDepositAfterNoShows: number;
   autoBlacklistAfterNoShows: number;
+  remindersEmailEnabled: boolean;
+  remindersSmsEnabled: boolean;
 }
 
 const DEFAULTS: Policy = {
@@ -23,6 +25,8 @@ const DEFAULTS: Policy = {
   autoChargeOnNoShow: false,
   requireDepositAfterNoShows: 1,
   autoBlacklistAfterNoShows: 3,
+  remindersEmailEnabled: true,
+  remindersSmsEnabled: true,
 };
 
 export default function BookingNoShow() {
@@ -50,6 +54,8 @@ export default function BookingNoShow() {
           autoChargeOnNoShow: policy.autoChargeOnNoShow,
           requireDepositAfterNoShows: policy.requireDepositAfterNoShows,
           autoBlacklistAfterNoShows: policy.autoBlacklistAfterNoShows,
+          remindersEmailEnabled: policy.remindersEmailEnabled,
+          remindersSmsEnabled: policy.remindersSmsEnabled,
         }),
       });
       if (!r.ok) throw new Error(await r.text());
@@ -84,6 +90,20 @@ export default function BookingNoShow() {
             <span className="text-sm">Svartelist kunden etter X no-show-er</span>
             <input type="number" min={1} max={50} value={policy.autoBlacklistAfterNoShows} onChange={(e) => setPolicy({ ...policy, autoBlacklistAfterNoShows: Number(e.target.value) })} className="bg-transparent border rounded px-2 py-1 w-full" data-testid="input-autoblacklist" />
           </label>
+          <div className="pt-3 border-t">
+            <h3 className="text-sm font-medium mb-2">Påminnelser</h3>
+            <p className="text-xs opacity-70 mb-2">
+              Skru av e-post hvis du har egen kommunikasjons-stack, eller SMS for å unngå kostnad.
+            </p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={policy.remindersEmailEnabled} onChange={(e) => setPolicy({ ...policy, remindersEmailEnabled: e.target.checked })} data-testid="input-reminders-email" />
+              <span className="text-sm">Send e-post 24t før</span>
+            </label>
+            <label className="flex items-center gap-2 mt-2">
+              <input type="checkbox" checked={policy.remindersSmsEnabled} onChange={(e) => setPolicy({ ...policy, remindersSmsEnabled: e.target.checked })} data-testid="input-reminders-sms" />
+              <span className="text-sm">Send SMS 1t før</span>
+            </label>
+          </div>
         </div>
 
         <button onClick={save} disabled={loading} className="mt-4 px-4 py-2 border rounded" data-testid="button-save-policy">

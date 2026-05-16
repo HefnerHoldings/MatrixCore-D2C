@@ -34,6 +34,19 @@ export const products = pgTable("products", {
   // `search_vector` (tsvector GENERATED ALWAYS AS STORED) er DB-only og
   // settes opp via `server/services/storefront-search-ensure.ts`.
   searchTerms: text("search_terms"),
+  // Task #2490 — Booking & events MVP-1. Produkt-typen styrer hvilken
+  // katalog-ressurs raden representerer:
+  //   - "physical" (default) — fysisk vare med lager.
+  //   - "digital"            — digital nedlastning / aktivering.
+  //   - "service"            — tids-booking; refererer til `services.id`
+  //                            via `attributes.serviceId`.
+  //   - "event"              — event-billett-salg; refererer til
+  //                            `events.id` via `attributes.eventId`.
+  // Bookings/events lever i egne tabeller (shared/schema/booking.ts +
+  // events.ts), men en `products`-rad er bindeleddet til den vanlige
+  // katalogen, slik at storefront-listen og admin-ordre-listen kan
+  // behandle alt som "produkter".
+  productType: text("product_type").notNull().default("physical"),
   // Task #2294 — Multi-tenant. Et produkt eies alltid av ett brand (IP-eier).
   // `tenantId` + `organizationId` utledes via brand i write-stien — feltene
   // er denormaliserte for raske scope-queries og settes av bootstrap +
@@ -49,6 +62,15 @@ export const products = pgTable("products", {
   currentVersionId: varchar("current_version_id"),
   attributes: jsonb("attributes").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`),
   category: text("category"),
+  // Task #2492 — Marketplace MVP-1: produkt kan eies av en vendor (NULL =
+  // plattform-eid). vendorCommissionBps overstyrer regelen i
+  // vendor_commission_rules for dette spesifikke produktet (NULL = bruk regel).
+  vendorId: varchar("vendor_id"),
+  vendorCommissionBps: integer("vendor_commission_bps"),
+  // Task #2493 — MVA-kategori (tax_rates.product_category-enum, f.eks
+  // 'standard' / 'reduced' / 'ebook' / 'food'). NULL ⇒ tax-engine
+  // bruker 'standard'. Settes per produkt fra PIM når avvikende sats.
+  taxCategory: text("tax_category"),
   // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
   // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
   // `db:push` ikke dropper dem mellom store-import-jobber.

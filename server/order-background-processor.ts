@@ -394,7 +394,7 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
       try {
         const { db } = await import("./db");
         const { customers, products } = await import("@shared/schema");
-        const { or, eq, desc } = await import("drizzle-orm");
+        const { or, eq, desc, inArray } = await import("drizzle-orm");
         let customerId: string | null = null;
         const lookups: ReturnType<typeof eq>[] = [];
         if (ctx.orderData.email) lookups.push(eq(customers.email, ctx.orderData.email));
@@ -409,20 +409,55 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
           referralCode = code;
           referralUrl = `${ctx.baseUrl}/?ref=${encodeURIComponent(code)}`;
         }
-        // Task #1882 — Anbefal to aktive produkter fra katalogen. Pris
-        // hentes nå direkte fra `products.base_price_ore` (én sannhetskilde
-        // for pris; den gamle `product_profiles.price_info`-jsonb-en er
-        // droppet). Konverterer øre → kroner for templaten som forventer
-        // major units.
+        // Task #1882 / #2499 — Anbefal to produkter til kunden i ordre-
+        // bekreftelses-e-posten. Bruker nå den personaliserte rec-motoren
+        // (co-purchase + similar + trending blandet etter pr-kunde-signaler)
+        // i stedet for de to nyeste aktive produktene. Faller tilbake til
+        // nyeste-katalog hvis kunden ikke har nok signaler.
         try {
-          const top = await db
-            .select({ name: products.name, slug: products.slug, basePriceOre: products.basePriceOre })
-            .from(products)
-            .where(eq(products.status, "active"))
-            .orderBy(desc(products.createdAt))
-            .limit(2);
-          if (top.length > 0) {
-            recommendedProducts = top.map((p) => ({
+          let recRows: { name: string; slug: string | null; basePriceOre: number | null }[] = [];
+          if (customerId) {
+            try {
+              const { getPersonalizedRecommendations } = await import(
+                "./services/recommendations/personalized"
+              );
+              const recs = await getPersonalizedRecommendations({
+                customerId,
+                visitorHash: null,
+                frontId: null,
+                limit: 2,
+              });
+              if (recs.length > 0) {
+                const ids = recs.map((r) => r.productId);
+                const looked = await db
+                  .select({
+                    id: products.id,
+                    name: products.name,
+                    slug: products.slug,
+                    basePriceOre: products.basePriceOre,
+                  })
+                  .from(products)
+                  .where(inArray(products.id, ids));
+                const byId = new Map(looked.map((p) => [p.id, p]));
+                recRows = ids
+                  .map((id) => byId.get(id))
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p))
+                  .map(({ name, slug, basePriceOre }) => ({ name, slug, basePriceOre }));
+              }
+            } catch (recErr) {
+              logger.warn("BackgroundOrder", `Personalized rec lookup failed for ${ctx.localOrderId}`, { error: String(recErr) });
+            }
+          }
+          if (recRows.length === 0) {
+            recRows = await db
+              .select({ name: products.name, slug: products.slug, basePriceOre: products.basePriceOre })
+              .from(products)
+              .where(eq(products.status, "active"))
+              .orderBy(desc(products.createdAt))
+              .limit(2);
+          }
+          if (recRows.length > 0) {
+            recommendedProducts = recRows.map((p) => ({
               name: p.name,
               price: p.basePriceOre !== null ? Math.round(p.basePriceOre / 100) : 0,
               url: p.slug ? `${ctx.baseUrl}/produkter/${p.slug}` : undefined,
@@ -449,7 +484,13 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
     }
     if (ctx.orderData.phone) {
       const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
-      const minSideUrl = `${baseUrl}/min-side?phone=${encodeURIComponent(ctx.orderData.phone)}`;
+      // Task #2491 — bruk universal-link-bygger så lenken åpnes i den
+      // native appen hvis installert (AASA/assetlinks claim på samme
+      // host), ellers faller den naturlig tilbake til web. Pingen tilbake
+      // for telefon-bekreftelse legges på som query-param.
+      const { buildDeepLink } = await import("./services/push/deep-links");
+      const { universalLink } = buildDeepLink({ publicUrl: baseUrl }, { type: "min-side" });
+      const minSideUrl = `${universalLink}?phone=${encodeURIComponent(ctx.orderData.phone)}`;
       // Task #950 — Render SMS-en med beløpet i den valutaen kunden
       // valgte i kassen, samme «display (base)»-mønster som e-posten.
       // Lookup er best-effort — på feil sendes SMS-en uten beløpsfragment.

@@ -236,3 +236,113 @@ export const HELPDESK_TICKET_STATUSES = ["new","open","pending","awaiting_agent"
 export const HELPDESK_TICKET_PRIORITIES = ["low","normal","high","urgent"] as const;
 export const HELPDESK_TICKET_CHANNELS = ["email","sms","web_chat","instagram_dm","tiktok_dm"] as const;
 export const HELPDESK_HANDOFF_REASONS = ["low_confidence","frustration","explicit","manual"] as const;
+
+// Task #2501 — eskalerings-regler. Trigger-typene matcher hva
+// `escalation-engine` evaluerer per pass. Actions er en liste av
+// `{ type, value }`-objekter (samme stil som macros).
+export const HELPDESK_ESCALATION_TRIGGERS = [
+  "sla_breach",          // first-response eller resolution due passert
+  "negative_csat",       // ≥N CSAT-svar ≤ score-threshold siste X dager
+  "high_clv_priority",   // kunde-CLV ≥ threshold → løft prioritet
+] as const;
+
+export const helpdeskEscalationRules = pgTable("helpdesk_escalation_rules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  trigger: text("trigger").notNull(), // se HELPDESK_ESCALATION_TRIGGERS
+  config: jsonb("config").notNull().default(sql`'{}'::jsonb`),
+  // actions: [{type:"reassign", value:<userId>}, {type:"set_priority", value:"high"}, {type:"notify_email", value:"a@b"}]
+  actions: jsonb("actions").notNull().default(sql`'[]'::jsonb`),
+  isActive: boolean("is_active").notNull().default(true),
+  cooldownMinutes: integer("cooldown_minutes").notNull().default(60),
+  lastRunAt: timestamp("last_run_at"),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("helpdesk_escalation_rules_tenant_idx").on(t.tenantId, t.isActive),
+]);
+
+// Audit-rad pr. utført eskalerings-handling (per ticket × rule). Brukes
+// av cooldown-sjekken og som visning i ticket-historikken.
+export const helpdeskEscalationEvents = pgTable("helpdesk_escalation_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  ruleId: varchar("rule_id").notNull().references(() => helpdeskEscalationRules.id, { onDelete: "cascade" }),
+  ticketId: varchar("ticket_id").references(() => helpdeskTickets.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id"),
+  trigger: text("trigger").notNull(),
+  details: jsonb("details").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("helpdesk_escalation_events_tenant_idx").on(t.tenantId, t.createdAt),
+  index("helpdesk_escalation_events_rule_ticket_idx").on(t.ruleId, t.ticketId),
+]);
+
+// Task #2501 — chat-widget konfig pr. front (farger, posisjon,
+// åpningstider, GDPR-tekster). Hentes uautentisert av widget-loaderen.
+export const helpdeskChatWidgetConfigs = pgTable("helpdesk_chat_widget_configs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  frontId: varchar("front_id").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  primaryColor: text("primary_color").notNull().default("#111111"),
+  position: text("position").notNull().default("bottom-right"),
+  greeting: text("greeting"),
+  offlineMessage: text("offline_message"),
+  consentText: text("consent_text"),
+  showOutsideHours: boolean("show_outside_hours").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("helpdesk_chat_widget_configs_front_uq").on(t.frontId),
+  index("helpdesk_chat_widget_configs_tenant_idx").on(t.tenantId),
+]);
+
+// Task #2501 — credentials for sosiale DM-kanaler (IG/TikTok). OAuth-
+// tokens lagres her. På sikt bør hemmelighetene flyttes til
+// `connector_secrets`; for første iterasjon holder vi tabellen lokal
+// og enkel slik at onboardings-flyten er én enhet.
+export const HELPDESK_SOCIAL_PROVIDERS = ["instagram_dm","tiktok_dm"] as const;
+
+export const helpdeskChannelCredentials = pgTable("helpdesk_channel_credentials", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(), // se HELPDESK_SOCIAL_PROVIDERS
+  externalAccountId: text("external_account_id").notNull(),
+  displayName: text("display_name"),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: timestamp("token_expires_at"),
+  webhookVerifyToken: text("webhook_verify_token"),
+  config: jsonb("config").default(sql`'{}'::jsonb`),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("helpdesk_channel_credentials_tenant_provider_acct_uq").on(t.tenantId, t.provider, t.externalAccountId),
+  index("helpdesk_channel_credentials_provider_idx").on(t.provider),
+]);
+
+// Task #2501 — abonnementer for ukentlig kundeservice-rapport pr. e-post.
+export const helpdeskReportSubscriptions = pgTable("helpdesk_report_subscriptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  lastSentWeekKey: text("last_sent_week_key"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("helpdesk_report_subs_tenant_email_uq").on(t.tenantId, t.email),
+]);
+
+export const insertHelpdeskEscalationRuleSchema = createInsertSchema(helpdeskEscalationRules).omit({
+  id: true, createdAt: true, updatedAt: true, lastRunAt: true,
+});
+export type InsertHelpdeskEscalationRule = z.infer<typeof insertHelpdeskEscalationRuleSchema>;
+export type HelpdeskEscalationRule = typeof helpdeskEscalationRules.$inferSelect;
+export type HelpdeskEscalationEvent = typeof helpdeskEscalationEvents.$inferSelect;
+export type HelpdeskChatWidgetConfig = typeof helpdeskChatWidgetConfigs.$inferSelect;
+export type HelpdeskChannelCredential = typeof helpdeskChannelCredentials.$inferSelect;
+export type HelpdeskReportSubscription = typeof helpdeskReportSubscriptions.$inferSelect;

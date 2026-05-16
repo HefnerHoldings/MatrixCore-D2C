@@ -7,8 +7,12 @@ import { auditMiddleware } from "./middleware/audit";
 import { registerOrdersV1 } from "./routes/orders";
 import { registerProductsV1 } from "./routes/products";
 import { registerCustomersV1 } from "./routes/customers";
+import { registerProfilesV1 } from "./routes/profiles";
 import { registerInventoryV1 } from "./routes/inventory";
 import { registerWebhooksV1 } from "./routes/webhooks";
+import { registerDevicesV1 } from "./routes/devices";
+import { registerAppConfigV1 } from "./routes/app-config";
+import { registerIapV1 } from "./routes/iap";
 import { registerOpenApiAndDocs } from "./openapi";
 import { registerOauthV1 } from "./oauth";
 import { registerGraphqlV1 } from "./graphql";
@@ -46,8 +50,13 @@ export function registerApiPublicV1(app: Express): void {
   registerOrdersV1(app);
   registerProductsV1(app);
   registerCustomersV1(app);
+  registerProfilesV1(app);
   registerInventoryV1(app);
   registerWebhooksV1(app);
+  // Task #2491 — Mobile-app-backend MVP-1.
+  registerDevicesV1(app);
+  registerAppConfigV1(app);
+  registerIapV1(app);
   registerGraphqlV1(app);
   registerRealtimeV1(app);
 }

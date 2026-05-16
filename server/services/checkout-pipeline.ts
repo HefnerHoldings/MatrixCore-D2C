@@ -968,25 +968,75 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
 
       // Items
       if (input.items.length > 0) {
+        // Task #2492 — Marketplace-splitt. Slå opp vendor_id + kategori +
+        // tenant_id pr produkt og resolve kommisjon før INSERT, slik at
+        // hver linje snapshot-er hva vendor får og hva plattformen tar.
+        // Produkter uten vendor får null på alle tre marketplace-felter.
+        const productIds = input.items.map((i) => i.productId).filter((id): id is string => !!id);
+        const productMeta = new Map<string, { vendorId: string | null; categorySlug: string | null; tenantId: string | null; commissionBps: number | null }>();
+        if (productIds.length > 0) {
+          const rows = await tx.execute(sql`
+            SELECT id, vendor_id, category, tenant_id, vendor_commission_bps
+              FROM products WHERE id IN (${sql.join(productIds.map((id) => sql`${id}`), sql`, `)})
+          `);
+          for (const r of (rows as unknown as { rows: Array<{ id: string; vendor_id: string | null; category: string | null; tenant_id: string | null; vendor_commission_bps: number | null }> }).rows ?? []) {
+            productMeta.set(r.id, {
+              vendorId: r.vendor_id,
+              categorySlug: r.category,
+              tenantId: r.tenant_id,
+              commissionBps: r.vendor_commission_bps,
+            });
+          }
+        }
+        const { resolveCommission } = await import("./marketplace/commission");
+        const enrichedItems = await Promise.all(input.items.map(async (i) => {
+          const meta = i.productId ? productMeta.get(i.productId) : undefined;
+          const vendorId = meta?.vendorId ?? null;
+          let vendorAmountOre: number | null = null;
+          let platformCommissionOre: number | null = null;
+          if (vendorId) {
+            const lineTotal = (i.unitPrice ?? 0) * (i.quantity ?? 1);
+            if (meta?.commissionBps != null) {
+              // Per-produkt-override på products.vendor_commission_bps.
+              platformCommissionOre = Math.round((lineTotal * meta.commissionBps) / 10000);
+              vendorAmountOre = lineTotal - platformCommissionOre;
+            } else {
+              const split = await resolveCommission({
+                tenantId: meta?.tenantId ?? "default",
+                vendorId,
+                categorySlug: meta?.categorySlug ?? null,
+                lineTotalOre: lineTotal,
+              }).catch(() => null);
+              if (split) {
+                vendorAmountOre = split.vendorAmountOre;
+                platformCommissionOre = split.platformCommissionOre;
+              }
+            }
+          }
+          return {
+            product_id: i.productId ?? null,
+            product_name: i.productName,
+            product_slug: i.productSlug ?? null,
+            sku: i.sku ?? null,
+            quantity: i.quantity,
+            unit_price: i.unitPrice,
+            parent_bundle_id: i.parentBundleId ?? null,
+            bundle_instance_id: i.bundleInstanceId ?? null,
+            bundle_component_id: i.bundleComponentId ?? null,
+            variant_sku: i.variantSku ?? null,
+            vendor_id: vendorId,
+            vendor_amount_ore: vendorAmountOre,
+            platform_commission_ore: platformCommissionOre,
+          };
+        }));
         // Task #1977 — Bundle B-4: skriver også de fire bundle-koblings-
         // kolonnene per linje (legacy-kall sender `null` på alle fire og
         // INSERT-en oppfører seg som før).
         await tx.execute(sql`
-          INSERT INTO order_items (order_id, product_id, product_name, product_slug, sku, quantity, unit_price, parent_bundle_id, bundle_instance_id, bundle_component_id, variant_sku)
-          SELECT ${orderId}, x.product_id, x.product_name, x.product_slug, x.sku, x.quantity, x.unit_price, x.parent_bundle_id, x.bundle_instance_id, x.bundle_component_id, x.variant_sku
-            FROM jsonb_to_recordset(${JSON.stringify(input.items.map(i => ({
-              product_id: i.productId ?? null,
-              product_name: i.productName,
-              product_slug: i.productSlug ?? null,
-              sku: i.sku ?? null,
-              quantity: i.quantity,
-              unit_price: i.unitPrice,
-              parent_bundle_id: i.parentBundleId ?? null,
-              bundle_instance_id: i.bundleInstanceId ?? null,
-              bundle_component_id: i.bundleComponentId ?? null,
-              variant_sku: i.variantSku ?? null,
-            })))}::jsonb)
-              AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int, parent_bundle_id text, bundle_instance_id text, bundle_component_id text, variant_sku text)
+          INSERT INTO order_items (order_id, product_id, product_name, product_slug, sku, quantity, unit_price, parent_bundle_id, bundle_instance_id, bundle_component_id, variant_sku, vendor_id, vendor_amount_ore, platform_commission_ore)
+          SELECT ${orderId}, x.product_id, x.product_name, x.product_slug, x.sku, x.quantity, x.unit_price, x.parent_bundle_id, x.bundle_instance_id, x.bundle_component_id, x.variant_sku, x.vendor_id, x.vendor_amount_ore, x.platform_commission_ore
+            FROM jsonb_to_recordset(${JSON.stringify(enrichedItems)}::jsonb)
+              AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int, parent_bundle_id text, bundle_instance_id text, bundle_component_id text, variant_sku text, vendor_id text, vendor_amount_ore int, platform_commission_ore int)
         `);
       }
 
@@ -1051,6 +1101,92 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     });
     return { ok: false, httpStatus: 400, code: "order_create_failed", message: "Kunne ikke opprette ordre. Prøv igjen." };
   }
+
+  // Task #2493 — Snapshot skatte-beregning per ordre-linje. Kjøres ETTER
+  // at ordre + items er committet, slik at vi har stabile orderItem-id-er
+  // å peke på. Best-effort: feil her må ikke rulle tilbake ordren.
+  void (async () => {
+    try {
+      const { calculateAndPersistTaxes } = await import("./tax");
+      // Hent også produkt-MVA-kategori via JOIN, så reduserte satser
+      // (e-bok/mat) faktisk anvendes ved snapshot. Kategori-default
+      // i tax-providerne er 'standard' når NULL.
+      const itemRows = await db.execute<{
+        id: string; unit_price: number; quantity: number; tax_category: string | null;
+      }>(sql`
+        SELECT oi.id, oi.unit_price, oi.quantity, p.tax_category
+          FROM order_items oi
+          LEFT JOIN products p ON p.id = oi.product_id
+         WHERE oi.order_id = ${createdOrderId}
+      `);
+      const lines = (itemRows.rows ?? []).map((r) => ({
+        orderItemId: r.id,
+        taxableAmountOre: (Number(r.unit_price) || 0) * (Number(r.quantity) || 1),
+        quantity: Number(r.quantity) || 1,
+        productCategory: (r.tax_category ?? "standard") as
+          | "standard" | "reduced" | "super_reduced" | "zero" | "exempt"
+          | "ebook" | "food" | "clothing" | "digital_service",
+      }));
+      if (lines.length === 0) return;
+      const tenantRows = await db.execute<{ tenant_id: string | null }>(sql`
+        SELECT tenant_id FROM orders WHERE id = ${createdOrderId} LIMIT 1
+      `);
+      const tenantId = tenantRows.rows?.[0]?.tenant_id ?? null;
+      await calculateAndPersistTaxes({
+        orderId: createdOrderId,
+        tenantId,
+        address: {
+          countryCode: (input.marketCode ?? "NO").toUpperCase(),
+          postalCode: input.zipCode,
+          city: input.city,
+        },
+        lines,
+        isB2B: !!input.orgNumber,
+        customerVatNumber: input.orgNumber ?? null,
+      });
+
+      // Task #2493 — auto-generér CN22/CN23 ved forsendelse ut av tollunion
+      // (NO sender til alt utenom NO). PostNord/Bring-adapteren leser den
+      // nyeste raden ved pakke-bestilling.
+      const dest = (input.marketCode ?? "NO").toUpperCase();
+      const { requiresCustomsDeclaration, generateCustomsDeclaration } = await import("./tax");
+      if (requiresCustomsDeclaration(dest, "NO")) {
+        // ØRE → EUR-cent: grov omregning 1 EUR ≈ 11.50 NOK. Nøyaktig
+        // valuta-konvertering kan komme i en oppfølgings-task; her er
+        // målet å levere et papir som tollvesenet aksepterer.
+        const NOK_PER_EUR = 11.5;
+        const items = (itemRows.rows ?? []).map((r) => {
+          const unitOre = Number(r.unit_price) || 0;
+          const qty = Number(r.quantity) || 1;
+          return {
+            hsCode: "9999.99.99",
+            description: "Vare",
+            quantity: qty,
+            unitValueEurCents: Math.round(unitOre / NOK_PER_EUR),
+            weightGrams: 250,
+          };
+        });
+        if (items.length > 0) {
+          try {
+            await generateCustomsDeclaration({
+              orderId: createdOrderId,
+              destinationCountry: dest,
+              originCountry: "NO",
+              items,
+            });
+          } catch (e) {
+            logger.warn("CheckoutPipeline", "customs declaration failed (order still committed)", {
+              orderId: createdOrderId, error: e instanceof Error ? e.message : String(e),
+            });
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn("CheckoutPipeline", "tax snapshot failed (order still committed)", {
+        orderId: createdOrderId, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  })();
 
   // Skriv identity-graf-kanter etterpå (krever orderId)
   try {

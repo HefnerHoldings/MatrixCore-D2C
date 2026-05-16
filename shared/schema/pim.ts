@@ -302,3 +302,34 @@ export const productVariantMatrix = pgTable("product_variant_matrix", {
 ]);
 
 export type ProductVariantMatrix = typeof productVariantMatrix.$inferSelect;
+
+// =====================================================================
+// Task #2496 — `product_channel_projections`.
+// AI-oversettelses-tjenesten skriver pr. (product, channel, locale) en
+// projeksjon her: ferdig-resolved tittel/beskrivelse/tags som kanaler
+// (Google Shopping nb-NO, Meta Catalog en-US, ...) kan lese uten å gå
+// via translations-tabellen + override-laget pr. request.
+//
+// `localeData` er fri-form { name, description, tags, ... } slik at
+// kanal-spesifikke felter kan legges på uten skjema-migrering.
+// `source = 'ai' | 'manual'` så vi kan filtrere "trenger review" og
+// auto-overskriving fra AI-jobben hopper over manuelle rader.
+// =====================================================================
+export const productChannelProjections = pgTable("product_channel_projections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  productId: varchar("product_id").notNull(),
+  channelKey: text("channel_key").notNull().default("default"),
+  locale: text("locale").notNull(),
+  localeData: jsonb("locale_data").notNull().$type<Record<string, unknown>>(),
+  source: text("source").notNull().default("manual"),
+  reviewedAt: timestamp("reviewed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("product_channel_projections_uq").on(t.productId, t.channelKey, t.locale),
+  index("product_channel_projections_tenant_idx").on(t.tenantId),
+  index("product_channel_projections_locale_idx").on(t.locale),
+]);
+
+export type ProductChannelProjection = typeof productChannelProjections.$inferSelect;

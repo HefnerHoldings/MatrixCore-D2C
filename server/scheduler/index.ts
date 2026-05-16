@@ -246,6 +246,10 @@ async function runQuickTasks(): Promise<void> {
     const { processChannelQuickSync } = await import("./channel-sync");
     // Task #2442 — Membership lifecycle-tick: renew, expire, grace-downgrade.
     const { processLifecycleTick: processMembershipLifecycle } = await import("../services/membership/tier-engine");
+    // Task #2501 — Helpdesk-eskaleringer (SLA-brudd, negativ CSAT, høy CLV).
+    // Engine-en bruker `helpdesk_escalation_events` for cooldown og
+    // idempotens, så å kalle hver quick-tikk (5 min) er trygt.
+    const { processHelpdeskEscalations } = await import("./helpdesk-escalation-runner");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -290,9 +294,10 @@ async function runQuickTasks(): Promise<void> {
       processPendingWebhookDeliveries(50),
       processChannelQuickSync(),
       processMembershipLifecycle(),
+      processHelpdeskEscalations(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -358,6 +363,10 @@ async function runHourlyTasks(): Promise<void> {
     // (Europe/Oslo). Selve funksjonen no-op'er utenfor 06:xx, så å kalle
     // den hver time er trygt og garanterer at vi treffer vinduet uten å
     // være avhengig av når runDailyTasks (UTC-basert) faktisk kjører.
+    // Task #2498 — årlig batch for norske skattefradrag-kvitteringer.
+    // No-op'er utenfor januar (Europe/Oslo) og utenfor første kjøring
+    // pr. dag. Trygt å kalle hver time.
+    const { processAnnualTaxReceiptsJob } = await import("./membership-tax-receipts");
     const { processDailyNightReport } = await import("./daily-night-report");
     // Task #735 — egen lavt-lager-rapport pr. front, splittet ut fra
     // natt-rapporten slik at hver partner-front får sine egne SKU-er
@@ -445,6 +454,14 @@ async function runHourlyTasks(): Promise<void> {
     const { processFeedRebuild } = await import("./feed-rebuild");
     // Task #2302 — Multi-channel salg: hourly produkt-/pris-sync.
     const { processChannelHourlySync } = await import("./channel-sync");
+    // Task #2501 — Ukentlig kundeservice-rapport. Ligger i hourly slik
+    // at vi treffer mandag-07-vinduet uavhengig av når runDailyTasks
+    // (UTC-basert) faktisk fyrer. Funksjonen no-op'er utenfor vinduet.
+    const { runHelpdeskWeeklyReport } = await import("./helpdesk-weekly-report");
+    // Task #2488 — DSR SLA-overvåkning: sender mottak-bekreftelse for
+    // forespørsler som ikke har fått ack innen 72 t (GDPR art. 12) og
+    // varsler admin om saker som nærmer seg 30-dagers deadline.
+    const { processDsrSlaReminders } = await import("./dsr-sla-reminder");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -479,9 +496,14 @@ async function runHourlyTasks(): Promise<void> {
       // Task #2305 — CDP V2 hourly reverse-ETL (frequency='hourly').
       (await import("../services/cdp/reverse-etl")).runAllScheduledSyncs("hourly"),
       processChannelHourlySync(),
+      // Task #2496 — DAM rights-management: 30-dagers varsel + auto-hide.
+      (await import("./dam-license-expiry")).processDamLicenseExpiryJob(),
+      runHelpdeskWeeklyReport({ trigger: "scheduler" }),
+      processAnnualTaxReceiptsJob(),
+      processDsrSlaReminders(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -538,6 +560,8 @@ async function runDailyTasks(): Promise<void> {
     const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");
     const { processSignaturePromotion, processSupervisedTraining } = await import("./behavior-jobs");
     const { processAccountingConnectorSync } = await import("./accounting-sync");
+    // Task #2493 — kvartalsvis EU OSS-rapport (idempotent på (tenant, year, quarter)).
+    const { processTaxOssQuarterly } = await import("./tax-oss-quarterly");
     const { processDisputeSync } = await import("../services/payments/disputes-service");
     // Task #486 — daglig kvote-sjekk + månedlig plattform-fakturering
     // (gated til 1.–3. i måneden mot forrige periode for tidlig-i-måned vindu).
@@ -706,9 +730,24 @@ async function runDailyTasks(): Promise<void> {
     // (`cdp_accuracy_history_retention`) eller env
     // (`CDP_ACCURACY_HISTORY_RETENTION_DAYS`, range 30–730).
     const { processCdpAccuracyHistoryPrune } = await import("./cdp-accuracy-history-prune");
+    // Task #2500 — nattlig probabilistisk identity-matcher: foreslår
+    // merge mellom anonyme og kjente profiler basert på delt IP/UA/
+    // fingerprint. Skriver til `cdp_identity_match_candidates` for
+    // admin-godkjenning.
+    const { runProbabilisticIdentityMatch } = await import("../services/cdp/probabilistic-matcher");
     // Task #2471 — påminnelse 3–13 dager etter første CSAT-invitasjon
     // hvis kunden ikke har svart. Idempotent via remindedAt IS NULL.
     const { processHelpdeskCsatReminders } = await import("./helpdesk-csat-reminder");
+    // Task #2501: Ukentlig helpdesk-rapport flyttet til runHourlyTasks
+    // for å treffe mandag-07-vinduet uavhengig av når daily-runs fyrer.
+    // Task #2497 — B2B utvidelse:
+    //  - `recomputeContractVolumes` ruller årlig kontrakts-volum fremover
+    //    så pris-resolveren får riktig trinn ved neste ordre.
+    //  - `processB2bDunningTick` sender purring 1/2/3 (e-post + SMS) og
+    //    flagger ordrer for inkasso ved 30 dgr. Idempotens via
+    //    `orders.metadata.b2b_dunning_steps_sent` så vi ikke spammer.
+    const { recomputeContractVolumes } = await import("../services/b2b/volume-tracking");
+    const { processB2bDunningTick } = await import("./b2b-dunning-tick");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -724,6 +763,7 @@ async function runDailyTasks(): Promise<void> {
       processSignaturePromotion(),
       processSupervisedTraining(),
       processAccountingConnectorSync(),
+      processTaxOssQuarterly(),
       processDisputeSync(),
       runQuotaAlertCheck(),
       tenantInvoiceTask,
@@ -782,7 +822,13 @@ async function runDailyTasks(): Promise<void> {
       processSynonymAiSuggestionLoop(),
       processCdpModelTraining(),
       processCdpAccuracyHistoryPrune(),
+      runProbabilisticIdentityMatch(null),
       processHelpdeskCsatReminders(),
+      recomputeContractVolumes().catch((err: unknown) => {
+        logger.warn("B2bContractVolumes", "Recompute feilet", { error: err instanceof Error ? err.message : String(err) });
+        return { updated: 0 };
+      }),
+      processB2bDunningTick(),
     ]);
 
     const tasks = [
@@ -840,7 +886,10 @@ async function runDailyTasks(): Promise<void> {
       "SynonymAiSuggestionLoop",
       "CdpModelTraining",
       "CdpAccuracyHistoryPrune",
+      "CdpProbabilisticIdentityMatch",
       "HelpdeskCsatReminder",
+      "B2bContractVolumes",
+      "B2bDunningTick",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -879,13 +928,17 @@ async function runWeeklyTasks(): Promise<void> {
 
     // Task #1970 — ukentlig ABC/XYZ-klassifisering (skrives på product_inventory).
     const { runWeeklyAbcXyzClassification } = await import("../services/demand-forecast");
+    // Task #2492 — Marketplace MVP-1: ukentlig payout-aggregering + Stripe
+    // Connect-trigger pr aktiv vendor pr tenant.
+    const { runWeeklyMarketplacePayouts } = await import("./marketplace-payouts");
     const results = await Promise.allSettled([
       processModelRetraining(),
       processHypothesisLoopClosing(),
       runWeeklyAbcXyzClassification(),
+      runWeeklyMarketplacePayouts(),
     ]);
 
-    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification"];
+    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification", "MarketplacePayouts"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -999,6 +1052,8 @@ export async function runScheduler(): Promise<void> {
 let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
+let communityBridgeRetryInterval: NodeJS.Timeout | null = null;
+let isCommunityBridgeRetryRunning = false;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
 let emailOutboxInterval: NodeJS.Timeout | null = null;
 let isEmailOutboxRunning = false;
@@ -1060,6 +1115,25 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isHourlyTasksRunning = false;
     }
   }, 60 * 60 * 1000);
+
+  // Task #2498 — community-bridge retry-pipeline. Hver 60. sekund
+  // re-synker community_links der memberships endret tier etter
+  // siste sync, slik at rolle-konvergens skjer innen ett minutt.
+  communityBridgeRetryInterval = setInterval(async () => {
+    if (isCommunityBridgeRetryRunning) return;
+    isCommunityBridgeRetryRunning = true;
+    try {
+      const { runCommunityBridgeRetry } = await import("./community-bridge-retry");
+      const res = await runCommunityBridgeRetry();
+      if (res.retried > 0) {
+        logger.info("Scheduler", "CommunityBridgeRetry", res);
+      }
+    } catch (err) {
+      logger.warn("Scheduler", "CommunityBridgeRetry feilet", { error: String(err) });
+    } finally {
+      isCommunityBridgeRetryRunning = false;
+    }
+  }, 60 * 1000);
   
   fullSchedulerInterval = setInterval(async () => {
     if (isSchedulerRunning) return;
@@ -1152,6 +1226,10 @@ export function stopScheduler(): void {
   if (hourlyTasksInterval) {
     clearInterval(hourlyTasksInterval);
     hourlyTasksInterval = null;
+  }
+  if (communityBridgeRetryInterval) {
+    clearInterval(communityBridgeRetryInterval);
+    communityBridgeRetryInterval = null;
   }
   if (trackingFlushInterval) {
     clearInterval(trackingFlushInterval);

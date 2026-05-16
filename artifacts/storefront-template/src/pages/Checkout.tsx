@@ -10,6 +10,7 @@ import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { formatRelativeFetched } from "@/components/LocalePicker";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
+import { RecommendationBlock } from "@/components/RecommendationBlock";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { useBundles } from "@/hooks/useBundles";
@@ -578,6 +579,19 @@ export default function Checkout() {
         <p data-testid="text-cart-empty"><em>{t("checkout.cart_empty")}</em></p>
       )}
       </DesignSlot>
+
+      {/* Task #2499 — "Kjøpt sammen" basert på første linje i kurven, slik
+          at vi får upsell midt i kassen uten å forstyrre selve betalingen. */}
+      {cart.lines.length > 0 && cart.lines[0].productId ? (
+        <DesignSlot id="checkout-bought-together" label="Kjøpt sammen" hint="Anbefalinger basert på første produkt i kurven.">
+          <RecommendationBlock
+            kind="bought-together"
+            productIdOrSlug={cart.lines[0].productId}
+            limit={4}
+            testId="recommendation-block-checkout-bought-together"
+          />
+        </DesignSlot>
+      ) : null}
 
       <DesignSlot id="checkout-loyalty" label="Lojalitet" hint="Slider for å løse inn poeng som rabatt.">
       {cart.lines.length > 0 && preview?.available ? (

@@ -4,6 +4,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACC
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
 import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
+import { SalgDetaljDrawerOverlay } from "./SalgDetaljDrawer";
 import { ProductThumb } from "./_thumb";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
@@ -11,6 +12,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useQuery } from "@tanstack/react-query";
 import {
   useOrdersList,
+  useUnifiedOrdersList,
   useOrdersCurrencyBreakdown,
   useOrderStats,
   useSavedViews,
@@ -23,7 +25,20 @@ import {
   type AdminOrderRow,
   type AdminOrderSortBy,
   type UseOrdersListParams,
+  type UnifiedOrderRow,
 } from "@/hooks/useAdminApi";
+
+// Task #2512 — Type-tag på unified salg-rad. Holder mapping på ett sted.
+const UNIFIED_KIND_LABEL: Record<UnifiedOrderRow["kind"], string> = {
+  product: "Vare",
+  booking: "Booking",
+  ticket: "Billett",
+};
+const UNIFIED_KIND_TONE: Record<UnifiedOrderRow["kind"], string> = {
+  product: "bg-slate-100 text-slate-700",
+  booking: "bg-emerald-100 text-emerald-800",
+  ticket: "bg-violet-100 text-violet-800",
+};
 
 type PlatformMode = "woo_only" | "hybrid" | "standalone";
 
@@ -400,6 +415,16 @@ export default function Ordre() {
   const [showAdvanced, setShowAdvanced] = useState<boolean>(
     !!(initial.campaign || initial.dateFrom || initial.dateTo || initial.sku || initial.isRenewal !== undefined || initial.hasSubscription !== undefined)
   );
+  // Task #2512 — Unified mode: viser vare-ordre + bookinger + billetter
+  // i samme tabell. Når av brukes den klassiske /api/admin/orders.
+  const [unifiedMode, setUnifiedMode] = useState<boolean>(() => {
+    try { return localStorage.getItem("admin:ordre:unified") === "1"; } catch { return false; }
+  });
+  const [unifiedKindFilter, setUnifiedKindFilter] = useState<Set<UnifiedOrderRow["kind"]>>(new Set());
+  const [valgtSalg, setValgtSalg] = useState<UnifiedOrderRow | null>(null);
+  useEffect(() => {
+    try { localStorage.setItem("admin:ordre:unified", unifiedMode ? "1" : "0"); } catch { /* ignore */ }
+  }, [unifiedMode]);
   const [columns, setColumns] = useState<Set<ColumnId>>(() => loadColumns());
   const [showColumnPicker, setShowColumnPicker] = useState(false);
   const [showSavedViews, setShowSavedViews] = useState(false);
@@ -453,6 +478,48 @@ export default function Ordre() {
   }, [filters, page, suspectOnly]);
 
   const ordersQ = useOrdersList(filters);
+  // Task #2512 — Unified salg-liste. Henter kun når toggle er på, så vi
+  // ikke spør server-en når brukeren bare ser klassisk ordre-liste.
+  const unifiedQ = useUnifiedOrdersList({ limit: 200, enabled: unifiedMode });
+  const unifiedItems = unifiedQ.data?.items ?? [];
+  const unifiedFiltered = useMemo(() => {
+    let items = unifiedItems;
+    if (unifiedKindFilter.size > 0) items = items.filter((r) => unifiedKindFilter.has(r.kind));
+    const q = search.trim().toLowerCase();
+    if (q) items = items.filter((r) =>
+      r.customerName.toLowerCase().includes(q)
+      || (r.customerEmail ?? "").toLowerCase().includes(q)
+      || r.productOrServiceName.toLowerCase().includes(q)
+      || r.reference.toLowerCase().includes(q),
+    );
+    return items;
+  }, [unifiedItems, unifiedKindFilter, search]);
+  const unifiedKindCounts = useMemo(() => {
+    const m: Record<UnifiedOrderRow["kind"], number> = { product: 0, booking: 0, ticket: 0 };
+    for (const it of unifiedItems) m[it.kind]++;
+    return m;
+  }, [unifiedItems]);
+  const toggleUnifiedKind = (k: UnifiedOrderRow["kind"]) => {
+    const next = new Set(unifiedKindFilter);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    setUnifiedKindFilter(next);
+  };
+  const openUnifiedRow = (row: UnifiedOrderRow) => {
+    if (row.kind === "product") {
+      // Vare-ordre: åpne vanlig OrdreDetaljDrawer via dbId.
+      setValgtOrdre({
+        id: `#${row.reference.slice(0, 6)}`,
+        dbId: row.id,
+        kunde: row.customerName || row.customerEmail || "—",
+        tid: formatRelative(row.createdAt),
+        belop: formatCurrency(row.totalOre, row.currency),
+        status: row.status,
+        valuta: row.currency,
+      }, row.id);
+      return;
+    }
+    setValgtSalg(row);
+  };
   const warehousesQ = useQuery<{ id: string; code: string; name: string }[]>({
     queryKey: ["/api/admin/warehouses", "for-orders-filter"],
     queryFn: async () => {
@@ -790,6 +857,13 @@ export default function Ordre() {
               data-testid="btn-shortcuts-help"
               aria-label={t("orders.shortcuts.help")}
             >?</button>
+            <button
+              onClick={() => setUnifiedMode((v) => !v)}
+              className={`text-sm border rounded-md px-3 py-1.5 ${unifiedMode ? `${accent.bg} text-white border-transparent` : "border-slate-200 hover:bg-slate-50 text-slate-600"}`}
+              data-testid="btn-toggle-unified"
+              aria-pressed={unifiedMode}
+              title="Vis vare-ordre, bookinger og billetter samlet"
+            >Alt salg</button>
             <button onClick={() => exportCsv(filters)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">{t("orders.exportCsv")}</button>
             {showManualOrderButton && (
               <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">{t("orders.newManualOrder")}</button>
@@ -1096,8 +1170,113 @@ export default function Ordre() {
             </div>
           )}
 
+          {/* Task #2512 — Unified salg-liste (vare + booking + billett). */}
+          {unifiedMode && (
+            <div data-testid="panel-unified-orders">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Type</div>
+                {(["product", "booking", "ticket"] as const).map((k) => {
+                  const active = unifiedKindFilter.has(k);
+                  return (
+                    <button
+                      key={k}
+                      onClick={() => toggleUnifiedKind(k)}
+                      className={`text-[11px] px-2 py-0.5 rounded-full border ${active ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                      data-testid={`chip-unified-kind-${k}`}
+                      aria-pressed={active}
+                    >
+                      <span>{UNIFIED_KIND_LABEL[k]}</span>
+                      <span className="ml-1 tabular-nums text-[10px] opacity-70">· {unifiedKindCounts[k]}</span>
+                    </button>
+                  );
+                })}
+                {unifiedKindFilter.size > 0 && (
+                  <button
+                    onClick={() => setUnifiedKindFilter(new Set())}
+                    className="ml-auto text-[11px] text-slate-600 hover:text-slate-900 underline"
+                    data-testid="btn-unified-reset-kind"
+                  >Vis alle typer</button>
+                )}
+              </div>
+              {unifiedQ.isLoading && !unifiedQ.data && <StateNote testId="state-unified-loading">{t("orders.state.loading")}</StateNote>}
+              {unifiedQ.isError && <StateNote testId="state-unified-error">{t("orders.state.errorPrefix")} {String((unifiedQ.error as Error).message)}</StateNote>}
+              {unifiedQ.data && unifiedFiltered.length === 0 && (
+                <div className="px-4 py-6 bg-slate-50 border border-slate-100 rounded text-center text-sm text-slate-600" data-testid="state-unified-empty">
+                  Ingen salg matcher filteret.
+                </div>
+              )}
+              {unifiedFiltered.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm" data-testid="table-unified-orders">
+                    <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                      <tr>
+                        <th className="text-left py-2">Type</th>
+                        <th className="text-left">Ref</th>
+                        <th className="text-left">Tid</th>
+                        <th className="text-left">Kunde</th>
+                        <th className="text-left">Produkt / tjeneste</th>
+                        <th className="text-right">Beløp</th>
+                        <th className="text-left pl-4">Status</th>
+                        <th className="text-right">Handling</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unifiedFiltered.map((row) => {
+                        const shortRef = row.reference.slice(0, 8);
+                        const activate = () => openUnifiedRow(row);
+                        return (
+                          <tr
+                            key={`${row.kind}:${row.id}`}
+                            className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
+                            onClick={activate}
+                            {...rowKeyboardProps(activate)}
+                            aria-label={`Åpne ${UNIFIED_KIND_LABEL[row.kind]} ${shortRef}`}
+                            data-testid={`row-unified-${row.kind}-${shortRef}`}
+                          >
+                            <td className="py-2.5">
+                              <span
+                                className={`inline-block text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded ${UNIFIED_KIND_TONE[row.kind]}`}
+                                data-testid={`tag-unified-kind-${shortRef}`}
+                              >{UNIFIED_KIND_LABEL[row.kind]}</span>
+                            </td>
+                            <td className="font-mono text-[11px] text-slate-600 tabular-nums">{shortRef}</td>
+                            <td className="text-slate-500 text-xs whitespace-nowrap">
+                              {formatRelative(row.createdAt)}
+                              {row.scheduledFor && (
+                                <div className="text-[10px] text-slate-400" title={row.kind === "booking" ? "Avtalt tid" : "Event-start"}>
+                                  → {new Date(row.scheduledFor).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" })}
+                                </div>
+                              )}
+                            </td>
+                            <td className="text-slate-800 text-xs">
+                              <div>{row.customerName || "—"}</div>
+                              {row.customerEmail && <div className="text-[10px] text-slate-400">{row.customerEmail}</div>}
+                            </td>
+                            <td className="text-slate-700 text-xs max-w-[260px] truncate" title={row.productOrServiceName}>{row.productOrServiceName}</td>
+                            <td className="text-right font-semibold tabular-nums">{formatCurrency(row.totalOre, row.currency)}</td>
+                            <td className="pl-4 text-xs text-slate-700">{row.status}</td>
+                            <td className="text-right">
+                              <button
+                                onClick={(e) => { e.stopPropagation(); activate(); }}
+                                className={`text-[11px] ${accent.text} font-medium hover:underline`}
+                                data-testid={`btn-unified-open-${shortRef}`}
+                              >{t("orders.show")}</button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500" data-testid="text-unified-summary">
+                Viser {unifiedFiltered.length} av {unifiedItems.length} salg (vare + booking + billett).
+              </div>
+            </div>
+          )}
+
           {/* Task #1864 — bulk-handlingsbar når brukeren har valgt rader. */}
-          {selected.size > 0 && (
+          {!unifiedMode && selected.size > 0 && (
             <div
               className="sticky top-0 z-10 flex items-center gap-2 px-3 py-2 mb-2 bg-blue-50 border border-blue-200 rounded-md"
               data-testid="bar-bulk-actions"
@@ -1113,9 +1292,9 @@ export default function Ordre() {
             </div>
           )}
 
-          {ordersQ.isLoading && !data && <StateNote testId="state-ordre-loading">{t("orders.state.loading")}</StateNote>}
+          {!unifiedMode && ordersQ.isLoading && !data && <StateNote testId="state-ordre-loading">{t("orders.state.loading")}</StateNote>}
           {ordersQ.isError && <StateNote testId="state-ordre-error">{t("orders.state.errorPrefix")} {String((ordersQ.error as Error).message)}</StateNote>}
-          {data && rows.length === 0 && (
+          {!unifiedMode && data && rows.length === 0 && (
             activeChips.length === 0 && total === 0 ? (
               // Task #1864 — onboarding-CTA: systemet er helt tomt (ingen
               // ordre uavhengig av filter). Tilby manuell ordre + lenke
@@ -1158,7 +1337,7 @@ export default function Ordre() {
             )
           )}
 
-          {rows.length > 0 && (
+          {!unifiedMode && rows.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
@@ -1335,6 +1514,7 @@ export default function Ordre() {
             </div>
           )}
 
+          {!unifiedMode && (
           <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
             <div className="flex items-center gap-2">
               <span>{t("orders.pageSizeLabel")}</span>
@@ -1356,6 +1536,7 @@ export default function Ordre() {
               <button onClick={() => setPage(totalPages)} disabled={page >= totalPages} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-last" aria-label="Siste side">»</button>
             </div>
           </div>
+          )}
         </Card>
       </NerveShell>
 
@@ -1420,6 +1601,7 @@ export default function Ordre() {
       {showNyOrdre && <NyOrdreModalOverlay onClose={() => setShowNyOrdre(false)} />}
       {valgtOrdre && <OrdreDetaljDrawerOverlay record={valgtOrdre} onClose={() => setValgtOrdre(null)} />}
       {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
+      {valgtSalg && <SalgDetaljDrawerOverlay record={valgtSalg} onClose={() => setValgtSalg(null)} />}
     </>
   );
 }

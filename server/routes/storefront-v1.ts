@@ -156,6 +156,7 @@ import {
 } from "../services/search-bot-detection";
 import { detectSearchLanguage } from "../services/search-language";
 import { getTrendingSearchQueries } from "../services/search-trending";
+import { resolveAbAssignment } from "../services/search-ab-experiments";
 import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
@@ -2686,6 +2687,168 @@ export function registerStorefrontV1Routes(app: Express): void {
   );
 
   // -----------------------------------------------------------------
+  // (c2) GDPR DSR — data-eksport / sletting (Task #2488)
+  // -----------------------------------------------------------------
+  // Kunden ber om eksport eller sletting fra /min-side. Idempotent —
+  // én aktiv sak per (customer, kind) av gangen. Bekreftelses-e-post
+  // sendes per-front via Resend (sendDsrAck). Tenant-id snapshottes
+  // fra fronten ved opprettelse for admin-kø-scoping.
+  const dsrCreateSchema = z.object({ kind: z.enum(["export", "delete"]) });
+
+  app.post(
+    `${base}/me/dsr`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const parsed = dsrCreateSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "invalid_request" });
+
+      const { db: ldb } = await import("../db");
+      const { dsarRequests, customers: customersTbl } = await import("@shared/schema");
+      const { and, eq, inArray } = await import("drizzle-orm");
+
+      const [cust] = await ldb.select().from(customersTbl).where(eq(customersTbl.id, customerId)).limit(1);
+      if (!cust) return res.status(401).json({ error: "customer_not_found" });
+
+      // Idempotent: bare én aktiv sak per type.
+      const [existing] = await ldb.select().from(dsarRequests).where(and(
+        eq(dsarRequests.customerId, customerId),
+        eq(dsarRequests.kind, parsed.data.kind),
+        inArray(dsarRequests.status, ["pending", "in_progress"]),
+      )).limit(1);
+      if (existing) return res.status(409).json({ error: "active_request_exists", id: existing.id });
+
+      const front = req.front?.front;
+      const slaDeadline = new Date(Date.now() + 30 * 86400_000);
+      const [created] = await ldb.insert(dsarRequests).values({
+        customerId: cust.id,
+        email: cust.email,
+        phone: cust.phone,
+        frontId: front?.id ?? null,
+        tenantId: front?.tenantId ?? null,
+        kind: parsed.data.kind,
+        status: "pending",
+        slaDeadline,
+        scheduledDeleteAt: parsed.data.kind === "delete" ? slaDeadline : null,
+      }).returning();
+
+      // Send bekreftelse + audit (fire-and-forget for ack-e-posten).
+      (async () => {
+        try {
+          const { sendDsrAck } = await import("../services/gdpr/email");
+          const ok = await sendDsrAck(created);
+          if (ok) {
+            await ldb.update(dsarRequests).set({ ackedAt: new Date(), updatedAt: new Date() }).where(eq(dsarRequests.id, created.id));
+          }
+        } catch { /* logged inside */ }
+      })();
+
+      try {
+        const { logAuditSystem } = await import("../audit");
+        await logAuditSystem({
+          actor: `customer:${cust.id}`,
+          action: `dsr.create.${parsed.data.kind}`,
+          entityType: "dsar_request",
+          entityId: created.id,
+          details: { tenantId: front?.tenantId ?? null, frontId: front?.id ?? null },
+        });
+      } catch { /* non-fatal */ }
+
+      return res.json({
+        id: created.id,
+        kind: created.kind,
+        status: created.status,
+        requestedAt: created.requestedAt,
+        slaDeadline: created.slaDeadline,
+      });
+    },
+  );
+
+  app.get(
+    `${base}/me/dsr/:id`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const { db: ldb } = await import("../db");
+      const { dsarRequests } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [row] = await ldb.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+      if (!row || row.customerId !== customerId) return res.status(404).json({ error: "not_found" });
+      return res.json({
+        id: row.id,
+        kind: row.kind,
+        status: row.status,
+        requestedAt: row.requestedAt,
+        ackedAt: row.ackedAt,
+        completedAt: row.completedAt,
+        slaDeadline: row.slaDeadline,
+        scheduledDeleteAt: row.scheduledDeleteAt,
+        exportReady: row.kind === "export" && row.status === "completed" && Boolean(row.exportObjectPath),
+        exportExpiresAt: row.exportExpiresAt,
+        rejectReason: row.rejectReason,
+      });
+    },
+  );
+
+  // Signed-link til ZIP. Gyldig 15 min. Krever at admin har bygget eksporten.
+  app.get(
+    `${base}/me/dsr/:id/download`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const { db: ldb } = await import("../db");
+      const { dsarRequests } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [row] = await ldb.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+      if (!row || row.customerId !== customerId) return res.status(404).json({ error: "not_found" });
+      if (row.kind !== "export" || row.status !== "completed" || !row.exportObjectPath) {
+        return res.status(400).json({ error: "export_not_ready" });
+      }
+      if (row.exportExpiresAt && new Date(row.exportExpiresAt) < new Date()) {
+        return res.status(410).json({ error: "export_expired" });
+      }
+      const { signDownloadUrl } = await import("../services/gdpr/export-worker");
+      const url = await signDownloadUrl(row.exportObjectPath);
+      if (!url) return res.status(503).json({ error: "object_storage_unavailable" });
+      return res.json({ url, expiresInSec: 900 });
+    },
+  );
+
+  app.delete(
+    `${base}/me/dsr/:id`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const { db: ldb } = await import("../db");
+      const { dsarRequests } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [row] = await ldb.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+      if (!row || row.customerId !== customerId) return res.status(404).json({ error: "not_found" });
+      if (row.status === "completed") return res.status(400).json({ error: "already_completed" });
+      const [updated] = await ldb.update(dsarRequests).set({
+        status: "cancelled",
+        processedBy: "customer",
+        updatedAt: new Date(),
+      }).where(eq(dsarRequests.id, row.id)).returning();
+      try {
+        const { logAuditSystem } = await import("../audit");
+        await logAuditSystem({
+          actor: `customer:${customerId}`,
+          action: "dsr.cancel",
+          entityType: "dsar_request",
+          entityId: row.id,
+          details: { tenantId: row.tenantId },
+        });
+      } catch { /* non-fatal */ }
+      return res.json({ id: updated.id, status: updated.status });
+    },
+  );
+
+  // -----------------------------------------------------------------
   // (d) Anmeldelser — gated på reviews
   // -----------------------------------------------------------------
 
@@ -3335,6 +3498,19 @@ export function registerStorefrontV1Routes(app: Express): void {
       const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
       const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId ?? null;
 
+      // Task #2499 — A/B-tildeling for rec-ranking. Variant-vekter
+      // multipliseres inn i score pr kilde i `getPersonalizedRecommendations`
+      // og applyes manuelt her for bought-together / similar slik at
+      // varianten faktisk endrer rangering, ikke bare tag-en på event-en.
+      const abAssignment = visitorHash
+        ? await resolveAbAssignment(frontIdOf(req), visitorHash).catch(() => null)
+        : null;
+      const recWeights = {
+        boughtTogether: abAssignment?.weights?.personalized ?? 1,
+        similar: abAssignment?.weights?.trigram ?? 1,
+        trending: abAssignment?.weights?.fts ?? 1,
+      };
+
       // Resolve product id (slug eller uuid)
       const r0 = await db.execute<{ id: string; slug: string; name: string } & Record<string, unknown>>(
         sql`SELECT id, slug, name FROM products WHERE id = ${idOrSlug} OR slug = ${idOrSlug} LIMIT 1`,
@@ -3350,25 +3526,36 @@ export function registerStorefrontV1Routes(app: Express): void {
       let candidates: { productId: string; score: number; source: string }[] = [];
       if (typeRaw === "similar") {
         const sims = await getSimilarProducts(productId, limit * 2);
-        candidates = sims.map((s) => ({ productId: s.productId, score: s.similarity, source: "similar" }));
+        candidates = sims.map((s) => ({
+          productId: s.productId,
+          score: s.similarity * recWeights.similar,
+          source: "similar",
+        }));
       } else if (typeRaw === "personalized") {
         const recs = await getPersonalizedRecommendations({
           customerId, visitorHash, frontId: frontIdOf(req),
           excludeProductIds: [productId], limit: limit * 2,
+          weights: recWeights,
         });
         candidates = recs.map((r) => ({ productId: r.productId, score: r.score, source: r.source }));
       } else {
         const bought = await getBoughtTogether(productId, limit * 2);
-        candidates = bought.map((b) => ({ productId: b.productId, score: b.lift, source: "bought_together" }));
+        candidates = bought.map((b) => ({
+          productId: b.productId,
+          score: b.lift * recWeights.boughtTogether,
+          source: "bought_together",
+        }));
         if (candidates.length === 0) {
-          // fallback til personaliserte/trending
           const recs = await getPersonalizedRecommendations({
             customerId, visitorHash, frontId: frontIdOf(req),
             excludeProductIds: [productId], limit: limit * 2,
+            weights: recWeights,
           });
           candidates = recs.map((r) => ({ productId: r.productId, score: r.score, source: r.source }));
         }
       }
+      // Sorter etter (vekt-justert) score så variant-rangering faktisk vises.
+      candidates.sort((a, b) => b.score - a.score);
 
       if (candidates.length === 0) {
         res.set("Cache-Control", "public, max-age=60");
@@ -3404,9 +3591,147 @@ export function registerStorefrontV1Routes(app: Express): void {
         .slice(0, limit);
 
       res.set("Cache-Control", "public, max-age=60");
-      res.json({ type: typeRaw, sourceProductId: productId, items });
+      res.json({
+        type: typeRaw,
+        sourceProductId: productId,
+        items,
+        experimentId: abAssignment?.experimentId ?? null,
+        variantKey: abAssignment?.variantKey ?? null,
+      });
     } catch (err) {
       logger.error("StorefrontV1", "GET /products/:id/recommendations feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #2499 — Personlige anbefalinger uten kilde-produkt (brukes på
+  // min-side / sporings-siden). Krever innlogget kunde eller visitor-hash;
+  // ellers svarer vi med tom liste så widget-en bare gjemmer seg.
+  app.get(`${base}/recommendations/personalized`, async (req, res) => {
+    try {
+      const limit = Math.max(1, Math.min(20, Number(req.query.limit ?? 6)));
+      const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId ?? null;
+      if (!customerId && !visitorHash) {
+        res.set("Cache-Control", "no-store");
+        res.json({ items: [], experimentId: null, variantKey: null });
+        return;
+      }
+      const abAssignment = visitorHash
+        ? await resolveAbAssignment(frontIdOf(req), visitorHash).catch(() => null)
+        : null;
+      const recWeights = {
+        boughtTogether: abAssignment?.weights?.personalized ?? 1,
+        similar: abAssignment?.weights?.trigram ?? 1,
+        trending: abAssignment?.weights?.fts ?? 1,
+      };
+      const { getPersonalizedRecommendations } = await import("../services/recommendations/personalized");
+      const recs = await getPersonalizedRecommendations({
+        customerId,
+        visitorHash,
+        frontId: frontIdOf(req),
+        limit: limit * 2,
+        weights: recWeights,
+      });
+      if (recs.length === 0) {
+        res.set("Cache-Control", "no-store");
+        res.json({ items: [], experimentId: abAssignment?.experimentId ?? null, variantKey: abAssignment?.variantKey ?? null });
+        return;
+      }
+      const ids = recs.map((r) => r.productId).slice(0, limit);
+      const detail = await db.execute<{ id: string; slug: string; name: string; image_url: string | null; price_ore: number | null } & Record<string, unknown>>(sql`
+        SELECT
+          p.id, p.slug, p.name,
+          (SELECT url FROM product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS image_url,
+          (SELECT price_ore FROM product_inventory WHERE product_id = p.id AND price_ore IS NOT NULL ORDER BY updated_at DESC LIMIT 1) AS price_ore
+        FROM products p
+        WHERE p.id = ANY(${ids}::text[]) AND p.status = 'active'
+      `);
+      const detailMap = new Map(detail.rows.map((r) => [String(r.id), r]));
+      const items = ids
+        .map((id) => {
+          const d = detailMap.get(id);
+          const r = recs.find((x) => x.productId === id);
+          if (!d || !r) return null;
+          return {
+            productId: String(d.id),
+            slug: String(d.slug),
+            name: String(d.name),
+            imageUrl: (d.image_url as string | null) ?? null,
+            priceMinor: d.price_ore != null ? Number(d.price_ore) : null,
+            score: r.score,
+            source: r.source,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      res.set("Cache-Control", "no-store");
+      res.json({
+        items,
+        experimentId: abAssignment?.experimentId ?? null,
+        variantKey: abAssignment?.variantKey ?? null,
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /recommendations/personalized feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #2499 — Trending produkter (rullende 7d-vindu på purchase-events).
+  // Brukes på Hjem og e-post. AB-variant-tag følger med slik at front kan
+  // logge impressions med riktig variant.
+  app.get(`${base}/recommendations/trending`, async (req, res) => {
+    try {
+      const limit = Math.max(1, Math.min(20, Number(req.query.limit ?? 8)));
+      const days = Math.max(1, Math.min(30, Number(req.query.days ?? 7)));
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId ?? null;
+      const abAssignment = visitorHash
+        ? await resolveAbAssignment(frontIdOf(req), visitorHash).catch(() => null)
+        : null;
+      const { getTrendingProducts } = await import("../services/recommendations/personalized");
+      const trendingWeight = abAssignment?.weights?.fts ?? 1;
+      const baseHits = await getTrendingProducts({ frontId: frontIdOf(req), days, limit });
+      const hits = baseHits
+        .map((h) => ({ ...h, score: h.score * trendingWeight }))
+        .sort((a, b) => b.score - a.score);
+      if (hits.length === 0) {
+        res.set("Cache-Control", "public, max-age=120");
+        res.json({ items: [], days, experimentId: null, variantKey: null });
+        return;
+      }
+      const ids = hits.map((h) => h.productId);
+      const detail = await db.execute<{ id: string; slug: string; name: string; image_url: string | null; price_ore: number | null } & Record<string, unknown>>(sql`
+        SELECT
+          p.id, p.slug, p.name,
+          (SELECT url FROM product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS image_url,
+          (SELECT price_ore FROM product_inventory WHERE product_id = p.id AND price_ore IS NOT NULL ORDER BY updated_at DESC LIMIT 1) AS price_ore
+        FROM products p
+        WHERE p.id = ANY(${ids}::text[]) AND p.status = 'active'
+      `);
+      const detailMap = new Map(detail.rows.map((r) => [String(r.id), r]));
+      const items = hits
+        .map((h) => {
+          const d = detailMap.get(h.productId);
+          if (!d) return null;
+          return {
+            productId: String(d.id),
+            slug: String(d.slug),
+            name: String(d.name),
+            imageUrl: (d.image_url as string | null) ?? null,
+            priceMinor: d.price_ore != null ? Number(d.price_ore) : null,
+            score: h.score,
+            source: "trending" as const,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      res.set("Cache-Control", "public, max-age=120");
+      res.json({
+        items,
+        days,
+        experimentId: abAssignment?.experimentId ?? null,
+        variantKey: abAssignment?.variantKey ?? null,
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /recommendations/trending feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });
@@ -4258,6 +4583,38 @@ export function registerStorefrontV1Routes(app: Express): void {
         } catch (err) {
           // Aldri blokker beacon-klienter — logg og fortsett.
           logger.warn("StorefrontV1", "tracking/event product persist feilet", {
+            error: String(err),
+            eventName,
+          });
+        }
+      }
+
+      // Task #2499 — Persist `recommendation_impression` /
+      // `recommendation_click` events til `recommendation_events` så vi
+      // kan måle CTR og lift per AB-variant i admin-rapporten.
+      if (eventName === "recommendation_impression" || eventName === "recommendation_click") {
+        try {
+          const blockTypeRaw = typeof payloadObj.blockType === "string" ? payloadObj.blockType : "";
+          const productId = typeof payloadObj.productId === "string" ? payloadObj.productId : "";
+          const allowedBlocks = ["bought_together", "similar", "personalized", "trending", "bestseller"] as const;
+          if (productId && (allowedBlocks as readonly string[]).includes(blockTypeRaw)) {
+            const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId ?? null;
+            const { logRecommendationEvent } = await import("../services/recommendations/personalized");
+            await logRecommendationEvent({
+              frontId: frontIdOf(req),
+              blockType: blockTypeRaw as typeof allowedBlocks[number],
+              sourceProductId: typeof payloadObj.sourceProductId === "string" ? payloadObj.sourceProductId : null,
+              productId,
+              customerId: parsed.data.customerId ?? null,
+              visitorHash,
+              experimentId: typeof payloadObj.experimentId === "string" ? payloadObj.experimentId : null,
+              variantKey: typeof payloadObj.variantKey === "string" ? payloadObj.variantKey : null,
+              eventName: eventName === "recommendation_impression" ? "impression" : "click",
+              position: typeof payloadObj.position === "number" ? payloadObj.position : null,
+            });
+          }
+        } catch (err) {
+          logger.warn("StorefrontV1", "tracking/event recommendation persist feilet", {
             error: String(err),
             eventName,
           });

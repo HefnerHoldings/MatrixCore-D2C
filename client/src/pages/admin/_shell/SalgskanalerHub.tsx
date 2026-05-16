@@ -27,6 +27,7 @@ const TYPE_LABELS: Record<string, string> = {
   amazon: "Amazon",
   ebay: "eBay",
   etsy: "Etsy",
+  komplett: "Komplett Marketplace",
   tiktok_shop: "TikTok Shop",
   pinterest: "Pinterest",
   pos: "POS / kasse",

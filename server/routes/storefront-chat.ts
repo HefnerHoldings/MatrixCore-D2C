@@ -3,7 +3,7 @@
 // sparer vi til en seinere iterasjon — polling holder for MVP-1.
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   helpdeskChatSessions, helpdeskTicketMessages, helpdeskTickets,
@@ -22,12 +22,28 @@ const TAG = "StorefrontChat";
 interface FrontRow { id: string; tenantId: string | null }
 
 async function resolveFront(req: Request): Promise<FrontRow | null> {
-  // The storefront-aware request middleware sets req.front when host
-  // matches a known front. Fall back to default front.
+  // 1) Eksplisitt frontId fra widget (X-Front-Id eller ?frontId=) —
+  //    nødvendig når widgeten er embeddet på kundens domene og host
+  //    ikke matcher noen front i `fronts.domain`/`host_aliases`.
+  const explicit = String(
+    req.header("x-front-id")
+      ?? (typeof req.query.frontId === "string" ? req.query.frontId : "")
+      ?? "",
+  ).trim();
+  if (explicit) {
+    const r = await db.execute<{ id: string; tenant_id: string | null }>(
+      sql`SELECT id, tenant_id FROM fronts WHERE id = ${explicit} LIMIT 1`,
+    );
+    const row = (r as unknown as { rows: Array<{ id: string; tenant_id: string | null }> }).rows?.[0];
+    if (row) return { id: row.id, tenantId: row.tenant_id };
+  }
+  // 2) Front satt av host-resolver-middleware.
   const fr = (req as Request & { front?: FrontRow | null }).front;
   if (fr) return fr;
+  // 3) Fallback til første front (kun for sanity i dev — i prod vil
+  //    embed-widgeten alltid sende X-Front-Id).
   const fronts = await db.execute<{ id: string; tenant_id: string | null }>(
-    /* sql */ `SELECT id, tenant_id FROM fronts ORDER BY created_at LIMIT 1`,
+    sql`SELECT id, tenant_id FROM fronts ORDER BY created_at LIMIT 1`,
   );
   const row = (fronts as unknown as { rows: Array<{ id: string; tenant_id: string | null }> }).rows?.[0];
   return row ? { id: row.id, tenantId: row.tenant_id } : null;

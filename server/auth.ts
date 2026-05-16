@@ -37,6 +37,11 @@ declare module "express-session" {
     // innloggede kunden representerer akkurat nå (kunden kan tilhøre flere).
     b2bCustomerId: string;
     b2bBusinessAccountId: string;
+    // Task #2492 — Vendor-portal-sesjon (egen cookie + tabell, mountet på
+    // /api/vendor). Isolert fra admin/customer/partner.
+    vendorUserId: string;
+    vendorId: string;
+    vendorRole: string;
   }
 }
 
@@ -110,6 +115,34 @@ export function setupStorefrontB2bSession(app: any) {
         sameSite: "lax",
         maxAge: 30 * 24 * 60 * 60 * 1000,
         path: "/api/storefront/b2b",
+      },
+    }),
+  );
+}
+
+// Task #2492 — Vendor-portal-sesjon. Isolert fra admin/customer/partner;
+// mountes kun på `/api/vendor`. Egen cookie + PgStore-tabell.
+export function setupVendorPortalSession(app: any) {
+  const PgStore = connectPgSimple(session);
+  const isProduction = process.env.NODE_ENV === "production";
+  app.use(
+    "/api/vendor",
+    session({
+      name: isProduction ? "__Secure-vendorsid" : "vendorsid",
+      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      resave: false,
+      saveUninitialized: false,
+      store: new PgStore({
+        conString: process.env.DATABASE_URL,
+        createTableIfMissing: true,
+        tableName: "vendor_session",
+      }),
+      cookie: {
+        secure: isProduction,
+        httpOnly: true,
+        sameSite: "lax",
+        maxAge: 30 * 24 * 60 * 60 * 1000,
+        path: "/api/vendor",
       },
     }),
   );

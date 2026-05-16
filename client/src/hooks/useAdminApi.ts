@@ -9230,6 +9230,46 @@ export function useOrdersList(params: UseOrdersListParams) {
   });
 }
 
+// ===========================================================================
+// Task #2512 — Unified salg-liste (vare-ordre + bookinger + event-billetter)
+// returnert av GET /api/admin/orders/unified. Hver rad har en `kind`-tag
+// så admin kan se alt salg på ett sted.
+// ===========================================================================
+
+export type UnifiedOrderKind = "product" | "booking" | "ticket";
+
+export interface UnifiedOrderRow {
+  kind: UnifiedOrderKind;
+  id: string;
+  reference: string;
+  createdAt: string;
+  scheduledFor?: string | null;
+  customerName: string;
+  customerEmail: string | null;
+  totalOre: number;
+  currency: string;
+  status: string;
+  productOrServiceName: string;
+  tenantId: string;
+  frontId?: string | null;
+}
+
+export interface UnifiedOrdersResult {
+  items: UnifiedOrderRow[];
+}
+
+export function useUnifiedOrdersList(params: { limit?: number; enabled?: boolean } = {}) {
+  const limit = params.limit ?? 100;
+  const url = `/api/admin/orders/unified?limit=${limit}`;
+  return useQuery<UnifiedOrdersResult>({
+    queryKey: [url],
+    queryFn: () => fetchJson<UnifiedOrdersResult>(url),
+    enabled: params.enabled !== false,
+    placeholderData: (prev) => prev,
+    staleTime: 5_000,
+  });
+}
+
 // Task #932 — antall ordrer per visningsvaluta. Brukes til å vise telleren
 // "EUR · 12" på Valuta-chipsene i admin-ordrelisten. Dropper limit/offset
 // og selve `displayCurrency`-filteret slik at chips alltid viser totalen

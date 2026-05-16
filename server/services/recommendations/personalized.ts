@@ -29,6 +29,11 @@ export interface PersonalizedOpts {
   frontId?: string | null;
   excludeProductIds?: string[];
   limit?: number;
+  // Task #2499 — A/B-vekter fra `search_ab_experiments`. Multipliseres
+  // inn i score pr kilde slik at variant-eksperimenter faktisk endrer
+  // rangering (ikke bare merker hva som ble vist). Default-vekter (1)
+  // gir samme rangering som før hvis ikke satt.
+  weights?: { boughtTogether?: number; similar?: number; trending?: number };
 }
 
 async function fetchRecentPurchases(customerId: string, limit = 10): Promise<string[]> {
@@ -71,61 +76,169 @@ async function fetchTrending(frontId: string | null, days: number, limit: number
   }
 }
 
+// Task #2499 — Personalized recs cache. 30 min TTL pr nøkkel
+// (customer eller visitor + front + limit + exclude-fingerprint).
+const PERSONALIZED_CACHE_TTL_MS = 30 * 60_000;
+let personalizedCacheEnsured: Promise<void> | null = null;
+async function ensurePersonalizedCache(): Promise<void> {
+  if (personalizedCacheEnsured) return personalizedCacheEnsured;
+  personalizedCacheEnsured = (async () => {
+    try {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS recommendations_personalized_cache (
+          cache_key TEXT PRIMARY KEY,
+          front_id VARCHAR,
+          customer_id VARCHAR,
+          visitor_hash TEXT,
+          payload JSONB NOT NULL,
+          expires_at TIMESTAMP NOT NULL,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS recommendations_personalized_cache_expires_idx ON recommendations_personalized_cache (expires_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS recommendations_personalized_cache_customer_idx ON recommendations_personalized_cache (customer_id)`);
+    } catch (err) {
+      logger.warn(TAG, "ensurePersonalizedCache feilet", { err: String(err) });
+    }
+  })();
+  return personalizedCacheEnsured;
+}
+
+function buildCacheKey(opts: PersonalizedOpts, limit: number): string | null {
+  const id = opts.customerId ? `c:${opts.customerId}` : opts.visitorHash ? `v:${opts.visitorHash}` : null;
+  if (!id) return null;
+  const exc = (opts.excludeProductIds ?? []).slice().sort().join(",");
+  return `${id}|f:${opts.frontId ?? "_"}|n:${limit}|x:${exc}`;
+}
+
+async function readPersonalizedCache(key: string): Promise<RecHit[] | null> {
+  try {
+    const r = await db.execute<{ payload: unknown }>(sql`
+      SELECT payload FROM recommendations_personalized_cache
+      WHERE cache_key = ${key} AND expires_at > NOW()
+      LIMIT 1
+    `);
+    if (r.rows.length === 0) return null;
+    const payload = r.rows[0].payload;
+    if (!Array.isArray(payload)) return null;
+    return payload as RecHit[];
+  } catch {
+    return null;
+  }
+}
+
+async function writePersonalizedCache(key: string, opts: PersonalizedOpts, hits: RecHit[]): Promise<void> {
+  try {
+    const expiresAt = new Date(Date.now() + PERSONALIZED_CACHE_TTL_MS);
+    await db.execute(sql`
+      INSERT INTO recommendations_personalized_cache
+        (cache_key, front_id, customer_id, visitor_hash, payload, expires_at)
+      VALUES
+        (${key}, ${opts.frontId ?? null}, ${opts.customerId ?? null}, ${opts.visitorHash ?? null},
+         ${JSON.stringify(hits)}::jsonb, ${expiresAt.toISOString()})
+      ON CONFLICT (cache_key) DO UPDATE SET
+        payload = EXCLUDED.payload,
+        expires_at = EXCLUDED.expires_at
+    `);
+  } catch (err) {
+    logger.warn(TAG, "writePersonalizedCache feilet", { err: String(err) });
+  }
+}
+
+export async function invalidatePersonalizedCache(customerId?: string | null): Promise<void> {
+  await ensurePersonalizedCache();
+  try {
+    if (customerId) {
+      await db.execute(sql`DELETE FROM recommendations_personalized_cache WHERE customer_id = ${customerId}`);
+    } else {
+      await db.execute(sql`DELETE FROM recommendations_personalized_cache WHERE expires_at <= NOW()`);
+    }
+  } catch (err) {
+    logger.warn(TAG, "invalidatePersonalizedCache feilet", { err: String(err) });
+  }
+}
+
 export async function getPersonalizedRecommendations(opts: PersonalizedOpts): Promise<RecHit[]> {
   const limit = Math.max(1, Math.min(50, opts.limit ?? 10));
-  const exclude = new Set(opts.excludeProductIds ?? []);
-  const seen = new Set<string>(exclude);
-  const out: RecHit[] = [];
+  const wBought = opts.weights?.boughtTogether ?? 1;
+  const wSimilar = opts.weights?.similar ?? 1;
+  const wTrending = opts.weights?.trending ?? 1;
+  const hasCustomWeights = wBought !== 1 || wSimilar !== 1 || wTrending !== 1;
 
-  function push(hit: RecHit) {
-    if (seen.has(hit.productId)) return;
-    seen.add(hit.productId);
-    out.push(hit);
+  // Cache-oppslag (kun for kjent customer eller stabil visitor + ingen
+  // variant-vekter — variant-rangering må ikke deles på tvers av
+  // kontroll og treatment).
+  await ensurePersonalizedCache();
+  const cacheKey = hasCustomWeights ? null : buildCacheKey(opts, limit);
+  if (cacheKey) {
+    const cached = await readPersonalizedCache(cacheKey);
+    if (cached && cached.length > 0) return cached.slice(0, limit);
   }
 
-  // Steg 1: kjøpshistorikk + co-purchase
+  const exclude = new Set(opts.excludeProductIds ?? []);
+  const seen = new Set<string>(exclude);
+  // Task #2499 — Samle alle kandidater først, vekt-multipliser pr kilde,
+  // sorter, og slice. Det er forskjellen som gjør at en variant med
+  // f.eks. weights.similar=2 faktisk leder lignende-treff over
+  // bought-together-treff når scoren ellers ville vært knapp.
+  const candidates: RecHit[] = [];
+  function push(hit: RecHit, weight: number) {
+    if (seen.has(hit.productId)) return;
+    seen.add(hit.productId);
+    candidates.push({ ...hit, score: hit.score * weight });
+  }
+
   if (opts.customerId) {
     const recent = await fetchRecentPurchases(opts.customerId, 5);
     for (const pid of recent) {
-      if (out.length >= limit) break;
-      const co = await getBoughtTogether(pid, 3);
+      const co = await getBoughtTogether(pid, 5);
       for (const c of co) {
-        if (out.length >= limit) break;
-        push({ productId: c.productId, source: "personalized", score: c.lift });
+        push({ productId: c.productId, source: "personalized", score: c.lift }, wBought);
       }
-    }
-    // Steg 2: similarity til nylige kjøp
-    if (out.length < limit) {
-      for (const pid of recent) {
-        if (out.length >= limit) break;
-        const sim = await getSimilarProducts(pid, 3);
-        for (const s of sim) {
-          if (out.length >= limit) break;
-          push({ productId: s.productId, source: "similar", score: s.similarity });
-        }
+      const sim = await getSimilarProducts(pid, 5);
+      for (const s of sim) {
+        push({ productId: s.productId, source: "similar", score: s.similarity }, wSimilar);
       }
     }
   }
 
-  // Steg 3: trending fallback
-  if (out.length < limit) {
+  if (candidates.length < limit) {
     const trending = await fetchTrending(opts.frontId ?? null, 7, limit * 2);
-    for (const pid of trending) {
-      if (out.length >= limit) break;
-      push({ productId: pid, source: "trending", score: 0.5 });
-    }
+    trending.forEach((pid, idx) => {
+      push({ productId: pid, source: "trending", score: 0.5 - idx * 0.01 }, wTrending);
+    });
   }
-
-  // Steg 4: bestseller fallback
-  if (out.length < limit) {
+  if (candidates.length < limit) {
     const best = await fetchTrending(opts.frontId ?? null, 365, limit * 2);
-    for (const pid of best) {
-      if (out.length >= limit) break;
-      push({ productId: pid, source: "bestseller", score: 0.1 });
-    }
+    best.forEach((pid, idx) => {
+      push({ productId: pid, source: "bestseller", score: 0.1 - idx * 0.001 }, 1);
+    });
   }
 
-  return out.slice(0, limit);
+  candidates.sort((a, b) => b.score - a.score);
+  const final = candidates.slice(0, limit);
+  if (cacheKey && final.length > 0) {
+    void writePersonalizedCache(cacheKey, opts, final);
+  }
+  return final;
+}
+
+// Task #2499 — Trending feed (rullende vindu på purchase-events).
+// Eksponert separat fra getPersonalizedRecommendations for å støtte
+// "Trending"-widget på Hjem og e-post.
+export async function getTrendingProducts(opts: {
+  frontId?: string | null;
+  days?: number;
+  limit?: number;
+}): Promise<RecHit[]> {
+  const days = Math.max(1, Math.min(90, opts.days ?? 7));
+  const limit = Math.max(1, Math.min(50, opts.limit ?? 10));
+  const ids = await fetchTrending(opts.frontId ?? null, days, limit);
+  return ids.map((productId, idx) => ({
+    productId,
+    source: "trending" as const,
+    score: 1 - idx / Math.max(1, ids.length),
+  }));
 }
 
 export interface RecommendationLogInput {

@@ -667,6 +667,9 @@ export function registerAdminB2BRoutes(app: Express) {
       const portalUrl = detail.quote.publicToken
         ? `${process.env.STOREFRONT_PUBLIC_URL ?? ""}/portal/quotes/${detail.quote.publicToken}`
         : null;
+      // Task #2497 — Per-tenant branding på utsendt PDF.
+      const { loadQuoteBrandingForTenant } = await import("../services/b2b/quote-pdf");
+      const branding = await loadQuoteBrandingForTenant(tenantId);
       const result = await sendQuoteEmail({
         quote: detail.quote,
         lines: detail.lines,
@@ -675,6 +678,7 @@ export function registerAdminB2BRoutes(app: Express) {
         businessAccount: acct,
         publicPortalUrl: portalUrl,
         attachPdf: parsed.data.attachPdf,
+        branding,
       });
       res.json(result);
     } catch (err) {

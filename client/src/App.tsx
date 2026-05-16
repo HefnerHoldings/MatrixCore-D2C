@@ -47,18 +47,25 @@ const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const FraudProfiles = lazy(() => import("@/pages/admin/_shell/FraudProfiles"));
 const FraudSignatures = lazy(() => import("@/pages/admin/_shell/FraudSignatures"));
 const LexiAuditPage = lazy(() => import("@/pages/admin/LexiAuditPage"));
+// Task #2492 — Vendor-portal (Marketplace MVP-1).
+const VendorLoginPage = lazy(() => import("@/pages/vendor/VendorLogin"));
+const VendorActivatePage = lazy(() => import("@/pages/vendor/VendorActivate"));
+const VendorPortalPage = lazy(() => import("@/pages/vendor/VendorPortal"));
 
 // Staff-/transaksjons-ruter (ikke storefront-publikum, ikke admin-shell):
 // disse blir i admin-bundlen fordi de er korte tokeniserte stier som
 // staff/automasjon/e-post bruker direkte.
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const StatusPage = lazy(() => import("@/pages/StatusPage"));
+const TenantStatusPage = lazy(() => import("@/pages/TenantStatusPage"));
 const CsatSubmitPage = lazy(() => import("@/pages/CsatSubmitPage"));
 const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
 const PublicOfferPage = lazy(() => import("@/pages/PublicOffer"));
 // Task #2328 — Standalone POS-PWA. Egen rute uten admin-shell, kun
 // pairing-token + PIN. Service worker registreres ved boot.
 const PosPwa = lazy(() => import("@/pages/pos/PosPwa"));
+// Task #2495 — Kiosk-modus PWA. Fullskjerm, 60s auto-reset, Stripe Terminal.
+const KioskPwa = lazy(() => import("@/pages/kiosk/KioskPwa"));
 
 
 interface ErrorBoundaryState {
@@ -289,6 +296,7 @@ function Router() {
 
         {/* Staff-/transaksjons-ruter (tokeniserte URL-er fra e-post) */}
         <Route path="/status" component={StatusPage} />
+        <Route path="/status/:slug" component={TenantStatusPage} />
         <Route path="/csat/:token" component={CsatSubmitPage} />
         <Route path="/rapport/:token" component={RapportPage} />
         <Route path="/accept-invite/:token" component={AcceptInvitePage} />
@@ -296,6 +304,13 @@ function Router() {
         <Route path="/tilbud/:token" component={PublicOfferPage} />
         {/* Task #2328 — POS-PWA. Standalone, pairing-token + PIN. */}
         <Route path="/pos" component={PosPwa} />
+        {/* Task #2492 — Vendor-portal (Marketplace). Egen sesjon på
+            /api/vendor; UI bor utenfor admin-shellet. */}
+        <Route path="/vendor/aktiver/:token" component={VendorActivatePage} />
+        <Route path="/vendor/login" component={VendorLoginPage} />
+        <Route path="/vendor/:rest*" component={VendorPortalPage} />
+        {/* Task #2495 — Kiosk-modus. Fullskjerm selvbetjening med auto-reset. */}
+        <Route path="/kiosk" component={KioskPwa} />
         {/* Task #2443 — alias for å matche acceptance-spec
             (`/admin/salg/kanaler/...`). Eksisterende sider bor under
             `/admin/nettbutikk/kanaler` og `/admin/nettbutikk/kanal/:id`. */}

@@ -24,6 +24,8 @@ import { logger } from "../logger";
 import { uploadAsset } from "../services/dam/asset-uploader";
 import { tagAsset } from "../services/dam/asset-tagger";
 import { removeAssetBackground } from "../services/dam/asset-bg-remover";
+import { setAssetLicense, listAssetsForLicenseAdmin, listLicenseHistory } from "../services/dam/asset-license";
+import { ASSET_LICENSE_TYPES } from "@shared/schema";
 
 const TAG = "AdminDAM";
 
@@ -362,5 +364,73 @@ export function registerAdminDamRoutes(app: Express) {
   app.post("/api/admin/dam/collections", requireAdmin, createCollection);
   app.post("/api/admin/dam/collections/:id/items", requireAdmin, addToCollection);
 
+  // Task #2496 — DAM rights-management.
+  app.get("/api/admin/dam/license/assets", requireAdmin, listLicenseAssetsRoute);
+  app.get("/api/admin/dam/assets/:id/license/history", requireAdmin, licenseHistoryRoute);
+  app.put("/api/admin/dam/assets/:id/license", requireAdmin, setLicenseRoute);
+
   logger.info(TAG, "DAM routes registered");
+}
+
+// =====================================================================
+// Task #2496 — Lisens-routes.
+// =====================================================================
+async function setLicenseRoute(req: Request, res: Response): Promise<void> {
+  const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+  const asset = await assertAssetInTenant(req.params.id, tenantId, res);
+  if (!asset) return;
+  const schema = z.object({
+    licenseType: z.enum(ASSET_LICENSE_TYPES as unknown as [string, ...string[]]).optional(),
+    licenseHolder: z.string().nullish(),
+    licenseProofUrl: z.string().url().nullish(),
+    licenseNotes: z.string().nullish(),
+    licenseExpiresAt: z.string().datetime().nullish(),
+    reason: z.string().max(500).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Ugyldig payload", issues: parsed.error.issues }); return; }
+  try {
+    const updated = await setAssetLicense({
+      tenantId, assetId: req.params.id,
+      patch: parsed.data as Parameters<typeof setAssetLicense>[0]["patch"],
+      actorId: actorId(req),
+      reason: parsed.data.reason ?? null,
+    });
+    res.json(updated);
+  } catch (err) {
+    logger.error(TAG, "setLicense feilet", { err: String(err) });
+    res.status(500).json({ error: "Lisens-oppdatering feilet" });
+  }
+}
+
+async function listLicenseAssetsRoute(req: Request, res: Response): Promise<void> {
+  const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+  const schema = z.object({
+    licenseType: z.enum(ASSET_LICENSE_TYPES as unknown as [string, ...string[]]).optional(),
+    expiringWithinDays: z.coerce.number().int().min(1).max(365).optional(),
+    expiredOnly: z.enum(["true", "false"]).optional().transform((v) => v === "true"),
+    limit: z.coerce.number().int().min(1).max(1000).optional(),
+  });
+  const parsed = schema.safeParse(req.query);
+  if (!parsed.success) { res.status(400).json({ error: "Ugyldig filter", issues: parsed.error.issues }); return; }
+  try {
+    const rows = await listAssetsForLicenseAdmin({ tenantId, ...parsed.data } as Parameters<typeof listAssetsForLicenseAdmin>[0]);
+    res.json({ items: rows });
+  } catch (err) {
+    logger.error(TAG, "listLicenseAssets feilet", { err: String(err) });
+    res.status(500).json({ error: "Listing feilet" });
+  }
+}
+
+async function licenseHistoryRoute(req: Request, res: Response): Promise<void> {
+  const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+  const asset = await assertAssetInTenant(req.params.id, tenantId, res);
+  if (!asset) return;
+  try {
+    const rows = await listLicenseHistory(tenantId, req.params.id);
+    res.json({ items: rows });
+  } catch (err) {
+    logger.error(TAG, "licenseHistory feilet", { err: String(err) });
+    res.status(500).json({ error: "Historikk feilet" });
+  }
 }

@@ -20,6 +20,7 @@ import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { fetchJson, useFronts } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import SynonymsRedirectsTab from "./Sokeanalyse.SynonymsRedirects";
+import MerchandisingTab from "./Sokeanalyse.Merchandising";
 import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
@@ -144,7 +145,7 @@ function Sparkline({ values, height = 36, width = 220, stroke = "#1e40af" }: {
 }
 
 // ---------- hovedkomponent ----------
-type TabId = "oversikt" | "topp" | "pr-kilde" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer" | "ab-test" | "bots";
+type TabId = "oversikt" | "topp" | "pr-kilde" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer" | "merchandising" | "ab-test" | "bots";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "oversikt", label: "Oversikt" },
@@ -156,6 +157,8 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "konvertering", label: "Konvertering" },
   { id: "trender", label: "Trender" },
   { id: "synonymer", label: "Synonymer & redirects" },
+  // Task #2499 — Merchandising-regler (pin/boost/bury) per søkeord.
+  { id: "merchandising", label: "Merchandising" },
   // Task #2016 (SS-6) — AB-eksperimenter + bot-flagg.
   { id: "ab-test", label: "AB-test" },
   { id: "bots", label: "Bot-flagg" },
@@ -294,6 +297,7 @@ export default function Sokeanalyse() {
         {tab === "konvertering" && <KonverteringTab baseQs={baseQs} />}
         {tab === "trender" && <TrenderTab tsQs={tsQs} baseQs={baseQs} />}
         {tab === "synonymer" && <SynonymsRedirectsTab />}
+        {tab === "merchandising" && <MerchandisingTab />}
         {tab === "ab-test" && <AbTestTab baseQs={baseQs} />}
         {tab === "bots" && <BotFlagsTab />}
       </div>

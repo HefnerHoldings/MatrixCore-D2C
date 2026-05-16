@@ -383,6 +383,32 @@ export type InsertTaxReceipt = z.infer<typeof insertTaxReceiptSchema>;
 export type TaxReceipt = typeof taxReceipts.$inferSelect;
 
 // =====================================================================
+// tax_report_artifacts — persistert snapshot av Skatteetaten-XML.
+// =====================================================================
+// Task #2498: når enten admin trigger XML-export ELLER scheduler
+// kjører den årlige jobben, lagrer vi XML-strengen som en uforanderlig
+// snapshot. Slik kan vi laste ned akkurat den filen som ble innrapportert
+// selv om underliggende donations endrer seg senere (refundering osv).
+// `xml` er hele filen som tekst — typisk < 200KB pr tenant-år.
+export const taxReportArtifacts = pgTable("tax_report_artifacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
+  year: integer("year").notNull(),
+  // Hvor mange kvitteringer som var inkludert i denne snapshoten.
+  receiptCount: integer("receipt_count").notNull().default(0),
+  // Sum av alle inkluderte kvitteringer (ØRE).
+  totalAmountOre: integer("total_amount_ore").notNull().default(0),
+  // 'manual' (admin trigget) eller 'scheduler'.
+  source: text("source").notNull().default("manual"),
+  xml: text("xml").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("tax_report_artifacts_tenant_year_idx").on(t.tenantId, t.year),
+]);
+
+export type TaxReportArtifact = typeof taxReportArtifacts.$inferSelect;
+
+// =====================================================================
 // community_links — bro mot eksterne community-plattformer.
 // =====================================================================
 // Én rad pr (customer, provider). Discord-bot leser disse for å
@@ -484,6 +510,44 @@ export const insertMembershipLifecycleEventSchema = createInsertSchema(membershi
 });
 export type InsertMembershipLifecycleEvent = z.infer<typeof insertMembershipLifecycleEventSchema>;
 export type MembershipLifecycleEvent = typeof membershipLifecycleEvents.$inferSelect;
+
+// =====================================================================
+// community_bridges — Task #2498. Per-tenant OAuth/SSO-konfig for
+// community-providere (Discourse, Discord, Slack). Selve secrets bor
+// her som maskerte felt; ekte produksjons-rotasjon flyttes til
+// connector_secrets-vaulten i en oppfølger.
+// =====================================================================
+export const communityBridges = pgTable("community_bridges", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
+  // 'discourse' | 'discord' | 'slack'
+  provider: text("provider").notNull(),
+  // Display-navn ("Vita Pura forum"). Brukes i admin-UI.
+  label: text("label"),
+  // Discourse: forum-base-URL ("https://forum.example.com"). Discord/Slack: null.
+  baseUrl: text("base_url"),
+  // OAuth-config + bot-tokens. Vi lagrer som jsonb for å unngå migrasjon
+  // når nye providere kommer til. Eksempel:
+  //   discourse: { ssoSecret: "..." }
+  //   discord:   { botToken: "...", guildId: "...", roleMap: { tier_slug: roleId } }
+  //   slack:     { botToken: "...", workspaceId: "...", channelMap: {...} }
+  // ssoSecret/botToken ville ideelt vært i secrets-vault (TODO).
+  config: jsonb("config").default(sql`'{}'::jsonb`).notNull(),
+  // 'active' | 'disabled' — disabled kobler ut sync uten å slette config.
+  status: text("status").notNull().default("active"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("community_bridges_tenant_provider_unq").on(t.tenantId, t.provider),
+  index("community_bridges_tenant_idx").on(t.tenantId),
+  index("community_bridges_status_idx").on(t.status),
+]);
+
+export const insertCommunityBridgeSchema = createInsertSchema(communityBridges).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertCommunityBridge = z.infer<typeof insertCommunityBridgeSchema>;
+export type CommunityBridge = typeof communityBridges.$inferSelect;
 
 // =====================================================================
 // Public-facing types — entitlement-resolver returverdi.

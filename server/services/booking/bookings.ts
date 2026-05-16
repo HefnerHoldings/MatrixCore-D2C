@@ -233,6 +233,8 @@ export async function updateNoShowPolicy(
     autoBlacklistAfterNoShows: number;
     noShowFeePct: number;
     autoChargeOnNoShow: boolean;
+    remindersEmailEnabled: boolean;
+    remindersSmsEnabled: boolean;
   }>,
 ) {
   await getOrCreateNoShowPolicy(tenantId);

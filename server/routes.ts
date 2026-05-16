@@ -58,6 +58,7 @@ import { registerAdminWarehouseRerouteRoutes } from "./routes/admin-warehouse-re
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
+import { registerAdminTaxRoutes } from "./routes/admin-tax";
 import { registerAdminActivityRoutes } from "./routes/admin-activity";
 import { registerWooConnectionRoutes } from "./routes/woo-connection";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
@@ -102,8 +103,11 @@ import { registerContentAutoFillRoutes } from "./routes/content-autofill";
 import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
 import { registerHelpdeskAdminRoutes } from "./routes/helpdesk-admin";
+import { registerHelpdeskExtensionRoutes } from "./routes/helpdesk-extensions";
 import { registerHelpdeskWebhookRoutes } from "./routes/webhooks-helpdesk";
+import { registerSocialDmWebhookRoutes } from "./routes/webhooks-social-dm";
 import { registerStorefrontChatRoutes } from "./routes/storefront-chat";
+import { registerStorefrontChatWidgetRoutes } from "./routes/storefront-chat-widget";
 import { registerAdminSupportThreadsRoutes } from "./routes/admin-support-threads";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
@@ -130,6 +134,8 @@ import { registerMarketplaceWebhookRoutes } from "./routes/marketplace-webhooks"
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerAdminCacheStatsRoutes } from "./routes/admin-cache-stats";
+import { registerObservabilityAdminRoutes } from "./routes/observability-admin";
+import { registerObservabilityPublicRoutes } from "./routes/observability-public";
 import { registerAdminI18nTranslateRoutes } from "./routes/admin-i18n-translate";
 import { registerAdminStorefrontV1FailuresRoutes } from "./routes/admin-storefront-v1-failures";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
@@ -168,6 +174,7 @@ import { registerCdpPublicRoutes } from "./routes/cdp";
 import { registerAdminCdpRoutes } from "./routes/admin-cdp";
 import { registerAdminCdpV2Routes } from "./routes/admin-cdp-v2";
 import { registerAdminCdpMvp1Routes } from "./routes/admin-cdp-mvp1";
+import { registerAdminCdpIdentityRoutes } from "./routes/admin-cdp-identity";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
@@ -176,8 +183,11 @@ import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminBookingRoutes } from "./routes/admin-booking";
+import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
+import { registerWellKnownAppLinksRoutes } from "./routes/well-known-app-links";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
 import { registerStorefrontBookingEventsRoutes } from "./routes/storefront-booking-events";
+import { registerAdminUnifiedOrdersRoutes } from "./routes/admin-unified-orders";
 import { registerAdminSurveyReportRoutes } from "./routes/admin-survey-report";
 import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
 import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
@@ -574,6 +584,10 @@ export async function registerRoutes(
     const { ensureMultiTenantColumns } = await import("./services/multi-tenant-columns");
     await ensureMultiTenantColumns();
     logger.info("MultiTenant", "Schema columns verified");
+    // Task #2488 — sørg for at nye DSR-felter (tenant_id / acked_at /
+    // export_object_path / export_expires_at) finnes før Drizzle-select.
+    const { ensureDsrColumns } = await import("./services/gdpr/ensure-columns");
+    await ensureDsrColumns();
     // Task #2301 — Sørg for capability- og checkout-sesjon-tabellene
     // FØR vi rører front-resolveren / multi-tenant-bootstrap.
     const { ensureFrontCapabilitiesTable } = await import("./services/front-capabilities");
@@ -611,6 +625,16 @@ export async function registerRoutes(
     });
   } catch (err: unknown) {
     logger.error("MultiTenant", "ensureMultiTenantBootstrap failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2489 — Observability + cost-attribution. Idempotent CREATE TABLE
+  // IF NOT EXISTS speiler shared/schema/observability.ts.
+  try {
+    const { ensureObservabilityTables } = await import("./services/observability/ensure-tables");
+    await ensureObservabilityTables();
+    logger.info("Observability", "Tables ensured");
+  } catch (err: unknown) {
+    logger.error("Observability", "ensureObservabilityTables failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #2300 — CDP MVP. Idempotent CREATE TABLE IF NOT EXISTS for fresh DB-er.
@@ -810,6 +834,7 @@ export async function registerRoutes(
   registerAdminCdpRoutes(app);
   registerAdminCdpV2Routes(app);
   registerAdminCdpMvp1Routes(app);
+  registerAdminCdpIdentityRoutes(app);
   registerConversionConfigRoutes(app);
   registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);
@@ -1268,6 +1293,7 @@ export async function registerRoutes(
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
+  registerAdminTaxRoutes(app);
   registerAdminActivityRoutes(app);
   registerWooConnectionRoutes(app);
   registerStoreImportRoutes(app);
@@ -1278,6 +1304,19 @@ export async function registerRoutes(
   // godkjenninger, kontrakts-priser, forfalls-pipeline).
   const { registerAdminB2BRoutes } = await import("./routes/admin-b2b");
   registerAdminB2BRoutes(app);
+  // Task #2492 — Marketplace / multi-vendor MVP-1 (vendors, KYC,
+  // kommisjons-regler, payouts via Stripe Connect). Vendor-portal-sesjon
+  // mountes FØR vendor-route-handlere så req.session er tilgjengelig.
+  const { setupVendorPortalSession } = await import("./auth");
+  setupVendorPortalSession(app);
+  const { registerAdminMarketplaceRoutes } = await import("./routes/admin-marketplace");
+  registerAdminMarketplaceRoutes(app);
+  const { registerVendorPortalRoutes } = await import("./routes/vendor-portal");
+  registerVendorPortalRoutes(app);
+  const { registerMarketplaceStripeWebhookRoutes } = await import("./routes/marketplace-stripe-webhook");
+  registerMarketplaceStripeWebhookRoutes(app);
+  const { ensureMarketplaceTables } = await import("./services/marketplace/ensure-tables");
+  ensureMarketplaceTables().catch((err) => logger.warn("marketplace/ensure", "" + (err as Error).message));
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);
@@ -1302,8 +1341,12 @@ export async function registerRoutes(
   registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
   registerAdminBookingRoutes(app);
+  // Task #2491 — Mobile-app-backend MVP-1.
+  registerAdminMobileAppRoutes(app);
+  registerWellKnownAppLinksRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
+  registerAdminUnifiedOrdersRoutes(app);
   // Task #2299 — Membership + paid community.
   const { registerAdminMembershipRoutes } = await import("./routes/admin-membership");
   registerAdminMembershipRoutes(app);
@@ -1353,8 +1396,11 @@ export async function registerRoutes(
   registerContentUpcomingRoutes(app);
   registerInboxAdminRoutes(app);
   registerHelpdeskAdminRoutes(app);
+  registerHelpdeskExtensionRoutes(app);
   registerHelpdeskWebhookRoutes(app);
+  registerSocialDmWebhookRoutes(app);
   registerStorefrontChatRoutes(app);
+  registerStorefrontChatWidgetRoutes(app);
   registerAdminSupportThreadsRoutes(app);
   // Task #1891 — bootstrap support_threads fra communication_logs (kun
   // første gang, idempotent). Kjører i bakgrunnen så boot ikke blokker.
@@ -1436,6 +1482,8 @@ export async function registerRoutes(
   })();
   registerDriftKonsollRoutes(app);
   registerAdminCacheStatsRoutes(app);
+  registerObservabilityAdminRoutes(app);
+  registerObservabilityPublicRoutes(app);
   registerAdminI18nTranslateRoutes(app);
   registerAdminStorefrontV1FailuresRoutes(app);
   registerMarketingOrchestrationRoutes(app);

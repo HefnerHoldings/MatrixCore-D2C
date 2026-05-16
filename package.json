@@ -57,6 +57,7 @@
     "@radix-ui/react-tooltip": "^1.2.8",
     "@remotion/cli": "^4.0.448",
     "@remotion/renderer": "^4.0.448",
+    "@stripe/terminal-js": "^0.26.0",
     "@tanstack/react-query": "^5.100.5",
     "@tensorflow/tfjs": "^4.22.0",
     "@testing-library/dom": "^10.4.1",

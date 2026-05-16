@@ -69,6 +69,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "plattform-fakturering": "PlattformFakturering",
       // Regnskaps-rapporter (Task #228)
       "regnskap-rapport": "RegnskapsRapport",
+      // Task #2493 — Tax-engine for utland: OSS-rapporter, CN22/CN23, og
+      // per-land provider-konfig (built-in / Avalara / TaxJar).
+      "skatte-rapporter": "SkatteRapporter",
+      "skatt-konfig": "TaxKonfig",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
       // Task #1090 — Felles oversikt over alle butikk-import-jobber på
@@ -107,6 +111,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       backup:              "Backup",
       // Task #1060 — In-memory cache-statistikk (rating-aggregat).
       "cache-stats":       "CacheStatistikk",
+      // Task #2489 — Observability + cost-attribution.
+      "kost-forbruk":      "KostOgForbruk",
+      "tenant-feil":       "TenantFeil",
+      "perf-budsjett":     "PerformanceBudsjett",
       // Task #590 — Siste skrivefeil fra storefront-v1 (checkout/submit,
       // consent, reviews) for on-call uten log-aggregator.
       "storefront-v1-failures": "StorefrontV1Failures",
@@ -152,6 +160,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2374 — Lønnsomhetsmotor Fase 3: LTV-segmenter.
       "ltv-segmenter": "LtvSegments",
       b2b: "B2B",
+      // Task #2492 — Marketplace / multi-vendor MVP-1.
+      marketplace: "Marketplace",
       "mva-land": "MvaLand",
       ref: "Refusjoner",
       svindel: "SvindelSenter",
@@ -243,6 +253,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "booking-no-show": "BookingNoShow",
       events: "Events",
       "event-scan": "EventScan",
+      // Task #2491 — Mobile-app-backend MVP-1.
+      "mobil-app": "MobilApp",
       // Task #2445 — Helpdesk MVP-1.
       "helpdesk-innboks": "HelpdeskInnboks",
       "helpdesk-makroer": "HelpdeskMakroer",
@@ -250,6 +262,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "helpdesk-apningstider": "HelpdeskApningstider",
       // Task #2466 — Knowledge-base for Orb + agent-replies.
       "helpdesk-kb": "HelpdeskKb",
+      // Task #2501 — Helpdesk-utvidelse: rapporter + eskaleringer.
+      "helpdesk-rapporter": "HelpdeskRapporter",
+      "helpdesk-eskaleringer": "HelpdeskEskaleringer",
     },
   },
   innhold: {
@@ -393,6 +408,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "cdp-prediksjoner": "CdpPrediksjoner",
       // Task #2440 — CDP MVP-1: live event-stream for "siste N events"-tail.
       "cdp-eventstream": "CdpEventStream",
+      // Task #2500 — CDP-utvidelse: probabilistisk identity-merge-kø.
+      "cdp-identitet": "CdpIdentitetsKandidater",
     },
   },
   koblinger: {

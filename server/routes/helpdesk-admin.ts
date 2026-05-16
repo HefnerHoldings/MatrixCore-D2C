@@ -189,11 +189,37 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       bodyText: parsed.data.bodyText,
       isInternalNote: parsed.data.isInternalNote ?? false,
     });
-    // TODO: queue outbound delivery via Resend for non-internal replies on
-    // the email channel. For MVP-1 we record the message; outbound dispatch
-    // is wired through the existing communication-logs sender as a follow-up.
-    await logAudit(req, "helpdesk_ticket_reply", "helpdesk_ticket", data.ticket.id, { internal: msg.isInternalNote });
-    res.json({ message: msg });
+
+    // Outbound dispatch for sosiale DM-kanaler (task #2501).
+    let dispatch: { ok: boolean; error?: string; externalMessageId?: string } | null = null;
+    const ch = data.ticket.channel;
+    if (!msg.isInternalNote && (ch === "instagram_dm" || ch === "tiktok_dm")) {
+      const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
+      const externalAccountId = meta.externalAccountId;
+      const conversationId = data.ticket.channelExternalId;
+      if (!externalAccountId || !conversationId) {
+        dispatch = { ok: false, error: "missing_routing_metadata" };
+      } else {
+        const { sendSocialDmReply } = await import("../services/helpdesk/social-dm-adapter");
+        dispatch = await sendSocialDmReply({
+          tenantId: t,
+          provider: ch,
+          externalAccountId,
+          conversationId,
+          bodyText: parsed.data.bodyText,
+        });
+      }
+      if (!dispatch?.ok) {
+        logger.warn(TAG, "DM-dispatch feilet", { ticketId: data.ticket.id, channel: ch, error: dispatch?.error });
+      }
+    }
+
+    await logAudit(req, "helpdesk_ticket_reply", "helpdesk_ticket", data.ticket.id, {
+      internal: msg.isInternalNote,
+      channel: ch,
+      dispatch: dispatch ? { ok: dispatch.ok, error: dispatch.error ?? null } : null,
+    });
+    res.json({ message: msg, dispatch });
   });
 
   app.patch("/api/admin/helpdesk/tickets/:id", requireAdmin, async (req, res) => {

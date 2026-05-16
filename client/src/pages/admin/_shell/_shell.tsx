@@ -211,6 +211,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "ordre",    label: "nav.items.orders",                icon: <span>$</span>, active: isActive("ordre") },
         { id: "tilbud",   label: "nav.items.offersDrafts",          icon: <FileText size={14} strokeWidth={1.75} />, active: isActive("tilbud") },
         { id: "b2b",      label: "B2B",                             icon: <span>⌬</span>, active: isActive("b2b") },
+        { id: "marketplace", label: "Marketplace",                  icon: <span>⊕</span>, active: isActive("marketplace") },
         { id: "abo",      label: "nav.items.subscriptions",         icon: <span>↻</span>, active: isActive("abo") },
         { id: "svindel",  label: "nav.items.fraudAndRisk",          icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "nav.items.discountsAndGiftCards", icon: <span>%</span>, active: isActive("rabatt") },
@@ -252,6 +253,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "helpdesk-kb", label: "Knowledge-base", icon: <span>📖</span>, active: isActive("helpdesk-kb") },
         { id: "helpdesk-sla", label: "Helpdesk-SLA", icon: <span>⏱</span>, active: isActive("helpdesk-sla") },
         { id: "helpdesk-apningstider", label: "Åpningstider", icon: <span>◷</span>, active: isActive("helpdesk-apningstider") },
+        { id: "helpdesk-eskaleringer", label: "Eskaleringer", icon: <span>↑</span>, active: isActive("helpdesk-eskaleringer") },
+        { id: "helpdesk-rapporter", label: "Service-rapporter", icon: <span>▤</span>, active: isActive("helpdesk-rapporter") },
         { id: "rma",      label: "nav.items.returns",         icon: <span>↶</span>, active: isActive("rma") },
       ],
     },
@@ -274,6 +277,13 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "booking-no-show", label: "No-show-policy", icon: <span>◔</span>, active: isActive("booking-no-show") },
         { id: "events", label: "Events", icon: <span>♪</span>, active: isActive("events") },
         { id: "event-scan", label: "Billett-scan", icon: <span>⌖</span>, active: isActive("event-scan") },
+      ],
+    },
+    {
+      // Task #2491 — Mobil-app-backend MVP-1.
+      label: "Mobil-app",
+      items: [
+        { id: "mobil-app", label: "Enheter & konfig", icon: <span>▢</span>, active: isActive("mobil-app") },
       ],
     },
     {
@@ -669,8 +679,10 @@ function DevModeBanner() {
 // skal sidebaren markere "Automatisering"-raden (id `auto`) som aktiv.
 const AUTOMATISERING_IDS = new Set(["auto", "autobygger", "workflows", "workflows-bygger", "workflows-kjoringer"]);
 const AI_SENTER_IDS = new Set(["ai", "ai-stemme", "ai-pol", "ai-prompts", "mcp-klienter", "annonse-dna"]);
-const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose"]);
+const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose", "skatte-rapporter"]);
 const ORG_IDS = new Set(["org-profil", "dom-lok", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr"]);
+// Task #2493 — Skatt-konfig grupperes under "Innstillinger" (innst).
+const INNST_IDS = new Set(["innst", "skatt-konfig"]);
 const FUNKSJONER_IDS = new Set(["funksjoner", "funksjoner-per-front"]);
 
 export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
@@ -765,7 +777,11 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
     {
       label: "nav.sections.account",
       items: [
-        { id: "innst", label: "nav.items.settings", icon: <span>⚙</span>, active: isActive("innst") },
+        { id: "innst", label: "nav.items.settings", icon: <span>⚙</span>, active: groupActive(INNST_IDS) },
+        // Task #2493 — Skatt-rapporter (OSS, tolldeklarasjoner) +
+        // skatt-konfig (per-land providers, VAT-validering).
+        { id: "skatte-rapporter", label: "Skatte-rapporter", icon: <span>§</span>, active: isActive("skatte-rapporter") },
+        { id: "skatt-konfig",     label: "Skatt-konfig",     icon: <span>%</span>, active: isActive("skatt-konfig") },
       ],
     },
   ];

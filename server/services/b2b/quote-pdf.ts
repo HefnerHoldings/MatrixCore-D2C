@@ -10,11 +10,107 @@ import type { B2bQuote, B2bQuoteLine } from "@shared/schema";
 
 const TAG = "QuotePdf";
 
+// Task #2497 — per-tenant branding på tilbuds-PDF.
+// `logoUrl` legges inn som <img>-tag, `primaryColor` styrer aksent-farge
+// (header-strek og CTA-knapp). `senderName` vises i footer.
+export interface QuoteBranding {
+  logoUrl?: string | null;
+  primaryColor?: string | null;
+  senderName?: string | null;
+}
+
 export interface QuotePdfInput {
   quote: B2bQuote;
   lines: B2bQuoteLine[];
   businessAccount?: { name: string; orgNumber?: string | null; billingAddress?: unknown } | null;
   publicPortalUrl?: string | null;
+  branding?: QuoteBranding | null;
+}
+
+const DEFAULT_PRIMARY_COLOR = "#d4af37";
+
+function isSafeColor(value: string | null | undefined): value is string {
+  if (!value) return false;
+  return /^#[0-9a-fA-F]{3,8}$/.test(value) || /^[a-zA-Z]+$/.test(value);
+}
+
+// Task #2497 — kun pre-materialiserte data:image/...-URIer slipper inn i HTML-en
+// som faktisk renderes av Puppeteer. Eksterne http(s)-URLer SKAL aldri tas
+// direkte inn i <img src=...> i en server-side renderet PDF, fordi det åpner
+// for SSRF (intern IP / cloud-metadata). Eksterne URLer hentes via
+// `materializeLogoDataUri` som SSRF-guarder + base64-encoder før render.
+function isSafeImageDataUri(value: string | null | undefined): value is string {
+  if (!value) return false;
+  return /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(value);
+}
+
+const ALLOWED_LOGO_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"]);
+
+/**
+ * SSRF-guarded fetch av tenant-konfigurert logo-URL → returnerer data:-URI
+ * som trygt kan inlines i HTML. Returnerer null hvis URL er usikker, ikke et
+ * bilde, eller hvis fetch feiler. Maks 2 MB.
+ */
+export async function materializeLogoDataUri(rawUrl: string | null | undefined): Promise<string | null> {
+  if (!rawUrl) return null;
+  if (rawUrl.startsWith("data:")) return isSafeImageDataUri(rawUrl) ? rawUrl : null;
+  try {
+    const { safeFetchBuffer } = await import("../safe-url-fetch");
+    const r = await safeFetchBuffer(rawUrl, { maxBytes: 2 * 1024 * 1024, timeoutMs: 10_000 });
+    const ct = (r.contentType || "").split(";")[0].trim().toLowerCase();
+    if (!ALLOWED_LOGO_MIME.has(ct)) return null;
+    return `data:${ct};base64,${r.buffer.toString("base64")}`;
+  } catch (err) {
+    logger.warn(TAG, "Klarte ikke hente logo trygt", { error: String(err) });
+    return null;
+  }
+}
+
+/**
+ * Henter branding for en tenant — først front-default, så brand-default,
+ * fallback til hardkodet gull-farge. Best-effort: returnerer tomt objekt
+ * hvis tabellene mangler i denne dev-DB-en.
+ */
+export async function loadQuoteBrandingForTenant(tenantId: string): Promise<QuoteBranding> {
+  try {
+    const { db } = await import("../../db");
+    const { sql } = await import("drizzle-orm");
+    // Først: default-front (best-effort — `tenant_id` legges på fronts av
+    // multi-tenant-bootstrap, men kan mangle i noen dev-DB-er).
+    const frontRes = await db.execute<{ logo_url: string | null; primary_color: string | null; name: string | null }>(sql`
+      SELECT logo_url, primary_color, name
+        FROM fronts
+       WHERE is_default = true
+         AND (
+           tenant_id = ${tenantId}
+           OR tenant_id IS NULL
+         )
+       ORDER BY (tenant_id = ${tenantId}) DESC NULLS LAST
+       LIMIT 1
+    `).catch(() => ({ rows: [] as Array<{ logo_url: string | null; primary_color: string | null; name: string | null }> }));
+    const front = frontRes.rows?.[0];
+    if (front?.logo_url || front?.primary_color) {
+      return {
+        logoUrl: front.logo_url ?? null,
+        primaryColor: front.primary_color ?? null,
+        senderName: front.name ?? null,
+      };
+    }
+    // Fallback: tenant.logoUrl / tenant.name.
+    const tenantRes = await db.execute<{ name: string | null; settings: Record<string, unknown> | null }>(sql`
+      SELECT name, settings FROM tenants WHERE id = ${tenantId} LIMIT 1
+    `).catch(() => ({ rows: [] as Array<{ name: string | null; settings: Record<string, unknown> | null }> }));
+    const tenant = tenantRes.rows?.[0];
+    const settings = (tenant?.settings ?? {}) as { logoUrl?: string; primaryColor?: string };
+    return {
+      logoUrl: settings.logoUrl ?? null,
+      primaryColor: settings.primaryColor ?? null,
+      senderName: tenant?.name ?? null,
+    };
+  } catch (err) {
+    logger.warn(TAG, "loadQuoteBrandingForTenant feilet", { error: String(err) });
+    return {};
+  }
 }
 
 function formatOre(amountOre: number, currency: string): string {
@@ -31,7 +127,12 @@ function escapeHtml(s: string): string {
 }
 
 export function renderQuoteHtml(input: QuotePdfInput): string {
-  const { quote, lines, businessAccount, publicPortalUrl } = input;
+  const { quote, lines, businessAccount, publicPortalUrl, branding } = input;
+  const accent = isSafeColor(branding?.primaryColor) ? branding!.primaryColor! : DEFAULT_PRIMARY_COLOR;
+  // SSRF-vern: bare pre-materialisert data:image-URI er trygt å inline her.
+  // `renderQuotePdfBuffer` kaller `materializeLogoDataUri` før render.
+  const logo = isSafeImageDataUri(branding?.logoUrl) ? branding!.logoUrl! : null;
+  const sender = branding?.senderName ? escapeHtml(branding.senderName) : null;
   const linesHtml = lines.map((l) => `
     <tr>
       <td>${escapeHtml(l.description)}${l.sku ? `<br><small>${escapeHtml(l.sku)}</small>` : ""}</td>
@@ -53,6 +154,8 @@ export function renderQuoteHtml(input: QuotePdfInput): string {
 <title>Tilbud ${escapeHtml(quote.quoteNumber)}</title>
 <style>
   body { font-family: -apple-system, system-ui, sans-serif; color: #111; padding: 40px; }
+  .brand-header { display: flex; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 3px solid ${accent}; margin-bottom: 24px; }
+  .brand-header img { max-height: 48px; max-width: 200px; }
   h1 { margin: 0 0 8px; font-size: 28px; }
   .meta { color: #555; margin-bottom: 32px; }
   table { width: 100%; border-collapse: collapse; margin-top: 24px; }
@@ -62,11 +165,12 @@ export function renderQuoteHtml(input: QuotePdfInput): string {
   .totals { margin-top: 24px; width: 320px; margin-left: auto; }
   .totals td { padding: 6px 0; }
   .totals .grand { border-top: 2px solid #111; font-weight: 700; font-size: 18px; }
-  .notes { margin-top: 32px; padding: 16px; background: #faf8f3; border-left: 3px solid #d4af37; }
+  .notes { margin-top: 32px; padding: 16px; background: #faf8f3; border-left: 3px solid ${accent}; }
   .footer { margin-top: 48px; color: #666; font-size: 12px; }
-  .cta { margin-top: 24px; padding: 12px 16px; background: #d4af37; color: #111; text-decoration: none; display: inline-block; border-radius: 4px; }
+  .cta { margin-top: 24px; padding: 12px 16px; background: ${accent}; color: #111; text-decoration: none; display: inline-block; border-radius: 4px; }
 </style>
 </head><body>
+  ${logo || sender ? `<div class="brand-header">${logo ? `<img src="${escapeHtml(logo)}" alt="">` : ""}${sender ? `<strong>${sender}</strong>` : ""}</div>` : ""}
   <h1>Tilbud ${escapeHtml(quote.quoteNumber)}</h1>
   <div class="meta">
     ${businessAccount ? `<div><strong>${escapeHtml(businessAccount.name)}</strong>${businessAccount.orgNumber ? " · org.nr " + escapeHtml(businessAccount.orgNumber) : ""}</div>` : ""}
@@ -94,6 +198,13 @@ export function renderQuoteHtml(input: QuotePdfInput): string {
 
 export async function renderQuotePdfBuffer(input: QuotePdfInput): Promise<Buffer | null> {
   try {
+    // SSRF-vern: materialiser logo-URL til data:-URI FØR Puppeteer ser HTML.
+    let safeInput = input;
+    const rawLogo = input.branding?.logoUrl;
+    if (rawLogo && !isSafeImageDataUri(rawLogo)) {
+      const dataUri = await materializeLogoDataUri(rawLogo);
+      safeInput = { ...input, branding: { ...input.branding, logoUrl: dataUri } };
+    }
     const puppeteer = (await import("puppeteer")).default;
     const browser = await puppeteer.launch({
       args: ["--no-sandbox", "--disable-setuid-sandbox"],
@@ -101,7 +212,18 @@ export async function renderQuotePdfBuffer(input: QuotePdfInput): Promise<Buffer
     });
     try {
       const page = await browser.newPage();
-      await page.setContent(renderQuoteHtml(input), { waitUntil: "domcontentloaded" });
+      // Blokker alle eksterne nettverkskall under render — selv om HTML
+      // skulle inneholde en stale ekstern URL, slipper den ikke ut.
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const url = req.url();
+        if (url.startsWith("data:") || url === "about:blank") {
+          req.continue().catch(() => undefined);
+        } else {
+          req.abort().catch(() => undefined);
+        }
+      });
+      await page.setContent(renderQuoteHtml(safeInput), { waitUntil: "domcontentloaded" });
       const pdf = await page.pdf({ format: "A4", margin: { top: "1cm", bottom: "1cm", left: "1cm", right: "1cm" } });
       return Buffer.from(pdf);
     } finally {

@@ -26,11 +26,13 @@ import {
   services,
   events,
   ticketTypes,
+  tickets,
 } from "@shared/schema";
 import { computeAvailableSlots } from "../services/booking/availability";
 import { createBooking, confirmBooking, cancelBooking } from "../services/booking/bookings";
 import { createBookingPaymentIntent } from "../services/booking/payments";
 import { issueTicketsForIntent } from "../services/events/tickets";
+import { sendTicketConfirmationEmail } from "../services/events/ticket-email";
 
 export function registerStorefrontBookingEventsRoutes(app: Express): void {
   // ----- Services list (public, krever frontId for å unngå tenant-lekkasje) -----
@@ -69,11 +71,12 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) {
         return res.status(400).json({ error: "from required (YYYY-MM-DD)" });
       }
-      // frontId-filter: tjenesten må tilhøre den opplyste fronten.
-      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : null;
+      // frontId-filter: fail-closed — påkrevd og MÅ matche tjenestens front.
+      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : "";
+      if (!frontId) return res.status(400).json({ error: "frontId_required" });
       const [svc] = await db.select().from(services).where(eq(services.id, req.params.id)).limit(1);
       if (!svc || !svc.isActive) return res.status(404).json({ error: "not_found" });
-      if (frontId && svc.frontId !== frontId) return res.status(404).json({ error: "not_found" });
+      if (svc.frontId !== frontId) return res.status(404).json({ error: "not_found" });
       const slots = await computeAvailableSlots({
         serviceId: req.params.id,
         fromDateIso: from,
@@ -85,8 +88,21 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
     }),
   );
 
+  // ----- Stripe-config for storefront (publishable key) -----
+  // Storefront-pagene laster Stripe.js via CDN og trenger publishable
+  // key. Public/anon-data, så ingen auth.
+  app.get(
+    "/api/v1/storefront/stripe-config",
+    publicLimiter,
+    asyncHandler(async (_req: Request, res: Response) => {
+      res.json({
+        publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || null,
+      });
+    }),
+  );
+
   // ----- Booking-prepayment (Stripe PaymentIntent) -----
-  const intentSchema = z.object({ serviceId: z.string().min(1) });
+  const intentSchema = z.object({ serviceId: z.string().min(1), frontId: z.string().min(1) });
   app.post(
     "/api/v1/bookings/payment-intent",
     publicLimiter,
@@ -95,6 +111,8 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         const body = intentSchema.parse(req.body);
         const [svc] = await db.select().from(services).where(eq(services.id, body.serviceId)).limit(1);
         if (!svc || !svc.isActive) return res.status(404).json({ error: "not_found" });
+        // Fail-closed cross-front: tjenesten må tilhøre den opplyste fronten.
+        if (svc.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
         if (svc.paymentMode === "on_site") {
           return res.status(400).json({ error: "service_does_not_require_prepayment" });
         }
@@ -114,6 +132,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
 
   const createBookingSchema = z.object({
     serviceId: z.string().min(1),
+    frontId: z.string().min(1),
     startsAt: z.string().min(1),
     contactName: z.string().min(1).max(200),
     contactEmail: z.string().email(),
@@ -128,9 +147,19 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
     asyncHandler(async (req: Request, res: Response) => {
       try {
         const body = createBookingSchema.parse(req.body);
+        // Fail-closed cross-front: verifiser at tjenesten tilhører fronten
+        // FØR vi forsøker å opprette booking (som ellers ville bundet
+        // booking til feil front).
+        const [svc] = await db.select({ frontId: services.frontId }).from(services).where(eq(services.id, body.serviceId)).limit(1);
+        if (!svc || svc.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
         const created = await createBooking({
-          ...body,
+          serviceId: body.serviceId,
           startsAt: new Date(body.startsAt),
+          contactName: body.contactName,
+          contactEmail: body.contactEmail,
+          contactPhone: body.contactPhone,
+          notes: body.notes,
+          stripePaymentIntentId: body.stripePaymentIntentId,
         });
         res.json({
           booking: {
@@ -213,10 +242,12 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
     "/api/v1/events/:id",
     publicLimiter,
     asyncHandler(async (req: Request, res: Response) => {
-      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : null;
+      // frontId-filter: fail-closed — påkrevd og MÅ matche eventets front.
+      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : "";
+      if (!frontId) return res.status(400).json({ error: "frontId_required" });
       const [ev] = await db.select().from(events).where(eq(events.id, req.params.id)).limit(1);
       if (!ev || ev.status !== "published") return res.status(404).json({ error: "not_found" });
-      if (frontId && ev.frontId !== frontId) return res.status(404).json({ error: "not_found" });
+      if (ev.frontId !== frontId) return res.status(404).json({ error: "not_found" });
       const types = await db
         .select()
         .from(ticketTypes)
@@ -238,6 +269,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
   // ----- Ticket-prepayment (Stripe PaymentIntent) -----
   const ticketIntentSchema = z.object({
     ticketTypeId: z.string().min(1),
+    frontId: z.string().min(1),
     quantity: z.number().int().min(1).max(10).default(1),
   });
   app.post(
@@ -253,6 +285,8 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         }
         const [ev] = await db.select().from(events).where(eq(events.id, tt.eventId)).limit(1);
         if (!ev || ev.status !== "published") return res.status(404).json({ error: "not_found" });
+        // Fail-closed cross-front: eventet må tilhøre den opplyste fronten.
+        if (ev.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
         const intent = await createBookingPaymentIntent({
           amountOre: tt.priceOre * body.quantity,
           description: `${ev.name} (${body.quantity}x ${tt.name})`,
@@ -273,11 +307,92 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
 
   const buyTicketSchema = z.object({
     ticketTypeId: z.string().min(1),
+    frontId: z.string().min(1),
     holderName: z.string().min(1).max(200),
     holderEmail: z.string().email(),
     quantity: z.number().int().min(1).max(10).default(1),
     stripePaymentIntentId: z.string().optional().nullable(),
   });
+
+  // Task #2490 — Min-side ticket-oppslag. Klienten oppgir billett-id +
+  // qrToken som "kvittering"; vi returnerer billett-detaljer slik at
+  // /min-side/billetter/:id kan vise QR-koden i nettleser. qrToken er
+  // hemmelig nok til å fungere som lese-token.
+  // QR-PNG render — first-party slik at `qrToken` ikke sendes til
+  // tredjeparts QR-tjenester. Kun synlig med riktig token.
+  // PDF-billett download — first-party. Returnerer en A4-PDF med QR
+  // for billetten. Kun synlig med riktig token.
+  app.get(
+    "/api/v1/tickets/:id/pdf",
+    publicLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      const token = String(req.query.token || "");
+      if (!token) return res.status(400).json({ error: "token_required" });
+      const [t] = await db.select().from(tickets).where(eq(tickets.id, req.params.id)).limit(1);
+      if (!t || t.qrToken !== token) return res.status(404).json({ error: "not_found" });
+      const [ev] = await db.select().from(events).where(eq(events.id, t.eventId)).limit(1);
+      const [tt] = await db.select().from(ticketTypes).where(eq(ticketTypes.id, t.ticketTypeId)).limit(1);
+      if (!ev) return res.status(404).json({ error: "not_found" });
+      const { renderTicketsPdf } = await import("../services/events/ticket-pdf");
+      const pdf = await renderTicketsPdf([
+        {
+          eventName: ev.name,
+          eventStartsAt: ev.startsAt,
+          venueName: ev.venueName,
+          ticketTypeName: tt?.name ?? "Billett",
+          holderName: t.holderName,
+          qrToken: t.qrToken,
+          ticketId: t.id,
+        },
+      ]);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="billett-${t.id.slice(0, 8)}.pdf"`);
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.send(pdf);
+    }),
+  );
+
+  app.get(
+    "/api/v1/tickets/:id/qr.png",
+    publicLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      const token = String(req.query.token || "");
+      if (!token) return res.status(400).json({ error: "token_required" });
+      const [t] = await db.select().from(tickets).where(eq(tickets.id, req.params.id)).limit(1);
+      if (!t || t.qrToken !== token) return res.status(404).json({ error: "not_found" });
+      const QR = await import("qrcode");
+      const png = await QR.toBuffer(t.qrToken, { type: "png", width: 320, margin: 1 });
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.send(png);
+    }),
+  );
+
+  app.get(
+    "/api/v1/tickets/:id",
+    publicLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      const token = String(req.query.token || "");
+      if (!token) return res.status(400).json({ error: "token_required" });
+      const [t] = await db.select().from(tickets).where(eq(tickets.id, req.params.id)).limit(1);
+      if (!t || t.qrToken !== token) return res.status(404).json({ error: "not_found" });
+      const [ev] = await db.select().from(events).where(eq(events.id, t.eventId)).limit(1);
+      const [tt] = await db.select().from(ticketTypes).where(eq(ticketTypes.id, t.ticketTypeId)).limit(1);
+      res.json({
+        ticket: {
+          id: t.id,
+          qrToken: t.qrToken,
+          status: t.status,
+          holderName: t.holderName,
+          holderEmail: t.holderEmail,
+          eventName: ev?.name ?? "",
+          eventStartsAt: ev?.startsAt ?? null,
+          venueName: ev?.venueName ?? null,
+          ticketTypeName: tt?.name ?? "",
+        },
+      });
+    }),
+  );
 
   app.post(
     "/api/v1/events/:id/tickets",
@@ -289,6 +404,9 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         // man bruker en intent for et annet event).
         const [tt] = await db.select().from(ticketTypes).where(eq(ticketTypes.id, body.ticketTypeId)).limit(1);
         if (!tt || tt.eventId !== req.params.id) return res.status(404).json({ error: "not_found" });
+        // Fail-closed cross-front: eventet må tilhøre den opplyste fronten.
+        const [evCheck] = await db.select({ frontId: events.frontId }).from(events).where(eq(events.id, tt.eventId)).limit(1);
+        if (!evCheck || evCheck.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
         // Purchase-level utstedelse: verifiserer ÉN intent for
         // amount >= priceOre * quantity og hindrer at samme intent
         // gjenbrukes for å lage flere billetter.
@@ -299,6 +417,18 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
           quantity: body.quantity,
           stripePaymentIntentId: body.stripePaymentIntentId ?? null,
         });
+        // Task #2490 — fail-soft QR-bekreftelse på e-post.
+        const [ev] = await db.select().from(events).where(eq(events.id, req.params.id)).limit(1);
+        if (ev) {
+          void sendTicketConfirmationEmail({
+            to: body.holderEmail,
+            holderName: body.holderName,
+            eventName: ev.name,
+            eventStartsAt: ev.startsAt,
+            venueName: ev.venueName,
+            tickets: issued.map((t) => ({ id: t.id, qrToken: t.qrToken })),
+          });
+        }
         res.json({
           tickets: issued.map((t) => ({ id: t.id, qrToken: t.qrToken, status: t.status })),
         });

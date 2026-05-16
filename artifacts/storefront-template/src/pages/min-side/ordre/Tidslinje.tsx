@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "wouter";
 import { portalFetch } from "@/lib/portalFetch";
+import { RecommendationBlock } from "@/components/RecommendationBlock";
 
 type EventType =
   | "label_issued"
@@ -265,6 +266,10 @@ export default function OrdreTidslinje() {
           ))}
         </ul>
       )}
+
+      {/* Task #2499 — Personlige anbefalinger nederst på sporings-siden.
+          Bruker storefront-session-cookien som er felles med portal-auth. */}
+      <RecommendationBlock kind="personalized" limit={4} testId="recommendation-block-tidslinje-personalized" />
     </section>
   );
 }
