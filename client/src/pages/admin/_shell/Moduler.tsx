@@ -452,6 +452,26 @@ export default function Moduler() {
     return KATEGORIER.map((k) => ({ kategori: k, moduler: map.get(k.id) ?? [] })).filter((g) => g.moduler.length > 0);
   }, [filtrerteModuler]);
 
+  // Antall pr. kategori basert på søk + type-filter (men ikke kategori-filteret
+  // selv), slik at chip-tallene viser hvor mye som ligger bak hvert valg.
+  const kategoriCounts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const counts = new Map<string, number>();
+    let totalt = 0;
+    for (const m of ALLE_MODULER) {
+      if (typeFilter !== "alle" && m.type !== typeFilter) continue;
+      if (q) {
+        const haystack = [m.navn, m.beskrivelse, m.type, ...(m.tags ?? []), m.rute ?? "", m.ekstern ?? ""]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) continue;
+      }
+      counts.set(m.kategori, (counts.get(m.kategori) ?? 0) + 1);
+      totalt += 1;
+    }
+    return { counts, totalt };
+  }, [query, typeFilter]);
+
   const stats = useMemo(() => {
     const totalt = ALLE_MODULER.length;
     const innebygd = ALLE_MODULER.filter((m) => m.type === "Innebygd").length;
@@ -525,19 +545,24 @@ export default function Moduler() {
                 variant={kategoriFilter === "alle" ? "default" : "outline"}
                 onClick={() => setKategoriFilter("alle")}
               >
-                Alle kategorier
+                Alle kategorier ({kategoriCounts.totalt})
               </Button>
-              {KATEGORIER.map((k) => (
-                <Button
-                  key={k.id}
-                  data-testid={`filter-kategori-${k.id}`}
-                  size="sm"
-                  variant={kategoriFilter === k.id ? "default" : "outline"}
-                  onClick={() => setKategoriFilter(k.id)}
-                >
-                  {k.navn}
-                </Button>
-              ))}
+              {KATEGORIER.map((k) => {
+                const n = kategoriCounts.counts.get(k.id) ?? 0;
+                return (
+                  <Button
+                    key={k.id}
+                    data-testid={`filter-kategori-${k.id}`}
+                    size="sm"
+                    variant={kategoriFilter === k.id ? "default" : "outline"}
+                    onClick={() => setKategoriFilter(k.id)}
+                    disabled={n === 0}
+                    className={n === 0 ? "opacity-40" : undefined}
+                  >
+                    {k.navn} ({n})
+                  </Button>
+                );
+              })}
             </div>
             <div
               className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono pt-1"
