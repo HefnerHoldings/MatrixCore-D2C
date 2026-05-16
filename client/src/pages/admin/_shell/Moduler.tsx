@@ -536,6 +536,20 @@ export default function Moduler() {
                     {t === "alle" ? "Alle" : t}
                   </Button>
                 ))}
+                {(query.trim() !== "" || typeFilter !== "alle" || kategoriFilter !== "alle") && (
+                  <Button
+                    data-testid="button-nullstill-filter"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setQuery("");
+                      setTypeFilter("alle");
+                      setKategoriFilter("alle");
+                    }}
+                  >
+                    Nullstill filter
+                  </Button>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
