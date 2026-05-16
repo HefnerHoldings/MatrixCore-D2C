@@ -57,41 +57,77 @@ export async function decideApproval(input: {
   comment?: string;
 }): Promise<PurchaseApproval | null> {
   if (!(await approvalBelongsToTenant(input.approvalId, input.tenantId))) return null;
-  const [row] = await db.update(purchaseApprovals)
-    .set({
-      status: input.approve ? "approved" : "rejected",
-      decidedByCustomerId: input.decidedByCustomerId,
-      decidedAt: new Date(),
-      comment: input.comment ?? null,
-    })
-    .where(and(eq(purchaseApprovals.id, input.approvalId), eq(purchaseApprovals.status, "pending")))
-    .returning();
-  if (!row) return null;
 
-  // Task #2508 — auto-opprett ordre når godkjent.
-  if (input.approve && !row.orderId) {
-    try {
-      const orderId = await convertCartSnapshotToOrder({ approval: row, tenantId: input.tenantId });
-      const [updated] = await db.update(purchaseApprovals)
-        .set({ orderId })
-        .where(eq(purchaseApprovals.id, row.id))
-        .returning();
-      // Bekreftelse til innkjøperen — ikke-fatalt om e-post feiler.
-      void notifyRequesterOrderCreated({
-        approval: updated ?? row,
-        orderId,
-      }).catch((err) => logger.warn("PurchaseApprovalEmail", "feilet", { err: String(err) }));
-      return updated ?? row;
-    } catch (err) {
-      // Ordre-opprettelse feilet — godkjenningen står fortsatt som approved
-      // (manuell oppfølging trengs). Logg så driftere kan plukke det opp.
-      logger.error("PurchaseApprovalAutoOrder", "konvertering feilet", {
-        approvalId: row.id, err: err instanceof Error ? err.message : String(err),
-      });
+  // Task #2552 — Hindre dobbel-ordre ved samtidige godkjennings-kall.
+  // Tidligere lå status-update + order-insert utenfor en felles lås, så to
+  // requests kunne begge passere `status='pending'`-filteret før den andre
+  // committed og potensielt opprette to ordrer mot samme godkjenning.
+  // Vi pakker hele decision-flyten i en transaksjon med
+  // `SELECT ... FOR UPDATE` på godkjennings-raden så samtidige kall
+  // serialiseres pr. approval. Først-til-låsen avgjør; den andre ser
+  // status != 'pending' og returnerer null.
+  const result = await db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(purchaseApprovals)
+      .where(eq(purchaseApprovals.id, input.approvalId))
+      .for("update");
+    if (!locked) return null;
+    if (locked.status !== "pending") return null;
+
+    const [updated] = await tx
+      .update(purchaseApprovals)
+      .set({
+        status: input.approve ? "approved" : "rejected",
+        decidedByCustomerId: input.decidedByCustomerId,
+        decidedAt: new Date(),
+        comment: input.comment ?? null,
+      })
+      .where(eq(purchaseApprovals.id, input.approvalId))
+      .returning();
+    if (!updated) return null;
+
+    // Task #2508 — auto-opprett ordre når godkjent. Skjer innenfor samme
+    // tx/lås så ingen kan racet inn en parallell ordre på samme approval.
+    if (input.approve && !updated.orderId) {
+      try {
+        const orderId = await convertCartSnapshotToOrder(
+          { approval: updated, tenantId: input.tenantId },
+          tx,
+        );
+        const [withOrder] = await tx
+          .update(purchaseApprovals)
+          .set({ orderId })
+          .where(eq(purchaseApprovals.id, updated.id))
+          .returning();
+        return { row: withOrder ?? updated, orderId };
+      } catch (err) {
+        // Ordre-opprettelse feilet — rull tilbake hele tx-en så
+        // godkjenningen forblir 'pending' og admin kan prøve igjen
+        // (alternativt: la den stå som approved uten orderId, men da
+        // kan en retry lage to ordrer — det er nettopp racen vi
+        // beskytter mot). Logg så driftere kan plukke opp.
+        logger.error("PurchaseApprovalAutoOrder", "konvertering feilet", {
+          approvalId: updated.id, err: err instanceof Error ? err.message : String(err),
+        });
+        throw err;
+      }
     }
+
+    return { row: updated, orderId: null as string | null };
+  });
+
+  if (!result) return null;
+
+  // Bekreftelses-e-post utenfor tx — ikke-fatalt om e-post feiler.
+  if (result.orderId) {
+    void notifyRequesterOrderCreated({
+      approval: result.row,
+      orderId: result.orderId,
+    }).catch((err) => logger.warn("PurchaseApprovalEmail", "feilet", { err: String(err) }));
   }
 
-  return row;
+  return result.row;
 }
 
 /**
@@ -138,18 +174,22 @@ interface CartSnapshotLine {
  * paymentMethod='invoice', status='pending'. `orders` har INGEN
  * updated_at-kolonne, så den settes ikke.
  */
-export async function convertCartSnapshotToOrder(input: {
-  approval: PurchaseApproval;
-  tenantId: string;
-}): Promise<string> {
+export async function convertCartSnapshotToOrder(
+  input: {
+    approval: PurchaseApproval;
+    tenantId: string;
+  },
+  executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db,
+): Promise<string> {
   const { approval, tenantId } = input;
+  const exec = executor as typeof db;
 
-  const [account] = await db.select().from(businessAccounts)
+  const [account] = await exec.select().from(businessAccounts)
     .where(and(eq(businessAccounts.id, approval.businessAccountId), eq(businessAccounts.tenantId, tenantId)))
     .limit(1);
   if (!account) throw new Error("Bedriftskonto ikke funnet for godkjenning");
 
-  const [requester] = await db.select().from(customers)
+  const [requester] = await exec.select().from(customers)
     .where(and(eq(customers.id, approval.requestedByCustomerId), eq(customers.tenantId, tenantId)))
     .limit(1);
 
@@ -179,7 +219,7 @@ export async function convertCartSnapshotToOrder(input: {
     internalNoteParts.push(summary);
   }
 
-  const [created] = await db.insert(orders).values({
+  const [created] = await exec.insert(orders).values({
     tenantId,
     firstName,
     lastName,
