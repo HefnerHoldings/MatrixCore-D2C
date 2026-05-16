@@ -589,8 +589,20 @@ export default function Moduler() {
 
         {grupperte.length === 0 && (
           <Card data-testid="empty-moduler">
-            <CardContent className="p-8 text-center text-zinc-500">
-              Ingen moduler matcher søket eller filteret.
+            <CardContent className="p-8 text-center text-zinc-500 space-y-3">
+              <div>Ingen moduler matcher søket eller filteret.</div>
+              <Button
+                data-testid="button-nullstill-filter-empty"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setQuery("");
+                  setTypeFilter("alle");
+                  setKategoriFilter("alle");
+                }}
+              >
+                Nullstill filter
+              </Button>
             </CardContent>
           </Card>
         )}
