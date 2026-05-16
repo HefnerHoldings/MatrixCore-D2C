@@ -702,6 +702,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "start",     label: "nav.items.start",          icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
         { id: "aktivitet", label: "nav.items.activityStream", icon: <span>≡</span>, active: isActive("aktivitet") },
+        { id: "moduler",   label: "nav.items.modules",        icon: <span>◰</span>, active: isActive("moduler") },
         { id: "driftsko",  label: "nav.items.opsQueue",       icon: <span>◫</span>, active: isActive("driftsko") },
       ],
     },

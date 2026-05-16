@@ -79,6 +79,10 @@ interface Approval {
   comment: string | null;
   purchaseOrderRef: string | null;
   requestedAt: string;
+  // Task #2551 — order_id settes når godkjenning auto-konverteres til
+  // ordre. Null på approved-rader betyr at konverteringen feilet.
+  orderId: string | null;
+  decidedAt: string | null;
 }
 
 interface ContractTier {
@@ -103,6 +107,26 @@ interface DunningRow {
   amountOre: number;
   daysOverdue: number;
   step: 1 | 2 | 3 | "collections";
+  // Task #2509 — sporing fra automatisk purrings-jobb.
+  stepsSent: Array<1 | 2 | 3>;
+  lastSentAt: string | null;
+  collectionsAt: string | null;
+}
+
+interface DunningJobStatus {
+  name: string;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastResult: string | null;
+  lastError: string | null;
+  ageMinutes: number | null;
+}
+
+function fmtDateTime(d: string | null | undefined): string {
+  if (!d) return "—";
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return "—";
+  return dt.toLocaleString("nb-NO");
 }
 
 function fmtDate(d: string | null | undefined): string {
@@ -989,13 +1013,23 @@ function GodkjenningerPanel() {
     },
     onError: (e: Error) => toast({ title: "Feilet", description: e.message, variant: "destructive" }),
   });
+  // Task #2551 — manuell retry når auto-konvertering feilet.
+  const createOrderMut = useMutation({
+    mutationFn: (id: string) => postJSON(`/api/admin/b2b/approvals/${id}/create-order`),
+    onSuccess: () => {
+      toast({ title: "Ordre opprettet" });
+      queryClient.invalidateQueries({ queryKey: ["b2b", "approvals"] });
+    },
+    onError: (e: Error) => toast({ title: "Kunne ikke opprette ordre", description: e.message, variant: "destructive" }),
+  });
 
+  const items = data?.items ?? [];
   return (
     <Card title="Innkjøps-godkjenninger">
       {isLoading ? (
         <div className="text-sm text-slate-500 py-6">Laster...</div>
-      ) : !data?.items?.length ? (
-        <div className="text-sm text-slate-500 py-6">Ingen ventende godkjenninger.</div>
+      ) : items.length === 0 ? (
+        <div className="text-sm text-slate-500 py-6">Ingen godkjenninger.</div>
       ) : (
         <table className="w-full text-sm">
           <thead className="text-xs text-slate-500">
@@ -1003,37 +1037,81 @@ function GodkjenningerPanel() {
               <th className="text-left px-2 py-2">Opprettet</th>
               <th className="text-right px-2 py-2">Beløp</th>
               <th className="text-left px-2 py-2">PO-ref</th>
+              <th className="text-left px-2 py-2">Status</th>
+              <th className="text-left px-2 py-2">Ordre</th>
               <th className="text-right px-2 py-2">Handling</th>
             </tr>
           </thead>
           <tbody>
-            {data.items.map((a) => (
-              <tr key={a.id} className="border-t border-slate-100" data-testid={`row-approval-${a.id}`}>
-                <td className="px-2 py-2 text-slate-500">{fmtDate(a.requestedAt)}</td>
-                <td className="px-2 py-2 text-right">{formatCurrency(a.amountOre, a.currency)}</td>
-                <td className="px-2 py-2 text-slate-600">{a.purchaseOrderRef ?? "—"}</td>
-                <td className="px-2 py-2 text-right">
-                  <button
-                    type="button"
-                    className="px-2 py-1 rounded bg-emerald-600 text-white text-xs mr-1"
-                    onClick={() => decisionMut.mutate({ id: a.id, approve: true })}
-                    disabled={decisionMut.isPending}
-                    data-testid={`button-approve-${a.id}`}
-                  >
-                    Godkjenn
-                  </button>
-                  <button
-                    type="button"
-                    className="px-2 py-1 rounded bg-rose-600 text-white text-xs"
-                    onClick={() => decisionMut.mutate({ id: a.id, approve: false })}
-                    disabled={decisionMut.isPending}
-                    data-testid={`button-reject-${a.id}`}
-                  >
-                    Avslå
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {items.map((a) => {
+              const isPending = a.status === "pending";
+              const isApproved = a.status === "approved";
+              const orderMissing = isApproved && !a.orderId;
+              return (
+                <tr key={a.id} className="border-t border-slate-100" data-testid={`row-approval-${a.id}`}>
+                  <td className="px-2 py-2 text-slate-500">{fmtDate(a.requestedAt)}</td>
+                  <td className="px-2 py-2 text-right">{formatCurrency(a.amountOre, a.currency)}</td>
+                  <td className="px-2 py-2 text-slate-600">{a.purchaseOrderRef ?? "—"}</td>
+                  <td className="px-2 py-2">
+                    <span data-testid={`status-approval-${a.id}`}>{a.status}</span>
+                  </td>
+                  <td className="px-2 py-2">
+                    {a.orderId ? (
+                      <a
+                        href={`/admin/nettbutikk/ordre?ordre=${a.orderId}`}
+                        className="text-blue-600 hover:underline font-mono text-xs"
+                        data-testid={`link-order-${a.id}`}
+                        title={a.orderId}
+                      >
+                        #{a.orderId.slice(0, 8)}
+                      </a>
+                    ) : orderMissing ? (
+                      <span className="text-amber-700 text-xs" data-testid={`warning-no-order-${a.id}`}>
+                        Auto-opprettelse feilet
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 text-xs">—</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-2 text-right">
+                    {isPending ? (
+                      <>
+                        <button
+                          type="button"
+                          className="px-2 py-1 rounded bg-emerald-600 text-white text-xs mr-1"
+                          onClick={() => decisionMut.mutate({ id: a.id, approve: true })}
+                          disabled={decisionMut.isPending}
+                          data-testid={`button-approve-${a.id}`}
+                        >
+                          Godkjenn
+                        </button>
+                        <button
+                          type="button"
+                          className="px-2 py-1 rounded bg-rose-600 text-white text-xs"
+                          onClick={() => decisionMut.mutate({ id: a.id, approve: false })}
+                          disabled={decisionMut.isPending}
+                          data-testid={`button-reject-${a.id}`}
+                        >
+                          Avslå
+                        </button>
+                      </>
+                    ) : orderMissing ? (
+                      <button
+                        type="button"
+                        className="px-2 py-1 rounded bg-amber-600 text-white text-xs"
+                        onClick={() => createOrderMut.mutate(a.id)}
+                        disabled={createOrderMut.isPending}
+                        data-testid={`button-create-order-${a.id}`}
+                      >
+                        Opprett ordre
+                      </button>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}
@@ -1118,7 +1196,8 @@ function RfqPanel() {
   });
 
   const items = data?.items ?? [];
-  const approvals = approvalsData?.items ?? [];
+  // Task #2551 — endpoint returnerer nå også avgjorte; vis kun pending her.
+  const approvals = (approvalsData?.items ?? []).filter((a) => a.status === "pending");
 
   return (
     <div className="space-y-6">
@@ -1199,8 +1278,21 @@ function RfqPanel() {
 function PurringPanel() {
   const { data, isLoading } = useQuery({
     queryKey: ["b2b", "dunning"],
-    queryFn: () => getJSON<{ items: DunningRow[] }>("/api/admin/b2b/dunning"),
+    queryFn: () => getJSON<{ items: DunningRow[]; jobStatus: DunningJobStatus | null }>("/api/admin/b2b/dunning"),
   });
+
+  const jobStatus = data?.jobStatus ?? null;
+  const jobTone: "ok" | "warn" | "crit" | "neutral" = jobStatus?.lastError
+    ? "crit"
+    : jobStatus?.lastRunAt
+      ? "ok"
+      : "neutral";
+  const jobAgeText = jobStatus?.ageMinutes == null
+    ? "Aldri kjørt"
+    : jobStatus.ageMinutes < 60
+      ? `${jobStatus.ageMinutes} min siden`
+      : `${Math.floor(jobStatus.ageMinutes / 60)} t siden`;
+
   return (
     <Card
       title="Purring & inkasso"
@@ -1214,6 +1306,30 @@ function PurringPanel() {
         </a>
       }
     >
+      <div
+        className="mb-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 flex flex-wrap items-center gap-3 text-xs"
+        data-testid="card-dunning-job-status"
+      >
+        <div className="text-slate-500 uppercase tracking-wide">Auto-purring</div>
+        <StatusPill tone={jobTone}>
+          {jobStatus?.lastError ? "feilet" : jobStatus?.lastRunAt ? "ok" : "venter"}
+        </StatusPill>
+        <div data-testid="text-dunning-job-last-run">
+          <span className="text-slate-500">Sist kjørt:</span>{" "}
+          <span className="font-medium">{fmtDateTime(jobStatus?.lastRunAt)}</span>
+          {jobStatus?.lastRunAt && <span className="text-slate-400"> · {jobAgeText}</span>}
+        </div>
+        {jobStatus?.lastResult && (
+          <div className="text-slate-500" data-testid="text-dunning-job-result">
+            {jobStatus.lastResult}
+          </div>
+        )}
+        {jobStatus?.lastError && (
+          <div className="text-rose-600" data-testid="text-dunning-job-error">
+            {jobStatus.lastError}
+          </div>
+        )}
+      </div>
       {isLoading ? (
         <div className="text-sm text-slate-500 py-6">Laster...</div>
       ) : !data?.items?.length ? (
@@ -1226,6 +1342,8 @@ function PurringPanel() {
               <th className="text-right px-2 py-2">Beløp</th>
               <th className="text-right px-2 py-2">Dager forsinket</th>
               <th className="text-right px-2 py-2">Steg</th>
+              <th className="text-left px-2 py-2">Sist sendt</th>
+              <th className="text-left px-2 py-2">Inkasso</th>
             </tr>
           </thead>
           <tbody>
@@ -1238,6 +1356,28 @@ function PurringPanel() {
                   <StatusPill tone={r.step === "collections" || r.step === 3 ? "crit" : r.step === 2 ? "warn" : "info"}>
                     {r.step === "collections" ? "inkasso" : `purring ${r.step}`}
                   </StatusPill>
+                </td>
+                <td className="px-2 py-2 text-xs" data-testid={`text-dunning-last-sent-${r.orderId}`}>
+                  {r.lastSentAt ? (
+                    <div>
+                      <div>{fmtDateTime(r.lastSentAt)}</div>
+                      {r.stepsSent.length > 0 && (
+                        <div className="text-slate-400">Steg sendt: {r.stepsSent.join(", ")}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">Ikke sendt</span>
+                  )}
+                </td>
+                <td className="px-2 py-2 text-xs" data-testid={`text-dunning-collections-${r.orderId}`}>
+                  {r.collectionsAt ? (
+                    <div className="flex flex-col gap-1">
+                      <StatusPill tone="crit">Til inkasso</StatusPill>
+                      <span className="text-slate-500">{fmtDateTime(r.collectionsAt)}</span>
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -1262,7 +1402,8 @@ export default function B2B() {
     queryKey: ["b2b", "approvals", "pending-count"],
     queryFn: async () => {
       const r = await getJSON<{ items: Approval[] }>("/api/admin/b2b/approvals");
-      return r.items.length;
+      // Task #2551 — endpoint returnerer nå også avgjorte; tell kun pending.
+      return r.items.filter((a) => a.status === "pending").length;
     },
   });
 

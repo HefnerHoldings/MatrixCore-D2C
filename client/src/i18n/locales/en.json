@@ -271,6 +271,7 @@
       "crossFrontAutoSkipped": "Auto-sync skipped copies",
       "start": "Start",
       "activityStream": "Activity stream",
+      "modules": "Modules",
       "opsQueue": "Ops queue",
       "automation": "Automation",
       "aiCenter": "AI center",

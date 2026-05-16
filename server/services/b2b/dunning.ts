@@ -22,6 +22,12 @@ export interface DunningAction {
   daysOverdue: number;
   invoiceNumber: string | null;
   businessAccountId: string | null;
+  // Task #2509 — sporing av faktisk utsendt purring fra
+  // `processB2bDunningTick`. Brukes i admin for å vise "Sist sendt"
+  // og "Til inkasso"-badge.
+  stepsSent: Array<1 | 2 | 3>;
+  lastSentAt: string | null;
+  collectionsAt: string | null;
 }
 
 interface DunningRow {
@@ -30,7 +36,12 @@ interface DunningRow {
   order_value: number | string | null;
   currency: string | null;
   invoice_number: string | null;
-  metadata: { business_account_id?: string | null } | null;
+  metadata: {
+    business_account_id?: string | null;
+    b2b_dunning_steps_sent?: Array<number | string> | null;
+    b2b_dunning_last_sent_at?: string | null;
+    b2b_dunning_collections_at?: string | null;
+  } | null;
   days_overdue: number | string | null;
 }
 
@@ -76,6 +87,12 @@ export async function buildDunningActions(tenantId: string): Promise<DunningActi
     const days = Number(r.days_overdue ?? 0);
     const step = decideStep(days);
     if (!step) continue;
+    const stepsSentRaw = r.metadata?.b2b_dunning_steps_sent;
+    const stepsSent: Array<1 | 2 | 3> = Array.isArray(stepsSentRaw)
+      ? stepsSentRaw
+          .map((v) => Number(v))
+          .filter((n): n is 1 | 2 | 3 => n === 1 || n === 2 || n === 3)
+      : [];
     actions.push({
       orderId: r.id,
       customerId: r.customer_id ?? null,
@@ -85,6 +102,9 @@ export async function buildDunningActions(tenantId: string): Promise<DunningActi
       daysOverdue: days,
       invoiceNumber: r.invoice_number ?? null,
       businessAccountId: r.metadata?.business_account_id ?? null,
+      stepsSent,
+      lastSentAt: r.metadata?.b2b_dunning_last_sent_at ?? null,
+      collectionsAt: r.metadata?.b2b_dunning_collections_at ?? null,
     });
   }
   return actions;
