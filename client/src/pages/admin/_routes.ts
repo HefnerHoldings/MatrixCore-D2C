@@ -28,6 +28,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       start: "HjemskjermRouter",
       "hjemskjerm-oppsett": "HjemskjermOppsett",
       "matrixcore-panel": "MatrixCorePanel",
+      // Modul-katalog: full oversikt over alle moduler og funksjoner i
+      // bygget — innebygde flater og eksterne integrasjoner.
+      moduler: "Moduler",
       sok: "GlobalSok",
       varsler: "Varsler",
       aktivitet: "Aktivitet",
