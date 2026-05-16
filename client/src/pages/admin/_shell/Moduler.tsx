@@ -1,9 +1,9 @@
 // Modul-katalog — full oversikt over alle moduler og funksjoner i bygget.
-// Listet både innebygde flater (egne admin-sider) og koblede integrasjoner
-// (eksterne tjenester koblet via API, valgfrie å aktivere). Sidens formål er
-// å gi eieren en sannhetskilde for hva plattformen kan, og hvor det
-// administreres. Kategorier følger den mentale modellen i sidemenyen, men
-// flater ut hele kataloget på ett sted så ingenting "gjemmer seg".
+// Auto-genereres fra `HUB_ROUTES` slik at hver eneste admin-rute kommer med
+// uten manuelt vedlikehold. Et lite META-lag overstyrer navn/beskrivelse/
+// kategori/tags der vi vil ha det penere; resten faller tilbake til en
+// humanisert slug + standard-kategori for huben. Eksterne integrasjoner uten
+// admin-flate (Resend, Twilio, Stripe, OpenAI osv.) legges på toppen.
 
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
@@ -13,488 +13,586 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ExternalLink, ArrowRight, Search } from "lucide-react";
+import { HUB_ROUTES, HUB_SLUGS, type HubSlug } from "../_routes";
 
 const accent = ACCENTS.violet;
 
 type ModulType = "Innebygd" | "Integrasjon" | "Innebygd + integrasjon";
 
 interface Modul {
-  /** Stabil ID brukt som data-testid. */
   id: string;
-  /** Kort visningsnavn. */
   navn: string;
-  /** En setning om hva modulen gjør. */
   beskrivelse: string;
-  /** Type: ren innebygd, ekstern integrasjon, eller hybrid. */
   type: ModulType;
-  /** Intern admin-rute (uten /admin/-prefiks) hvis modulen har en flate. */
   rute?: string;
-  /** Ekstern lenke (dokumentasjon eller leverandør) for integrasjoner. */
   ekstern?: string;
-  /** Korte stikkord vises som chips og brukes til søk. */
   tags?: string[];
+  kategori: string;
 }
 
 interface Kategori {
   id: string;
   navn: string;
   undertittel: string;
-  moduler: Modul[];
 }
 
+// Kategori-definisjoner — rekkefølgen styrer visningsrekkefølgen på siden.
 const KATEGORIER: Kategori[] = [
-  {
-    id: "ehandel",
-    navn: "E-handel og ordre",
-    undertittel: "Salgs-flyt fra ordre til retur",
-    moduler: [
-      { id: "ordre", navn: "Ordre", beskrivelse: "Ordre-håndtering, statuser og bulk-handlinger.", type: "Innebygd", rute: "nettbutikk/ordre" },
-      { id: "tilbud", navn: "Tilbud og salgs-utkast", beskrivelse: "Salgs-tilbud med MVA, frakt og signering.", type: "Innebygd", rute: "nettbutikk/tilbud" },
-      { id: "abo", navn: "Abonnement-motoren", beskrivelse: "Single-product abonnement med maler, kampanjer og forny-flyt.", type: "Innebygd", rute: "nettbutikk/abo" },
-      { id: "b2b", navn: "B2B", beskrivelse: "Bedrifts-kontoer, kreditt-sjekk og kreditt-grenser.", type: "Innebygd", rute: "nettbutikk/b2b" },
-      { id: "marketplace", navn: "Marketplace (multi-vendor)", beskrivelse: "Flere selgere på én front med oppgjør per vendor.", type: "Innebygd", rute: "nettbutikk/marketplace" },
-      { id: "rma", navn: "Retur og RMA", beskrivelse: "Retur-saker, refusjoner og restock.", type: "Innebygd", rute: "nettbutikk/ref" },
-      { id: "rabatt", navn: "Rabatter og gavekort", beskrivelse: "Kampanje-koder, batch-generering og gavekort-saldo.", type: "Innebygd", rute: "nettbutikk/rabatt" },
-      { id: "svindel", navn: "Svindel-senter", beskrivelse: "Cross-front svindel-deteksjon og identitet-graf.", type: "Innebygd", rute: "nettbutikk/svindel" },
-    ],
-  },
-  {
-    id: "produkt",
-    navn: "Produkt, lager og innkjøp",
-    undertittel: "PIM, DAM, lager og leverandør-flyt",
-    moduler: [
-      { id: "produkter", navn: "Produkter", beskrivelse: "Katalog, varianter, bilder og publisering.", type: "Innebygd", rute: "nettbutikk/prod" },
-      { id: "pim", navn: "PIM master", beskrivelse: "Felles produkt-master med signerte feeds.", type: "Innebygd", rute: "nettbutikk/produkt-master" },
-      { id: "dam", navn: "DAM bibliotek", beskrivelse: "Bilde-bibliotek for produkter med versjonering.", type: "Innebygd", rute: "nettbutikk/produkt-bibliotek" },
-      { id: "feeds", navn: "Produkt-feeds", beskrivelse: "Eksport-feeds for Google, Meta og kanaler.", type: "Innebygd", rute: "nettbutikk/produkt-feeds" },
-      { id: "lager", navn: "Lager (multi-warehouse)", beskrivelse: "Beholdning per lager med synkronisering.", type: "Innebygd", rute: "nettbutikk/lager" },
-      { id: "innkjop", navn: "Innkjøps-ordrer", beskrivelse: "Bestilling mot leverandør med mottak.", type: "Innebygd", rute: "nettbutikk/innkjop" },
-      { id: "bundles", navn: "Bundles og kit", beskrivelse: "Pakker og kit med kannibaliserings-rapport.", type: "Innebygd", rute: "nettbutikk/bundles" },
-      { id: "prisimport", navn: "Pris-import (Excel)", beskrivelse: "Bulk-pris-import med diff-preview før commit.", type: "Innebygd", rute: "nettbutikk/pris-import" },
-      { id: "anmeldelser", navn: "Anmeldelser", beskrivelse: "Stjerner, UGC-godkjenning og rik-snippet.", type: "Innebygd", rute: "nettbutikk/anm" },
-    ],
-  },
-  {
-    id: "lonnsomhet",
-    navn: "Pris og lønnsomhet",
-    undertittel: "Lønnsomhets-motor i fire faser",
-    moduler: [
-      { id: "priskalk", navn: "Pris-kalkulator", beskrivelse: "Anbefalt pris med margin-mål og regler.", type: "Innebygd", rute: "nettbutikk/pris-kalkulator" },
-      { id: "kostkomp", navn: "Kost-komponenter", beskrivelse: "Innkjøp, frakt-inn, toll og påslag per SKU.", type: "Innebygd", rute: "nettbutikk/pe-kost-komponenter" },
-      { id: "pefrakt", navn: "Frakt-kost", beskrivelse: "Vekt-baserte frakt-kost-tabeller per carrier.", type: "Innebygd", rute: "nettbutikk/pe-frakt" },
-      { id: "pepsp", navn: "PSP-kost", beskrivelse: "Per-PSP gebyrer som trekkes fra margin.", type: "Innebygd", rute: "nettbutikk/pe-psp" },
-      { id: "peregler", navn: "Pris-regler", beskrivelse: "Margin-mål, gulv og automatiske justeringer.", type: "Innebygd", rute: "nettbutikk/pe-regler" },
-      { id: "lonnrapport", navn: "Lønnsomhets-rapport", beskrivelse: "Faktisk margin per ordre, produkt og kanal.", type: "Innebygd", rute: "nettbutikk/lonnsomhet-rapport" },
-      { id: "ltv", navn: "LTV-segmenter", beskrivelse: "Livstids-verdi per kunde-segment.", type: "Innebygd", rute: "nettbutikk/ltv-segmenter" },
-    ],
-  },
-  {
-    id: "kunde",
-    navn: "Kunde, CRM og service",
-    undertittel: "Kunde-graf, segmenter og service-innboks",
-    moduler: [
-      { id: "kunder", navn: "Kunder (360°)", beskrivelse: "Profil, ordre-historikk, CLV og RFM.", type: "Innebygd", rute: "nettbutikk/kunder" },
-      { id: "segmenter", navn: "Segmenter", beskrivelse: "Dynamiske segmenter for marketing og service.", type: "Innebygd", rute: "nettbutikk/seg" },
-      { id: "loyal", navn: "Lojalitets-program", beskrivelse: "Poeng, nivåer og innløsning.", type: "Innebygd", rute: "nettbutikk/loyal" },
-      { id: "innboks", navn: "Service-innboks", beskrivelse: "E-post, SMS og chat i felles innboks.", type: "Innebygd", rute: "nettbutikk/innboks" },
-      { id: "smartinnboks", navn: "Smart innsikt-fane", beskrivelse: "AI-prioriterte signaler i innboksen.", type: "Innebygd", rute: "nettbutikk/smart-inboks" },
-      { id: "tilfreds", navn: "Tilfredshets-undersøkelser", beskrivelse: "NPS/CSAT med UGC-flyt.", type: "Innebygd", rute: "nettbutikk/tilfredshet" },
-      { id: "minside", navn: "Kunde-selvbetjening", beskrivelse: "Storefront-flate `/min-side`.", type: "Innebygd" },
-    ],
-  },
-  {
-    id: "marketing",
-    navn: "Marketing og kanaler",
-    undertittel: "Cross-channel kampanjer og annonser",
-    moduler: [
-      { id: "kampanjer", navn: "Kampanjer", beskrivelse: "Planlegging, segmenter og oppfølging.", type: "Innebygd", rute: "marked/kamp" },
-      { id: "annonser", navn: "Annonser", beskrivelse: "Annonse-styring på tvers av nettverk.", type: "Innebygd + integrasjon", rute: "marked/ann", tags: ["Meta", "Google", "TikTok"] },
-      { id: "malg", navn: "Målgrupper", beskrivelse: "Bygg og synkroniser målgrupper til nettverk.", type: "Innebygd", rute: "marked/malg" },
-      { id: "studio", navn: "Ad creative studio", beskrivelse: "AI-generert annonse-kreativ med varianter.", type: "Innebygd", rute: "marked/studio" },
-      { id: "renderko", navn: "Render-kø (Remotion)", beskrivelse: "Video-rendering med FFmpeg-grense.", type: "Innebygd", rute: "marked/studio-ko" },
-      { id: "kalender", navn: "Markeds-kalender", beskrivelse: "Felles kalender for kampanjer og publisering.", type: "Innebygd", rute: "marked/kalender" },
-      { id: "meldinger", navn: "Meldings-flyter (e-post/SMS/push)", beskrivelse: "Visuell flow-bygger for cross-channel.", type: "Innebygd + integrasjon", rute: "marked/meldinger", tags: ["Resend", "Twilio", "Web Push"] },
-      { id: "kryss", navn: "Cross-channel orkestrering", beskrivelse: "Felles styring av kanaler i én flyt.", type: "Innebygd", rute: "marked/kryss" },
-      { id: "utboks", navn: "Utboks", beskrivelse: "Sendinger på vei ut med leveranse-status.", type: "Innebygd", rute: "marked/utboks" },
-      { id: "affiliates", navn: "Affiliates", beskrivelse: "Partner-portal med oppgjør og linker.", type: "Innebygd", rute: "marked/affiliates" },
-      { id: "live", navn: "Live shopping (Bambuser)", beskrivelse: "Live video-handel i butikken.", type: "Innebygd + integrasjon", rute: "marked/live", tags: ["Bambuser"] },
-      { id: "attribusjon", navn: "Attribusjon", beskrivelse: "Multi-touch attribusjon på tvers av kanaler.", type: "Innebygd", rute: "marked/attr" },
-    ],
-  },
-  {
-    id: "innhold",
-    navn: "Innhold og merkevare",
-    undertittel: "Studio, blokker, brandbook og AI-stemme",
-    moduler: [
-      { id: "artstudio", navn: "Artikkel-studio", beskrivelse: "Full-skjerm editor for artikler.", type: "Innebygd", rute: "innhold/studio" },
-      { id: "art", navn: "Artikler", beskrivelse: "Artikkel-katalog med statuser.", type: "Innebygd", rute: "innhold/art" },
-      { id: "sider", navn: "Sider", beskrivelse: "Statiske sider med blokk-bygger.", type: "Innebygd", rute: "innhold/sider" },
-      { id: "lp", navn: "Landingsside-bygger", beskrivelse: "Visuell bygger for LP-er.", type: "Innebygd", rute: "innhold/lp" },
-      { id: "blokker", navn: "Blokk-bibliotek", beskrivelse: "Gjenbrukbare innholds-blokker.", type: "Innebygd", rute: "innhold/blokker" },
-      { id: "media", navn: "Media-bibliotek", beskrivelse: "Bilder, video og dokumenter.", type: "Innebygd", rute: "innhold/media" },
-      { id: "produksjon", navn: "Produksjons-kø", beskrivelse: "Innholds-kø med review.", type: "Innebygd", rute: "innhold/ko" },
-      { id: "kvalitet", navn: "Kvalitets-dashbord", beskrivelse: "Innholds-kvalitet med målinger.", type: "Innebygd", rute: "innhold/kvalitet" },
-      { id: "seoradar", navn: "SEO-radar", beskrivelse: "SEO-helse og forbedrings-forslag.", type: "Innebygd", rute: "innhold/radar" },
-      { id: "alttekst", navn: "Alt-tekst-katalog", beskrivelse: "AI-foreslått alt-tekst med review.", type: "Innebygd", rute: "innhold/alt-tekst" },
-      { id: "publiseringsplan", navn: "Publiserings-plan", beskrivelse: "Kalender for innhold-publisering.", type: "Innebygd", rute: "innhold/kalender" },
-      { id: "brandbook", navn: "Brandbook", beskrivelse: "Merkevare-DNA, farger, typografi og stemme.", type: "Innebygd", rute: "matrixcore/brandbook" },
-      { id: "aistemme", navn: "AI-stemme", beskrivelse: "Tone-of-voice og prompter på tvers av AI.", type: "Innebygd", rute: "matrixcore/ai-stemme" },
-      { id: "annonsedna", navn: "Annonse-DNA", beskrivelse: "Felles DNA for annonse-kreativ.", type: "Innebygd", rute: "matrixcore/annonse-dna" },
-      { id: "abtest", navn: "A/B-test-oppsetter", beskrivelse: "Eksperimenter med signifikans-terskler.", type: "Innebygd", rute: "innhold/abtest" },
-    ],
-  },
-  {
-    id: "ai",
-    navn: "AI og automasjon",
-    undertittel: "Claude, GPT-4o, Orb AI, MCP og workflows",
-    moduler: [
-      { id: "aiassistent", navn: "AI-assistent", beskrivelse: "Felles assistent på tvers av admin.", type: "Innebygd + integrasjon", rute: "matrixcore/ai", tags: ["Anthropic", "OpenAI"] },
-      { id: "aiprompts", navn: "AI-prompts", beskrivelse: "Versjonering, rollback og bruks-stats.", type: "Innebygd", rute: "matrixcore/ai-prompts" },
-      { id: "aipolicies", navn: "AI-policies", beskrivelse: "Bruks-grenser per modell og tenant.", type: "Innebygd", rute: "matrixcore/ai-pol" },
-      { id: "ailatency", navn: "AI-latens og retensjon", beskrivelse: "Ytelse og logg-retensjon for AI-kall.", type: "Innebygd", rute: "innhold/ai-latency-retensjon" },
-      { id: "auto", navn: "Automatiseringer", beskrivelse: "Regler og triggere for plattformen.", type: "Innebygd", rute: "matrixcore/auto" },
-      { id: "autobygger", navn: "Visuell flow-bygger", beskrivelse: "iPaaS-bygger med ekte runtime.", type: "Innebygd", rute: "matrixcore/autobygger" },
-      { id: "workflows", navn: "Workflows", beskrivelse: "Workflow-katalog med kjøringer.", type: "Innebygd", rute: "matrixcore/workflows" },
-      { id: "wfbygger", navn: "Workflow-bygger", beskrivelse: "Visuell bygger for workflows.", type: "Innebygd", rute: "matrixcore/workflows-bygger" },
-      { id: "wfkjor", navn: "Workflow-kjøringer", beskrivelse: "Logg og status for hver kjøring.", type: "Innebygd", rute: "matrixcore/workflows-kjoringer" },
-      { id: "mcp", navn: "MCP-klienter (agentic)", beskrivelse: "Onboarding av ChatGPT, Copilot og Gemini.", type: "Innebygd + integrasjon", rute: "matrixcore/mcp-klienter", tags: ["MCP"] },
-      { id: "orb", navn: "Orb AI (kunde-støtte)", beskrivelse: "Visuell kunde-AI med event-bus.", type: "Innebygd" },
-    ],
-  },
-  {
-    id: "okonomi",
-    navn: "Betaling, faktura og regnskap",
-    undertittel: "PSP-er, faktura-livssyklus og bokføring",
-    moduler: [
-      { id: "betalinger", navn: "Betalinger", beskrivelse: "Adapter for Stripe, Vipps og Klarna.", type: "Integrasjon", rute: "koblinger/betalinger", tags: ["Stripe", "Vipps", "Klarna"] },
-      { id: "faktura", navn: "Faktura-livssyklus", beskrivelse: "Sekvensielle nummer, KID og NS 4102.", type: "Innebygd", rute: "nettbutikk/fakturaer" },
-      { id: "regnskap", navn: "Regnskap", beskrivelse: "Konto-plan, posteringer og rapporter.", type: "Innebygd", rute: "nettbutikk/regnskap" },
-      { id: "regnrapport", navn: "Regnskaps-rapport", beskrivelse: "MVA-rapport, hovedbok og resultat.", type: "Innebygd", rute: "matrixcore/regnskap-rapport" },
-      { id: "avstem", navn: "Avstemming", beskrivelse: "Bank-import og automatisk matching.", type: "Innebygd", rute: "nettbutikk/avstemming" },
-      { id: "bankimport", navn: "Bank-import", beskrivelse: "Import og matching av bank-bevegelser.", type: "Innebygd", rute: "nettbutikk/regnskap-import" },
-      { id: "tripletex", navn: "Tripletex-integrasjon", beskrivelse: "Synk av salg, kunder og bilag.", type: "Integrasjon", tags: ["Tripletex"], ekstern: "https://www.tripletex.no" },
-      { id: "mvaland", navn: "MVA per land", beskrivelse: "Sats-oppslag for EU og resten.", type: "Innebygd", rute: "nettbutikk/mva-land" },
-      { id: "skatterapporter", navn: "Skatte-rapporter", beskrivelse: "OSS, CN22 og CN23.", type: "Innebygd", rute: "matrixcore/skatte-rapporter" },
-      { id: "skattkonfig", navn: "Tax-engine konfig", beskrivelse: "Built-in, Avalara eller TaxJar per land.", type: "Innebygd + integrasjon", rute: "matrixcore/skatt-konfig", tags: ["Avalara", "TaxJar"] },
-    ],
-  },
-  {
-    id: "frakt",
-    navn: "Frakt og 3PL",
-    undertittel: "Carrier-integrasjoner og fraktbrev",
-    moduler: [
-      { id: "postnord", navn: "PostNord", beskrivelse: "Etiketter, sporing og rate-shop.", type: "Integrasjon", tags: ["PostNord"], ekstern: "https://www.postnord.no" },
-      { id: "bring", navn: "Bring", beskrivelse: "Etiketter, sporing og rate-shop.", type: "Integrasjon", tags: ["Bring"], ekstern: "https://www.bring.no" },
-      { id: "fraktkonfig", navn: "Frakt-konfig (3PL)", beskrivelse: "Avsender-info, default-carrier og vekter.", type: "Innebygd" },
-    ],
-  },
-  {
-    id: "kanaler",
-    navn: "Salgskanaler og POS",
-    undertittel: "Multi-channel og fysisk butikk",
-    moduler: [
-      { id: "kanalhub", navn: "Salgskanaler-hub", beskrivelse: "Oversikt over kanaler og synk.", type: "Innebygd", rute: "nettbutikk/kanaler" },
-      { id: "kanaldetalj", navn: "Kanal-detaljer", beskrivelse: "Per-kanal innstillinger og status.", type: "Innebygd", rute: "nettbutikk/kanal" },
-      { id: "posterm", navn: "POS-terminaler", beskrivelse: "Registrering av kasse-terminaler.", type: "Innebygd", rute: "nettbutikk/pos-terminaler" },
-      { id: "poskasse", navn: "POS-kasse", beskrivelse: "Salg i fysisk butikk.", type: "Innebygd", rute: "nettbutikk/pos-kasse" },
-      { id: "poskiosk", navn: "POS-kiosk", beskrivelse: "Selv-betjent kiosk-modus.", type: "Innebygd", rute: "nettbutikk/pos-kiosk" },
-      { id: "wooimport", navn: "WooCommerce-import", beskrivelse: "Import fra WooCommerce-butikker.", type: "Integrasjon", rute: "matrixcore/store-imports", tags: ["WooCommerce"] },
-    ],
-  },
-  {
-    id: "integrasjoner",
-    navn: "Tilkoblinger og API",
-    undertittel: "Eksterne tjenester koblet til via API",
-    moduler: [
-      { id: "anthropic", navn: "Anthropic Claude", beskrivelse: "AI for innhold, support og analytics.", type: "Integrasjon", tags: ["AI"], ekstern: "https://www.anthropic.com" },
-      { id: "openai", navn: "OpenAI GPT-4o", beskrivelse: "AI for kreativ-generering og analyse.", type: "Integrasjon", tags: ["AI"], ekstern: "https://platform.openai.com" },
-      { id: "resend", navn: "Resend (transaksjons-e-post)", beskrivelse: "E-post-utsending med webhooks.", type: "Integrasjon", tags: ["E-post"], ekstern: "https://resend.com" },
-      { id: "twilio", navn: "Twilio (SMS)", beskrivelse: "SMS-utsending og DLR.", type: "Integrasjon", tags: ["SMS"], ekstern: "https://www.twilio.com" },
-      { id: "vapid", navn: "Web Push (VAPID)", beskrivelse: "Push-varsler i nettleser.", type: "Innebygd + integrasjon", tags: ["Push"] },
-      { id: "stripe", navn: "Stripe", beskrivelse: "Kort-betaling med idempotente webhooks.", type: "Integrasjon", tags: ["PSP"], ekstern: "https://stripe.com" },
-      { id: "vipps", navn: "Vipps", beskrivelse: "Betaling og recurring (agreementId).", type: "Integrasjon", tags: ["PSP"], ekstern: "https://vipps.no" },
-      { id: "klarna", navn: "Klarna", beskrivelse: "Betal senere og delbetaling.", type: "Integrasjon", tags: ["PSP"], ekstern: "https://www.klarna.com" },
-      { id: "tiktokads", navn: "TikTok Ads", beskrivelse: "Annonse-publisering og innsikt.", type: "Integrasjon", tags: ["Ads"], ekstern: "https://ads.tiktok.com" },
-      { id: "metaads", navn: "Meta Ads", beskrivelse: "Annonse-publisering til Meta.", type: "Integrasjon", tags: ["Ads"] },
-      { id: "googleads", navn: "Google Ads", beskrivelse: "Annonse-publisering til Google.", type: "Integrasjon", tags: ["Ads"] },
-      { id: "bambuser", navn: "Bambuser Live Shopping", beskrivelse: "Live video-handel.", type: "Integrasjon", tags: ["Live"], ekstern: "https://bambuser.com" },
-      { id: "objstorage", navn: "Object Storage", beskrivelse: "Lagring av media og eksport-filer.", type: "Integrasjon", tags: ["Lagring"] },
-      { id: "baas", navn: "BaaS API (utvikler-konsoll)", beskrivelse: "API-nøkler, webhooks og audit.", type: "Innebygd", rute: "matrixcore/utvikler" },
-      { id: "mcp-api", navn: "MCP-server (/mcp)", beskrivelse: "Verktøy-kall fra eksterne AI-klienter.", type: "Innebygd", rute: "matrixcore/mcp-klienter" },
-    ],
-  },
-  {
-    id: "multifront",
-    navn: "Multi-tenant og fronter",
-    undertittel: "Tenant → Org → Brand → Front",
-    moduler: [
-      { id: "setup", navn: "Setup-wizard", beskrivelse: "Steg-for-steg ny-front-onboarding.", type: "Innebygd", rute: "matrixcore/setup" },
-      { id: "fronts", navn: "Fronter", beskrivelse: "Liste over fronter med domene.", type: "Innebygd", rute: "matrixcore/fronts" },
-      { id: "temaer", navn: "Temaer", beskrivelse: "Per-front overstyringer og Hello-Front.", type: "Innebygd", rute: "matrixcore/temaer" },
-      { id: "funksjoner", navn: "Funksjoner (felles)", beskrivelse: "Enhetlig funksjons-bryter (3 faner).", type: "Innebygd", rute: "matrixcore/funksjoner" },
-      { id: "funkfront", navn: "Funksjoner per front", beskrivelse: "Storefront-features per front.", type: "Innebygd", rute: "matrixcore/funksjoner-per-front" },
-      { id: "valuta", navn: "Valuta og språk", beskrivelse: "Multi-valuta og multi-locale.", type: "Innebygd", rute: "matrixcore/valuta-sprak" },
-      { id: "design", navn: "Designer-oversikt", beskrivelse: "Design-fremdrift per front med sjekkliste.", type: "Innebygd", rute: "matrixcore/designer-oversikt" },
-      { id: "deploy", navn: "Storefront-deploy", beskrivelse: "Drift-konfig for storefront-deployment.", type: "Innebygd", rute: "matrixcore/storefront-deploy" },
-      { id: "slot", navn: "Design-slot-innhold", beskrivelse: "Per-front slot-innhold (tittel, CTA).", type: "Innebygd", rute: "matrixcore/design-slot-innhold" },
-      { id: "network", navn: "Network-admin", beskrivelse: "Superadmin-oversikt over alle fronter.", type: "Innebygd", rute: "matrixcore/network", tags: ["Superadmin"] },
-      { id: "saas", navn: "Plattform-fakturering", beskrivelse: "SaaS-økonomi og rate-limit per tenant.", type: "Innebygd", rute: "matrixcore/plattform-fakturering", tags: ["Superadmin"] },
-    ],
-  },
-  {
-    id: "drift",
-    navn: "Drift, observability og sikkerhet",
-    undertittel: "Logger, jobber, kø og ytelse",
-    moduler: [
-      { id: "audit", navn: "Audit-logg", beskrivelse: "Hvem gjorde hva, når.", type: "Innebygd", rute: "matrixcore/audit" },
-      { id: "tilgang", navn: "Tilgangs-logg", beskrivelse: "Avviste og sensitive forsøk.", type: "Innebygd", rute: "matrixcore/tilgang-logg" },
-      { id: "flags", navn: "Feature-flags", beskrivelse: "Av/på-brytere på funksjons-nivå.", type: "Innebygd", rute: "matrixcore/feature-flags" },
-      { id: "status", navn: "Status og hendelser", beskrivelse: "Public-facing status-side.", type: "Innebygd", rute: "matrixcore/status-incidenter" },
-      { id: "jobber", navn: "Jobber", beskrivelse: "Bakgrunns-jobber med retry.", type: "Innebygd", rute: "matrixcore/jobber" },
-      { id: "driftsko", navn: "Driftskø", beskrivelse: "Operativ kø av jobber.", type: "Innebygd", rute: "matrixcore/driftsko" },
-      { id: "natt", navn: "Natt-rapporter", beskrivelse: "Daglige rapporter i ettertid.", type: "Innebygd", rute: "matrixcore/nattrapporter" },
-      { id: "backup", navn: "Backup", beskrivelse: "Backup-konfig og kjøringer.", type: "Innebygd", rute: "matrixcore/backup" },
-      { id: "cache", navn: "Cache-statistikk", beskrivelse: "In-memory cache-helse.", type: "Innebygd", rute: "matrixcore/cache-stats" },
-      { id: "kost", navn: "Kost og forbruk", beskrivelse: "Per-tenant kost-attribusjon.", type: "Innebygd", rute: "matrixcore/kost-forbruk" },
-      { id: "tenantfeil", navn: "Tenant-feil", beskrivelse: "Feil per tenant for on-call.", type: "Innebygd", rute: "matrixcore/tenant-feil" },
-      { id: "perf", navn: "Performance-budsjett", beskrivelse: "Ytelse-mål per side.", type: "Innebygd", rute: "matrixcore/perf-budsjett" },
-      { id: "v1fail", navn: "Storefront-V1 failures", beskrivelse: "Siste skrivefeil mot storefront-API.", type: "Innebygd", rute: "matrixcore/storefront-v1-failures" },
-      { id: "gdpr", navn: "GDPR-saker", beskrivelse: "DSAR-kø og slette-flyt.", type: "Innebygd", rute: "matrixcore/gdpr" },
-      { id: "ssrf", navn: "SSRF-vern", beskrivelse: "Beskyttelse på alle eksterne URL-oppslag.", type: "Innebygd" },
-    ],
-  },
-  {
-    id: "checkout",
-    navn: "Checkout, fraud og identitet",
-    undertittel: "Sekvensiell pipeline med fail-closed",
-    moduler: [
-      { id: "bot", navn: "Bot-beskyttelse", beskrivelse: "Første ledd i checkout-pipeline.", type: "Innebygd" },
-      { id: "zod", navn: "Zod-validering", beskrivelse: "Streng validering av input.", type: "Innebygd" },
-      { id: "identitet", navn: "Identitet-graph-scoring", beskrivelse: "Scoring per kunde og enhet.", type: "Innebygd" },
-      { id: "fraudpipe", navn: "Svindel-deteksjon", beskrivelse: "Cross-front signaler og pattern-engine.", type: "Innebygd" },
-      { id: "smsverify", navn: "SMS-verifisering", beskrivelse: "Verifisering av telefon i checkout.", type: "Innebygd + integrasjon", tags: ["Twilio"] },
-      { id: "kreditt", navn: "Kreditt-policy (B2B)", beskrivelse: "Kreditt-grenser og sjekk.", type: "Innebygd" },
-      { id: "tracking", navn: "Tracking-firewall", beskrivelse: "Pixel-styring per consent.", type: "Innebygd" },
-    ],
-  },
-  {
-    id: "innstillinger",
-    navn: "Org, team og innstillinger",
-    undertittel: "Organisasjon, roller og maler",
-    moduler: [
-      { id: "orgprofil", navn: "Org-profil", beskrivelse: "Selskapsdata og branding.", type: "Innebygd", rute: "matrixcore/org-profil" },
-      { id: "domener", navn: "Domener og lokaler", beskrivelse: "Domener, lokaler og host-aliaser.", type: "Innebygd", rute: "matrixcore/dom-lok" },
-      { id: "fakt", navn: "Faktura og abonnement (egne)", beskrivelse: "Plattform-fakturering for tenanten.", type: "Innebygd", rute: "matrixcore/fakt-abo" },
-      { id: "sso", navn: "SSO", beskrivelse: "SAML/OIDC innlogging.", type: "Innebygd + integrasjon", rute: "matrixcore/sso" },
-      { id: "team", navn: "Team og roller", beskrivelse: "Brukere, roller og tilganger.", type: "Innebygd", rute: "matrixcore/team" },
-      { id: "innst", navn: "Innstillinger", beskrivelse: "Generelle plattform-innstillinger.", type: "Innebygd", rute: "matrixcore/innst" },
-      { id: "epostmal", navn: "E-post-maler", beskrivelse: "Maler med per-front overstyring.", type: "Innebygd", rute: "matrixcore/epostmaler" },
-      { id: "smsmal", navn: "SMS-maler", beskrivelse: "Maler med per-front overstyring.", type: "Innebygd", rute: "matrixcore/sms-maler" },
-      { id: "medlemskap", navn: "Medlemskap og community", beskrivelse: "Tiers, gated content og donor-modul.", type: "Innebygd", rute: "matrixcore/medlemskap" },
-    ],
-  },
+  { id: "ehandel", navn: "E-handel og ordre", undertittel: "Salgs-flyt fra ordre til retur" },
+  { id: "produkt", navn: "Produkt, lager og innkjøp", undertittel: "PIM, DAM, lager og leverandør-flyt" },
+  { id: "lonnsomhet", navn: "Pris og lønnsomhet", undertittel: "Lønnsomhets-motor i fire faser" },
+  { id: "kunde", navn: "Kunde og lojalitet", undertittel: "360°-profil, lojalitet og selvbetjening" },
+  { id: "marketing", navn: "Marketing og kanaler", undertittel: "Kampanjer, flows og attribusjon" },
+  { id: "innhold", navn: "Innhold og SEO", undertittel: "Studio, blokker, kvalitet og publisering" },
+  { id: "ai", navn: "AI og automatisering", undertittel: "Claude, GPT-4o, Orb og workflows" },
+  { id: "okonomi", navn: "Økonomi og regnskap", undertittel: "Faktura, MVA, regnskap og inkasso" },
+  { id: "frakt", navn: "Frakt og 3PL", undertittel: "Plukk, pakk, transportør og sporing" },
+  { id: "checkout", navn: "Checkout og betaling", undertittel: "Bot-vern, svindel, BNPL og PSPs" },
+  { id: "multifront", navn: "Multi-tenant og fronter", undertittel: "Tenant, org, brand og front" },
+  { id: "kanaler", navn: "Salgskanaler og POS", undertittel: "Multi-channel, kiosk og live-shopping" },
+  { id: "integrasjoner", navn: "Integrasjoner og koblinger", undertittel: "Connectors, webhooks, sporing og nøkler" },
+  { id: "helpdesk", navn: "Kundeservice og helpdesk", undertittel: "Innboks, SLA, makroer og knowledge-base" },
+  { id: "drift", navn: "Drift og observability", undertittel: "Jobber, cache, backup og incidenter" },
+  { id: "innstillinger", navn: "Innstillinger og tilgang", undertittel: "Team, SSO, GDPR og policies" },
 ];
 
-const TYPE_BADGE: Record<ModulType, string> = {
-  Innebygd: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  Integrasjon: "bg-sky-50 text-sky-700 border-sky-200",
-  "Innebygd + integrasjon": "bg-violet-50 text-violet-700 border-violet-200",
+const KATEGORI_IDS = new Set(KATEGORIER.map((k) => k.id));
+
+// META — overstyrer kategori/navn/beskrivelse/type/tags/ekstern per
+// `hub/slug`. Det som ikke ligger her får humanisert slug + default-kategori.
+type Meta = Partial<Omit<Modul, "id" | "rute">> & { skip?: boolean };
+
+const META: Record<string, Meta> = {
+  // MATRIXCORE
+  "matrixcore/start": { kategori: "drift", navn: "Hjemskjerm", beskrivelse: "Konfigurerbar landings-skjerm for admin.", tags: ["dashboard"] },
+  "matrixcore/hjemskjerm-oppsett": { kategori: "drift", navn: "Hjemskjerm-oppsett", beskrivelse: "Velg widgets og rekkefølge på hjemskjermen." },
+  "matrixcore/matrixcore-panel": { kategori: "drift", navn: "MatrixCore-panel", beskrivelse: "System-puls, KPI og hurtigvalg." },
+  "matrixcore/moduler": { skip: true },
+  "matrixcore/sok": { kategori: "drift", navn: "Globalt søk", beskrivelse: "Søk på tvers av kunder, ordrer og artikler." },
+  "matrixcore/varsler": { kategori: "drift", navn: "Varsler", beskrivelse: "Innboks for system- og drift-varsler." },
+  "matrixcore/aktivitet": { kategori: "drift", navn: "Aktivitets-strøm", beskrivelse: "Sanntids-strøm av handlinger i admin." },
+  "matrixcore/ai": { kategori: "ai", navn: "AI-assistent", beskrivelse: "Claude- og GPT-4o-drevet hjelper.", type: "Innebygd + integrasjon", tags: ["claude", "gpt-4o"] },
+  "matrixcore/rapport": { kategori: "drift", navn: "Rapport-bygger", beskrivelse: "Bygg egne rapporter på tvers av hubs." },
+  "matrixcore/auto": { kategori: "ai", navn: "Automatiseringer", beskrivelse: "Aktive automatiseringer og kjøringer." },
+  "matrixcore/autobygger": { kategori: "ai", navn: "Automatiserings-bygger", beskrivelse: "Visuell flow-bygger med ekte runtime." },
+  "matrixcore/org-profil": { kategori: "multifront", navn: "Org-profil", beskrivelse: "Selskaps-info, logo og default-front." },
+  "matrixcore/dom-lok": { kategori: "multifront", navn: "Domener og lokaler", beskrivelse: "Aliaser, host-bindinger og locale per front." },
+  "matrixcore/fakt-abo": { kategori: "okonomi", navn: "Faktura-abonnement", beskrivelse: "SaaS-abonnement for plattformen." },
+  "matrixcore/sso": { kategori: "innstillinger", navn: "SSO-konfig", beskrivelse: "SAML/OIDC for admin-pålogging." },
+  "matrixcore/team": { kategori: "innstillinger", navn: "Team og roller", beskrivelse: "Brukere, roller og tilgangs-policies." },
+  "matrixcore/ai-pol": { kategori: "innstillinger", navn: "AI-policies", beskrivelse: "Bruk-policies for AI per modell." },
+  "matrixcore/ai-prompts": { kategori: "ai", navn: "AI-prompts", beskrivelse: "Versjonert redaktør for system-prompts." },
+  "matrixcore/utvikler": { kategori: "integrasjoner", navn: "Utvikler-konsoll", beskrivelse: "API-nøkler, webhooks, leveringer og audit." },
+  "matrixcore/audit": { kategori: "innstillinger", navn: "Audit-logg", beskrivelse: "Endrings-logg for sensitive operasjoner." },
+  "matrixcore/tilgang-logg": { kategori: "innstillinger", navn: "Tilgangs-logg", beskrivelse: "Avviste forsøk og sensitiv tilgang." },
+  "matrixcore/mcp-klienter": { kategori: "ai", navn: "MCP-klienter", beskrivelse: "ChatGPT/Copilot/Gemini onboarding til /mcp.", tags: ["agentic"] },
+  "matrixcore/innst": { kategori: "innstillinger", navn: "Innstillinger", beskrivelse: "Globale innstillinger for plattformen." },
+  "matrixcore/epostmaler": { kategori: "marketing", navn: "E-post-maler", beskrivelse: "Maler for transaksjonelle e-poster." },
+  "matrixcore/sms-maler": { kategori: "marketing", navn: "SMS-maler", beskrivelse: "Maler for transaksjonelle SMS-er." },
+  "matrixcore/setup": { kategori: "multifront", navn: "Setup-wizard", beskrivelse: "Påkrevde steg for ny front." },
+  "matrixcore/fronts": { kategori: "multifront", navn: "Fronter", beskrivelse: "Front-administrasjon (domener, status)." },
+  "matrixcore/temaer": { kategori: "innhold", navn: "Temaer", beskrivelse: "Tema, Hello-Front-mal og overrides per front." },
+  "matrixcore/network": { kategori: "multifront", navn: "Network-admin", beskrivelse: "Superadmin-oversikt over alle fronter." },
+  "matrixcore/plattform-fakturering": { kategori: "okonomi", navn: "Plattform-fakturering", beskrivelse: "Tenant-fakturering og ressurs-forbruk." },
+  "matrixcore/regnskap-rapport": { kategori: "okonomi", navn: "Regnskaps-rapport", beskrivelse: "Hovedbok-eksport og perioder." },
+  "matrixcore/skatte-rapporter": { kategori: "okonomi", navn: "Skatte-rapporter", beskrivelse: "OSS-rapporter og CN22/CN23 for utland." },
+  "matrixcore/skatt-konfig": { kategori: "okonomi", navn: "Tax-konfig", beskrivelse: "Per-land provider: built-in/Avalara/TaxJar.", type: "Innebygd + integrasjon" },
+  "matrixcore/driftsko": { kategori: "drift", navn: "Driftskø", beskrivelse: "Operativ kø av jobber." },
+  "matrixcore/store-imports": { kategori: "drift", navn: "Butikk-importer", beskrivelse: "Importer-jobber på tvers av fronter." },
+  "matrixcore/checkout-migrasjon": { kategori: "checkout", navn: "Checkout-migrasjon", beskrivelse: "Vipps→Kustom rull-ut per front." },
+  "matrixcore/workflows": { kategori: "ai", navn: "Workflows", beskrivelse: "iPaaS-motor for orkestrering." },
+  "matrixcore/workflows-bygger": { kategori: "ai", navn: "Workflow-bygger", beskrivelse: "Visuell node-bygger for workflows." },
+  "matrixcore/workflows-kjoringer": { kategori: "ai", navn: "Workflow-kjøringer", beskrivelse: "Historikk og status per kjøring." },
+  "matrixcore/feature-flags": { kategori: "drift", navn: "Feature flags", beskrivelse: "Skru funksjoner av/på globalt eller per front." },
+  "matrixcore/status-incidenter": { kategori: "drift", navn: "Status og incidenter", beskrivelse: "Drifts-status og publiserte incidenter." },
+  "matrixcore/jobber": { kategori: "drift", navn: "Jobber", beskrivelse: "Bakgrunns-jobber med retry og logger." },
+  "matrixcore/nattrapporter": { kategori: "drift", navn: "Natt-rapporter", beskrivelse: "Daglige rapport-snapshot." },
+  "matrixcore/inntekts-prognose": { kategori: "okonomi", navn: "Inntekts-prognose", beskrivelse: "30/60/90 dager med konfidens-bånd og AI." },
+  "matrixcore/funksjoner-per-front": { kategori: "multifront", navn: "Funksjoner per front", beskrivelse: "Storefront-features per front." },
+  "matrixcore/funksjoner": { kategori: "multifront", navn: "Funksjons-bryter 2.0", beskrivelse: "Enhetlig funksjons-toggle for storefront + admin." },
+  "matrixcore/designer-oversikt": { kategori: "innhold", navn: "Designer-oversikt", beskrivelse: "Per-front design-fremdrift og manglende blokker." },
+  "matrixcore/storefront-deploy": { kategori: "multifront", navn: "Storefront-deploy", beskrivelse: "Drift-konfig for storefront-deployment." },
+  "matrixcore/design-slot-innhold": { kategori: "innhold", navn: "Design-slot-innhold", beskrivelse: "Per-front tittel/tekst/CTA i design-slots." },
+  "matrixcore/valuta-sprak": { kategori: "multifront", navn: "Valuta og språk", beskrivelse: "Multi-valuta og multi-locale per front." },
+  "matrixcore/backup": { kategori: "drift", navn: "Backup", beskrivelse: "Databasse-backup og restore." },
+  "matrixcore/cache-stats": { kategori: "drift", navn: "Cache-statistikk", beskrivelse: "In-memory cache-treff og invalidering." },
+  "matrixcore/kost-forbruk": { kategori: "drift", navn: "Kost og forbruk", beskrivelse: "Observability og cost-attribution per tenant." },
+  "matrixcore/tenant-feil": { kategori: "drift", navn: "Tenant-feil", beskrivelse: "Aggregerte feil per tenant." },
+  "matrixcore/perf-budsjett": { kategori: "drift", navn: "Performance-budsjett", beskrivelse: "Latency-budsjett og overskridelser." },
+  "matrixcore/storefront-v1-failures": { kategori: "drift", navn: "Storefront v1-feil", beskrivelse: "Siste skrivefeil fra storefront-v1." },
+  "matrixcore/innboks-makroer": { kategori: "helpdesk", navn: "Innboks-makroer", beskrivelse: "Bibliotek av hurtigsvar." },
+  "matrixcore/kunnskapsbase": { kategori: "helpdesk", navn: "Kunnskapsbase", beskrivelse: "Felles kunnskaps-base for agent + Orb." },
+  "matrixcore/gdpr": { kategori: "innstillinger", navn: "GDPR-saker", beskrivelse: "DSAR-kø og innsyns-saker." },
+  "matrixcore/brandbook": { kategori: "innhold", navn: "Brandbook", beskrivelse: "Brand-system per front." },
+  "matrixcore/ai-stemme": { kategori: "ai", navn: "AI-stemme", beskrivelse: "Stemme-profil for AI-generert tekst." },
+  "matrixcore/annonse-dna": { kategori: "ai", navn: "Annonse-DNA", beskrivelse: "Felles DNA for annonse-kreativer." },
+  "matrixcore/medlemskap": { kategori: "kunde", navn: "Medlemskap", beskrivelse: "Tiers, gated content og donor-modul." },
+
+  // NETTBUTIKK
+  "nettbutikk/puls": { kategori: "ehandel", navn: "Kommando-sentral", beskrivelse: "Salgs-puls med live-tall." },
+  "nettbutikk/smart-inboks": { kategori: "helpdesk", navn: "Smart inboks", beskrivelse: "Signaler i kundeservice-innboksen." },
+  "nettbutikk/ordre": { kategori: "ehandel", navn: "Ordre", beskrivelse: "Ordre-håndtering og bulk-handlinger." },
+  "nettbutikk/tilbud": { kategori: "ehandel", navn: "Tilbud og salgs-utkast", beskrivelse: "Salgs-tilbud med MVA, frakt og signering." },
+  "nettbutikk/pris-kalkulator": { kategori: "lonnsomhet", navn: "Pris-kalkulator", beskrivelse: "Beregn pris fra kost + margin." },
+  "nettbutikk/pe-kost-komponenter": { kategori: "lonnsomhet", navn: "Kost-komponenter", beskrivelse: "Råvarer, emballasje og indirekte kost." },
+  "nettbutikk/pe-frakt": { kategori: "lonnsomhet", navn: "Frakt-kost-matrise", beskrivelse: "Faktisk frakt-kost per region/vekt." },
+  "nettbutikk/pe-psp": { kategori: "lonnsomhet", navn: "PSP-kost", beskrivelse: "Per-leverandør gebyr-matrise." },
+  "nettbutikk/pe-regler": { kategori: "lonnsomhet", navn: "Pris-regler", beskrivelse: "Marginer og overstyrings-regler." },
+  "nettbutikk/lonnsomhet-rapport": { kategori: "lonnsomhet", navn: "Lønnsomhets-rapport", beskrivelse: "Faktisk margin per ordre." },
+  "nettbutikk/ltv-segmenter": { kategori: "lonnsomhet", navn: "LTV-segmenter", beskrivelse: "RFM- og LTV-baserte segmenter." },
+  "nettbutikk/b2b": { kategori: "ehandel", navn: "B2B", beskrivelse: "Bedrifts-kontoer og kreditt-grenser." },
+  "nettbutikk/marketplace": { kategori: "ehandel", navn: "Marketplace", beskrivelse: "Flere selgere på én front." },
+  "nettbutikk/mva-land": { kategori: "okonomi", navn: "MVA per land", beskrivelse: "Land-spesifikke MVA-satser." },
+  "nettbutikk/ref": { kategori: "ehandel", navn: "Refusjoner", beskrivelse: "Refusjons-saker og kreditnotaer." },
+  "nettbutikk/svindel": { kategori: "checkout", navn: "Svindel-senter", beskrivelse: "Cross-front svindel-deteksjon og identitet-graf." },
+  "nettbutikk/rabatt": { kategori: "marketing", navn: "Rabatter", beskrivelse: "Kampanje-koder og regler." },
+  "nettbutikk/rabatt-batch": { kategori: "marketing", navn: "Rabatt-batch", beskrivelse: "Bulk-generering av unike koder." },
+  "nettbutikk/rabatt-ltv": { kategori: "marketing", navn: "Rabatt LTV-rapport", beskrivelse: "Måler effekt på LTV." },
+  "nettbutikk/gavekort": { kategori: "marketing", navn: "Gavekort", beskrivelse: "Salg og innløsning av gavekort." },
+  "nettbutikk/gavekort-saldo": { kategori: "marketing", navn: "Gavekort-saldo", beskrivelse: "Multi-front saldo-administrasjon." },
+  "nettbutikk/gavekort-paminnelser": { kategori: "marketing", navn: "Gavekort-påminnelser", beskrivelse: "Tekst og terskler for utløpende kort." },
+  "nettbutikk/prod": { kategori: "produkt", navn: "Produkter", beskrivelse: "Katalog, varianter og publisering." },
+  "nettbutikk/produkt-master": { kategori: "produkt", navn: "PIM master", beskrivelse: "Felles produkt-master." },
+  "nettbutikk/produkt-bibliotek": { kategori: "produkt", navn: "DAM-bibliotek", beskrivelse: "Bilde-bibliotek med versjonering." },
+  "nettbutikk/produkt-feeds": { kategori: "produkt", navn: "Produkt-feeds", beskrivelse: "Signerte eksport-feeds." },
+  "nettbutikk/kanaler": { kategori: "kanaler", navn: "Salgskanaler", beskrivelse: "Multi-channel sales hub." },
+  "nettbutikk/kanal": { kategori: "kanaler", navn: "Kanal-detalj", beskrivelse: "Konfigurasjon per kanal." },
+  "nettbutikk/pos-terminaler": { kategori: "kanaler", navn: "POS-terminaler", beskrivelse: "Registrer fysiske terminaler." },
+  "nettbutikk/pos-kasse": { kategori: "kanaler", navn: "POS-kasse", beskrivelse: "Kasse-grensesnitt." },
+  "nettbutikk/pos-kiosk": { kategori: "kanaler", navn: "POS-kiosk", beskrivelse: "Selvbetjent kiosk-modus." },
+  "nettbutikk/lager": { kategori: "produkt", navn: "Lager", beskrivelse: "Multi-warehouse beholdning." },
+  "nettbutikk/innkjop": { kategori: "produkt", navn: "Innkjøps-ordrer", beskrivelse: "Bestilling mot leverandør med mottak." },
+  "nettbutikk/pris-import": { kategori: "produkt", navn: "Pris-import", beskrivelse: "Excel-basert bulk-pris-import." },
+  "nettbutikk/bundles": { kategori: "produkt", navn: "Bundles", beskrivelse: "Pakker og kit." },
+  "nettbutikk/bundles/innsikt": { kategori: "produkt", navn: "Bundles-innsikt", beskrivelse: "Kannibaliserings- og funnel-rapport." },
+  "nettbutikk/anm": { kategori: "produkt", navn: "Anmeldelser", beskrivelse: "UGC-godkjenning og stjerner." },
+  "nettbutikk/sokeanalyse": { kategori: "innhold", navn: "Søke-analyse", beskrivelse: "Topp-spørringer, CTR og no-click." },
+  "nettbutikk/sok-status": { kategori: "drift", navn: "Søke-indeks-status", beskrivelse: "Typesense-indeks pr. tenant." },
+  "nettbutikk/kunder": { kategori: "kunde", navn: "Kunde-verksted", beskrivelse: "360°-profil og kunde-graf." },
+  "nettbutikk/seg": { kategori: "kunde", navn: "Segment-bygger", beskrivelse: "Bygg segmenter med live-tellere." },
+  "nettbutikk/abo": { kategori: "ehandel", navn: "Abonnement-motoren", beskrivelse: "Single-product abonnement." },
+  "nettbutikk/abo-kampanjer": { kategori: "ehandel", navn: "Abo-kampanjer", beskrivelse: "Kampanjer for abonnenter." },
+  "nettbutikk/abo-planer": { kategori: "ehandel", navn: "Abo-planer", beskrivelse: "Plan-editor for abonnementer." },
+  "nettbutikk/abo-maler": { kategori: "ehandel", navn: "Abo-maler", beskrivelse: "Maler + multi-abo-rabatt-regler." },
+  "nettbutikk/innboks": { kategori: "helpdesk", navn: "Kundeservice-innboks", beskrivelse: "Innboks for kundehenvendelser." },
+  "nettbutikk/rma": { kategori: "ehandel", navn: "Retur (RMA)", beskrivelse: "Retur-saker og restock." },
+  "nettbutikk/rma/inspeksjon": { kategori: "ehandel", navn: "Retur-inspeksjon", beskrivelse: "Tilstandskontroll og kreditering-gate." },
+  "nettbutikk/rma/innsikt": { kategori: "ehandel", navn: "Returrate-innsikt", beskrivelse: "Returrate per type/årsak/front." },
+  "nettbutikk/loyal": { kategori: "kunde", navn: "Lojalitetsprogram", beskrivelse: "Poeng, nivåer og belønninger." },
+  "nettbutikk/rapport": { kategori: "ehandel", navn: "Nettbutikk-rapport", beskrivelse: "Dedikert salgs-rapport." },
+  "nettbutikk/fakturaer": { kategori: "okonomi", navn: "Fakturaer", beskrivelse: "Faktura-livssyklus og KID." },
+  "nettbutikk/regnskap": { kategori: "okonomi", navn: "Regnskap", beskrivelse: "Hovedbok og NS 4102." },
+  "nettbutikk/review": { kategori: "okonomi", navn: "Review-kø", beskrivelse: "Manuell bank-matching." },
+  "nettbutikk/regnskap-import": { kategori: "okonomi", navn: "Bank-import og matching", beskrivelse: "Importer bank-utdrag og match." },
+  "nettbutikk/avstemming": { kategori: "okonomi", navn: "Avstemming", beskrivelse: "Finans-avstemming." },
+  "nettbutikk/tvister": { kategori: "okonomi", navn: "Tvister", beskrivelse: "Charge-back- og disput-saker." },
+  "nettbutikk/inkasso": { kategori: "okonomi", navn: "Inkasso", beskrivelse: "Inkasso-oversikt og status." },
+  "nettbutikk/innst": { kategori: "checkout", navn: "Nettbutikk-innstillinger", beskrivelse: "Checkout/svindel/SMS-policy." },
+  "nettbutikk/fraud-profiles": { kategori: "checkout", navn: "Fraud-profiler", beskrivelse: "Komposit fraud-profiles." },
+  "nettbutikk/fraud-signatures": { kategori: "checkout", navn: "Fraud-signaturer", beskrivelse: "Signaturer for adferds-motoren." },
+  "nettbutikk/bnpl": { kategori: "checkout", navn: "Delbetaling og senere", beskrivelse: "Klarna pay later/over time + Vipps Senere.", type: "Innebygd + integrasjon" },
+  "nettbutikk/tomt-snart": { kategori: "produkt", navn: "Tomt snart", beskrivelse: "Varsel for lav beholdning." },
+  "nettbutikk/rebestillings-invitasjoner": { kategori: "marketing", navn: "Re-bestillings-invitasjoner", beskrivelse: "Admin-oversikt + manuell utsending." },
+  "nettbutikk/okonomi-detaljer": { kategori: "okonomi", navn: "Økonomi-detaljer", beskrivelse: "Konsolidert økonomi-rad." },
+  "nettbutikk/booking-kalender": { kategori: "ehandel", navn: "Booking-kalender", beskrivelse: "Time- og kapasitets-kalender." },
+  "nettbutikk/booking-tjenester": { kategori: "ehandel", navn: "Booking-tjenester", beskrivelse: "Tjeneste-katalog for booking." },
+  "nettbutikk/booking-no-show": { kategori: "ehandel", navn: "Booking no-show", beskrivelse: "No-show-statistikk og policy." },
+  "nettbutikk/events": { kategori: "ehandel", navn: "Events", beskrivelse: "Event-administrasjon." },
+  "nettbutikk/event-scan": { kategori: "ehandel", navn: "Event-scan", beskrivelse: "Billett-skanning på event." },
+  "nettbutikk/mobil-app": { kategori: "kanaler", navn: "Mobil-app", beskrivelse: "Backend for mobil-app (MVP-1)." },
+  "nettbutikk/helpdesk-innboks": { kategori: "helpdesk", navn: "Helpdesk-innboks", beskrivelse: "Ticket-innboks med SLA." },
+  "nettbutikk/helpdesk-makroer": { kategori: "helpdesk", navn: "Helpdesk-makroer", beskrivelse: "Hurtigsvar for agenter." },
+  "nettbutikk/helpdesk-sla": { kategori: "helpdesk", navn: "Helpdesk-SLA", beskrivelse: "SLA-policies og brudd." },
+  "nettbutikk/helpdesk-apningstider": { kategori: "helpdesk", navn: "Helpdesk-åpningstider", beskrivelse: "Bemanning og helligdager." },
+  "nettbutikk/helpdesk-kb": { kategori: "helpdesk", navn: "Helpdesk-KB", beskrivelse: "Knowledge-base for Orb + agenter." },
+  "nettbutikk/helpdesk-rapporter": { kategori: "helpdesk", navn: "Helpdesk-rapporter", beskrivelse: "Volum, løsnings-tid og CSAT." },
+  "nettbutikk/helpdesk-eskaleringer": { kategori: "helpdesk", navn: "Helpdesk-eskaleringer", beskrivelse: "Eskalerings-regler." },
+
+  // INNHOLD
+  "innhold/studio": { kategori: "innhold", navn: "Innholds-studio", beskrivelse: "Sentralt innholds-arbeidsbord." },
+  "innhold/art": { kategori: "innhold", navn: "Artikler", beskrivelse: "Artikkel-CMS med planlegging." },
+  "innhold/sider": { kategori: "innhold", navn: "Sider", beskrivelse: "Statiske sider og landings." },
+  "innhold/lp": { kategori: "innhold", navn: "Landings-bygger", beskrivelse: "A/B-test-klar landingsside-bygger." },
+  "innhold/signifikans-terskler": { kategori: "innhold", navn: "Signifikans-terskler", beskrivelse: "A/B-test signifikans per front." },
+  "innhold/lp-dag-retensjon": { kategori: "drift", navn: "LP dag-retensjon", beskrivelse: "Nattlig prune for LP-statistikk." },
+  "innhold/storefront-events-retensjon": { kategori: "drift", navn: "Storefront-events-retensjon", beskrivelse: "Prune for produkt-events." },
+  "innhold/ai-latency-retensjon": { kategori: "drift", navn: "AI-latency-retensjon", beskrivelse: "Prune for AI-suggestion-samples." },
+  "innhold/video-cleanup-status": { kategori: "drift", navn: "Video-cleanup-status", beskrivelse: "Nattlig opprydding av video-uploads." },
+  "innhold/upload-image-orphans-cleanup": { kategori: "drift", navn: "Bilde-orphans cleanup", beskrivelse: "Nattlig orphan-cleanup for opplastinger." },
+  "innhold/tema": { kategori: "innhold", navn: "Tema-overrides", beskrivelse: "Tema og Hello-Front per front." },
+  "innhold/blokker": { kategori: "innhold", navn: "Blokk-bibliotek", beskrivelse: "Gjenbrukbare blokker." },
+  "innhold/blokk-galleri": { kategori: "innhold", navn: "Blokk-galleri", beskrivelse: "Sentralt galleri over preview-ruter." },
+  "innhold/media": { kategori: "innhold", navn: "Mediebibliotek", beskrivelse: "Bilder, video og dokumenter." },
+  "innhold/auto": { kategori: "ai", navn: "Innholds-automatikk", beskrivelse: "Pipeline for AI-generert innhold." },
+  "innhold/kvalitet": { kategori: "innhold", navn: "Kvalitets-dashboard", beskrivelse: "Novelty og widget-kvalitet." },
+  "innhold/radar": { kategori: "innhold", navn: "SEO-radar", beskrivelse: "SEO-sjekker og varsler." },
+  "innhold/alt-tekst": { kategori: "innhold", navn: "Alt-tekst-katalog", beskrivelse: "Bulk-rediger alt-tekster." },
+  "innhold/kalender": { kategori: "innhold", navn: "Publiseringsplan", beskrivelse: "Innholds-kalender." },
+  "innhold/abtest": { kategori: "innhold", navn: "A/B-test-oppsetter", beskrivelse: "Sett opp eksperimenter." },
+  "innhold/rapport": { kategori: "innhold", navn: "Innholds-rapport", beskrivelse: "Innholds-ytelse." },
+  "innhold/ai": { kategori: "ai", navn: "AI-assistent (innhold)", beskrivelse: "AI-generert innhold." },
+  "innhold/editor": { kategori: "innhold", navn: "Artikkel-editor (fullskjerm)", beskrivelse: "Fullskjerm-modus." },
+  "innhold/cmp": { kategori: "innhold", navn: "Cookie-banner", beskrivelse: "CMP-redaktør." },
+  "innhold/sprak": { kategori: "innhold", navn: "Storefront-språk", beskrivelse: "i18n-strenger per front/locale." },
+
+  // MARKED
+  "marked/plass": { kategori: "marketing", navn: "Markeds-plassen", beskrivelse: "Kampanje-hub." },
+  "marked/attr": { kategori: "marketing", navn: "Attribusjon", beskrivelse: "Touch-points og kanalt-attribusjon." },
+  "marked/trafikk-konvertering": { kategori: "marketing", navn: "Trafikk-til-konvertering", beskrivelse: "SEO + LLM-trafikk vs. ordre." },
+  "marked/ann": { kategori: "marketing", navn: "Annonser", beskrivelse: "Annonse-publisering Meta/Google/TikTok.", type: "Innebygd + integrasjon" },
+  "marked/malg": { kategori: "marketing", navn: "Målgrupper", beskrivelse: "Custom audiences." },
+  "marked/studio": { kategori: "ai", navn: "Ad creative studio", beskrivelse: "AI-generert annonse-kreativ." },
+  "marked/studio-ko": { kategori: "ai", navn: "Studio render-kø", beskrivelse: "Video-render-jobber." },
+  "marked/meldinger": { kategori: "marketing", navn: "Meldings-flyter", beskrivelse: "Cross-channel flows (e-post/SMS/push)." },
+  "marked/epost-bygger": { kategori: "marketing", navn: "E-post-flow-bygger", beskrivelse: "Visuell flow-editor." },
+  "marked/kryss": { kategori: "marketing", navn: "Cross-channel", beskrivelse: "Samlet cross-channel-utsendelser." },
+  "marked/mal": { kategori: "marketing", navn: "Mal-bibliotek", beskrivelse: "Mal-bibliotek for kampanjer." },
+  "marked/utboks": { kategori: "marketing", navn: "E-post-utboks", beskrivelse: "Queue/bounce/retry." },
+  "marked/affiliates": { kategori: "marketing", navn: "Affiliates", beskrivelse: "Kommisjoner og utbetalinger." },
+  "marked/live": { kategori: "kanaler", navn: "Live shopping", beskrivelse: "Live-shopping med ett-klikks-kjøp.", type: "Innebygd + integrasjon" },
+  "marked/quiz-trakt": { kategori: "marketing", navn: "Quiz-trakt", beskrivelse: "Quiz-konverterings-trakt." },
+  "marked/undersokelser": { kategori: "marketing", navn: "Undersøkelser", beskrivelse: "Undersøkelse-bygger (node-graf)." },
+  "marked/und-status": { kategori: "marketing", navn: "Undersøkelse-status", beskrivelse: "Status for tilfredshets-undersøkelser." },
+  "marked/godkjennings-ko": { kategori: "marketing", navn: "Godkjennings-kø", beskrivelse: "UGC-godkjenning og intervju." },
+  "marked/tilfredshet": { kategori: "marketing", navn: "Tilfredshets-undersøkelse", beskrivelse: "NPS, snitt, fritekst-feed, CSV." },
+  "marked/tilfredshets-rapport": { kategori: "marketing", navn: "Tilfredshets-rapport", beskrivelse: "Per-survey KPI/sentiment/A-B." },
+  "marked/cdp-profiler": { kategori: "kunde", navn: "CDP-profiler", beskrivelse: "Unified profil-søk." },
+  "marked/cdp-segmenter": { kategori: "kunde", navn: "CDP-segmenter", beskrivelse: "Live-tellere per segment." },
+  "marked/cdp-destinasjoner": { kategori: "kunde", navn: "CDP-destinasjoner", beskrivelse: "Reverse-ETL til Meta/Google m.fl." },
+  "marked/cdp-prediksjoner": { kategori: "kunde", navn: "CDP-prediksjoner", beskrivelse: "Modell-helse for prediksjoner." },
+  "marked/cdp-eventstream": { kategori: "kunde", navn: "CDP-eventstream", beskrivelse: "Live event-tail." },
+  "marked/cdp-identitet": { kategori: "kunde", navn: "CDP-identitet", beskrivelse: "Probabilistisk identity-merge-kø." },
+
+  // KOBLINGER
+  "koblinger/oversikt": { kategori: "integrasjoner", navn: "Koblinger-oversikt", beskrivelse: "Helse-status for alle koblinger." },
+  "koblinger/butikker": { kategori: "integrasjoner", navn: "Butikker", beskrivelse: "WooCommerce-koblinger.", type: "Innebygd + integrasjon" },
+  "koblinger/landings": { kategori: "integrasjoner", navn: "Landings-koblinger", beskrivelse: "Landings-kilder per front." },
+  "koblinger/kanaler": { kategori: "integrasjoner", navn: "Kanal-koblinger", beskrivelse: "Salgskanaler og synk." },
+  "koblinger/import": { kategori: "integrasjoner", navn: "Import-jobber", beskrivelse: "Engang- og periodisk import." },
+  "koblinger/webhooks": { kategori: "integrasjoner", navn: "Webhooks", beskrivelse: "Innkommende webhooks." },
+  "koblinger/apinokler": { kategori: "integrasjoner", navn: "API-nøkler", beskrivelse: "Forvalt API-nøkler per integrasjon." },
+  "koblinger/synclog": { kategori: "integrasjoner", navn: "Synk-logg", beskrivelse: "Logg per synk-jobb." },
+  "koblinger/tracking": { kategori: "integrasjoner", navn: "Sporings-snippets", beskrivelse: "Sporings-pixler per front." },
+  "koblinger/feil": { kategori: "integrasjoner", navn: "Feilrapport", beskrivelse: "Aggregerte feil per kobling." },
+  "koblinger/kilde": { kategori: "integrasjoner", navn: "Kilde-detalj", beskrivelse: "Per-kilde konfig og logg." },
+  "koblinger/regnskap": { kategori: "okonomi", navn: "Regnskaps-konnektor", beskrivelse: "Tripletex og fallback-konnektorer.", type: "Innebygd + integrasjon" },
+  "koblinger/betalinger": { kategori: "checkout", navn: "Betalinger", beskrivelse: "Stripe, Vipps, Klarna + webhook-replay.", type: "Innebygd + integrasjon" },
+  "koblinger/tjenester": { kategori: "integrasjoner", navn: "Tjenester", beskrivelse: "SMS, e-post, AI, lagring." },
+  "koblinger/ga4": { kategori: "integrasjoner", navn: "GA4-konfig", beskrivelse: "Google Analytics 4 OAuth + property.", type: "Innebygd + integrasjon" },
+  "koblinger/engine-tenants": { kategori: "integrasjoner", navn: "Engine-tenants", beskrivelse: "Nøkkel-rotasjon, rate-limit, vekter." },
+  "koblinger/integrasjoner": { kategori: "integrasjoner", navn: "Integrasjoner", beskrivelse: "Universelt connector-fundament." },
+  "koblinger/tracking-veiviser": { kategori: "integrasjoner", navn: "Tracking-veiviser", beskrivelse: "Meta CAPI, GA4, VAPID, PostNord/Bring." },
+  "koblinger/auto-pause-innsikt": { kategori: "multifront", navn: "Auto-pause-innsikt", beskrivelse: "Cross-front sync auto-pause-tuning." },
+  "koblinger/auto-sync-hoppet-over": { kategori: "multifront", navn: "Auto-sync hoppet over", beskrivelse: "Kopier sync har hoppet over." },
 };
+
+// Aliaser: slugs som peker til samme komponent som en annen slug. Hoppes over
+// så vi ikke får duplikater (eks. `nettbutikk/stripe` og `nettbutikk/vipps`
+// som begge gir Betalinger). Beholder canonical-slugen i META.
+const ALIAS_SKIP: Record<string, true> = {
+  "nettbutikk/smart-inboks": true, // → KundeserviceInnboks (canonical: innboks)
+  "matrixcore/start": true, // → HjemskjermRouter (samme som hub-start)
+  "koblinger/butikker": true, // → KoblingerHub
+  "koblinger/landings": true,
+  "koblinger/kanaler": true,
+  "koblinger/import": true,
+  "koblinger/webhooks": true,
+  "koblinger/apinokler": true,
+  "koblinger/synclog": true,
+  "koblinger/stripe": true,
+  "koblinger/vipps": true,
+  "koblinger/klarna": true,
+  "koblinger/betalinger/replay": true,
+  "koblinger/koblinger-helse-feil": true,
+  "nettbutikk/okonomi-detaljer": true, // → Avstemming alias
+  "innhold/prod": true, // → Artikler alias
+  "innhold/ko": true,
+  "innhold/review": true,
+  "marked/kamp": true, // → MarkedsPlassen alias
+  "marked/epost": true, // → MeldingsFlyter alias
+  "marked/sms": true,
+  "marked/push": true,
+  "marked/kalender": true, // → Publiseringsplan (Innhold-canonical)
+  "marked/rapport": true, // → RapportBygger (matrixcore-canonical)
+  "marked/undersokelse-bygger": true, // → UndersokelseBygger alias
+};
+
+// Eksterne integrasjoner uten egen admin-rute. Vises sammen med innebygde
+// moduler så bildet blir komplett.
+const INTEGRASJONER_UTEN_RUTE: Modul[] = [
+  { id: "int-anthropic", navn: "Anthropic Claude", beskrivelse: "AI-modell for tekst og analyse.", type: "Integrasjon", kategori: "ai", ekstern: "https://www.anthropic.com", tags: ["claude", "ai"] },
+  { id: "int-openai", navn: "OpenAI (GPT-4o)", beskrivelse: "AI-modell for tekst, bilde og embeddings.", type: "Integrasjon", kategori: "ai", ekstern: "https://platform.openai.com", tags: ["gpt-4o", "ai"] },
+  { id: "int-resend", navn: "Resend", beskrivelse: "Transaksjons-e-post med webhooks.", type: "Integrasjon", kategori: "marketing", ekstern: "https://resend.com", tags: ["e-post"] },
+  { id: "int-twilio", navn: "Twilio", beskrivelse: "SMS-utsending og leverings-rapport (DLR).", type: "Integrasjon", kategori: "marketing", ekstern: "https://www.twilio.com", tags: ["sms"] },
+  { id: "int-postnord", navn: "PostNord", beskrivelse: "Frakt-etiketter og pakke-sporing.", type: "Integrasjon", kategori: "frakt", ekstern: "https://developer.postnord.com", tags: ["3pl"] },
+  { id: "int-bring", navn: "Bring", beskrivelse: "Frakt-etiketter og pakke-sporing.", type: "Integrasjon", kategori: "frakt", ekstern: "https://developer.bring.com", tags: ["3pl"] },
+  { id: "int-stripe", navn: "Stripe", beskrivelse: "Kort-betaling og webhooks.", type: "Integrasjon", kategori: "checkout", ekstern: "https://stripe.com", tags: ["psp"] },
+  { id: "int-vipps", navn: "Vipps", beskrivelse: "Vipps Checkout og recurring.", type: "Integrasjon", kategori: "checkout", ekstern: "https://developer.vippsmobilepay.com", tags: ["psp"] },
+  { id: "int-klarna", navn: "Klarna", beskrivelse: "Pay now / pay later / pay over time.", type: "Integrasjon", kategori: "checkout", ekstern: "https://docs.klarna.com", tags: ["psp", "bnpl"] },
+  { id: "int-tripletex", navn: "Tripletex", beskrivelse: "Regnskaps-system (faktura + hovedbok).", type: "Integrasjon", kategori: "okonomi", ekstern: "https://tripletex.no", tags: ["regnskap"] },
+  { id: "int-meta", navn: "Meta (Facebook/Instagram)", beskrivelse: "Annonse-publisering og CAPI.", type: "Integrasjon", kategori: "marketing", ekstern: "https://business.facebook.com", tags: ["ads"] },
+  { id: "int-google", navn: "Google Ads", beskrivelse: "Annonse-publisering og målgrupper.", type: "Integrasjon", kategori: "marketing", ekstern: "https://ads.google.com", tags: ["ads"] },
+  { id: "int-tiktok", navn: "TikTok Ads", beskrivelse: "Annonse-publisering og pixel.", type: "Integrasjon", kategori: "marketing", ekstern: "https://ads.tiktok.com", tags: ["ads"] },
+  { id: "int-ga4", navn: "Google Analytics 4", beskrivelse: "Trafikk-analyse og målgrupper.", type: "Integrasjon", kategori: "marketing", ekstern: "https://analytics.google.com", tags: ["analytics"] },
+  { id: "int-bambuser", navn: "Bambuser", beskrivelse: "Live shopping-leverandør.", type: "Integrasjon", kategori: "kanaler", ekstern: "https://bambuser.com", tags: ["live"] },
+  { id: "int-woocommerce", navn: "WooCommerce", beskrivelse: "Import av eksisterende WooCommerce-butikker.", type: "Integrasjon", kategori: "integrasjoner", ekstern: "https://woocommerce.com", tags: ["import"] },
+  { id: "int-typesense", navn: "Typesense", beskrivelse: "Søke-indeks for storefront og admin.", type: "Integrasjon", kategori: "drift", ekstern: "https://typesense.org", tags: ["sok"] },
+  { id: "int-objstore", navn: "Replit Object Storage", beskrivelse: "Lagring av bilder, eksporter og backup.", type: "Integrasjon", kategori: "drift", ekstern: "https://replit.com", tags: ["lagring"] },
+  { id: "int-postgres", navn: "PostgreSQL", beskrivelse: "Hoved-database (Drizzle ORM).", type: "Integrasjon", kategori: "drift", ekstern: "https://www.postgresql.org", tags: ["database"] },
+  { id: "int-avalara", navn: "Avalara / TaxJar", beskrivelse: "Skatte-engine for utland.", type: "Integrasjon", kategori: "okonomi", ekstern: "https://www.avalara.com", tags: ["skatt"] },
+  { id: "int-mcp", navn: "Model Context Protocol (MCP)", beskrivelse: "Agentic-handel: ChatGPT/Copilot/Gemini.", type: "Integrasjon", kategori: "ai", ekstern: "https://modelcontextprotocol.io", tags: ["agentic"] },
+];
+
+// Default-kategori per hub for ruter som ikke har META.
+const DEFAULT_KATEGORI: Record<HubSlug, string> = {
+  matrixcore: "drift",
+  nettbutikk: "ehandel",
+  innhold: "innhold",
+  marked: "marketing",
+  koblinger: "integrasjoner",
+};
+
+function humanizeSlug(slug: string): string {
+  return slug
+    .split("/")
+    .map((part) =>
+      part
+        .split("-")
+        .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
+        .join(" "),
+    )
+    .join(" / ");
+}
+
+// Bygg full modul-liste fra HUB_ROUTES + META + integrasjoner. Memoiseres
+// utenfor komponenten siden HUB_ROUTES er statisk på client-siden.
+const ALLE_MODULER: Modul[] = (() => {
+  const acc: Modul[] = [];
+  // Dedupe innen hub på komponent-navn (første slug vinner som canonical).
+  const seenComponentPerHub = new Map<HubSlug, Set<string>>();
+  HUB_SLUGS.forEach((hub) => seenComponentPerHub.set(hub, new Set()));
+
+  HUB_SLUGS.forEach((hub) => {
+    const def = HUB_ROUTES[hub];
+    const seen = seenComponentPerHub.get(hub)!;
+    Object.entries(def.pages).forEach(([slug, component]) => {
+      const key = `${hub}/${slug}`;
+      if (ALIAS_SKIP[key]) return;
+      const meta = META[key] ?? {};
+      if (meta.skip) return;
+      if (seen.has(component)) return; // alias for canonical
+      seen.add(component);
+
+      const kategori = meta.kategori && KATEGORI_IDS.has(meta.kategori) ? meta.kategori : DEFAULT_KATEGORI[hub];
+      acc.push({
+        id: key.replace(/\//g, "-"),
+        navn: meta.navn ?? humanizeSlug(slug),
+        beskrivelse: meta.beskrivelse ?? "Admin-flate i bygget.",
+        type: meta.type ?? "Innebygd",
+        rute: key,
+        tags: meta.tags,
+        kategori,
+        ekstern: meta.ekstern,
+      });
+    });
+  });
+
+  INTEGRASJONER_UTEN_RUTE.forEach((m) => acc.push(m));
+  return acc;
+})();
+
+type TypeFilter = "alle" | "Innebygd" | "Integrasjon" | "Innebygd + integrasjon";
 
 export default function Moduler() {
   const [, setLocation] = useLocation();
-  const [sok, setSok] = useState("");
-  const [aktivType, setAktivType] = useState<ModulType | "Alle">("Alle");
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("alle");
+  const [kategoriFilter, setKategoriFilter] = useState<string>("alle");
 
-  const { totalt, innebygd, integrasjon, hybrid } = useMemo(() => {
-    let i = 0, e = 0, h = 0, t = 0;
-    for (const k of KATEGORIER) {
-      for (const m of k.moduler) {
-        t++;
-        if (m.type === "Innebygd") i++;
-        else if (m.type === "Integrasjon") e++;
-        else h++;
-      }
-    }
-    return { totalt: t, innebygd: i, integrasjon: e, hybrid: h };
+  const filtrerteModuler = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return ALLE_MODULER.filter((m) => {
+      if (typeFilter !== "alle" && m.type !== typeFilter) return false;
+      if (kategoriFilter !== "alle" && m.kategori !== kategoriFilter) return false;
+      if (!q) return true;
+      const haystack = [m.navn, m.beskrivelse, m.type, ...(m.tags ?? []), m.rute ?? "", m.ekstern ?? ""]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [query, typeFilter, kategoriFilter]);
+
+  const grupperte = useMemo(() => {
+    const map = new Map<string, Modul[]>();
+    KATEGORIER.forEach((k) => map.set(k.id, []));
+    filtrerteModuler.forEach((m) => {
+      const arr = map.get(m.kategori);
+      if (arr) arr.push(m);
+      else map.set(m.kategori, [m]);
+    });
+    return KATEGORIER.map((k) => ({ kategori: k, moduler: map.get(k.id) ?? [] })).filter((g) => g.moduler.length > 0);
+  }, [filtrerteModuler]);
+
+  const stats = useMemo(() => {
+    const totalt = ALLE_MODULER.length;
+    const innebygd = ALLE_MODULER.filter((m) => m.type === "Innebygd").length;
+    const integrasjon = ALLE_MODULER.filter((m) => m.type === "Integrasjon").length;
+    const hybrid = ALLE_MODULER.filter((m) => m.type === "Innebygd + integrasjon").length;
+    return { totalt, innebygd, integrasjon, hybrid, kategorier: KATEGORIER.length };
   }, []);
-
-  const filtrerteKategorier = useMemo(() => {
-    const q = sok.trim().toLowerCase();
-    return KATEGORIER.map((k) => ({
-      ...k,
-      moduler: k.moduler.filter((m) => {
-        if (aktivType !== "Alle" && m.type !== aktivType) return false;
-        if (!q) return true;
-        return (
-          m.navn.toLowerCase().includes(q) ||
-          m.beskrivelse.toLowerCase().includes(q) ||
-          (m.tags ?? []).some((t) => t.toLowerCase().includes(q))
-        );
-      }),
-    })).filter((k) => k.moduler.length > 0);
-  }, [sok, aktivType]);
 
   return (
     <NerveShell
-      activeHub="matrixcore"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["MatrixCore", "Oversikt", "Moduler"]}
+      brand="matrixCORE"
+      productName="Oversikt"
       pageTitle="Moduler"
-      pageSubtitle="Full oversikt over moduler og funksjoner i bygget — innebygde flater og koblede integrasjoner"
-      nav={matrixcoreNav("moduler")}
+      pageSubtitle="Full oversikt over moduler, funksjoner og verktøy i bygget"
+      pageCrumbs={["matrixCORE", "Oversikt", "Moduler"]}
+      activeHub="matrixcore"
       accent={accent}
+      nav={matrixcoreNav("moduler")}
     >
-      <div className="bg-stone-50 -m-6 p-6 min-h-full" data-testid="container-moduler">
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-5">
-          <StatCard label="Moduler totalt" value={totalt} testId="stat-totalt" />
-          <StatCard label="Innebygd" value={innebygd} testId="stat-innebygd" tone="emerald" />
-          <StatCard label="Integrasjoner" value={integrasjon} testId="stat-integrasjon" tone="sky" />
-          <StatCard label="Innebygd + integrasjon" value={hybrid} testId="stat-hybrid" tone="violet" />
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-3 mb-5">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-stone-400" />
-            <Input
-              value={sok}
-              onChange={(e) => setSok(e.target.value)}
-              placeholder="Søk etter modul, funksjon eller leverandør"
-              className="pl-9"
-              data-testid="input-sok-moduler"
-            />
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            {(["Alle", "Innebygd", "Integrasjon", "Innebygd + integrasjon"] as const).map((t) => (
-              <Button
-                key={t}
-                variant={aktivType === t ? "default" : "outline"}
-                size="sm"
-                onClick={() => setAktivType(t)}
-                data-testid={`btn-filter-${t.replace(/\s\+\s/g, "-").replace(/\s/g, "-").toLowerCase()}`}
-              >
-                {t}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        {filtrerteKategorier.length === 0 ? (
-          <div
-            className="text-center py-12 text-stone-500 border border-dashed border-stone-300 rounded-lg bg-white"
-            data-testid="empty-moduler"
-          >
-            Ingen moduler matchet søket.
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {filtrerteKategorier.map((kat) => (
-              <section key={kat.id} data-testid={`kategori-${kat.id}`}>
-                <header className="flex items-baseline justify-between mb-2">
-                  <div>
-                    <h2 className="text-lg font-semibold text-stone-900" data-testid={`tittel-${kat.id}`}>
-                      {kat.navn}
-                    </h2>
-                    <p className="text-sm text-stone-500">{kat.undertittel}</p>
-                  </div>
-                  <span className="text-xs text-stone-500" data-testid={`teller-${kat.id}`}>
-                    {kat.moduler.length} {kat.moduler.length === 1 ? "modul" : "moduler"}
-                  </span>
-                </header>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {kat.moduler.map((m) => (
-                    <Card key={m.id} data-testid={`card-modul-${m.id}`} className="bg-white">
-                      <CardHeader className="pb-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <CardTitle className="text-sm font-semibold text-stone-900" data-testid={`navn-${m.id}`}>
-                            {m.navn}
-                          </CardTitle>
-                          <Badge variant="outline" className={`text-[10px] shrink-0 ${TYPE_BADGE[m.type]}`} data-testid={`type-${m.id}`}>
-                            {m.type}
-                          </Badge>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="pt-0 space-y-3">
-                        <p className="text-xs text-stone-600" data-testid={`beskrivelse-${m.id}`}>
-                          {m.beskrivelse}
-                        </p>
-                        {m.tags && m.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {m.tags.map((t) => (
-                              <span
-                                key={t}
-                                className="text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200"
-                                data-testid={`tag-${m.id}-${t.toLowerCase().replace(/\s/g, "-")}`}
-                              >
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        <div className="flex items-center gap-2 pt-1">
-                          {m.rute && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs"
-                              onClick={() => setLocation(`/admin/${m.rute}`)}
-                              data-testid={`btn-apne-${m.id}`}
-                            >
-                              Åpne <ArrowRight className="size-3 ml-1" />
-                            </Button>
-                          )}
-                          {m.ekstern && (
-                            <a
-                              href={m.ekstern}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs text-stone-600 hover:text-stone-900"
-                              data-testid={`link-ekstern-${m.id}`}
-                            >
-                              Leverandør <ExternalLink className="size-3" />
-                            </a>
-                          )}
-                          {!m.rute && !m.ekstern && (
-                            <span className="text-[11px] text-stone-400" data-testid={`info-bakgrunn-${m.id}`}>
-                              Bakgrunns-tjeneste — ingen egen flate
-                            </span>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="stats-moduler">
+          {[
+            { label: "Moduler totalt", value: stats.totalt, testid: "stat-totalt" },
+            { label: "Innebygd", value: stats.innebygd, testid: "stat-innebygd" },
+            { label: "Integrasjon", value: stats.integrasjon, testid: "stat-integrasjon" },
+            { label: "Innebygd + integrasjon", value: stats.hybrid, testid: "stat-hybrid" },
+            { label: "Kategorier", value: stats.kategorier, testid: "stat-kategorier" },
+          ].map((s) => (
+            <Card key={s.testid} data-testid={s.testid}>
+              <CardContent className="p-4">
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono">{s.label}</div>
+                <div className="text-2xl font-semibold mt-1" style={{ color: accent.hex }}>
+                  {s.value}
                 </div>
-              </section>
-            ))}
-          </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+        <Card>
+          <CardContent className="p-4 space-y-3">
+            <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                <Input
+                  data-testid="input-search-moduler"
+                  placeholder="Søk etter modul, funksjon, tag eller leverandør"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(["alle", "Innebygd", "Integrasjon", "Innebygd + integrasjon"] as TypeFilter[]).map((t) => (
+                  <Button
+                    key={t}
+                    data-testid={`filter-type-${t}`}
+                    variant={typeFilter === t ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setTypeFilter(t)}
+                  >
+                    {t === "alle" ? "Alle" : t}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                data-testid="filter-kategori-alle"
+                size="sm"
+                variant={kategoriFilter === "alle" ? "default" : "outline"}
+                onClick={() => setKategoriFilter("alle")}
+              >
+                Alle kategorier
+              </Button>
+              {KATEGORIER.map((k) => (
+                <Button
+                  key={k.id}
+                  data-testid={`filter-kategori-${k.id}`}
+                  size="sm"
+                  variant={kategoriFilter === k.id ? "default" : "outline"}
+                  onClick={() => setKategoriFilter(k.id)}
+                >
+                  {k.navn}
+                </Button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        {grupperte.length === 0 && (
+          <Card data-testid="empty-moduler">
+            <CardContent className="p-8 text-center text-zinc-500">
+              Ingen moduler matcher søket eller filteret.
+            </CardContent>
+          </Card>
         )}
+
+        {grupperte.map(({ kategori, moduler }) => (
+          <div key={kategori.id} data-testid={`kategori-${kategori.id}`}>
+            <div className="flex items-end justify-between mb-3">
+              <div>
+                <h2 className="text-base font-semibold tracking-tight">{kategori.navn}</h2>
+                <p className="text-xs text-zinc-500 mt-0.5">{kategori.undertittel}</p>
+              </div>
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono">
+                {moduler.length} {moduler.length === 1 ? "modul" : "moduler"}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {moduler.map((m) => (
+                <Card key={m.id} data-testid={`card-modul-${m.id}`} className="flex flex-col">
+                  <CardHeader className="pb-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <CardTitle className="text-sm tracking-tight">{m.navn}</CardTitle>
+                      <Badge variant="secondary" className="text-[9px] uppercase tracking-wider shrink-0">
+                        {m.type === "Innebygd + integrasjon" ? "Hybrid" : m.type}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="flex-1 flex flex-col gap-3">
+                    <p className="text-xs text-zinc-600 leading-relaxed">{m.beskrivelse}</p>
+                    {m.tags && m.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {m.tags.map((t) => (
+                          <Badge key={t} variant="outline" className="text-[9px] font-mono">
+                            {t}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2 mt-auto pt-1">
+                      {m.rute && (
+                        <Button
+                          data-testid={`btn-aapne-${m.id}`}
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setLocation(`/admin/${m.rute}`)}
+                        >
+                          Åpne <ArrowRight className="w-3 h-3 ml-1" />
+                        </Button>
+                      )}
+                      {m.ekstern && (
+                        <Button
+                          data-testid={`btn-ekstern-${m.id}`}
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => window.open(m.ekstern, "_blank", "noopener,noreferrer")}
+                        >
+                          Leverandør <ExternalLink className="w-3 h-3 ml-1" />
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </NerveShell>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  testId,
-  tone = "stone",
-}: {
-  label: string;
-  value: number;
-  testId: string;
-  tone?: "stone" | "emerald" | "sky" | "violet";
-}) {
-  const toneClass = {
-    stone: "text-stone-900",
-    emerald: "text-emerald-700",
-    sky: "text-sky-700",
-    violet: "text-violet-700",
-  }[tone];
-  return (
-    <div className="bg-white border border-stone-200 rounded-lg p-3" data-testid={testId}>
-      <div className="text-xs text-stone-500">{label}</div>
-      <div className={`text-2xl font-semibold ${toneClass}`}>{value}</div>
-    </div>
   );
 }
