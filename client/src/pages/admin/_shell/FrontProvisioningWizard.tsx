@@ -1082,7 +1082,7 @@ function DomainStep(props: {
                   verifisert. Lar admin opprette/oppdatere records uten å
                   åpne Domeneshop-panelet manuelt. */}
               {verifyResult.status !== "verified" && (
-                <DomeneshopApplyPanel
+                <DomainApplyPanel
                   fqdn={
                     poll?.domain
                       || verifiedDomain
@@ -1090,10 +1090,6 @@ function DomainStep(props: {
                   }
                   records={verifyResult.expected}
                   onApplied={() => {
-                    // Re-trigger DNS-sjekk etter at recordene er satt. Hvis
-                    // polling allerede er aktiv: bump nonce. Hvis ikke: start
-                    // en ny runde for den fronten polling-state-en gjelder
-                    // (eller for kunden hvis vi ikke har en verifyKind).
                     if (poll) {
                       verifyNow();
                     } else {
@@ -1130,10 +1126,191 @@ function DomainStep(props: {
 }
 
 // ---------------------------------------------------------------------------
-// Task #2557 — Domeneshop-integrasjon. Lar admin opprette/oppdatere
-// CNAME/A-records direkte i Domeneshop hvis kundedomenet ligger på
-// Hefner Holdings sin konto. Bruker globale DOMENESHOP_TOKEN/SECRET
-// (per-tenant overrides kommer i Phase 2).
+// Task #2558 — Generisk DomainApplyPanel.
+//
+// Henter tenantens domeneleverandør-koblinger fra
+// /api/admin/domain-providers/connections. Hvis 1+ finnes: viser dropdown
+// + apply-knapp. Hvis ingen: faller tilbake til Phase 1 Domeneshop-panelet
+// (som selv hides hvis globale DOMENESHOP_TOKEN/SECRET ikke er satt).
+// ---------------------------------------------------------------------------
+
+interface DomainConnectionLite {
+  id: string;
+  provider: string;
+  label: string;
+  lastTestStatus: "ok" | "failed" | null;
+}
+
+interface DomainApplyResult {
+  ok: boolean;
+  zone?: string;
+  error?: string;
+  records?: Array<{ host: string; type: string; data: string; action: "created" | "updated" | "unchanged" }>;
+}
+
+function DomainApplyPanel({
+  fqdn,
+  records,
+  onApplied,
+}: {
+  fqdn: string;
+  records: Array<{ type: string; value: string }>;
+  onApplied: () => void;
+}) {
+  const [connectionId, setConnectionId] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<DomainApplyResult | null>(null);
+
+  const connectionsQ = useQuery<{ ok: true; connections: DomainConnectionLite[] }>({
+    queryKey: ["/api/admin/domain-providers/connections"],
+    queryFn: () => fetchJson<{ ok: true; connections: DomainConnectionLite[] }>("/api/admin/domain-providers/connections"),
+    staleTime: 60_000,
+  });
+
+  const connections = connectionsQ.data?.connections ?? [];
+
+  // Hold connectionId synkronisert med tilgjengelige koblinger.
+  useEffect(() => {
+    if (connections.length === 0) { if (connectionId) setConnectionId(""); return; }
+    if (!connections.find((c) => c.id === connectionId)) setConnectionId(connections[0].id);
+  }, [connections, connectionId]);
+
+  // Nullstill resultat-boble når input endrer seg.
+  const inputSig = `${fqdn}::${connectionId}::${records.map((r) => `${r.type}=${r.value}`).join("|")}`;
+  useEffect(() => { setResult(null); }, [inputSig]);
+
+  // Fallback til Phase 1 Domeneshop-panel hvis ingen tenant-koblinger er satt opp.
+  if (!connectionsQ.isLoading && connections.length === 0) {
+    return (
+      <>
+        <DomeneshopApplyPanel fqdn={fqdn} records={records} onApplied={onApplied} />
+        <div className="mt-2 text-[11px] text-slate-500" data-testid="text-domain-providers-link">
+          {"Bruker du Cloudflare, GoDaddy eller en annen Domeneshop-konto? "}
+          <a
+            href="/admin/matrixcore/domene-providere"
+            target="_blank"
+            rel="noreferrer"
+            className="underline hover:no-underline"
+          >
+            Sett opp en domeneleverandør
+          </a>
+          {"."}
+        </div>
+      </>
+    );
+  }
+
+  if (!fqdn || !fqdn.trim() || records.length === 0) return null;
+
+  const selected = connections.find((c) => c.id === connectionId);
+
+  const apply = async () => {
+    if (!connectionId) return;
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await apiRequest("POST", `/api/admin/domain-providers/connections/${connectionId}/apply-dns`, {
+        fqdn: fqdn.trim(),
+        records: records.map((r) => ({ type: r.type, data: r.value })),
+      });
+      const json = (await res.json()) as DomainApplyResult;
+      setResult(json);
+      if (json.ok) setTimeout(onApplied, 2000);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setResult({ ok: false, error: msg });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="mt-3 border border-cyan-300 bg-cyan-50 rounded p-3"
+      data-testid="panel-domain-apply"
+    >
+      <div className="text-[11px] uppercase tracking-wider text-cyan-900 font-semibold">
+        {"Sett DNS via domeneleverandør"}
+      </div>
+      <div className="text-[12px] text-cyan-900 mt-1">
+        {"Velg en kobling og opprett/oppdater recordene direkte fra MatrixCORE."}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <select
+          value={connectionId}
+          onChange={(e) => setConnectionId(e.target.value)}
+          className="text-[12px] rounded border border-cyan-300 px-2 py-1 bg-white"
+          data-testid="select-domain-connection"
+        >
+          {connections.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label} ({c.provider}){c.lastTestStatus === "failed" ? " — feil" : ""}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={apply}
+          disabled={busy || !connectionId}
+          className="text-[12px] bg-cyan-700 text-white rounded px-3 py-1 hover:bg-cyan-800 disabled:opacity-40"
+          data-testid="btn-domain-apply"
+        >
+          {busy
+            ? "Sender …"
+            : `Opprett ${records.length} record${records.length > 1 ? "s" : ""} hos ${selected?.label ?? "leverandør"}`}
+        </button>
+        <a
+          href="/admin/matrixcore/domene-providere"
+          target="_blank"
+          rel="noreferrer"
+          className="text-[11px] text-cyan-800 underline hover:no-underline"
+        >
+          Administrer koblinger
+        </a>
+      </div>
+
+      {result?.ok && result.records && (
+        <div className="mt-2 text-[12px] text-emerald-900" data-testid="text-domain-result">
+          <div className="font-medium">{"Ferdig i sone "}<code className="font-mono">{result.zone}</code>:</div>
+          <ul className="mt-1 list-disc pl-5 space-y-0.5">
+            {result.records.map((r, i) => (
+              <li key={i}>
+                <code className="font-mono">{r.host} {r.type} → {r.data}</code>{" · "}
+                <span className={
+                  r.action === "created" ? "text-emerald-700" :
+                  r.action === "updated" ? "text-amber-700" :
+                  "text-slate-600"
+                }>
+                  {r.action === "created" ? "opprettet" : r.action === "updated" ? "oppdatert" : "allerede satt"}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 text-cyan-900">{"Sjekker DNS på nytt om et øyeblikk …"}</div>
+        </div>
+      )}
+
+      {result && !result.ok && (
+        <div className="mt-2 text-[12px] text-rose-700" data-testid="text-domain-error">
+          {"Feil: "}{result.error ?? "ukjent"}
+          <button
+            type="button"
+            onClick={() => setResult(null)}
+            className="ml-2 underline hover:no-underline"
+            data-testid="btn-domain-reset"
+          >
+            {"Prøv igjen"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #2557 — Phase 1 Domeneshop-panel (globale env-credentials).
+// Beholdes som fallback når tenant ikke har egne domeneleverandør-koblinger.
 // ---------------------------------------------------------------------------
 
 interface DomeneshopApplyResult {
