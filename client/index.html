@@ -285,39 +285,47 @@
     }
     </script>
     <style>
-      html, body { background: #0d0d0d; margin: 0; }
+      html, body { background: #050508; margin: 0; }
       #root { opacity: 0; transition: opacity 0.4s ease; }
       #root.ready { opacity: 1; }
       #splash {
         position: fixed; inset: 0; z-index: 9999;
-        background: #0d0d0d;
+        background: #050508;
         display: flex; align-items: center; justify-content: center;
-        flex-direction: column; gap: 20px;
+        flex-direction: column; gap: 16px;
         transition: opacity 0.6s ease, visibility 0.6s ease;
       }
       #splash.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-      #splash-logo {
-        width: 64px; height: 64px; border-radius: 50%;
-        border: 2px solid rgba(212,175,55,0.3);
-        display: flex; align-items: center; justify-content: center;
-        animation: splash-pulse 1.8s ease-in-out infinite;
-      }
-      #splash-ring {
-        width: 48px; height: 48px; border-radius: 50%;
-        border: 2px solid transparent;
-        border-top-color: #D4AF37; border-right-color: rgba(212,175,55,0.4);
-        animation: splash-spin 1s linear infinite;
-      }
       #splash-wordmark {
-        font-family: 'Playfair Display', Georgia, serif;
-        color: #D4AF37; font-size: 18px; letter-spacing: 0.15em;
-        opacity: 0.9; text-transform: uppercase;
+        display: flex; align-items: baseline; gap: 10px;
+        font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        font-size: 36px; letter-spacing: -0.01em; line-height: 1;
+        text-transform: uppercase;
       }
-      @keyframes splash-spin { to { transform: rotate(360deg); } }
-      @keyframes splash-pulse {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(212,175,55,0.3); }
-        50% { box-shadow: 0 0 0 12px rgba(212,175,55,0); }
+      #splash-wordmark .mc-matrix { font-weight: 800; color: #ffffff; letter-spacing: -0.02em; }
+      #splash-wordmark .mc-core   { font-weight: 300; color: #a1a1aa; letter-spacing: 0.02em; }
+      #splash-rule {
+        position: relative;
+        width: 240px; height: 12px;
       }
+      #splash-rule .mc-track {
+        position: absolute; left: 0; right: 0; top: 50%;
+        height: 2px; background: #3f3f46; transform: translateY(-50%); border-radius: 1px;
+      }
+      #splash-rule .mc-fill {
+        position: absolute; left: 0; top: 50%;
+        height: 2px; width: 0%;
+        background: #10b981; transform: translateY(-50%); border-radius: 1px;
+        box-shadow: 0 0 4px #10b981, 0 0 8px rgba(16,185,129,0.5);
+        animation: splash-rule-load 1.6s ease-out 0.2s forwards;
+      }
+      #splash-rule .mc-tick-left,
+      #splash-rule .mc-tick-right {
+        position: absolute; top: 0; bottom: 0; width: 2px; border-radius: 1px;
+      }
+      #splash-rule .mc-tick-left  { left: 0;  background: #10b981; box-shadow: 0 0 3px #10b981; }
+      #splash-rule .mc-tick-right { right: 0; background: #3f3f46; }
+      @keyframes splash-rule-load { from { width: 0%; } to { width: 28%; } }
     </style>
   </head>
   <body>
@@ -377,11 +385,16 @@
     <noscript><img height="1" width="1" style="display:none"
     src="https://www.facebook.com/tr?id=1455176852611917&ev=PageView&noscript=1"
     /></noscript>
-    <div id="splash">
-      <div id="splash-logo">
-        <div id="splash-ring"></div>
+    <div id="splash" role="img" aria-label="MATRIX CORE">
+      <div id="splash-wordmark">
+        <span class="mc-matrix">Matrix</span><span class="mc-core">Core</span>
       </div>
-      <div id="splash-wordmark">Royal Tan</div>
+      <div id="splash-rule" aria-hidden="true">
+        <div class="mc-track"></div>
+        <div class="mc-fill"></div>
+        <div class="mc-tick-left"></div>
+        <div class="mc-tick-right"></div>
+      </div>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
