@@ -1076,6 +1076,32 @@ function DomainStep(props: {
               <pre className="mt-1 text-[11px] font-mono whitespace-pre-wrap">
                 {verifyResult.expected.map((e) => `${e.type}  →  ${e.value}`).join("\n")}
               </pre>
+
+              {/* Task #2557 — Domeneshop-integrasjon. Vises kun når
+                  globale credentials er satt OG records ikke allerede er
+                  verifisert. Lar admin opprette/oppdatere records uten å
+                  åpne Domeneshop-panelet manuelt. */}
+              {verifyResult.status !== "verified" && (
+                <DomeneshopApplyPanel
+                  fqdn={
+                    poll?.domain
+                      || verifiedDomain
+                      || (domain.trim() || adminDomain.trim())
+                  }
+                  records={verifyResult.expected}
+                  onApplied={() => {
+                    // Re-trigger DNS-sjekk etter at recordene er satt. Hvis
+                    // polling allerede er aktiv: bump nonce. Hvis ikke: start
+                    // en ny runde for den fronten polling-state-en gjelder
+                    // (eller for kunden hvis vi ikke har en verifyKind).
+                    if (poll) {
+                      verifyNow();
+                    } else {
+                      startVerify(verifiedKind ?? "front");
+                    }
+                  }}
+                />
+              )}
             </div>
           )}
 
@@ -1099,6 +1125,145 @@ function DomainStep(props: {
         onSkip={() => { stopPolling(); onSave({ domain, adminDomain }, true); }}
         onContinue={() => { stopPolling(); onSave({ domain, adminDomain, verifyResult }, false); }}
       />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #2557 — Domeneshop-integrasjon. Lar admin opprette/oppdatere
+// CNAME/A-records direkte i Domeneshop hvis kundedomenet ligger på
+// Hefner Holdings sin konto. Bruker globale DOMENESHOP_TOKEN/SECRET
+// (per-tenant overrides kommer i Phase 2).
+// ---------------------------------------------------------------------------
+
+interface DomeneshopApplyResult {
+  ok: boolean;
+  zone?: string;
+  error?: string;
+  records?: Array<{
+    host: string;
+    type: string;
+    data: string;
+    action: "created" | "updated" | "unchanged";
+  }>;
+}
+
+function DomeneshopApplyPanel({
+  fqdn,
+  records,
+  onApplied,
+}: {
+  fqdn: string;
+  records: Array<{ type: string; value: string }>;
+  onApplied: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<DomeneshopApplyResult | null>(null);
+
+  const statusQ = useQuery<{ configured: boolean }>({
+    queryKey: ["/api/admin/domeneshop/status"],
+    queryFn: () => fetchJson<{ configured: boolean }>("/api/admin/domeneshop/status"),
+    staleTime: 60_000,
+  });
+
+  // Nullstill resultat-bobla når input endrer seg slik at vi ikke viser
+  // en gammel suksess- eller feilmelding for et annet domene/records-sett.
+  // Signaturen er bevisst stringify-basert for å fange dype endringer.
+  const inputSig = `${fqdn}::${records.map((r) => `${r.type}=${r.value}`).join("|")}`;
+  useEffect(() => { setResult(null); }, [inputSig]);
+
+  // Skjul panelet helt hvis Domeneshop ikke er satt opp eller vi mangler
+  // gyldig FQDN — da har det ingen nytte.
+  if (!fqdn || !fqdn.trim()) return null;
+  if (statusQ.data && !statusQ.data.configured) return null;
+  if (records.length === 0) return null;
+
+  const apply = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await apiRequest("POST", "/api/admin/domeneshop/apply-dns", {
+        fqdn: fqdn.trim(),
+        records: records.map((r) => ({ type: r.type, data: r.value })),
+      });
+      const json = (await res.json()) as DomeneshopApplyResult;
+      setResult(json);
+      if (json.ok) {
+        // Gi DNS noen sekunder før vi trigger re-verify.
+        setTimeout(onApplied, 2000);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // apiRequest kaster med JSON i melding hvis responsen ikke var OK.
+      // Vis den rå meldingen — admin vil se Domeneshop sin feiltekst.
+      setResult({ ok: false, error: msg });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="mt-3 border border-cyan-300 bg-cyan-50 rounded p-3"
+      data-testid="panel-domeneshop-apply"
+    >
+      <div className="text-[11px] uppercase tracking-wider text-cyan-900 font-semibold">
+        {"Domeneshop — opprett records automatisk"}
+      </div>
+      <div className="text-[12px] text-cyan-900 mt-1">
+        {"Ligger «"}<code className="font-mono">{fqdn}</code>{"» på Hefner Holdings sin Domeneshop-konto? Da kan vi sette opp DNS-recordene direkte."}
+      </div>
+
+      {!result && (
+        <button
+          type="button"
+          onClick={apply}
+          disabled={busy || statusQ.isLoading}
+          className="mt-2 text-[12px] bg-cyan-700 text-white rounded px-3 py-1 hover:bg-cyan-800 disabled:opacity-40"
+          data-testid="btn-domeneshop-apply"
+        >
+          {busy
+            ? "Sender til Domeneshop …"
+            : `Opprett ${records.length} record${records.length > 1 ? "s" : ""} i Domeneshop`}
+        </button>
+      )}
+
+      {result?.ok && result.records && (
+        <div className="mt-2 text-[12px] text-emerald-900" data-testid="text-domeneshop-result">
+          <div className="font-medium">
+            {"Ferdig i sone "}<code className="font-mono">{result.zone}</code>:
+          </div>
+          <ul className="mt-1 list-disc pl-5 space-y-0.5">
+            {result.records.map((r, i) => (
+              <li key={i}>
+                <code className="font-mono">{r.host} {r.type} → {r.data}</code>{" · "}
+                <span className={
+                  r.action === "created" ? "text-emerald-700" :
+                  r.action === "updated" ? "text-amber-700" :
+                  "text-slate-600"
+                }>
+                  {r.action === "created" ? "opprettet" : r.action === "updated" ? "oppdatert" : "allerede satt"}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 text-cyan-900">{"Sjekker DNS på nytt om et øyeblikk …"}</div>
+        </div>
+      )}
+
+      {result && !result.ok && (
+        <div className="mt-2 text-[12px] text-rose-700" data-testid="text-domeneshop-error">
+          {"Domeneshop feilet: "}{result.error ?? "ukjent feil"}
+          <button
+            type="button"
+            onClick={() => setResult(null)}
+            className="ml-2 underline hover:no-underline"
+            data-testid="btn-domeneshop-reset"
+          >
+            {"Prøv igjen"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
