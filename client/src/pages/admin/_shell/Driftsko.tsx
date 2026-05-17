@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -833,6 +833,13 @@ export default function Driftsko() {
             <Plug className="w-4 h-4 text-stone-500" strokeWidth={1.5} />
           </div>
         </div>
+
+        {/* Task #2226 — Samlet prune-helse-kort. Tre nattlige prune-jobber
+            (lp_daily_prune, storefront_product_events_prune,
+            ai_suggestion_latency_prune) har hver sin isolerte detalj-side
+            under Innhold → Innstillinger. Dette kortet gir drift ett sted
+            å se hvilken som er stale, med direkte lenke til detaljene. */}
+        <PruneHealthCard />
 
         {/* Task #890 — Status-widget for consent-duplikat-vakten (Task #593).
             Vakten kjører bare én gang i timen, så uten en synlig status må
@@ -2113,5 +2120,279 @@ function SyncFailureTrendCard() {
         </div>
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #2226 — Samlet "prune-helse"-kort som viser status for de tre nattlige
+// prune-jobbene (lp_daily_prune, storefront_product_events_prune,
+// ai_suggestion_latency_prune) side om side. Gjenbruker eksisterende
+// GET-endepunkter; ingen ny backend-flate. Hvert kort er klikkbart og åpner
+// respektiv detalj-side (under Innhold → Innstillinger). Røde markører for
+// stale eller failed siste kjøring slik at drift ser problemer ved et blikk.
+// ---------------------------------------------------------------------------
+type PruneSummary = {
+  settings?: { retentionDays?: number } | null;
+  lastRun?: {
+    status?: "completed" | "failed" | "running" | null;
+    finishedAt?: string | null;
+    deleted?: number | null;
+    errorMessage?: string | null;
+  } | null;
+  lastSuccessAt?: string | null;
+  isStale?: boolean;
+  staleThresholdHours?: number;
+};
+
+function fmtRel(iso: string | null | undefined): string {
+  if (!iso) return "aldri";
+  return formatRelative(iso);
+}
+
+function fmtIntNb(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "—";
+  return n.toLocaleString("nb-NO");
+}
+
+const PRUNE_JOBS: Array<{
+  key: string;
+  label: string;
+  jobKind: string;
+  apiPath: string;
+  detailPath: string;
+  detailTestId: string;
+}> = [
+  {
+    key: "lp-daily",
+    label: "LP-dag-rader",
+    jobKind: "lp_daily_prune",
+    apiPath: "/api/admin/lp-daily-retention",
+    detailPath: "/admin/innhold/lp-dag-retensjon",
+    detailTestId: "link-prune-detail-lp-daily",
+  },
+  {
+    key: "storefront-events",
+    label: "Storefront-events",
+    jobKind: "storefront_product_events_prune",
+    apiPath: "/api/admin/storefront-product-events-retention",
+    detailPath: "/admin/innhold/storefront-events-retensjon",
+    detailTestId: "link-prune-detail-storefront-events",
+  },
+  {
+    key: "ai-latency",
+    label: "AI-latency-samples",
+    jobKind: "ai_suggestion_latency_prune",
+    apiPath: "/api/admin/ai-suggestion-latency-retention",
+    detailPath: "/admin/innhold/ai-latency-retensjon",
+    detailTestId: "link-prune-detail-ai-latency",
+  },
+];
+
+function PruneHealthCard() {
+  // Tre faste, ordnede queries — én per prune-jobb. Polling hvert 60. sek
+  // matcher andre drifts-widgets på samme side.
+  const lpQ = useQuery<PruneSummary>({
+    queryKey: ["admin", "prune-health", "lp-daily"] as const,
+    queryFn: () => fetchJson<PruneSummary>("/api/admin/lp-daily-retention"),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const seQ = useQuery<PruneSummary>({
+    queryKey: ["admin", "prune-health", "storefront-events"] as const,
+    queryFn: () => fetchJson<PruneSummary>("/api/admin/storefront-product-events-retention"),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const aiQ = useQuery<PruneSummary>({
+    queryKey: ["admin", "prune-health", "ai-latency"] as const,
+    queryFn: () => fetchJson<PruneSummary>("/api/admin/ai-suggestion-latency-retention"),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const queries = [lpQ, seQ, aiQ];
+
+  const anyStale = queries.some((q) => q.data?.isStale === true);
+  const anyFailed = queries.some((q) => q.data?.lastRun?.status === "failed");
+  const headerTone = anyStale || anyFailed ? "text-red-700" : "text-stone-700";
+
+  return (
+    <div className="bg-white border border-stone-200" data-testid="card-prune-health">
+      <div className="px-3 py-2 border-b border-stone-200 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Database className="w-3.5 h-3.5 text-stone-500" strokeWidth={1.5} />
+          <span className={`text-[11px] font-semibold uppercase tracking-wider ${headerTone}`}>
+            Nattlige prune-jobber
+          </span>
+          {(anyStale || anyFailed) && (
+            <span
+              className="inline-flex items-center gap-1 text-[10px] text-red-700 bg-red-50 border border-red-200 px-1.5 py-0.5"
+              data-testid="badge-prune-health-attention"
+            >
+              <AlertTriangle className="w-3 h-3" />
+              Krever oppfølging
+            </span>
+          )}
+        </div>
+        <span className="text-[10px] text-stone-500">
+          Sletter gamle telemetri-rader. Klikk for detaljer.
+        </span>
+      </div>
+      <div className="grid grid-cols-3 divide-x divide-stone-200">
+        {PRUNE_JOBS.map((job, idx) => {
+          const q = queries[idx];
+          return (
+            <PruneHealthTile
+              key={job.key}
+              job={job}
+              data={q.data ?? null}
+              isLoading={q.isLoading}
+              isError={q.isError}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function PruneHealthTile({
+  job,
+  data,
+  isLoading,
+  isError,
+}: {
+  job: (typeof PRUNE_JOBS)[number];
+  data: PruneSummary | null;
+  isLoading: boolean;
+  isError: boolean;
+}) {
+  const lastRun = data?.lastRun ?? null;
+  const isStale = data?.isStale === true;
+  const isFailed = lastRun?.status === "failed";
+  const attention = isStale || isFailed;
+  const lastSuccessAt = data?.lastSuccessAt ?? null;
+  const staleHours = data?.staleThresholdHours ?? 26;
+
+  return (
+    <div
+      className={`px-3 py-2.5 ${attention ? "bg-red-50/40" : ""}`}
+      data-testid={`tile-prune-${job.key}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold text-stone-900 truncate">{job.label}</div>
+          <div className="text-[10px] text-stone-500 font-mono truncate">{job.jobKind}</div>
+        </div>
+        <Link
+          href={job.detailPath}
+          className="text-[10px] text-blue-700 hover:underline inline-flex items-center gap-0.5 whitespace-nowrap"
+          data-testid={job.detailTestId}
+        >
+          Åpne <ExternalLink className="w-2.5 h-2.5" />
+        </Link>
+      </div>
+
+      <div className="mt-2 flex items-center gap-1.5">
+        {isLoading ? (
+          <span className="text-[10px] text-stone-500" data-testid={`text-prune-loading-${job.key}`}>
+            Laster…
+          </span>
+        ) : isError ? (
+          <span className="text-[10px] text-red-700" data-testid={`text-prune-load-error-${job.key}`}>
+            Klarte ikke hente status
+          </span>
+        ) : (
+          <>
+            <PruneStatusChip status={lastRun?.status ?? null} stale={isStale} />
+            {isStale && (
+              <span
+                className="text-[10px] text-red-700 font-medium"
+                title={`Ingen vellykket kjøring siste ${staleHours} timer`}
+                data-testid={`badge-prune-stale-${job.key}`}
+              >
+                Stale
+              </span>
+            )}
+          </>
+        )}
+      </div>
+
+      <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px]">
+        <dt className="text-stone-500">Sist OK</dt>
+        <dd
+          className={`tabular-nums ${isStale ? "text-red-700 font-medium" : "text-stone-800"}`}
+          data-testid={`text-prune-last-success-${job.key}`}
+        >
+          {fmtRel(lastSuccessAt)}
+        </dd>
+
+        <dt className="text-stone-500">Sist kjørt</dt>
+        <dd
+          className="tabular-nums text-stone-800"
+          data-testid={`text-prune-last-finished-${job.key}`}
+        >
+          {fmtRel(lastRun?.finishedAt ?? null)}
+        </dd>
+
+        <dt className="text-stone-500">Slettet</dt>
+        <dd
+          className="tabular-nums text-stone-800"
+          data-testid={`text-prune-deleted-${job.key}`}
+        >
+          {fmtIntNb(lastRun?.deleted)}
+        </dd>
+      </dl>
+
+      {isFailed && lastRun?.errorMessage && (
+        <div
+          className="mt-1.5 text-[10px] text-red-700 bg-red-50 border border-red-100 px-1.5 py-1 break-words"
+          data-testid={`text-prune-error-msg-${job.key}`}
+        >
+          {lastRun.errorMessage.slice(0, 160)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PruneStatusChip({
+  status,
+  stale,
+}: {
+  status: "completed" | "failed" | "running" | null;
+  stale: boolean;
+}) {
+  if (status === "completed" && !stale) {
+    return (
+      <span className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5">
+        OK
+      </span>
+    );
+  }
+  if (status === "completed" && stale) {
+    return (
+      <span className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5">
+        OK (gammel)
+      </span>
+    );
+  }
+  if (status === "failed") {
+    return (
+      <span className="text-[10px] text-red-800 bg-red-50 border border-red-200 px-1.5 py-0.5">
+        Feilet
+      </span>
+    );
+  }
+  if (status === "running") {
+    return (
+      <span className="text-[10px] text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.5">
+        Kjører
+      </span>
+    );
+  }
+  return (
+    <span className="text-[10px] text-stone-600 bg-stone-100 border border-stone-200 px-1.5 py-0.5">
+      Aldri kjørt
+    </span>
   );
 }
