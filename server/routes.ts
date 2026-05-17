@@ -44,6 +44,7 @@ import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
 import { registerTwilioWebhookRoutes } from "./routes/webhooks-twilio";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
+import { registerAdminDomeneshopRoutes } from "./routes/admin-domeneshop";
 import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
 import { registerCustomerExtrasRoutes } from "./routes/customer-extras";
 import { registerCustomerK4Routes } from "./routes/customer-k4";
@@ -1547,6 +1548,7 @@ export async function registerRoutes(
   registerPaymentRoutes(app);
   registerBnplRoutes(app);
   registerAccountingAdminRoutes(app);
+  registerAdminDomeneshopRoutes(app);
   registerCollectionsAdminRoutes(app);
   registerCustomerExtrasRoutes(app);
   registerCustomerK4Routes(app);
