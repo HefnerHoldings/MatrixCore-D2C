@@ -308,6 +308,7 @@ export interface IStorage {
   getVideoReviewById(id: string): Promise<VideoReview | undefined>;
   createVideoReview(review: InsertVideoReview): Promise<VideoReview>;
   updateVideoReview(id: string, review: Partial<InsertVideoReview>): Promise<VideoReview | undefined>;
+  updateVideoReviewDisplay(id: string, patch: { featured?: boolean; sortOrder?: number; hiddenFromStorefront?: boolean }): Promise<VideoReview | undefined>;
   approveVideoReview(id: string, giftCardCode: string): Promise<VideoReview | undefined>;
   rejectVideoReview(id: string, reason: string): Promise<VideoReview | undefined>;
   deleteVideoReview(id: string): Promise<boolean>;
