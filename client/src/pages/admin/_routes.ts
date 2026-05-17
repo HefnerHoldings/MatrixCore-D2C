@@ -41,6 +41,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       autobygger: "AutomatiseringsBygger",
       "org-profil": "OrgProfil",
       "dom-lok": "DomenerLokaler",
+      // Task #2558 — Domeneleverandører (Domeneshop, Cloudflare, GoDaddy ++)
+      "domene-providere": "Domeneleverandorer",
       "fakt-abo": "FakturaAbo",
       sso: "SsoKonfig",
       team: "TeamRoller",

@@ -680,7 +680,7 @@ function DevModeBanner() {
 const AUTOMATISERING_IDS = new Set(["auto", "autobygger", "workflows", "workflows-bygger", "workflows-kjoringer"]);
 const AI_SENTER_IDS = new Set(["ai", "ai-stemme", "ai-pol", "ai-prompts", "mcp-klienter", "annonse-dna"]);
 const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose", "skatte-rapporter"]);
-const ORG_IDS = new Set(["org-profil", "dom-lok", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr"]);
+const ORG_IDS = new Set(["org-profil", "dom-lok", "domene-providere", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr"]);
 // Task #2493 — Skatt-konfig grupperes under "Innstillinger" (innst).
 const INNST_IDS = new Set(["innst", "skatt-konfig"]);
 const FUNKSJONER_IDS = new Set(["funksjoner", "funksjoner-per-front"]);

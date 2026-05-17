@@ -162,6 +162,7 @@ export const RAPPORTER_HUB_TABS: HubTab[] = [
 export const ORG_HUB_TABS: HubTab[] = [
   { id: "org-profil", label: "Profil", href: "/admin/matrixcore/org-profil" },
   { id: "dom-lok", label: "Domener & lokaler", href: "/admin/matrixcore/dom-lok" },
+  { id: "domene-providere", label: "Domeneleverandører", href: "/admin/matrixcore/domene-providere" },
   { id: "sso", label: "SSO & MFA", href: "/admin/matrixcore/sso" },
   { id: "team", label: "Team & roller", href: "/admin/matrixcore/team" },
   { id: "fakt-abo", label: "Faktura & abonnement", href: "/admin/matrixcore/fakt-abo" },
