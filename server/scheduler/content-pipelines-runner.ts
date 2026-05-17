@@ -14,12 +14,124 @@
 //   - Ellers (inkl. "daily")             → minst 24t mellom kjøringer
 import { db } from "../db";
 import { eq, and, lte, or, asc, sql, notInArray, gte } from "drizzle-orm";
-import { contentPipelines, contentPlanItems, type ContentPipeline } from "@shared/schema";
+import { contentPipelines, contentPlanItems, articles, type ContentPipeline } from "@shared/schema";
 import { automationRuns } from "@shared/schema/admin-modules";
 import { startRun, finishRun } from "../services/automation/run-history";
+import { storage } from "../storage";
 import { logger } from "../logger";
 
 const TAG = "ContentPipelinesRunner";
+
+// Task #2195 — AI-først publisering: defaultkrav for at runneren skal
+// publisere uten review. Pipeline.settings kan overstyre per pipeline
+// via `publishMinSeoScore` / `publishMinLlmScore` (begge integer 0..100).
+const DEFAULT_AI_FIRST_MIN_SEO_SCORE = 70;
+const DEFAULT_AI_FIRST_MIN_LLM_SCORE = 60;
+
+interface AiFirstDecision {
+  mode: "ai_first" | "human_first";
+  attempted: boolean;
+  published: boolean;
+  reason: string;
+  seoScore: number | null;
+  llmScore: number | null;
+  minSeoScore: number;
+  minLlmScore: number;
+}
+
+function readThreshold(settings: unknown, key: string, fallback: number): number {
+  if (settings && typeof settings === "object") {
+    const raw = (settings as Record<string, unknown>)[key];
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  }
+  return fallback;
+}
+
+async function maybeAutoPublishArticle(
+  pipeline: ContentPipeline,
+  articleId: string,
+  planItemId: string,
+): Promise<AiFirstDecision> {
+  const mode: "ai_first" | "human_first" =
+    pipeline.publishMode === "ai_first" ? "ai_first" : "human_first";
+  const minSeo = readThreshold(pipeline.settings, "publishMinSeoScore", DEFAULT_AI_FIRST_MIN_SEO_SCORE);
+  const minLlm = readThreshold(pipeline.settings, "publishMinLlmScore", DEFAULT_AI_FIRST_MIN_LLM_SCORE);
+  const base: AiFirstDecision = {
+    mode,
+    attempted: false,
+    published: false,
+    reason: "",
+    seoScore: null,
+    llmScore: null,
+    minSeoScore: minSeo,
+    minLlmScore: minLlm,
+  };
+  if (mode !== "ai_first") {
+    base.reason = "human_first_requires_review";
+    return base;
+  }
+  base.attempted = true;
+  const [row] = await db
+    .select({
+      id: articles.id,
+      status: articles.status,
+      slug: articles.slug,
+      title: articles.title,
+      publishedAt: articles.publishedAt,
+      seoScore: articles.seoScore,
+      llmScore: articles.llmScore,
+      frontId: articles.frontId,
+    })
+    .from(articles)
+    .where(eq(articles.id, articleId))
+    .limit(1);
+  if (!row) {
+    base.reason = "article_not_found";
+    return base;
+  }
+  base.seoScore = row.seoScore ?? null;
+  base.llmScore = row.llmScore ?? null;
+  if (row.status === "published") {
+    base.published = true;
+    base.reason = "already_published";
+    return base;
+  }
+  if (row.seoScore == null || row.llmScore == null) {
+    base.reason = "missing_quality_scores";
+    return base;
+  }
+  if (row.seoScore < minSeo || row.llmScore < minLlm) {
+    base.reason = "below_quality_threshold";
+    return base;
+  }
+
+  try {
+    await storage.updateArticle(articleId, {
+      status: "published",
+      publishedAt: row.publishedAt ?? new Date(),
+      reviewStatus: "approved",
+    });
+    await db
+      .update(contentPlanItems)
+      .set({ status: "published" })
+      .where(eq(contentPlanItems.id, planItemId));
+    base.published = true;
+    base.reason = "auto_published";
+  } catch (err) {
+    base.reason = `publish_failed: ${err instanceof Error ? err.message : String(err)}`;
+    logger.warn(TAG, `AI-først publisering feilet for ${articleId}: ${base.reason}`);
+    return base;
+  }
+
+  // Best-effort IndexNow-varsling (samme mønster som processScheduledPublishing).
+  try {
+    const { notifyContentChange } = await import("../indexnow");
+    await notifyContentChange([row.slug], "publish");
+  } catch (err) {
+    logger.warn(TAG, `IndexNow-varsling feilet for ${row.slug}: ${String(err)}`);
+  }
+  return base;
+}
 
 function isWeeklyTrigger(trigger: string): boolean {
   const t = trigger.toLowerCase();
@@ -166,10 +278,21 @@ export async function processContentPipelinesJob(): Promise<void> {
         } catch (improveErr) {
           logger.warn(TAG, `Auto-improvement post-step feilet: ${String(improveErr)}`);
         }
+        // Task #2195 — AI-først-pipelines skal publisere uten review
+        // når kvalitets-scoren er over terskelen. Human-først går alltid
+        // til review-køen uavhengig av legacy `autoPublish`-flagg.
+        let aiFirst: AiFirstDecision | undefined;
+        if (result.articleId) {
+          try {
+            aiFirst = await maybeAutoPublishArticle(pipeline, result.articleId, item.id);
+          } catch (publishErr) {
+            logger.warn(TAG, `AI-først-evaluering feilet: ${String(publishErr)}`);
+          }
+        }
         await finishRun({
           runId,
           status: "completed",
-          details: { planItemId: item.id, articleId: result.articleId, searchPhrase: item.searchPhrase, trigger: pipeline.trigger, autoImprove },
+          details: { planItemId: item.id, articleId: result.articleId, searchPhrase: item.searchPhrase, trigger: pipeline.trigger, autoImprove, aiFirst },
         });
         logger.info(TAG, `Pipeline "${pipeline.name}" generated article ${result.articleId} for "${item.searchPhrase}"`);
       } else {

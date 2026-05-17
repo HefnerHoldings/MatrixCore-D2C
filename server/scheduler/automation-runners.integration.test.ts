@@ -42,6 +42,7 @@ import {
   automationRuns,
   adminNotifications,
   orders,
+  articles,
 } from "@shared/schema";
 
 import { processSmsFlowsJob } from "./sms-flows-runner";
@@ -126,6 +127,7 @@ async function cleanupAll(opts: { wide?: boolean } = {}): Promise<void> {
   await db.execute(sql`DELETE FROM sms_flows WHERE name LIKE ${pat}`);
   await db.execute(sql`DELETE FROM content_plan_items WHERE search_phrase LIKE ${pat}`);
   await db.execute(sql`DELETE FROM content_plans WHERE notes LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM articles WHERE slug LIKE ${pat} OR title LIKE ${pat}`);
   await db.execute(sql`DELETE FROM content_pipelines WHERE name LIKE ${pat}`);
   await db.execute(sql`DELETE FROM report_definitions WHERE name LIKE ${pat}`);
   await db.execute(sql`DELETE FROM automation_flows WHERE name LIKE ${pat}`);
@@ -303,6 +305,160 @@ test("content-pipelines-runner: kjører pipeline og markerer plan-item som prose
     .from(contentPlanItems)
     .where(eq(contentPlanItems.id, planItem.id));
   assert.equal(refreshed.status, "published", "Plan-itemet skal være markert prosessert");
+});
+
+// ---------------------------------------------------------------------------
+// 2b. content-pipelines-runner — Task #2195: AI-først publiserer direkte
+//     over kvalitets-terskelen og hopper over review-køen.
+// ---------------------------------------------------------------------------
+//
+// Stuben oppretter en ekte artikkel-rad (status='draft',
+// reviewStatus='pending_review') med de scoringer testen ber om, slik
+// at runnerens maybeAutoPublishArticle-branch får ekte data å lese.
+function installContentGenStubWithArticle(
+  ownedItemIds: Set<string>,
+  marker: string,
+  scores: { seoScore: number; llmScore: number },
+): void {
+  setRuntimeStub("contentGen", async (planItemId) => {
+    stubCalls.push({ kind: "contentGen", payload: { planItemId, scores }, ok: true });
+    if (!ownedItemIds.has(planItemId)) return { success: true };
+    const inserted = await db.execute<{ id: string }>(sql`
+      INSERT INTO articles (title, slug, content, status, review_status, seo_score, llm_score)
+      VALUES (
+        ${`Test artikkel ${marker}`},
+        ${`test-art-${marker}`},
+        ${`<p>Test ${marker}</p>`},
+        ${"draft"},
+        ${"pending_review"},
+        ${scores.seoScore},
+        ${scores.llmScore}
+      )
+      RETURNING id
+    `);
+    const articleId = (inserted as unknown as { rows: Array<{ id: string }> }).rows[0].id;
+    await db
+      .update(contentPlanItems)
+      .set({ status: "generated", articleId, generationStage: "ferdig", lastError: null })
+      .where(eq(contentPlanItems.id, planItemId));
+    return { success: true, articleId };
+  });
+}
+
+async function seedPipelineAndPlanItem(
+  marker: string,
+  publishMode: "ai_first" | "human_first",
+): Promise<{ pipelineId: string; planItemId: string }> {
+  const [plan] = await db.insert(contentPlans).values({
+    month: 1, year: 2000, notes: `Test content plan ${marker}`,
+  }).returning();
+  const [planItem] = await db.insert(contentPlanItems).values({
+    planId: plan.id,
+    searchPhrase: `keyword ${marker}`,
+    publishDate: new Date("1999-01-01T00:00:00Z"),
+    status: "approved",
+  }).returning();
+  const pipelineResult = await db.execute<{ id: string }>(sql`
+    INSERT INTO content_pipelines (front_id, name, trigger, model, status, publish_mode, auto_publish)
+    VALUES (NULL, ${`pipeline ${marker}`}, ${"daily"}, ${"Sonnet"}, ${"active"}, ${publishMode}, ${true})
+    RETURNING id
+  `);
+  const pipelineId = (pipelineResult as unknown as { rows: Array<{ id: string }> }).rows[0].id;
+  return { pipelineId, planItemId: planItem.id };
+}
+
+test("content-pipelines-runner: ai_first publiserer artikkelen direkte når score er over terskel", async () => {
+  const marker = nextMarker();
+  const { pipelineId, planItemId } = await seedPipelineAndPlanItem(marker, "ai_first");
+  installContentGenStubWithArticle(new Set([planItemId]), marker, { seoScore: 90, llmScore: 85 });
+
+  await processContentPipelinesJob();
+
+  const runs = await findRuns("content_pipeline", pipelineId);
+  assert.equal(runs.length, 1, "Forventet én run-rad");
+  assert.equal(runs[0].status, "completed");
+  const details = runs[0].details as Record<string, unknown>;
+  const aiFirst = details.aiFirst as Record<string, unknown> | undefined;
+  assert.ok(aiFirst, "Run-detaljene skal inkludere aiFirst-beslutning");
+  assert.equal(aiFirst!.mode, "ai_first");
+  assert.equal(aiFirst!.published, true, "Artikkelen skal være auto-publisert");
+  assert.equal(aiFirst!.reason, "auto_published");
+
+  const articleId = details.articleId as string;
+  const [art] = await db
+    .select({ status: articles.status, reviewStatus: articles.reviewStatus, publishedAt: articles.publishedAt })
+    .from(articles)
+    .where(eq(articles.id, articleId));
+  assert.equal(art.status, "published", "Article.status skal være published");
+  assert.equal(art.reviewStatus, "approved", "Article.reviewStatus skal være approved");
+  assert.ok(art.publishedAt, "publishedAt skal være satt");
+
+  const [refreshedItem] = await db
+    .select()
+    .from(contentPlanItems)
+    .where(eq(contentPlanItems.id, planItemId));
+  assert.equal(refreshedItem.status, "published", "Plan-itemet skal være markert published");
+});
+
+test("content-pipelines-runner: human_first publiserer ALDRI uten review, selv med auto_publish=true", async () => {
+  const marker = nextMarker();
+  const { pipelineId, planItemId } = await seedPipelineAndPlanItem(marker, "human_first");
+  // Høye scoringer — skulle vært nok hvis modus var ai_first.
+  installContentGenStubWithArticle(new Set([planItemId]), marker, { seoScore: 95, llmScore: 95 });
+
+  await processContentPipelinesJob();
+
+  const runs = await findRuns("content_pipeline", pipelineId);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].status, "completed");
+  const details = runs[0].details as Record<string, unknown>;
+  const aiFirst = details.aiFirst as Record<string, unknown> | undefined;
+  assert.ok(aiFirst, "aiFirst-beslutning skal logges også for human_first");
+  assert.equal(aiFirst!.mode, "human_first");
+  assert.equal(aiFirst!.attempted, false, "Human-først skal ikke forsøke å publisere");
+  assert.equal(aiFirst!.published, false);
+  assert.equal(aiFirst!.reason, "human_first_requires_review");
+
+  const articleId = details.articleId as string;
+  const [art] = await db
+    .select({ status: articles.status, reviewStatus: articles.reviewStatus })
+    .from(articles)
+    .where(eq(articles.id, articleId));
+  assert.equal(art.status, "draft", "Artikkelen skal forbli draft i human-først-modus");
+  assert.equal(art.reviewStatus, "pending_review", "Artikkelen skal ligge i review-køen");
+
+  const [refreshedItem] = await db
+    .select()
+    .from(contentPlanItems)
+    .where(eq(contentPlanItems.id, planItemId));
+  assert.equal(refreshedItem.status, "generated", "Plan-itemet skal stå på 'generated' inntil review er gjort");
+});
+
+test("content-pipelines-runner: ai_first hopper over publisering når scoren er under terskel", async () => {
+  const marker = nextMarker();
+  const { pipelineId, planItemId } = await seedPipelineAndPlanItem(marker, "ai_first");
+  // Under default-terskler (seo>=70, llm>=60).
+  installContentGenStubWithArticle(new Set([planItemId]), marker, { seoScore: 40, llmScore: 30 });
+
+  await processContentPipelinesJob();
+
+  const runs = await findRuns("content_pipeline", pipelineId);
+  assert.equal(runs.length, 1);
+  const details = runs[0].details as Record<string, unknown>;
+  const aiFirst = details.aiFirst as Record<string, unknown> | undefined;
+  assert.ok(aiFirst);
+  assert.equal(aiFirst!.mode, "ai_first");
+  assert.equal(aiFirst!.attempted, true);
+  assert.equal(aiFirst!.published, false);
+  assert.equal(aiFirst!.reason, "below_quality_threshold");
+
+  const articleId = details.articleId as string;
+  const [art] = await db
+    .select({ status: articles.status, reviewStatus: articles.reviewStatus })
+    .from(articles)
+    .where(eq(articles.id, articleId));
+  assert.equal(art.status, "draft", "Under terskel → forblir draft for menneskelig review");
+  assert.equal(art.reviewStatus, "pending_review");
 });
 
 // ---------------------------------------------------------------------------
