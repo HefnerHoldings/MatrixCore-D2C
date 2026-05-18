@@ -271,6 +271,17 @@ export function registerObservabilityAdminRoutes(app: Express): void {
     }
   });
 
+  // Eksponer Parquet-skjema-versjoner slik at admin-UI kan vise dem
+  // ved siden av nedlastings-knappene (Task #2628). Holdes som egen
+  // lett endpoint for å unngå at versjons-info låses bak en full
+  // eksport-runde.
+  app.get("/api/admin/observability/audit-export/schema-versions", requireAdmin, (_req, res) => {
+    res.json({
+      audit: AUDIT_PARQUET_SCHEMA_VERSION,
+      aiCost: AI_COST_PARQUET_SCHEMA_VERSION,
+    });
+  });
+
   // === AUDIT EXPORT ===
 
   // Audit-eksport. Tenant-scope er strengt:
