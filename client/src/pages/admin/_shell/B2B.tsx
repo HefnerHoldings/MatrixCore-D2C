@@ -1407,6 +1407,18 @@ export default function B2B() {
       return r.items.filter((a) => a.status === "pending").length;
     },
   });
+  // Task #2563 — varsel når ingen kreditt-leverandør er konfigurert.
+  // Banneret vises når ingen rad er markert default OG ingen rad har
+  // env-prefix satt. Forsvinner straks default er valgt.
+  const providerConfigQ = useQuery({
+    queryKey: ["b2b", "credit-provider-config"],
+    queryFn: () => getJSON<{ items: CreditProviderConfigRow[] }>("/api/admin/b2b/credit-provider-config"),
+  });
+  const providerRows = providerConfigQ.data?.items ?? [];
+  const hasDefaultProvider = providerRows.some((r) => r.isDefault);
+  const hasEnvPrefix = providerRows.some((r) => (r.credentialsSecretRef ?? "").trim().length > 0);
+  const showProviderWarning =
+    !providerConfigQ.isLoading && !hasDefaultProvider && !hasEnvPrefix;
 
   return (
     <NerveShell
@@ -1424,6 +1436,28 @@ export default function B2B() {
         <KpiCard label="Ventende godkjenninger" value={String(pendingApprovals ?? 0)} accent={ACCENTS.amber ?? accent} testId="kpi-pending-approvals" />
         <KpiCard label="Modul" value="Aktiv" accent={ACCENTS.emerald ?? accent} testId="kpi-b2b-status" />
       </div>
+
+      {showProviderWarning && (
+        <div
+          className="mb-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 flex items-start justify-between gap-3"
+          data-testid="banner-credit-provider-missing"
+        >
+          <div className="text-sm text-amber-900">
+            <div className="font-semibold">Ingen kreditt-leverandør konfigurert</div>
+            <div className="text-xs text-amber-800 mt-0.5">
+              Kreditt-sjekker vil feile med <code>not_configured</code> til en leverandør er valgt som default eller en env-prefix er satt.
+            </div>
+          </div>
+          <button
+            type="button"
+            className="px-3 py-1.5 rounded bg-amber-700 text-white text-xs whitespace-nowrap"
+            onClick={() => setTab("innstillinger")}
+            data-testid="button-open-credit-provider-settings"
+          >
+            Gå til Innstillinger
+          </button>
+        </div>
+      )}
 
       <div className="flex gap-1 mb-4 border-b border-slate-200">
         {TABS.map((t) => (
@@ -1497,9 +1531,26 @@ function InnstillingerPanel() {
   const configsByProvider = new Map<string, CreditProviderConfigRow>(
     (configsQ.data?.items ?? []).map((r) => [r.provider, r]),
   );
+  // Task #2563 — speil banneret fra B2B-siden så admin ser status også
+  // når de allerede står på Innstillinger-fanen.
+  const rows = configsQ.data?.items ?? [];
+  const hasDefault = rows.some((r) => r.isDefault);
+  const hasEnv = rows.some((r) => (r.credentialsSecretRef ?? "").trim().length > 0);
+  const noProviderConfigured = !configsQ.isLoading && !hasDefault && !hasEnv;
 
   return (
     <Card title="Kreditt-leverandører pr. tenant" accent={accent} testId="card-credit-provider-settings">
+      {noProviderConfigured && (
+        <div
+          className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          data-testid="banner-credit-provider-missing-settings"
+        >
+          <div className="font-semibold">Ingen kreditt-leverandør konfigurert</div>
+          <div className="text-xs text-amber-800 mt-0.5">
+            Sett en env-prefix i Secret-ref-feltet (f.eks. <code>BISNODE</code>) og kryss av <strong>Default</strong> for å aktivere kreditt-sjekk.
+          </div>
+        </div>
+      )}
       <div className="text-xs text-slate-500 mb-3">
         Velg hvilken kredittsjekk-leverandør (Bisnode, Experian, Lindorff) som er default for tenanten din.
         API-nøkler ligger som miljøvariabler — referansen under (f.eks. <code>BISNODE</code>) blir prefiks for
