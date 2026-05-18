@@ -144,6 +144,7 @@ import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchest
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerBnplRoutes } from "./routes/bnpl";
 import { registerCheckoutMigrationRoutes } from "./routes/checkout-migration";
+import { registerCheckoutMembershipRoutes } from "./routes/checkout-membership";
 import { registerEngineApiRoutes } from "./routes/engine-api";
 import { registerMcpRoutes } from "./routes/mcp";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
@@ -1491,6 +1492,7 @@ export async function registerRoutes(
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
   registerCheckoutMigrationRoutes(app);
+  registerCheckoutMembershipRoutes(app);
   await registerEngineApiRoutes(app);
   await registerMcpRoutes(app);
   registerCreativeStudioRoutes(app);

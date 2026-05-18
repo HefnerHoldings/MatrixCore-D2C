@@ -245,6 +245,22 @@ async function onPaymentIntentFailed(intent: Stripe.PaymentIntent): Promise<void
         provider: "stripe",
       });
     }
+    // Task #2321 — hvis payment-raden er knyttet til en membership-sub,
+    // sett medlemskapet til past_due.
+    if (payment.providerSubscriptionId) {
+      try {
+        const { findMembershipByProviderRef, markMembershipPastDue } =
+          await import("../membership/psp-binding");
+        const membership = await findMembershipByProviderRef("stripe", payment.providerSubscriptionId);
+        if (membership) {
+          await markMembershipPastDue({ membership, failureCode, failureMessage });
+        }
+      } catch (err) {
+        logger.error(TAG, "membership past_due-sync feilet", {
+          intentId: intent.id, error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 }
 
@@ -341,6 +357,7 @@ async function onInvoicePaid(invoice: Stripe.Invoice, frontId: string | null): P
     amount_paid: number;
     currency: string;
     customer: string | { id?: string } | null;
+    period_start?: number;
     period_end?: number;
   };
   const subId = typeof inv.subscription === "string" ? inv.subscription : inv.subscription?.id;
@@ -355,37 +372,88 @@ async function onInvoicePaid(invoice: Stripe.Invoice, frontId: string | null): P
   const internalSubId = existing[0]?.subscriptionId ?? null;
   if (!internalSubId) {
     logger.info(TAG, `invoice.paid for ukjent subscription ${subId}`);
-    return;
+  } else {
+    await db.insert(payments).values({
+      subscriptionId: internalSubId,
+      frontId,
+      provider: "stripe",
+      status: "succeeded",
+      amount: inv.amount_paid,
+      currency: (inv.currency ?? "nok").toUpperCase(),
+      providerPaymentIntentId: intentId,
+      providerChargeId: typeof inv.charge === "string" ? inv.charge : null,
+      providerCustomerId: typeof inv.customer === "string" ? inv.customer : inv.customer?.id ?? null,
+      providerSubscriptionId: subId,
+      metadata: { source: "renewal", stripeInvoiceId: inv.id, periodEnd: inv.period_end },
+    }).onConflictDoNothing();
   }
 
-  await db.insert(payments).values({
-    subscriptionId: internalSubId,
-    frontId,
-    provider: "stripe",
-    status: "succeeded",
-    amount: inv.amount_paid,
-    currency: (inv.currency ?? "nok").toUpperCase(),
-    providerPaymentIntentId: intentId,
-    providerChargeId: typeof inv.charge === "string" ? inv.charge : null,
-    providerCustomerId: typeof inv.customer === "string" ? inv.customer : inv.customer?.id ?? null,
-    providerSubscriptionId: subId,
-    metadata: { source: "renewal", stripeInvoiceId: inv.id, periodEnd: inv.period_end },
-  }).onConflictDoNothing();
+  // Task #2321 — Membership-aktivering / fornyelse. Hvis Stripe-suben
+  // peker på et medlemskap, oppdater currentPeriodStart/End og sett
+  // status='active' (idempotent).
+  try {
+    const { findMembershipByProviderRef, activateMembershipFromPsp, computePeriodEnd } =
+      await import("../membership/psp-binding");
+    const membership = await findMembershipByProviderRef("stripe", subId);
+    if (membership) {
+      const start = inv.period_start ? new Date(inv.period_start * 1000) : new Date();
+      const end = inv.period_end
+        ? new Date(inv.period_end * 1000)
+        : computePeriodEnd(
+            ((membership.metadata as Record<string, unknown> | null)?.billingInterval as string) ?? "month",
+            start,
+          );
+      await activateMembershipFromPsp({
+        membership,
+        currentPeriodStart: start,
+        currentPeriodEnd: end,
+        providerRef: subId,
+        isRenewal: membership.status === "active" || membership.status === "trialing",
+      });
+    }
+  } catch (err) {
+    logger.error(TAG, "membership-aktivering fra invoice.paid feilet", {
+      stripeSubId: subId, error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 async function onSubscriptionUpdated(sub: Stripe.Subscription): Promise<void> {
   const internalSubId = sub.metadata?.subscriptionId;
-  if (!internalSubId) return;
 
-  // Mapp Stripe-status til intern status. Vi oppdaterer kun selve subscription-tabellen
-  // hvis vi finner en match — full sync skjer i T8/recurring-modulen.
-  // Dette er en best-effort speiling.
-  const { subscriptions } = await import("@shared/schema/orders");
-  const internalStatus = mapStripeSubscriptionStatus(sub.status);
-  await db.update(subscriptions).set({
-    status: internalStatus,
-    updatedAt: new Date(),
-  }).where(eq(subscriptions.id, internalSubId));
+  if (internalSubId) {
+    // Mapp Stripe-status til intern status. Vi oppdaterer kun selve subscription-tabellen
+    // hvis vi finner en match — full sync skjer i T8/recurring-modulen.
+    // Dette er en best-effort speiling.
+    const { subscriptions } = await import("@shared/schema/orders");
+    const internalStatus = mapStripeSubscriptionStatus(sub.status);
+    await db.update(subscriptions).set({
+      status: internalStatus,
+      updatedAt: new Date(),
+    }).where(eq(subscriptions.id, internalSubId));
+  }
+
+  // Task #2321 — speil status til memberships hvis suben tilhører et
+  // medlemskap (metadata.membershipId satt under createSubscription).
+  try {
+    const membershipId = sub.metadata?.membershipId;
+    if (!membershipId) return;
+    const {
+      findMembershipByProviderRef, cancelMembershipFromPsp, markMembershipPastDue,
+    } = await import("../membership/psp-binding");
+    const membership = await findMembershipByProviderRef("stripe", sub.id);
+    if (!membership) return;
+    if (sub.status === "canceled" || sub.status === "incomplete_expired") {
+      await cancelMembershipFromPsp({ membership, reason: `stripe_${sub.status}` });
+    } else if (sub.status === "past_due" || sub.status === "unpaid") {
+      await markMembershipPastDue({ membership, failureCode: sub.status });
+    }
+    // active/trialing aktiveres via invoice.paid (har period-data).
+  } catch (err) {
+    logger.error(TAG, "membership-sync fra subscription.updated feilet", {
+      stripeSubId: sub.id, error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 function mapStripeSubscriptionStatus(s: Stripe.Subscription.Status): string {

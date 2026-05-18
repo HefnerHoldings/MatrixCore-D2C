@@ -382,6 +382,36 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
   const reference = pickReference(event);
   if (!reference) return;
   const payment = await findPayment(reference);
+  // Task #2321 — Vipps Recurring charge (renewal) sender CAPTURED med
+  // `agreementId`. Hvis avtalen er bundet til et medlemskap, forleng
+  // periode + sett 'active' uansett om vi har en payments-rad.
+  if (event.agreementId) {
+    try {
+      const {
+        findMembershipByProviderRef, activateMembershipFromPsp, computePeriodEnd,
+      } = await import("../membership/psp-binding");
+      const membership = await findMembershipByProviderRef("vipps", event.agreementId);
+      if (membership) {
+        const now = new Date();
+        const start = membership.currentPeriodEnd && membership.currentPeriodEnd > now
+          ? membership.currentPeriodEnd
+          : now;
+        const billingInterval = ((membership.metadata as Record<string, unknown> | null)?.billingInterval as string) ?? "month";
+        const end = computePeriodEnd(billingInterval, start);
+        await activateMembershipFromPsp({
+          membership,
+          currentPeriodStart: start,
+          currentPeriodEnd: end,
+          providerRef: event.agreementId,
+          isRenewal: membership.status === "active" || membership.status === "trialing",
+        });
+      }
+    } catch (err) {
+      logger.error(TAG, "membership-aktivering fra vipps capture feilet", {
+        agreementId: event.agreementId, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   if (!payment) {
     logger.info(TAG, `captured for ukjent reference ${reference}`);
     return;
@@ -486,6 +516,25 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
 async function onPaymentFailed(event: VippsEvent): Promise<void> {
   const reference = pickReference(event);
   if (!reference) return;
+  // Task #2321 — RECURRING.CHARGE.FAILED.V1 → past_due på medlemskap.
+  if (event.agreementId) {
+    try {
+      const { findMembershipByProviderRef, markMembershipPastDue } =
+        await import("../membership/psp-binding");
+      const membership = await findMembershipByProviderRef("vipps", event.agreementId);
+      if (membership) {
+        await markMembershipPastDue({
+          membership,
+          failureCode: event.state ?? event.status ?? "vipps_failed",
+          failureMessage: pickVippsEventType(event),
+        });
+      }
+    } catch (err) {
+      logger.error(TAG, "membership past_due-sync fra vipps fail feilet", {
+        agreementId: event.agreementId, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   const payment = await findPayment(reference);
   if (!payment) return;
   await db.update(payments).set({
@@ -581,6 +630,40 @@ async function onPaymentRefunded(event: VippsEvent): Promise<void> {
 
 async function onAgreementUpdated(event: VippsEvent): Promise<void> {
   if (!event.agreementId) return;
+  // Task #2321 — speil agreement-status til memberships hvis avtalen
+  // hører til et medlemskap. Vi gjør dette FØR den eksisterende
+  // subscriptions-speilingen så vi alltid fanger membership-flow
+  // uavhengig om det også finnes en intern subscriptions-rad.
+  try {
+    const payloadStateMs = (event.status ?? event.state ?? "").toUpperCase();
+    const derivedMs = deriveAgreementStateFromEventType(pickVippsEventType(event));
+    const stateMs = payloadStateMs || derivedMs;
+    const {
+      findMembershipByProviderRef, activateMembershipFromPsp,
+      cancelMembershipFromPsp, computePeriodEnd,
+    } = await import("../membership/psp-binding");
+    const membership = await findMembershipByProviderRef("vipps", event.agreementId);
+    if (membership) {
+      if (stateMs === "ACTIVE" || stateMs === "ACTIVATED") {
+        const start = membership.currentPeriodStart ?? new Date();
+        const billingInterval = ((membership.metadata as Record<string, unknown> | null)?.billingInterval as string) ?? "month";
+        const end = membership.currentPeriodEnd ?? computePeriodEnd(billingInterval, start);
+        await activateMembershipFromPsp({
+          membership,
+          currentPeriodStart: start,
+          currentPeriodEnd: end,
+          providerRef: event.agreementId,
+        });
+      } else if (["STOPPED", "EXPIRED"].includes(stateMs)) {
+        await cancelMembershipFromPsp({ membership, reason: `vipps_${stateMs.toLowerCase()}` });
+      }
+    }
+  } catch (err) {
+    logger.error(TAG, "membership-sync fra agreement-event feilet", {
+      agreementId: event.agreementId, error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   // Recurring v3 koder agreement-tilstanden inn i event-navnet selv
   // (`RECURRING.AGREEMENT.EXPIRED.V1`, `…STOPPED.V1`, `…ACTIVATED.V1`),
   // og payloaden har ofte verken `status` eller `state`. Vi prøver derfor

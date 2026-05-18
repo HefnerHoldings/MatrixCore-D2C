@@ -250,6 +250,25 @@ export async function cancelTier(args: {
       });
   if (!updated) throw new Error("membership_update_failed");
 
+  // Task #2321 — be PSP om å stoppe abonnementet/avtalen. Best-effort:
+  // webhook fra PSP vil uansett endelig synkronisere statusen, og vi vil
+  // ikke at en transient PSP-feil skal blokkere kansellering i admin.
+  if (membership.providerSubscriptionRef) {
+    const pspProvider = (membership.metadata as Record<string, unknown> | null)?.pspProvider;
+    if (pspProvider === "stripe" || pspProvider === "vipps") {
+      try {
+        const { resolveProvider } = await import("../payments/registry");
+        const provider = await resolveProvider(membership.frontId ?? null, pspProvider);
+        await provider.cancelSubscription(membership.providerSubscriptionRef);
+      } catch (err) {
+        logger.warn("MembershipTierEngine", "PSP cancel feilet (best-effort)", {
+          membershipId: membership.id, pspProvider,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+
   await recordLifecycleEvent({
     tenantId: args.tenantId,
     membershipId: membership.id,
