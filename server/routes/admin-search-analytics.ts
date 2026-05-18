@@ -1411,6 +1411,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
       const createSchema = insertSearchAbExperimentSchema.omit({
         autoStopWinnerKey: true,
         autoStopDecidedAt: true,
+        autoRolloutAppliedAt: true,
       });
       const parsed = createSchema.safeParse(body);
       if (!parsed.success) return res.status(400).json({ error: "invalid_payload", issues: parsed.error.issues });
@@ -1444,6 +1445,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
       const patchSchema = insertSearchAbExperimentSchema.partial().omit({
         autoStopWinnerKey: true,
         autoStopDecidedAt: true,
+        autoRolloutAppliedAt: true,
       }).extend({
         frontId: z.string().optional().nullable(),
       });

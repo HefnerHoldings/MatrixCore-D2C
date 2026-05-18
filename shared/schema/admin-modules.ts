@@ -1807,8 +1807,14 @@ export const searchAbExperiments = pgTable("search_ab_experiments", {
   // variant. Vinner-key og tidspunkt lagres så admin kan se hva som ble
   // valgt (audit_logs har full kontekst inkl. p-verdi/lift).
   autoStopOnWinner: boolean("auto_stop_on_winner").notNull().default(false),
+  // Task #2173 — opt-in: når auto-stoppet, rull også ut vinner-variantens
+  // weights som ny baseline for front (persisteres i system_settings under
+  // search_ranking_baseline:<frontId|__global__>). Default false — admin
+  // må eksplisitt velge å lukke loopen.
+  autoRolloutWinner: boolean("auto_rollout_winner").notNull().default(false),
   autoStopWinnerKey: text("auto_stop_winner_key"),
   autoStopDecidedAt: timestamp("auto_stop_decided_at"),
+  autoRolloutAppliedAt: timestamp("auto_rollout_applied_at"),
   createdBy: varchar("created_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

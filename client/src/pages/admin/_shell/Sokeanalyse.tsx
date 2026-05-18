@@ -1227,6 +1227,9 @@ type AbExperiment = {
   autoStopOnWinner?: boolean;
   autoStopWinnerKey?: string | null;
   autoStopDecidedAt?: string | null;
+  // Task #2173 — auto-rollout av vinner-variantens weights som ny baseline.
+  autoRolloutWinner?: boolean;
+  autoRolloutAppliedAt?: string | null;
 };
 const AB_STATUSES: AbExperiment["status"][] = ["draft", "active", "paused", "ended"];
 
@@ -1364,6 +1367,24 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
                         data-testid={`badge-ab-winner-${e.id}`}
                       >
                         vinner: {e.autoStopWinnerKey}
+                      </span>
+                    )}
+                    {e.autoRolloutAppliedAt && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px]"
+                        title={`Vinner-vektene ble rullet ut som ny baseline ${new Date(e.autoRolloutAppliedAt).toLocaleString("nb-NO")}`}
+                        data-testid={`badge-ab-rolled-out-${e.id}`}
+                      >
+                        rullet ut
+                      </span>
+                    )}
+                    {e.autoRolloutWinner && !e.autoRolloutAppliedAt && e.autoStopOnWinner && !e.autoStopWinnerKey && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[10px] border border-violet-200"
+                        title="Vinner-vektene rulles ut automatisk når auto-stopp triggrer"
+                        data-testid={`badge-ab-auto-rollout-${e.id}`}
+                      >
+                        auto-rollout
                       </span>
                     )}
                   </td>
@@ -1820,6 +1841,8 @@ function AbExperimentEditor({
   const [trafficSplit, setTrafficSplit] = useState<number>(initial?.trafficSplit ?? 100);
   // Task #2074 — opt-in auto-stopp ved klar signifikant vinner.
   const [autoStopOnWinner, setAutoStopOnWinner] = useState<boolean>(initial?.autoStopOnWinner ?? false);
+  // Task #2173 — opt-in auto-rollout av vinner-vekter som ny baseline.
+  const [autoRolloutWinner, setAutoRolloutWinner] = useState<boolean>(initial?.autoRolloutWinner ?? false);
   const [variants, setVariants] = useState<AbVariant[]>(
     initial?.variants && initial.variants.length > 0
       ? initial.variants
@@ -1891,6 +1914,7 @@ function AbExperimentEditor({
         status,
         trafficSplit,
         autoStopOnWinner,
+        autoRolloutWinner,
         variants: variants.map((vv) => ({
           key: vv.key.trim(),
           label: vv.label.trim(),
@@ -2001,6 +2025,34 @@ function AbExperimentEditor({
               </span>
             </span>
           </label>
+          <label className={`flex items-start gap-2 text-[12px] border rounded p-2.5 ${
+            autoStopOnWinner ? "border-violet-200 bg-violet-50" : "border-slate-200 bg-slate-50 opacity-60"
+          }`}>
+            <input
+              type="checkbox"
+              checked={autoRolloutWinner}
+              disabled={!autoStopOnWinner}
+              onChange={(e) => setAutoRolloutWinner(e.target.checked)}
+              className="mt-0.5"
+              data-testid="checkbox-ab-auto-rollout"
+            />
+            <span>
+              <span className="text-slate-800 font-medium">Rull også ut vinner-varianten</span>
+              <span className="block text-[11px] text-slate-500 mt-0.5">
+                Når auto-stopp triggrer, kopieres vinner-variantens vekter til front-konfigen
+                som ny baseline. Alle visitors (også de utenfor eksperimentet) får den nye
+                rangeringen umiddelbart. Krever at auto-stopp er på.
+              </span>
+            </span>
+          </label>
+          {initial?.autoRolloutAppliedAt && (
+            <div
+              className="text-[11px] text-violet-800 bg-violet-50 border border-violet-200 rounded px-2.5 py-2"
+              data-testid="text-ab-auto-rollout-applied"
+            >
+              Vinner-vektene ble rullet ut som ny baseline {new Date(initial.autoRolloutAppliedAt).toLocaleString("nb-NO")}.
+            </div>
+          )}
           {initial?.autoStopWinnerKey && (
             <div
               className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-2"

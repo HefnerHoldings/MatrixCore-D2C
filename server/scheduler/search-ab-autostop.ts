@@ -19,6 +19,10 @@ import {
   ensureSearchAbExperimentsTable,
   invalidateAbCache,
 } from "../services/search-ab-experiments";
+import {
+  setSearchRankingBaseline,
+  type SearchRankingBaseline,
+} from "../services/search-ranking-baseline";
 import { ensureSearchAnalyticsEventsTable } from "../services/search-analytics-events-ensure";
 import {
   computeSearchAbVariantStats,
@@ -97,11 +101,41 @@ export async function processSearchAbAutoStop(now: Date = new Date()): Promise<A
       if (winners.length !== 1) continue;
       const winner = winners[0];
 
+      // Task #2173 — hvis admin har skrudd på auto-rollout, kopier
+      // vinner-variantens weights til system_settings som ny baseline
+      // for fronten FØR vi flipper status. Slik kan også visitors
+      // utenfor eksperimentet (eller etter at det er ended) få den
+      // nye atferden uten manuell kopiering. Best-effort: hvis
+      // rollout-skrivingen feiler logger vi det, men auto-stopp
+      // gjennomføres uansett.
+      let rolloutBaseline: SearchRankingBaseline | null = null;
+      if (exp.autoRolloutWinner) {
+        const variantDef = (exp.variants ?? []).find((v) => v.key === winner.variantKey);
+        rolloutBaseline = {
+          fts: variantDef?.weights?.fts ?? 1,
+          trigram: variantDef?.weights?.trigram ?? 1,
+          personalized: variantDef?.weights?.personalized ?? 1,
+          sourceExperimentId: exp.id,
+          sourceVariantKey: winner.variantKey,
+          appliedAt: now.toISOString(),
+        };
+        try {
+          await setSearchRankingBaseline(exp.frontId, rolloutBaseline);
+        } catch (err) {
+          logger.warn(TAG, "auto-rollout baseline write failed", {
+            experimentId: exp.id,
+            err: err instanceof Error ? err.message : String(err),
+          });
+          rolloutBaseline = null;
+        }
+      }
+
       await db.update(searchAbExperiments)
         .set({
           status: "ended",
           autoStopWinnerKey: winner.variantKey,
           autoStopDecidedAt: now,
+          autoRolloutAppliedAt: rolloutBaseline ? now : null,
           endsAt: now,
           updatedAt: now,
         })
@@ -109,12 +143,13 @@ export async function processSearchAbAutoStop(now: Date = new Date()): Promise<A
       invalidateAbCache();
       outcome.stopped += 1;
 
-      await writeAuditAndNotify(exp.id, exp.name, exp.frontId, winner, stats);
+      await writeAuditAndNotify(exp.id, exp.name, exp.frontId, winner, stats, rolloutBaseline);
       logger.info(TAG, "auto-stopped experiment", {
         experimentId: exp.id,
         winner: winner.variantKey,
         pValue: winner.pValue,
         lift: winner.lift,
+        rolledOut: !!rolloutBaseline,
       });
     } catch (err) {
       outcome.errors += 1;
@@ -134,6 +169,7 @@ async function writeAuditAndNotify(
   frontId: string | null,
   winner: SearchAbVariantStats,
   allStats: SearchAbVariantStats[],
+  rolloutBaseline: SearchRankingBaseline | null,
 ): Promise<void> {
   // 1) Audit-log: full kontekst slik at admin kan rekonstruere beslutningen.
   try {
@@ -159,6 +195,17 @@ async function writeAuditAndNotify(
           ctr: s.ctr, lift: s.lift, pValue: s.pValue,
           recommendation: s.recommendation,
         })),
+        // Task #2173 — tilstedeværelsen av denne nøkkelen i audit-loggen er
+        // selve "rollout har skjedd"-beviset.
+        autoRollout: rolloutBaseline
+          ? {
+              fts: rolloutBaseline.fts,
+              trigram: rolloutBaseline.trigram,
+              personalized: rolloutBaseline.personalized,
+              variantKey: rolloutBaseline.sourceVariantKey,
+              appliedAt: rolloutBaseline.appliedAt,
+            }
+          : null,
       },
     });
   } catch (err) {
@@ -171,7 +218,10 @@ async function writeAuditAndNotify(
   const liftPct = winner.lift != null ? `${(winner.lift * 100).toFixed(2)} pp` : "—";
   const pValueLabel = winner.pValue != null ? winner.pValue.toFixed(4) : "—";
   const title = `AB auto-stoppet: "${experimentName}"`;
-  const message = `Variant "${winner.variantKey}" vant klart (lift ${liftPct}, p=${pValueLabel}, ${winner.searches} søk). Eksperimentet er satt til ended.`;
+  const rolloutSuffix = rolloutBaseline
+    ? ` Vinner-vektene er rullet ut som ny baseline (personalized=${rolloutBaseline.personalized}).`
+    : "";
+  const message = `Variant "${winner.variantKey}" vant klart (lift ${liftPct}, p=${pValueLabel}, ${winner.searches} søk). Eksperimentet er satt til ended.${rolloutSuffix}`;
   try {
     const { createAdminNotification } = await import("../notifications");
     await createAdminNotification("goal_reached", title, message, "/admin/_shell/sokeanalyse");
@@ -204,6 +254,12 @@ async function writeAuditAndNotify(
       <tr><td style="padding:6px 0;color:#a8a29e">Lift</td><td style="padding:6px 0;text-align:right">${escapeHtml(liftPct)}</td></tr>
       <tr><td style="padding:6px 0;color:#a8a29e">p-verdi</td><td style="padding:6px 0;text-align:right">${escapeHtml(pValueLabel)}</td></tr>
       <tr><td style="padding:6px 0;color:#a8a29e">Søk vinner</td><td style="padding:6px 0;text-align:right">${winner.searches}</td></tr>
+      ${rolloutBaseline ? `
+      <tr><td colspan="2" style="padding:10px 0 4px 0;color:#D4AF37;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Rullet ut som ny baseline</td></tr>
+      <tr><td style="padding:6px 0;color:#a8a29e">personalized</td><td style="padding:6px 0;text-align:right">${rolloutBaseline.personalized}</td></tr>
+      <tr><td style="padding:6px 0;color:#a8a29e">fts</td><td style="padding:6px 0;text-align:right">${rolloutBaseline.fts}</td></tr>
+      <tr><td style="padding:6px 0;color:#a8a29e">trigram</td><td style="padding:6px 0;text-align:right">${rolloutBaseline.trigram}</td></tr>
+      ` : ""}
     </table>
     <p style="margin:16px 0 0 0"><a href="${escapeHtml(link)}" style="color:#D4AF37;font-weight:600;text-decoration:none">Åpne søke-analyse →</a></p>
     <hr style="border:none;border-top:1px solid #292524;margin:20px 0" />
