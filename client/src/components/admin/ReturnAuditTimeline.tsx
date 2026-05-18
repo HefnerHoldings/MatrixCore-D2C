@@ -4,9 +4,13 @@
 // utvidet rad i Returbehandling (Tidslinje- og Support-fane).
 // Task #2066 — Filter-bar (kilde-checkboxer + fritekstsøk) over tidslinjen.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchJson, useSendSupportReply } from "@/hooks/useAdminApi";
+import {
+  fetchJson,
+  useGenerateSupportAiDraft,
+  useSendSupportReply,
+} from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import i18n from "@/i18n";
 
@@ -267,11 +271,36 @@ function fmtBytes(n: number): string {
 export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: string }) {
   const q = useReturnTimeline(withdrawalId);
   const qc = useQueryClient();
+  const thread = q.data?.supportThread ?? null;
+  const threadId = thread?.id ?? null;
+  const channel: "email" | "sms" = thread?.channel === "sms" ? "sms" : "email";
+  const lastInbound = thread
+    ? [...thread.messages].reverse().find((m) => m.direction === "in") ?? null
+    : null;
+  const lastInboundId = lastInbound?.id ?? null;
+
+  // Task #2164 — AI-utkast i Support-fanen i Returbehandling. Bruker
+  // samme `/ai-draft`-rute som Innboks (cachet per siste inbound-melding
+  // i thread.metadata.aiDraft), fyller textareaen og lar admin redigere
+  // før send.
+  const aiDraftM = useGenerateSupportAiDraft(threadId);
   const sendReplyM = useSendSupportReply();
   const [draft, setDraft] = useState("");
+  const [aiDraftSourceId, setAiDraftSourceId] = useState<string | null>(null);
+  const [aiBanner, setAiBanner] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  const [sendBanner, setSendBanner] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
-  const [sendStatus, setSendStatus] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Når tråden eller siste inbound-melding endres, nullstill draft- og
+  // vedleggs-state så vi ikke etterlater et utdatert AI-utkast i textareaen.
+  useEffect(() => {
+    setDraft("");
+    setAiDraftSourceId(null);
+    setAiBanner(null);
+    setSendBanner(null);
+    setAttachments([]);
+  }, [threadId, lastInboundId]);
 
   async function handleAttachFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -315,6 +344,54 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   }
 
+  function handleSuggest() {
+    if (!threadId) return;
+    setAiBanner(null);
+    aiDraftM.mutate(undefined, {
+      onSuccess: (data) => {
+        setDraft(data.draft);
+        setAiDraftSourceId(data.basedOnMessageId);
+        setAiBanner({
+          kind: "ok",
+          msg: data.cached ? "Hentet bufret AI-utkast." : "Genererte nytt AI-utkast.",
+        });
+      },
+      onError: (err) => {
+        setAiBanner({ kind: "err", msg: (err as Error).message || "Klarte ikke å hente AI-utkast." });
+      },
+    });
+  }
+
+  function handleSend() {
+    if (!threadId) return;
+    const body = draft.trim();
+    if (!body) return;
+    setSendBanner(null);
+    const ready = attachments
+      .filter((a) => !a.uploading && !a.error && a.objectPath)
+      .map((a) => ({
+        objectPath: a.objectPath,
+        filename: a.filename,
+        contentType: a.contentType,
+        size: a.size,
+      }));
+    sendReplyM.mutate(
+      { threadId, body, channel, attachments: ready.length > 0 ? ready : undefined },
+      {
+        onSuccess: () => {
+          setDraft("");
+          setAiDraftSourceId(null);
+          setAttachments([]);
+          setSendBanner({ kind: "ok", msg: "Svar sendt." });
+          qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals", withdrawalId, "timeline"] });
+        },
+        onError: (err) => {
+          setSendBanner({ kind: "err", msg: (err as Error).message || "Klarte ikke å sende svar." });
+        },
+      },
+    );
+  }
+
   if (q.isLoading) {
     return (
       <div className="text-[11px] text-slate-500" data-testid={`return-support-loading-${withdrawalId}`}>
@@ -330,7 +407,6 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
     );
   }
 
-  const thread = q.data?.supportThread ?? null;
   if (!thread) {
     return (
       <div className="text-[11px] text-slate-500" data-testid={`return-support-empty-${withdrawalId}`}>
@@ -421,22 +497,54 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
         </ul>
       )}
 
-      {thread.channel === "email" && (
-        <div
-          className="mt-3 space-y-1.5 border-t border-slate-200 pt-2"
-          data-testid={`return-support-reply-${withdrawalId}`}
-        >
-          <div className="text-[10px] uppercase tracking-wider text-slate-500">
-            Send svar (e-post)
+      <div
+        className="space-y-1.5 pt-2 border-t border-slate-100"
+        data-testid={`return-support-reply-${withdrawalId}`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10px] uppercase tracking-wider text-slate-500">
+            Svar via {channel === "sms" ? "SMS" : "e-post"}
+          </span>
+          <button
+            type="button"
+            onClick={handleSuggest}
+            disabled={!lastInboundId || aiDraftM.isPending}
+            className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-0.5 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={
+              !lastInboundId
+                ? "Ingen kundemelding å svare på"
+                : "Hent AI-utkast basert på siste kundemelding"
+            }
+            data-testid={`btn-return-support-ai-draft-${withdrawalId}`}
+          >
+            {aiDraftM.isPending ? "Henter …" : "Foreslå svar"}
+          </button>
+          {aiDraftSourceId && aiDraftSourceId === lastInboundId && (
+            <span
+              className="text-[10px] text-slate-500"
+              data-testid={`text-return-support-ai-draft-source-${withdrawalId}`}
+            >
+              AI-utkast — rediger før send
+            </span>
+          )}
+        </div>
+        {aiBanner && (
+          <div
+            className={`text-[11px] ${aiBanner.kind === "ok" ? "text-emerald-700" : "text-rose-600"}`}
+            data-testid={`return-support-ai-banner-${withdrawalId}`}
+          >
+            {aiBanner.msg}
           </div>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            rows={3}
-            placeholder="Skriv svar til kunden …"
-            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 resize-y"
-            data-testid={`textarea-return-support-reply-${withdrawalId}`}
-          />
+        )}
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={4}
+          placeholder="Skriv svar til kunden …"
+          className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 font-sans"
+          data-testid={`textarea-return-support-reply-${withdrawalId}`}
+        />
+        {channel === "email" && (
           <div className="flex items-center gap-2">
             <input
               ref={fileInputRef}
@@ -463,84 +571,57 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
                 {attachments.length} fil{attachments.length === 1 ? "" : "er"} · {fmtBytes(attachments.reduce((s, a) => s + a.size, 0))}
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                const body = draft.trim();
-                if (!body) return;
-                const ready = attachments
-                  .filter((a) => !a.uploading && !a.error && a.objectPath)
-                  .map((a) => ({
-                    objectPath: a.objectPath,
-                    filename: a.filename,
-                    contentType: a.contentType,
-                    size: a.size,
-                  }));
-                sendReplyM.mutate(
-                  {
-                    threadId: thread.id,
-                    body,
-                    channel: "email",
-                    attachments: ready.length > 0 ? ready : undefined,
-                  },
-                  {
-                    onSuccess: () => {
-                      setSendStatus({ kind: "ok", msg: "Svar sendt på e-post." });
-                      setDraft("");
-                      setAttachments([]);
-                      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals", withdrawalId, "timeline"] });
-                    },
-                    onError: (err) =>
-                      setSendStatus({ kind: "err", msg: err.message || "Kunne ikke sende svar." }),
-                  },
-                );
-              }}
-              disabled={
-                sendReplyM.isPending
-                || draft.trim().length === 0
-                || attachments.some((a) => a.uploading || a.error || !a.objectPath)
-              }
-              className="ml-auto text-[11px] px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-              data-testid={`button-return-support-send-${withdrawalId}`}
-            >
-              {sendReplyM.isPending ? "Sender …" : "Send svar"}
-            </button>
           </div>
-          {attachments.length > 0 && (
-            <ul className="space-y-0.5" data-testid={`list-return-support-attachments-${withdrawalId}`}>
-              {attachments.map((a) => (
-                <li
-                  key={a.id}
-                  className="flex items-center gap-1.5 text-[11px] text-slate-700"
-                  data-testid={`item-return-support-attachment-${a.id}`}
+        )}
+        {channel === "email" && attachments.length > 0 && (
+          <ul className="space-y-0.5" data-testid={`list-return-support-attachments-${withdrawalId}`}>
+            {attachments.map((a) => (
+              <li
+                key={a.id}
+                className="flex items-center gap-1.5 text-[11px] text-slate-700"
+                data-testid={`item-return-support-attachment-${a.id}`}
+              >
+                <span aria-hidden>📎</span>
+                <span className="truncate" title={a.filename}>{a.filename}</span>
+                <span className="text-[10px] text-slate-400">{fmtBytes(a.size)}</span>
+                {a.uploading && <span className="text-[10px] text-slate-400">laster …</span>}
+                {a.error && <span className="text-[10px] text-rose-600">{a.error}</span>}
+                <button
+                  type="button"
+                  onClick={() => removeAttachment(a.id)}
+                  className="ml-auto text-[10px] text-slate-500 hover:text-rose-600"
+                  data-testid={`button-return-support-attachment-remove-${a.id}`}
                 >
-                  <span aria-hidden>📎</span>
-                  <span className="truncate" title={a.filename}>{a.filename}</span>
-                  <span className="text-[10px] text-slate-400">{fmtBytes(a.size)}</span>
-                  {a.uploading && <span className="text-[10px] text-slate-400">laster …</span>}
-                  {a.error && <span className="text-[10px] text-rose-600">{a.error}</span>}
-                  <button
-                    type="button"
-                    onClick={() => removeAttachment(a.id)}
-                    className="ml-auto text-[10px] text-slate-500 hover:text-rose-600"
-                    data-testid={`button-return-support-attachment-remove-${a.id}`}
-                  >
-                    Fjern
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {sendStatus && (
-            <div
-              className={`text-[11px] ${sendStatus.kind === "ok" ? "text-emerald-700" : "text-rose-600"}`}
-              data-testid={`return-support-send-status-${withdrawalId}`}
+                  Fjern
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={
+              !draft.trim()
+              || sendReplyM.isPending
+              || attachments.some((a) => a.uploading || (!a.error && !a.objectPath))
+            }
+            className="text-[11px] bg-blue-600 text-white rounded px-3 py-1.5 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            data-testid={`btn-return-support-send-${withdrawalId}`}
+          >
+            {sendReplyM.isPending ? "Sender …" : "Send svar"}
+          </button>
+          {sendBanner && (
+            <span
+              className={`text-[11px] ${sendBanner.kind === "ok" ? "text-emerald-700" : "text-rose-600"}`}
+              data-testid={`return-support-send-banner-${withdrawalId}`}
             >
-              {sendStatus.msg}
-            </div>
+              {sendBanner.msg}
+            </span>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
