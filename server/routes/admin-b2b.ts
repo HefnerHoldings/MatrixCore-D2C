@@ -38,7 +38,7 @@ import {
   listCreditChecks,
   getLatestCreditCheck,
 } from "../services/b2b/credit";
-import { listConfiguredProviders, isProviderAllowedForRuntime } from "../services/b2b/credit-providers";
+import { listConfiguredProviders, isProviderAllowedForRuntime, runtimeReadyForTenant } from "../services/b2b/credit-providers";
 import {
   b2bCreditProviderConfig,
   insertB2bCreditProviderConfigSchema,
@@ -259,22 +259,34 @@ export function registerAdminB2BRoutes(app: Express) {
   // -------------------------------------------------------------------
   // CREDIT PROVIDERS — kataloger + tenant-config (Task #2377)
   // -------------------------------------------------------------------
-  app.get("/api/admin/b2b/credit-providers", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/b2b/credit-providers", requireAdmin, async (req, res) => {
+    // Task #2600 — `runtimeReady` reflekterer om providerens adapter
+    // faktisk har credentials i runtime (env-vars + ev. tenant-config),
+    // ikke bare om `credentialsSecretRef` er satt.
+    const ready = await runtimeReadyForTenant(tenantIdFor(req));
     res.json({
       items: listConfiguredProviders().map((p) => ({
         key: p.key,
         displayName: p.displayName,
         defaultCacheSeconds: p.defaultCacheSeconds(),
+        runtimeReady: ready[p.key] ?? false,
       })),
+      anyRuntimeReady: Object.values(ready).some(Boolean),
     });
   });
 
   app.get("/api/admin/b2b/credit-provider-config", requireAdmin, async (req, res) => {
     const tenantId = tenantIdFor(req);
-    const rows = await db.select().from(b2bCreditProviderConfig)
-      .where(eq(b2bCreditProviderConfig.tenantId, tenantId))
-      .orderBy(desc(b2bCreditProviderConfig.isDefault), desc(b2bCreditProviderConfig.updatedAt));
-    res.json({ items: rows });
+    const [rows, ready] = await Promise.all([
+      db.select().from(b2bCreditProviderConfig)
+        .where(eq(b2bCreditProviderConfig.tenantId, tenantId))
+        .orderBy(desc(b2bCreditProviderConfig.isDefault), desc(b2bCreditProviderConfig.updatedAt)),
+      runtimeReadyForTenant(tenantId),
+    ]);
+    // Task #2600 — autoritativ `runtimeReady` pr. rad og samlet flagg
+    // slik at UI-banneret ikke trenger å gjette ut fra secretRef alene.
+    const items = rows.map((r) => ({ ...r, runtimeReady: ready[r.provider as keyof typeof ready] ?? false }));
+    res.json({ items, runtimeReady: ready, anyRuntimeReady: Object.values(ready).some(Boolean) });
   });
 
   app.put("/api/admin/b2b/credit-provider-config/:provider", requireAdmin, async (req, res) => {

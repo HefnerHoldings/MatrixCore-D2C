@@ -315,6 +315,9 @@ interface CreditProviderInfo {
   key: string;
   displayName: string;
   defaultCacheSeconds: number | null;
+  // Task #2600 — autoritativ flagg fra server: provider-adapteren har
+  // faktisk kjørbare credentials i runtime (env-vars + ev. tenant-config).
+  runtimeReady?: boolean;
 }
 
 function riskTone(band: string | null | undefined): "ok" | "warn" | "crit" | "neutral" {
@@ -1407,18 +1410,20 @@ export default function B2B() {
       return r.items.filter((a) => a.status === "pending").length;
     },
   });
-  // Task #2563 — varsel når ingen kreditt-leverandør er konfigurert.
-  // Banneret vises når ingen rad er markert default OG ingen rad har
-  // env-prefix satt. Forsvinner straks default er valgt.
+  // Task #2563 / #2600 — varsel når ingen kreditt-leverandør er kjørbar.
+  // Tidligere brukte vi `credentialsSecretRef` som proxy for "env-prefix
+  // er satt", men det fanget verken env-fallback uten config-rad eller
+  // tilfellet der secretRef pekte på en env-prefix uten faktiske vars.
+  // Nå leser vi serverens autoritative `anyRuntimeReady`-flagg.
   const providerConfigQ = useQuery({
     queryKey: ["b2b", "credit-provider-config"],
-    queryFn: () => getJSON<{ items: CreditProviderConfigRow[] }>("/api/admin/b2b/credit-provider-config"),
+    queryFn: () => getJSON<{
+      items: CreditProviderConfigRow[];
+      anyRuntimeReady?: boolean;
+    }>("/api/admin/b2b/credit-provider-config"),
   });
-  const providerRows = providerConfigQ.data?.items ?? [];
-  const hasDefaultProvider = providerRows.some((r) => r.isDefault);
-  const hasEnvPrefix = providerRows.some((r) => (r.credentialsSecretRef ?? "").trim().length > 0);
   const showProviderWarning =
-    !providerConfigQ.isLoading && !hasDefaultProvider && !hasEnvPrefix;
+    !providerConfigQ.isLoading && providerConfigQ.data?.anyRuntimeReady === false;
 
   return (
     <NerveShell
@@ -1506,7 +1511,11 @@ function InnstillingerPanel() {
   });
   const configsQ = useQuery({
     queryKey: ["b2b", "credit-provider-config"],
-    queryFn: () => getJSON<{ items: CreditProviderConfigRow[] }>("/api/admin/b2b/credit-provider-config"),
+    queryFn: () => getJSON<{
+      items: CreditProviderConfigRow[];
+      runtimeReady?: Record<string, boolean>;
+      anyRuntimeReady?: boolean;
+    }>("/api/admin/b2b/credit-provider-config"),
   });
 
   const saveMut = useMutation({
@@ -1531,12 +1540,12 @@ function InnstillingerPanel() {
   const configsByProvider = new Map<string, CreditProviderConfigRow>(
     (configsQ.data?.items ?? []).map((r) => [r.provider, r]),
   );
-  // Task #2563 — speil banneret fra B2B-siden så admin ser status også
-  // når de allerede står på Innstillinger-fanen.
-  const rows = configsQ.data?.items ?? [];
-  const hasDefault = rows.some((r) => r.isDefault);
-  const hasEnv = rows.some((r) => (r.credentialsSecretRef ?? "").trim().length > 0);
-  const noProviderConfigured = !configsQ.isLoading && !hasDefault && !hasEnv;
+  // Task #2563 / #2600 — speil banneret fra B2B-siden så admin ser status
+  // også på Innstillinger-fanen. Bruker serverens autoritative
+  // `anyRuntimeReady` i stedet for å gjette ut fra `credentialsSecretRef`.
+  const runtimeReady = configsQ.data?.runtimeReady ?? {};
+  const noProviderConfigured =
+    !configsQ.isLoading && configsQ.data?.anyRuntimeReady === false;
 
   return (
     <Card title="Kreditt-leverandører pr. tenant" accent={accent} testId="card-credit-provider-settings">
@@ -1574,11 +1583,15 @@ function InnstillingerPanel() {
           <tbody>
             {providersQ.data?.items?.map((p) => {
               const cfg = configsByProvider.get(p.key);
+              // Foretrekk per-rad-flagg fra `credit-provider-config`-endepunktet,
+              // fall tilbake på providers-listens flagg, og til slutt `false`.
+              const ready = runtimeReady[p.key] ?? p.runtimeReady ?? false;
               return (
                 <CreditProviderConfigRowView
                   key={p.key}
                   provider={p}
                   cfg={cfg}
+                  runtimeReady={ready}
                   onSave={(body) => saveMut.mutate({ provider: p.key, body })}
                   onDelete={() => cfg && deleteMut.mutate(p.key)}
                   isSaving={saveMut.isPending}
@@ -1593,10 +1606,11 @@ function InnstillingerPanel() {
 }
 
 function CreditProviderConfigRowView({
-  provider, cfg, onSave, onDelete, isSaving,
+  provider, cfg, runtimeReady, onSave, onDelete, isSaving,
 }: {
   provider: CreditProviderInfo;
   cfg?: CreditProviderConfigRow;
+  runtimeReady: boolean;
   onSave: (body: Partial<CreditProviderConfigRow>) => void;
   onDelete: () => void;
   isSaving: boolean;
@@ -1674,6 +1688,13 @@ function CreditProviderConfigRowView({
           placeholder="BISNODE"
           data-testid={`input-secret-ref-${provider.key}`}
         />
+        <div
+          className={`text-[11px] mt-1 inline-flex items-center gap-1 ${runtimeReady ? "text-emerald-700" : "text-amber-700"}`}
+          data-testid={`status-runtime-ready-${provider.key}`}
+        >
+          <span className={`inline-block w-1.5 h-1.5 rounded-full ${runtimeReady ? "bg-emerald-500" : "bg-amber-500"}`} />
+          {runtimeReady ? "Credentials OK i runtime" : "Mangler credentials i runtime"}
+        </div>
       </td>
       <td className="px-2 py-1 text-right">
         <input
