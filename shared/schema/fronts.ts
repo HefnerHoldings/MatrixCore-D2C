@@ -254,7 +254,25 @@ export const SYSTEM_SETTING_KEYS = {
   // Skjema: `searchSourceDropAlertConfigSchema` i
   // `shared/schema/admin-modules.ts`.
   SEARCH_SOURCE_DROP_ALERT_CONFIG: "search_source_drop_alert_config",
+  // Task #2198 — Admin-overstyring av baseline for inntekts-estimat per søkeord
+  // i Keyword Tracker. Default er butikkens reelle siste-90-dagers
+  // konverterings-rate (fra /api/analytics/conversion-rate) og snittordre
+  // (fra /api/orders/stats). Når admin har satt override brukes den i stedet.
+  // Skjema: keywordRevenueBaselineOverrideSchema (under).
+  KEYWORD_REVENUE_BASELINE_OVERRIDE: "keyword_revenue_baseline_override",
 } as const;
+
+// Task #2198 — Admin-overstyring av baseline for inntekts-estimat per søkeord.
+// Begge feltene er valgfrie: hvis kun ett er satt brukes overstyring for det
+// feltet og den ekte analytics-verdien for det andre. `conversionRate` er
+// desimaltall (0..1), `aovNok` er heltall kroner.
+export const keywordRevenueBaselineOverrideSchema = z.object({
+  conversionRate: z.number().min(0).max(1).nullable().optional(),
+  aovNok: z.number().int().nonnegative().nullable().optional(),
+  updatedAt: z.string().optional(),
+  updatedBy: z.string().optional(),
+});
+export type KeywordRevenueBaselineOverride = z.infer<typeof keywordRevenueBaselineOverrideSchema>;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.
 export const giftCardReminderEconomicsSchema = z.object({
