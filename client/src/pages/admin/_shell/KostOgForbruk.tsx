@@ -172,20 +172,34 @@ export default function KostOgForbruk() {
 
       <div className="mt-4">
         <Card title="Audit-eksport (DPA)">
-          <p className="text-sm opacity-80 mb-3">
-            Last ned audit-logg eller AI-kost-events som CSV. Filtrert på tenant + valgt periode.
+          <p className="text-sm opacity-80 mb-2">
+            Last ned audit-logg eller AI-kost-events. Filtrert på tenant + valgt periode.
           </p>
-          <div className="flex gap-2">
+          <p className="text-xs opacity-60 mb-3">
+            CSV passer for regneark og rask gjennomgang. Parquet er kolonnar-format for datavarehus
+            (BigQuery, Snowflake, Databricks) og bevarer typer + skjema-versjon.
+          </p>
+          <div className="flex flex-wrap gap-2">
             <a
               data-testid="link-export-audit"
               className="px-3 py-1.5 rounded border text-sm"
-              href={`/api/admin/observability/audit-export?kind=audit&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+              href={`/api/admin/observability/audit-export?kind=audit&format=csv&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
             >Last ned audit-CSV</a>
+            <a
+              data-testid="link-export-audit-parquet"
+              className="px-3 py-1.5 rounded border text-sm"
+              href={`/api/admin/observability/audit-export?kind=audit&format=parquet&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+            >Last ned audit-Parquet</a>
             <a
               data-testid="link-export-cost"
               className="px-3 py-1.5 rounded border text-sm"
-              href={`/api/admin/observability/audit-export?kind=ai_cost&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+              href={`/api/admin/observability/audit-export?kind=ai_cost&format=csv&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
             >Last ned kost-CSV</a>
+            <a
+              data-testid="link-export-cost-parquet"
+              className="px-3 py-1.5 rounded border text-sm"
+              href={`/api/admin/observability/audit-export?kind=ai_cost&format=parquet&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+            >Last ned kost-Parquet</a>
           </div>
         </Card>
       </div>
