@@ -4077,9 +4077,15 @@ export function registerStorefrontV1Routes(app: Express): void {
 
   // Misbruks-kontroller for public upload-flyten:
   //  - 5 opplastings-URL-er per IP per minutt (in-memory bucket)
-  //  - MIME-allowlist: kun bilder (jpeg/png/webp/heic/gif)
+  //  - MIME-allowlist: kun bilder (jpeg/png/webp)
   // Dette er et public endepunkt uten auth, så uten begrensninger ville
   // det være trivielt å hamre ut storage-URL-er og pumpe opp lager-kost.
+  //
+  // Task #2229: allowlist-en må matche server-side validator
+  // (`image-upload-validator.ts`), som kun aksepterer JPEG/PNG/WebP.
+  // Ellers kunne kunden lastet opp HEIC/GIF via signert PUT og fått
+  // avvisning først ved /returns/submit. Vi avviser i upload-url i
+  // stedet, slik at feilmeldingen kommer før selve opplastingen.
   const RETURN_UPLOAD_BUCKET = new Map<string, { count: number; resetAt: number }>();
   const RETURN_UPLOAD_LIMIT = 5;
   const RETURN_UPLOAD_WINDOW_MS = 60_000;
@@ -4088,9 +4094,6 @@ export function registerStorefrontV1Routes(app: Express): void {
     "image/jpg",
     "image/png",
     "image/webp",
-    "image/heic",
-    "image/heif",
-    "image/gif",
   ]);
   function checkReturnUploadRate(ip: string): boolean {
     const now = Date.now();
@@ -4114,7 +4117,7 @@ export function registerStorefrontV1Routes(app: Express): void {
       if (!RETURN_UPLOAD_MIME_ALLOWLIST.has(mime)) {
         return res.status(400).json({
           error: "unsupported_media_type",
-          message: "Bare bilde-filer (JPG, PNG, WEBP, HEIC, GIF) er tillatt.",
+          message: "Bare bilde-filer (JPG, PNG, WEBP) er tillatt.",
         });
       }
 
