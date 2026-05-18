@@ -985,6 +985,16 @@ function DomainStep(props: {
         entry={front.provisioningProgress?.dns_subdomain}
       />
 
+      {/* Task #2581 — Ett-klikks auto-DNS-oppsett: foreslår alle records
+          (A/CNAME for storefront, SPF/DMARC for e-post) og publiserer
+          dem via valgt domeneleverandør i én operasjon. */}
+      <AutoDnsSetupPanel
+        frontId={front.id}
+        onApplied={() => {
+          if (poll) verifyNow(); else if (verifiedKind) startVerify(verifiedKind);
+        }}
+      />
+
       <Field label="Kunde-domene (front)">
         <div className="flex gap-2">
           <input
@@ -2509,6 +2519,226 @@ function StepFooter(props: { canSkip: boolean; disabled: boolean; onSkip: () => 
       >
         {"Lagre & fortsett"}
       </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #2581 — AutoDnsSetupPanel: ett-klikks preview + apply av alle DNS-records
+// for en front. Bruker tenantens domeneleverandør-koblinger.
+// ---------------------------------------------------------------------------
+
+interface AutoDnsPlannedRecord {
+  host: string;
+  type: string;
+  data: string;
+  ttl?: number;
+  purpose: string;
+  category: "storefront" | "admin" | "email";
+}
+interface AutoDnsPreviewGroup {
+  fqdn: string;
+  records: AutoDnsPlannedRecord[];
+  zoneFound: boolean;
+  zone: { zone: string; zoneId?: string } | null;
+}
+interface AutoDnsPreview {
+  ok: boolean;
+  provider: string;
+  plan: {
+    frontId: string;
+    fqdn: string | null;
+    adminFqdn: string | null;
+    records: AutoDnsPlannedRecord[];
+    byFqdn: AutoDnsPreviewGroup[];
+    warnings: string[];
+  };
+}
+
+function AutoDnsSetupPanel({ frontId, onApplied }: { frontId: string; onApplied: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [connectionId, setConnectionId] = useState<string>("");
+  const [includeEmail, setIncludeEmail] = useState(true);
+  const [preview, setPreview] = useState<AutoDnsPreview | null>(null);
+  const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [applyResult, setApplyResult] = useState<{ ok: boolean; results: Array<{ fqdn: string; ok: boolean; error?: string }> } | null>(null);
+
+  const connectionsQ = useQuery<{ ok: true; connections: DomainConnectionLite[] }>({
+    queryKey: ["/api/admin/domain-providers/connections"],
+    queryFn: () => fetchJson<{ ok: true; connections: DomainConnectionLite[] }>("/api/admin/domain-providers/connections"),
+    staleTime: 60_000,
+  });
+  const connections = connectionsQ.data?.connections ?? [];
+
+  useEffect(() => {
+    if (connections.length === 0) { if (connectionId) setConnectionId(""); return; }
+    if (!connections.find((c) => c.id === connectionId)) setConnectionId(connections[0].id);
+  }, [connections, connectionId]);
+
+  const runPreview = async () => {
+    if (!connectionId) return;
+    setBusy("preview"); setError(null); setApplyResult(null);
+    try {
+      const res = await apiRequest("POST", `/api/admin/domain-providers/fronts/${frontId}/auto-dns/preview`, {
+        connectionId, includeEmail,
+      });
+      const json = (await res.json()) as AutoDnsPreview & { error?: string };
+      if (!json.ok) throw new Error(json.error ?? "Klarte ikke bygge plan");
+      setPreview(json);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally { setBusy(null); }
+  };
+
+  const apply = async () => {
+    if (!connectionId) return;
+    setBusy("apply"); setError(null);
+    try {
+      const res = await apiRequest("POST", `/api/admin/domain-providers/fronts/${frontId}/auto-dns/apply`, {
+        connectionId, includeEmail,
+      });
+      const json = (await res.json()) as { ok: boolean; results: Array<{ fqdn: string; ok: boolean; error?: string }>; error?: string };
+      setApplyResult(json);
+      if (json.ok) setTimeout(onApplied, 1500);
+      else if (!json.results) throw new Error(json.error ?? "Apply feilet");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally { setBusy(null); }
+  };
+
+  if (connectionsQ.isLoading) return null;
+  if (connections.length === 0) {
+    return (
+      <div className="rounded border border-slate-200 bg-slate-50 p-3 text-[12px] text-slate-600" data-testid="panel-auto-dns-empty">
+        Tips: Sett opp en{" "}
+        <a href="/admin/matrixcore/domene-providere" className="underline hover:no-underline" target="_blank" rel="noreferrer">
+          domeneleverandør-kobling
+        </a>{" "}for å publisere alle DNS-records (A/CNAME, SPF, DMARC) med ett klikk.
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded border border-cyan-300 bg-cyan-50 p-3" data-testid="panel-auto-dns">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
+        <div>
+          <div className="text-[12px] uppercase tracking-wider text-cyan-900 font-semibold">Auto-DNS-oppsett</div>
+          <div className="text-[12px] text-cyan-900 mt-0.5">
+            Foreslår og publiserer A/CNAME for storefront og admin, samt SPF/DMARC for e-post — alt i én operasjon.
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => { setOpen((v) => !v); if (!open) void runPreview(); }}
+          className="text-[12px] bg-cyan-700 text-white rounded px-3 py-1.5 hover:bg-cyan-800"
+          data-testid="btn-auto-dns-toggle"
+        >
+          {open ? "Skjul" : "Foreslå records"}
+        </button>
+      </div>
+
+      {open && (
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-[12px] text-cyan-900">
+              Leverandør
+              <select
+                value={connectionId}
+                onChange={(e) => { setConnectionId(e.target.value); setPreview(null); }}
+                className="ml-2 rounded border border-cyan-300 bg-white px-2 py-1 text-[12px]"
+                data-testid="select-auto-dns-connection"
+              >
+                {connections.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[12px] text-cyan-900 inline-flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={includeEmail}
+                onChange={(e) => { setIncludeEmail(e.target.checked); setPreview(null); }}
+                data-testid="checkbox-auto-dns-email"
+              />
+              Inkluder SPF/DMARC for e-post
+            </label>
+            <button
+              type="button"
+              onClick={runPreview}
+              disabled={busy !== null || !connectionId}
+              className="text-[12px] bg-white border border-cyan-300 text-cyan-800 rounded px-3 py-1 hover:bg-cyan-100 disabled:opacity-40"
+              data-testid="btn-auto-dns-preview"
+            >
+              {busy === "preview" ? "Beregner …" : "Beregn på nytt"}
+            </button>
+          </div>
+
+          {error && <div className="text-[12px] text-rose-700" data-testid="text-auto-dns-error">{error}</div>}
+
+          {preview && (
+            <div className="space-y-2">
+              {preview.plan.warnings.length > 0 && (
+                <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2" data-testid="text-auto-dns-warnings">
+                  {preview.plan.warnings.map((w, i) => <div key={i}>• {w}</div>)}
+                </div>
+              )}
+              {preview.plan.byFqdn.length === 0 && (
+                <div className="text-[12px] text-slate-600">Ingen records å foreslå.</div>
+              )}
+              {preview.plan.byFqdn.map((g) => (
+                <div key={g.fqdn} className="rounded border border-cyan-200 bg-white p-2" data-testid={`group-auto-dns-${g.fqdn}`}>
+                  <div className="text-[12px] font-semibold text-slate-800">
+                    {g.fqdn}{" "}
+                    {g.zoneFound
+                      ? <span className="text-emerald-700">— sone funnet</span>
+                      : <span className="text-rose-700">— sone IKKE funnet hos {preview.provider}</span>}
+                  </div>
+                  <table className="mt-1 w-full text-[11px] font-mono">
+                    <thead className="text-slate-500">
+                      <tr><th className="text-left">Type</th><th className="text-left">Host</th><th className="text-left">Data</th><th className="text-left">Formål</th></tr>
+                    </thead>
+                    <tbody>
+                      {g.records.map((r, i) => (
+                        <tr key={i} className="align-top">
+                          <td className="pr-2 py-0.5">{r.type}</td>
+                          <td className="pr-2 py-0.5">{r.host}</td>
+                          <td className="pr-2 py-0.5 break-all">{r.data}</td>
+                          <td className="pr-2 py-0.5 text-slate-500 font-sans">{r.purpose}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+
+              {preview.plan.records.length > 0 && (
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={apply}
+                    disabled={busy !== null || !preview.plan.byFqdn.some((g) => g.zoneFound)}
+                    className="text-[12px] bg-emerald-700 text-white rounded px-3 py-1.5 hover:bg-emerald-800 disabled:opacity-40"
+                    data-testid="btn-auto-dns-apply"
+                  >
+                    {busy === "apply" ? "Publiserer …" : "Publiser alle records"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {applyResult && (
+            <div className="rounded border border-emerald-200 bg-emerald-50 p-2 text-[12px]" data-testid="text-auto-dns-apply-result">
+              {applyResult.results.map((r) => (
+                <div key={r.fqdn} className={r.ok ? "text-emerald-800" : "text-rose-800"}>
+                  {r.fqdn}: {r.ok ? "OK" : `Feil — ${r.error}`}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

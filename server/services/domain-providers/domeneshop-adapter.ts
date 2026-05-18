@@ -12,6 +12,7 @@ import {
   DomainProviderError,
   suffixMatch,
   type ApplyDnsResult,
+  type DnsRecord,
   type DnsRecordInput,
   type DnsRecordType,
   type DomainProviderAdapter,
@@ -177,5 +178,76 @@ export const domeneshopAdapter: DomainProviderAdapter = {
     }
     logger.info(TAG, `apply zone=${zone.zone} count=${out.length}`);
     return { ok: true, zone: zone.zone, records: out };
+  },
+
+  // -------------------------------------------------------------------
+  // Task #2581 — Per-record CRUD.
+  // `zoneRef` = Domeneshop domain-id (numerisk string).
+  // -------------------------------------------------------------------
+  async listDnsRecords(zoneRef, rawCreds): Promise<DnsRecord[]> {
+    const creds = parseCreds(rawCreds);
+    const zoneId = Number(zoneRef);
+    if (!Number.isFinite(zoneId)) throw new DomainProviderError(`Ugyldig Domeneshop sone-id: ${zoneRef}`, 400);
+    const raw = await call<DsDnsRecord[]>(creds, "GET", `/domains/${zoneId}/dns`);
+    return raw.map((r) => ({
+      id: String(r.id),
+      host: r.host,
+      type: r.type,
+      data: r.data,
+      ttl: r.ttl,
+      priority: r.priority !== undefined ? Number(r.priority) : undefined,
+    }));
+  },
+
+  async createDnsRecord(zoneRef, input, rawCreds): Promise<DnsRecord> {
+    const creds = parseCreds(rawCreds);
+    const zoneId = Number(zoneRef);
+    if (!Number.isFinite(zoneId)) throw new DomainProviderError(`Ugyldig Domeneshop sone-id: ${zoneRef}`, 400);
+    const body = {
+      host: input.host || "@",
+      type: input.type,
+      data: input.data,
+      ttl: typeof input.ttl === "number" && input.ttl > 0 ? input.ttl : 3600,
+      ...(input.priority !== undefined ? { priority: String(input.priority) } : {}),
+    };
+    const created = await call<{ id?: number } | void>(creds, "POST", `/domains/${zoneId}/dns`, body);
+    const id = created && typeof created === "object" && "id" in created ? created.id : undefined;
+    return {
+      id: id !== undefined ? String(id) : `${body.host}:${body.type}`,
+      host: body.host,
+      type: body.type,
+      data: body.data,
+      ttl: body.ttl,
+      priority: input.priority,
+    };
+  },
+
+  async updateDnsRecord(zoneRef, recordId, input, rawCreds): Promise<DnsRecord> {
+    const creds = parseCreds(rawCreds);
+    const zoneId = Number(zoneRef);
+    const rid = Number(recordId);
+    if (!Number.isFinite(zoneId) || !Number.isFinite(rid)) {
+      throw new DomainProviderError(`Ugyldig Domeneshop id`, 400);
+    }
+    const body = {
+      host: input.host || "@",
+      type: input.type,
+      data: input.data,
+      ttl: typeof input.ttl === "number" && input.ttl > 0 ? input.ttl : 3600,
+      ...(input.priority !== undefined ? { priority: String(input.priority) } : {}),
+    };
+    await call(creds, "PUT", `/domains/${zoneId}/dns/${rid}`, body);
+    return { id: recordId, host: body.host, type: body.type, data: body.data, ttl: body.ttl, priority: input.priority };
+  },
+
+  async deleteDnsRecord(zoneRef, recordId, rawCreds): Promise<void> {
+    const creds = parseCreds(rawCreds);
+    const zoneId = Number(zoneRef);
+    const rid = Number(recordId);
+    if (!Number.isFinite(zoneId) || !Number.isFinite(rid)) {
+      throw new DomainProviderError(`Ugyldig Domeneshop id`, 400);
+    }
+    await call(creds, "DELETE", `/domains/${zoneId}/dns/${rid}`);
+    logger.info(TAG, `delete zoneId=${zoneId} recordId=${rid}`);
   },
 };
