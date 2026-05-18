@@ -64,6 +64,14 @@ const KNOWN_VIDEO_SOURCES = [
   // `objectStorage.ts`.
   "live_shopping_clip",
   "ai_video",
+  // Task #2605 — Standard Studio video-renders som tidligere skrev
+  // rett til `videos/<uuid>/...` via `file.save`. Nå signeres alle
+  // tre flytene (mal-render, trim, merge) via `getObjectEntityUploadURL`
+  // og havner under `uploads/<source>/...`, slik at orphan-cleanup
+  // dekker dem og rapporterer pr. kilde.
+  "studio_template_render",
+  "studio_trim",
+  "studio_merge",
 ] as const;
 export type KnownVideoSource = typeof KNOWN_VIDEO_SOURCES[number];
 export type VideoSourceTag = KnownVideoSource | "unknown";
@@ -75,6 +83,9 @@ function emptyBySource(): Record<VideoSourceTag, number> {
     video_review: 0,
     live_shopping_clip: 0,
     ai_video: 0,
+    studio_template_render: 0,
+    studio_trim: 0,
+    studio_merge: 0,
     unknown: 0,
   };
 }

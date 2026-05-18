@@ -5,7 +5,6 @@ import { z } from "zod";
 import path from "path";
 import fs from "fs";
 import os from "os";
-import crypto from "crypto";
 import { renderKenBurnsVideo, trimVideo, mergeVideos, getVideoInfo } from "../video/renderer";
 import {
   enqueueRender,
@@ -77,24 +76,43 @@ async function downloadFileToTmp(urlOrPath: string): Promise<string> {
   throw new Error(`Cannot access file: ${urlOrPath}`);
 }
 
-async function uploadToObjectStorage(localPath: string, filename: string): Promise<{ objectPath: string; url: string }> {
-  const { ObjectStorageService, objectStorageClient } = await import("../replit_integrations/object_storage/objectStorage");
-  const objectStorageService = new ObjectStorageService();
-  const privateDir = objectStorageService.getPrivateObjectDir();
-  const objectId = crypto.randomUUID();
-  const fullPath = `${privateDir}/videos/${objectId}/${filename}`;
-
-  const parts = fullPath.startsWith("/") ? fullPath.slice(1).split("/") : fullPath.split("/");
-  const bucketName = parts[0];
-  const objectName = parts.slice(1).join("/");
-
-  const bucket = objectStorageClient.bucket(bucketName);
-  const file = bucket.file(objectName);
+// Task #2605 — Tidligere skrev denne hjelperen rett via `file.save` til
+// `${privateDir}/videos/<uuid>/<filename>`. `videos/`-prefikset ligger
+// utenfor `uploads/`-cleanup-jobben (`video-review-uploads-cleanup`),
+// så standard Studio-renders (mal, klipp, sammenslåing) ble aldri
+// telt og ryddet pr. kilde. Vi går nå gjennom samme signerte PUT-flyt
+// som AI-video (`uploadAiVideoViaSignedUrl`) og binder
+// `x-goog-meta-source=<source>` til signaturen slik at objektet
+// havner under `uploads/<source>/<uuid>` og blir synlig i
+// `deletedBySource`-rapporteringen. Filnavnet beholdes bare for
+// `media_assets.filename` — selve objektstien er `uploads/<source>/<uuid>`.
+async function uploadToObjectStorage(
+  localPath: string,
+  _filename: string,
+  source: "studio_template_render" | "studio_trim" | "studio_merge",
+): Promise<{ objectPath: string; url: string }> {
+  const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+    "../replit_integrations/object_storage/objectStorage"
+  );
+  const svc = new ObjectStorageService();
+  const uploadUrl = await svc.getObjectEntityUploadURL(source);
+  const requiredHeaders = uploadRequiredHeadersFor(source);
   const buffer = fs.readFileSync(localPath);
-  await file.save(buffer, { contentType: "video/mp4" });
-
-  const objectPath = `/objects/videos/${objectId}/${filename}`;
-
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "video/mp4",
+      ...requiredHeaders,
+    },
+    body: buffer,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(
+      `Studio-video PUT (${source}) feilet (${response.status} ${response.statusText}): ${text.slice(0, 200)}`,
+    );
+  }
+  const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
   return { objectPath, url: objectPath };
 }
 
@@ -275,6 +293,7 @@ async function startRenderWorker(
     const { objectPath, url } = await uploadToObjectStorage(
       tmpOutput,
       `${templateId}-${format.replace(":", "x")}.mp4`,
+      "studio_template_render",
     );
     ensureNotCancelled(jobId);
 
@@ -639,7 +658,7 @@ export function registerStudioRoutes(app: Express) {
             height: 0,
           }));
 
-          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`);
+          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`, "studio_trim");
           ensureNotCancelled(job.id);
 
           const mediaAsset = await storage.createMediaAsset({
@@ -745,7 +764,7 @@ export function registerStudioRoutes(app: Express) {
             height: 0,
           }));
 
-          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`);
+          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`, "studio_merge");
           ensureNotCancelled(job.id);
 
           const mediaAsset = await storage.createMediaAsset({
@@ -913,7 +932,7 @@ export function registerStudioRoutes(app: Express) {
               height: 0,
             }));
 
-            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`);
+            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`, "studio_trim");
             ensureNotCancelled(newJob.id);
 
             const mediaAsset = await storage.createMediaAsset({
@@ -974,7 +993,7 @@ export function registerStudioRoutes(app: Express) {
               height: 0,
             }));
 
-            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`);
+            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`, "studio_merge");
             ensureNotCancelled(newJob.id);
 
             const mediaAsset = await storage.createMediaAsset({
