@@ -4,9 +4,10 @@
 // utvidet rad i Returbehandling (Tidslinje- og Support-fane).
 // Task #2066 — Filter-bar (kilde-checkboxer + fritekstsøk) over tidslinjen.
 
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { fetchJson } from "@/hooks/useAdminApi";
+import { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchJson, useSendSupportReply } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
 import i18n from "@/i18n";
 
 export interface ReturnTimelineItem {
@@ -32,6 +33,7 @@ export interface ReturnSupportThread {
     body: string;
     sender: string | null;
     createdAt: string;
+    attachments?: Array<{ filename: string; objectPath: string; size?: number; contentType?: string | null }>;
   }>;
 }
 
@@ -244,8 +246,74 @@ export function ReturnAuditTimeline({ withdrawalId }: { withdrawalId: string }) 
   );
 }
 
+type DraftAttachment = {
+  id: string;
+  filename: string;
+  size: number;
+  contentType: string;
+  objectPath: string;
+  uploading: boolean;
+  error?: string;
+};
+
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: string }) {
   const q = useReturnTimeline(withdrawalId);
+  const qc = useQueryClient();
+  const sendReplyM = useSendSupportReply();
+  const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [sendStatus, setSendStatus] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function handleAttachFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    for (const file of Array.from(files)) {
+      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const item: DraftAttachment = {
+        id: localId,
+        filename: file.name,
+        size: file.size,
+        contentType: file.type || "application/octet-stream",
+        objectPath: "",
+        uploading: true,
+      };
+      setAttachments((prev) => [...prev, item]);
+      const totalAfter = attachments.reduce((s, a) => s + a.size, 0) + file.size;
+      if (totalAfter > MAX_ATTACHMENT_BYTES) {
+        setAttachments((prev) => prev.map((a) => a.id === localId ? { ...a, uploading: false, error: "For stor (maks 25 MB totalt)" } : a));
+        continue;
+      }
+      try {
+        const resp = await apiRequest("POST", "/api/admin/support/threads/upload", {
+          filename: file.name,
+          contentType: file.type || undefined,
+          size: file.size,
+        });
+        const meta = await resp.json() as { uploadURL: string; objectPath: string };
+        const putResp = await fetch(meta.uploadURL, {
+          method: "PUT",
+          headers: file.type ? { "Content-Type": file.type } : undefined,
+          body: file,
+        });
+        if (!putResp.ok) throw new Error(`Opplasting feilet (${putResp.status})`);
+        setAttachments((prev) => prev.map((a) => a.id === localId ? { ...a, objectPath: meta.objectPath, uploading: false } : a));
+      } catch (err) {
+        setAttachments((prev) => prev.map((a) => a.id === localId ? { ...a, uploading: false, error: (err as Error).message || "Opplasting feilet" } : a));
+      }
+    }
+  }
+
+  function removeAttachment(id: string) {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  }
 
   if (q.isLoading) {
     return (
@@ -296,28 +364,182 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
         <div className="text-[11px] text-slate-500">{i18n.t("adminI18n.returnAuditTimeline.ingenMeldinger", "Ingen meldinger i tråden ennå.")}</div>
       ) : (
         <ul className="space-y-1.5">
-          {thread.messages.map((m) => (
-            <li
-              key={m.id}
-              className={`text-[12px] rounded border px-2 py-1.5 ${
-                m.direction === "in"
-                  ? "bg-white border-slate-200"
-                  : "bg-slate-50 border-slate-200"
-              }`}
-              data-testid={`return-support-message-${m.id}`}
-            >
-              <div className="flex items-baseline gap-2 text-[10px] text-slate-500">
-                <span className="font-medium uppercase tracking-wider">
-                  {m.direction === "in" ? "Kunde" : "Agent"}
-                </span>
-                <span>{m.channel}</span>
-                {m.sender && <span>· {m.sender}</span>}
-                <span className="ml-auto">{fmt(m.createdAt)}</span>
-              </div>
-              <div className="mt-0.5 whitespace-pre-wrap text-slate-800">{m.body}</div>
-            </li>
-          ))}
+          {thread.messages.map((m) => {
+            const msgAttachments = m.attachments ?? [];
+            return (
+              <li
+                key={m.id}
+                className={`text-[12px] rounded border px-2 py-1.5 ${
+                  m.direction === "in"
+                    ? "bg-white border-slate-200"
+                    : "bg-slate-50 border-slate-200"
+                }`}
+                data-testid={`return-support-message-${m.id}`}
+              >
+                <div className="flex items-baseline gap-2 text-[10px] text-slate-500">
+                  <span className="font-medium uppercase tracking-wider">
+                    {m.direction === "in" ? "Kunde" : "Agent"}
+                  </span>
+                  <span>{m.channel}</span>
+                  {m.sender && <span>· {m.sender}</span>}
+                  <span className="ml-auto">{fmt(m.createdAt)}</span>
+                </div>
+                <div className="mt-0.5 whitespace-pre-wrap text-slate-800">{m.body}</div>
+                {msgAttachments.length > 0 && (
+                  <ul
+                    className="mt-1.5 space-y-0.5 border-t border-slate-200 pt-1"
+                    data-testid={`return-support-message-attachments-${m.id}`}
+                  >
+                    {msgAttachments.map((a, ai) => (
+                      <li
+                        key={`${a.objectPath}-${ai}`}
+                        className="flex items-center gap-1.5 text-[11px] text-slate-700"
+                        data-testid={`return-support-message-attachment-${m.id}-${ai}`}
+                      >
+                        <span aria-hidden>📎</span>
+                        <a
+                          href={a.objectPath}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          download={a.filename}
+                          className="truncate text-blue-700 hover:underline"
+                          title={a.filename}
+                          data-testid={`link-return-support-attachment-${m.id}-${ai}`}
+                        >
+                          {a.filename}
+                        </a>
+                        {typeof a.size === "number" && (
+                          <span className="text-[10px] text-slate-400">{fmtBytes(a.size)}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ul>
+      )}
+
+      {thread.channel === "email" && (
+        <div
+          className="mt-3 space-y-1.5 border-t border-slate-200 pt-2"
+          data-testid={`return-support-reply-${withdrawalId}`}
+        >
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">
+            Send svar (e-post)
+          </div>
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={3}
+            placeholder="Skriv svar til kunden …"
+            className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 resize-y"
+            data-testid={`textarea-return-support-reply-${withdrawalId}`}
+          />
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                void handleAttachFiles(e.target.files);
+                if (e.target) e.target.value = "";
+              }}
+              data-testid={`input-return-support-files-${withdrawalId}`}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={sendReplyM.isPending || attachments.length >= 10}
+              className="text-[11px] px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50"
+              data-testid={`button-return-support-attach-${withdrawalId}`}
+            >
+              📎 Legg ved fil
+            </button>
+            {attachments.length > 0 && (
+              <span className="text-[10px] text-slate-500">
+                {attachments.length} fil{attachments.length === 1 ? "" : "er"} · {fmtBytes(attachments.reduce((s, a) => s + a.size, 0))}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const body = draft.trim();
+                if (!body) return;
+                const ready = attachments
+                  .filter((a) => !a.uploading && !a.error && a.objectPath)
+                  .map((a) => ({
+                    objectPath: a.objectPath,
+                    filename: a.filename,
+                    contentType: a.contentType,
+                    size: a.size,
+                  }));
+                sendReplyM.mutate(
+                  {
+                    threadId: thread.id,
+                    body,
+                    channel: "email",
+                    attachments: ready.length > 0 ? ready : undefined,
+                  },
+                  {
+                    onSuccess: () => {
+                      setSendStatus({ kind: "ok", msg: "Svar sendt på e-post." });
+                      setDraft("");
+                      setAttachments([]);
+                      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals", withdrawalId, "timeline"] });
+                    },
+                    onError: (err) =>
+                      setSendStatus({ kind: "err", msg: err.message || "Kunne ikke sende svar." }),
+                  },
+                );
+              }}
+              disabled={
+                sendReplyM.isPending
+                || draft.trim().length === 0
+                || attachments.some((a) => a.uploading || a.error || !a.objectPath)
+              }
+              className="ml-auto text-[11px] px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+              data-testid={`button-return-support-send-${withdrawalId}`}
+            >
+              {sendReplyM.isPending ? "Sender …" : "Send svar"}
+            </button>
+          </div>
+          {attachments.length > 0 && (
+            <ul className="space-y-0.5" data-testid={`list-return-support-attachments-${withdrawalId}`}>
+              {attachments.map((a) => (
+                <li
+                  key={a.id}
+                  className="flex items-center gap-1.5 text-[11px] text-slate-700"
+                  data-testid={`item-return-support-attachment-${a.id}`}
+                >
+                  <span aria-hidden>📎</span>
+                  <span className="truncate" title={a.filename}>{a.filename}</span>
+                  <span className="text-[10px] text-slate-400">{fmtBytes(a.size)}</span>
+                  {a.uploading && <span className="text-[10px] text-slate-400">laster …</span>}
+                  {a.error && <span className="text-[10px] text-rose-600">{a.error}</span>}
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(a.id)}
+                    className="ml-auto text-[10px] text-slate-500 hover:text-rose-600"
+                    data-testid={`button-return-support-attachment-remove-${a.id}`}
+                  >
+                    Fjern
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {sendStatus && (
+            <div
+              className={`text-[11px] ${sendStatus.kind === "ok" ? "text-emerald-700" : "text-rose-600"}`}
+              data-testid={`return-support-send-status-${withdrawalId}`}
+            >
+              {sendStatus.msg}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

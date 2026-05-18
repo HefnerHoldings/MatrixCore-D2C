@@ -101,6 +101,7 @@ export function registerAdminReturnTimelineRoutes(app: Express): void {
           body: string;
           sender: string | null;
           createdAt: string;
+          attachments: Array<{ filename: string; objectPath: string; size?: number; contentType?: string | null }>;
         }>;
       } | null = null;
       const threadId = (w as { supportThreadId?: string | null }).supportThreadId ?? null;
@@ -121,14 +122,30 @@ export function registerAdminReturnTimelineRoutes(app: Express): void {
               channel: t.channel,
               createdAt: t.createdAt.toISOString(),
               resolvedAt: t.resolvedAt?.toISOString() ?? null,
-              messages: msgs.slice(0, 100).map((m) => ({
-                id: m.id,
-                direction: m.direction,
-                channel: m.channel,
-                body: m.body,
-                sender: m.sender ?? null,
-                createdAt: m.createdAt.toISOString(),
-              })),
+              messages: msgs.slice(0, 100).map((m) => {
+                const meta = (m.metadata ?? {}) as Record<string, unknown>;
+                const rawAttachments: unknown[] = Array.isArray(meta.attachments) ? (meta.attachments as unknown[]) : [];
+                const attachments = rawAttachments.flatMap((entry): Array<{ filename: string; objectPath: string; size?: number; contentType?: string | null }> => {
+                  if (!entry || typeof entry !== "object") return [];
+                  const rec = entry as Record<string, unknown>;
+                  const filename = rec.filename;
+                  const objectPath = rec.objectPath;
+                  if (typeof filename !== "string" || filename.length === 0) return [];
+                  if (typeof objectPath !== "string" || !objectPath.startsWith("/objects/")) return [];
+                  const size = typeof rec.size === "number" ? rec.size : undefined;
+                  const contentType = typeof rec.contentType === "string" ? rec.contentType : null;
+                  return [{ filename, objectPath, size, contentType }];
+                });
+                return {
+                  id: m.id,
+                  direction: m.direction,
+                  channel: m.channel,
+                  body: m.body,
+                  sender: m.sender ?? null,
+                  createdAt: m.createdAt.toISOString(),
+                  attachments,
+                };
+              }),
             };
           }
         } catch {
