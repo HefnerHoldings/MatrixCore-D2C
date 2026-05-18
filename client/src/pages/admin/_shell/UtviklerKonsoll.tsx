@@ -2,6 +2,10 @@
 // API-nøkler (mck_*), webhook-endepunkter, leveringer (med replay), audit-
 // logg og 24t-statistikk. All data hentes fra /api/admin/developer/*.
 import { useEffect, useState } from "react";
+import {
+  ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid,
+  Tooltip as RTooltip, Legend,
+} from "recharts";
 import { ACCENTS, Card, KpiCard } from "./_shell";
 
 const API = "/api/admin/developer";
@@ -392,21 +396,30 @@ type DeliveryStats = {
   endpoints_near_broken: number;
 };
 
+type DeliveryTimeseriesPoint = {
+  bucket: string;
+  pending: number; delivered: number; failed: number; dead_letter: number;
+};
+
 function DeliveriesTab() {
   const [rows, setRows] = useState<Delivery[] | null>(null);
   const [stats, setStats] = useState<DeliveryStats | null>(null);
+  const [series, setSeries] = useState<DeliveryTimeseriesPoint[] | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const loadStats = () => api<{ data: DeliveryStats }>("/deliveries/stats")
     .then((r) => setStats(r.data)).catch(() => {});
+  const loadSeries = () => api<{ data: DeliveryTimeseriesPoint[] }>("/deliveries/stats/timeseries")
+    .then((r) => setSeries(r.data)).catch(() => setSeries([]));
   const load = () => {
     const q = statusFilter ? `?status=${statusFilter}` : "";
     return api<{ data: Delivery[] }>(`/deliveries${q}`).then((r) => setRows(r.data));
   };
   useEffect(() => { load().catch(() => setRows([])); }, [statusFilter]);
-  // Sanntids-tellere: hent ved mount og poll hvert 15. sekund.
+  // Sanntids-tellere + trend: hent ved mount og poll hvert 15. sekund.
   useEffect(() => {
     loadStats();
-    const id = setInterval(loadStats, 15_000);
+    loadSeries();
+    const id = setInterval(() => { loadStats(); loadSeries(); }, 15_000);
     return () => clearInterval(id);
   }, []);
 
@@ -440,6 +453,38 @@ function DeliveriesTab() {
         </select>
         <button onClick={processNow} className="text-sm rounded border border-white/10 px-3 py-1.5" data-testid="button-process-due">Prosesser køen nå</button>
       </div>
+      <Card title="Trend siste 24 timer (pr. time)">
+        <div className="h-64 w-full" data-testid="chart-deliveries-timeseries">
+          {series && series.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={series.map((p) => ({
+                ...p,
+                label: new Date(p.bucket).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }),
+              }))} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                <XAxis dataKey="label" stroke="rgba(255,255,255,0.5)" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} stroke="rgba(255,255,255,0.5)" tick={{ fontSize: 11 }} width={36} />
+                <RTooltip
+                  contentStyle={{ background: "#18181b", border: "1px solid rgba(255,255,255,0.1)", fontSize: 12 }}
+                  labelFormatter={(_label, payload) => {
+                    const p = payload?.[0]?.payload as DeliveryTimeseriesPoint | undefined;
+                    return p ? new Date(p.bucket).toLocaleString("nb-NO") : "";
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Line type="monotone" dataKey="delivered" name="levert" stroke="#34d399" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="pending" name="pending" stroke="#60a5fa" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="failed" name="feilet" stroke="#fbbf24" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="dead_letter" name="dead-letter" stroke="#f87171" strokeWidth={2} dot={false} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-full flex items-center justify-center text-sm opacity-60">
+              {series === null ? "Laster…" : "Ingen leveringer siste 24 timer."}
+            </div>
+          )}
+        </div>
+      </Card>
       <Card title="Siste leveringer">
         <table className="w-full text-sm" data-testid="table-deliveries">
           <thead className="opacity-60 text-left">

@@ -282,6 +282,54 @@ export function registerAdminDeveloperRoutes(app: Express): void {
     }),
   );
 
+  // Task #2542 — time-series for trend-graf i Leveringer-fanen.
+  // Grupperer leveranser pr. time siste 24 timer, per status.
+  // generate_series sikrer at hver time finnes selv om ingen leveranser
+  // ble registrert i timen (gir en kontinuerlig x-akse i fronten).
+  app.get(
+    "/api/admin/developer/deliveries/stats/timeseries",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const rows = await db.execute(sql`
+        WITH hours AS (
+          SELECT generate_series(
+            date_trunc('hour', NOW() - INTERVAL '23 hours'),
+            date_trunc('hour', NOW()),
+            INTERVAL '1 hour'
+          ) AS bucket
+        ),
+        buckets AS (
+          SELECT date_trunc('hour', created_at) AS bucket,
+                 status,
+                 COUNT(*)::int AS n
+          FROM baas_webhook_deliveries
+          WHERE tenant_id = ${tenantId}
+            AND created_at > NOW() - INTERVAL '24 hours'
+          GROUP BY 1, 2
+        )
+        SELECT h.bucket AS bucket,
+               COALESCE(SUM(CASE WHEN b.status = 'pending'     THEN b.n END), 0)::int AS pending,
+               COALESCE(SUM(CASE WHEN b.status = 'delivered'   THEN b.n END), 0)::int AS delivered,
+               COALESCE(SUM(CASE WHEN b.status = 'failed'      THEN b.n END), 0)::int AS failed,
+               COALESCE(SUM(CASE WHEN b.status = 'dead_letter' THEN b.n END), 0)::int AS dead_letter
+        FROM hours h
+        LEFT JOIN buckets b ON b.bucket = h.bucket
+        GROUP BY h.bucket
+        ORDER BY h.bucket ASC
+      `);
+      const data = ((rows as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? []).map((r) => ({
+        bucket: r.bucket instanceof Date ? r.bucket.toISOString() : String(r.bucket),
+        pending: Number(r.pending ?? 0),
+        delivered: Number(r.delivered ?? 0),
+        failed: Number(r.failed ?? 0),
+        dead_letter: Number(r.dead_letter ?? 0),
+      }));
+      res.json({ data });
+    }),
+  );
+
   app.post(
     "/api/admin/developer/deliveries/:id/replay",
     requireAdmin,
