@@ -230,10 +230,23 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
   const [receiptModal, setReceiptModal] = useState<{ tx: SoldTx; text: string } | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [stripeStep, setStripeStep] = useState<"idle" | "connecting" | "awaiting_card" | "approved" | "declined">("idle");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scanStreamRef = useRef<MediaStream | null>(null);
   const scanLoopRef = useRef<number | null>(null);
   const idleTimerRef = useRef<number | null>(null);
+  // Pending Stripe Terminal-snapshot: frosset cart/amount så cart-mutasjon
+  // mellom PaymentIntent-opprettelse og success ikke endrer det vi persisterer.
+  const pendingStripeRef = useRef<{
+    clientUuid: string;
+    amountOre: number;
+    paymentIntentId: string;
+    lines: CartLine[];
+    currency: string;
+    shiftId: string;
+  } | null>(null);
+  const stripePollRef = useRef<number | null>(null);
+  const stripeTerminalRef = useRef<import("@stripe/terminal-js").Terminal | null>(null);
 
   const totalOre = useMemo(() => cart.reduce((s, l) => s + l.priceOre * l.qty, 0), [cart]);
 
@@ -488,13 +501,214 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
   }
 
-  async function startStripeTerminal() {
+  // Task #2340 — Stripe Terminal-betaling på POS-PWA.
+  //
+  // Server-mediated PaymentIntent-flyt (samme kontrakt som /kiosk):
+  //   1. `chargeStripeTerminal()` ber server om en `card_present`-PaymentIntent
+  //      via `POST /api/pos/public/stripe/payment-intents` og fryser en
+  //      snapshot av cart/amount i `pendingStripeRef`.
+  //   2. `@stripe/terminal-js` lastes lazy og driver leser
+  //      (discoverReaders → connectReader → collectPaymentMethod →
+  //      processPayment). Hvis SDK eller leser mangler tar polling over —
+  //      en BBPOS kan da kjøres manuelt i admin/Stripe-dashboard.
+  //   3. Polling sjekker `GET /stripe/payment-intents/:id` hvert 2. sek
+  //      i opptil 90s. Når status === "succeeded" persisteres tx mot
+  //      `/transactions` med `stripePaymentIntentId`; serveren henter
+  //      PaymentIntent på nytt før den godtar — kortet MÅ være godkjent.
+  //   4. Ved avbrutt/feilet betaling beholdes cart slik at staff kan
+  //      prøve igjen — vi taper aldri salget.
+  const stopStripePolling = useCallback(() => {
+    if (stripePollRef.current !== null) {
+      window.clearInterval(stripePollRef.current);
+      stripePollRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopStripePolling(), [stopStripePolling]);
+
+  const cancelPendingStripeIntent = useCallback((paymentIntentId: string) => {
+    if (!token) return;
+    fetch(`/api/pos/public/stripe/payment-intents/${encodeURIComponent(paymentIntentId)}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      keepalive: true,
+    }).catch(() => { /* best-effort */ });
+  }, [token]);
+
+  const persistStripeTx = useCallback(async (pending: NonNullable<typeof pendingStripeRef.current>): Promise<SoldTx> => {
+    const r = await api<{ transaction: SoldTx }>(
+      "/api/pos/public/transactions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          shiftId: pending.shiftId,
+          clientUuid: pending.clientUuid,
+          paymentMethod: "stripe_terminal",
+          amountOre: pending.amountOre,
+          currency: pending.currency,
+          stripePaymentIntentId: pending.paymentIntentId,
+          lines: pending.lines,
+          metadata: { source: "pos" },
+        }),
+      },
+      token,
+    );
+    return r.transaction;
+  }, [token]);
+
+  const reportStripeSdkError = useCallback((stage: string, error: { message?: string } | undefined) => {
+    // Marker UI som declined når SDK-laget feiler eksplisitt. Polling
+    // fortsetter likevel (kortet kan f.eks. ha blitt kjørt manuelt fra
+    // Stripe-dashboard), så hvis PI faktisk lykkes vil success-grenen
+    // overskrive stripeStep til "approved".
+    const msg = error?.message ?? "ukjent feil";
+    setStripeStep("declined");
+    setMsg(`Stripe Terminal (${stage}): ${msg}. Kurven er bevart — prøv igjen.`);
+  }, []);
+
+  const runStripeTerminal = useCallback(async (clientSecret: string) => {
+    let mod: typeof import("@stripe/terminal-js");
     try {
-      // Reell impl ville lastet @stripe/terminal-js og kalt connectReader/collectPaymentMethod.
-      // I MVP henter vi bare connection-token for å validere at integrasjonen er konfigurert.
-      await api("/api/pos/public/stripe/connection-token", { method: "POST" }, token);
-      setMsg("Stripe Terminal-token klar — fullfør i SDK-en (mock)");
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+      mod = await import("@stripe/terminal-js");
+    } catch (e) {
+      reportStripeSdkError("SDK-lasting", { message: (e as Error).message });
+      return;
+    }
+    try {
+      let terminal = stripeTerminalRef.current;
+      if (!terminal) {
+        const created = await mod.loadStripeTerminal();
+        if (!created) {
+          reportStripeSdkError("init", { message: "loadStripeTerminal returnerte null" });
+          return;
+        }
+        terminal = created.create({
+          onFetchConnectionToken: async () => {
+            const r = await api<{ secret: string }>("/api/pos/public/stripe/connection-token", { method: "POST" }, token);
+            return r.secret;
+          },
+          onUnexpectedReaderDisconnect: () => {
+            setStripeStep("declined");
+            setMsg("Leseren ble frakoblet uventet. Polling fortsetter — fullfør manuelt eller prøv igjen.");
+          },
+        });
+        stripeTerminalRef.current = terminal;
+      }
+      const discover = await terminal.discoverReaders({ simulated: false });
+      if ("error" in discover) { reportStripeSdkError("discoverReaders", discover.error); return; }
+      const reader = discover.discoveredReaders?.[0];
+      if (!reader) {
+        reportStripeSdkError("discoverReaders", { message: "Ingen lesere funnet på nettverket" });
+        return;
+      }
+      const connect = await terminal.connectReader(reader);
+      if ("error" in connect) { reportStripeSdkError("connectReader", connect.error); return; }
+      const collect = await terminal.collectPaymentMethod(clientSecret);
+      if ("error" in collect) { reportStripeSdkError("collectPaymentMethod", collect.error); return; }
+      const process = await terminal.processPayment(collect.paymentIntent);
+      if ("error" in process) { reportStripeSdkError("processPayment", process.error); return; }
+      // Polling persisterer transaksjonen når status === "succeeded".
+    } catch (e) {
+      reportStripeSdkError("SDK", { message: (e as Error).message });
+    }
+  }, [token, reportStripeSdkError]);
+
+  const startStripePolling = useCallback((paymentIntentId: string) => {
+    stopStripePolling();
+    let attempts = 0;
+    const MAX_ATTEMPTS = 45; // 90 s à 2 s
+    stripePollRef.current = window.setInterval(async () => {
+      attempts += 1;
+      const pending = pendingStripeRef.current;
+      if (!pending || pending.paymentIntentId !== paymentIntentId) { stopStripePolling(); return; }
+      try {
+        const r = await api<{ id: string; status: string }>(
+          `/api/pos/public/stripe/payment-intents/${encodeURIComponent(paymentIntentId)}`,
+          {},
+          token,
+        );
+        if (r.status === "succeeded") {
+          stopStripePolling();
+          try {
+            const tx = await persistStripeTx(pending);
+            pendingStripeRef.current = null;
+            setStripeStep("approved");
+            setRecent((prev) => [tx, ...prev].slice(0, 10));
+            setCart([]);
+            setMsg(`Stripe Terminal: betaling godkjent (${formatKr(pending.amountOre, pending.currency)})`);
+            const text = await fetchReceiptText(tx.id);
+            setReceiptModal({ tx, text });
+            window.setTimeout(() => setStripeStep("idle"), 4_000);
+          } catch (e) {
+            setStripeStep("declined");
+            setMsg(`Kortet ble godkjent på Stripe, men registrering feilet: ${(e as Error).message}. Kurven er bevart — prøv "Synk" eller belast på nytt.`);
+          }
+          return;
+        }
+        if (r.status === "canceled" || r.status === "requires_capture") {
+          stopStripePolling();
+          pendingStripeRef.current = null;
+          setStripeStep("declined");
+          setMsg(`Betaling ikke fullført (status: ${r.status}). Kurven er bevart.`);
+          return;
+        }
+        if (attempts >= MAX_ATTEMPTS) {
+          stopStripePolling();
+          cancelPendingStripeIntent(paymentIntentId);
+          pendingStripeRef.current = null;
+          setStripeStep("declined");
+          setMsg("Tidsavbrudd — leseren registrerte ingen betaling. Kurven er bevart.");
+        }
+      } catch {
+        if (attempts >= MAX_ATTEMPTS) {
+          stopStripePolling();
+          pendingStripeRef.current = null;
+          setStripeStep("declined");
+          setMsg("Tidsavbrudd ved status-sjekk. Kurven er bevart.");
+        }
+      }
+    }, 2_000);
+  }, [token, persistStripeTx, stopStripePolling, cancelPendingStripeIntent]);
+
+  async function chargeStripeTerminal() {
+    if (!shift) { setMsg("Ingen åpent skift"); return; }
+    if (cart.length === 0) { setMsg("Tom kurv"); return; }
+    if (pendingStripeRef.current) { setMsg("En kortbetaling er allerede i gang"); return; }
+    setBusy(true); setMsg(null); setStripeStep("connecting");
+    try {
+      const intent = await api<{ id: string; clientSecret: string; status: string }>(
+        "/api/pos/public/stripe/payment-intents",
+        { method: "POST", body: JSON.stringify({ amountOre: totalOre, currency: "NOK" }) },
+        token,
+      );
+      pendingStripeRef.current = {
+        clientUuid: newClientUuid(),
+        amountOre: totalOre,
+        paymentIntentId: intent.id,
+        currency: "NOK",
+        shiftId: shift.id,
+        lines: cart.map((l) => ({ sku: l.sku, name: l.name, priceOre: l.priceOre, qty: l.qty })),
+      };
+      setStripeStep("awaiting_card");
+      setMsg("Hold kort/telefon mot Stripe-leseren — venter på godkjenning.");
+      void runStripeTerminal(intent.clientSecret);
+      startStripePolling(intent.id);
+    } catch (e) {
+      setStripeStep("declined");
+      pendingStripeRef.current = null;
+      setMsg(`Stripe Terminal-feil: ${e instanceof Error ? e.message : String(e)}. Kurven er bevart.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelStripeCharge() {
+    stopStripePolling();
+    const pending = pendingStripeRef.current;
+    if (pending) cancelPendingStripeIntent(pending.paymentIntentId);
+    pendingStripeRef.current = null;
+    setStripeStep("idle");
+    setMsg("Kortbetaling avbrutt — ingen kort er belastet. Kurven er bevart.");
   }
 
   return (
@@ -625,7 +839,8 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
               {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
             <button
-              onClick={charge} disabled={busy || cart.length === 0}
+              onClick={method === "stripe_terminal" ? chargeStripeTerminal : charge}
+              disabled={busy || cart.length === 0 || stripeStep === "connecting" || stripeStep === "awaiting_card"}
               className="mt-2 px-4 py-3 rounded bg-emerald-600 font-medium disabled:opacity-40"
               data-testid="button-charge"
             >Belast {formatKr(totalOre)}</button>
@@ -634,10 +849,25 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
                 Vis Vipps-QR
               </button>
             )}
-            {method === "stripe_terminal" && (
-              <button onClick={startStripeTerminal} className="mt-2 px-3 py-2 rounded bg-indigo-600 text-sm" data-testid="button-stripe-terminal">
-                Koble til Stripe-leser
-              </button>
+            {method === "stripe_terminal" && stripeStep !== "idle" && (
+              <div className="mt-2 p-2 rounded bg-indigo-950/40 border border-indigo-800 text-xs space-y-1" data-testid="status-stripe-terminal">
+                <div className="flex justify-between">
+                  <span className="text-indigo-300">Stripe Terminal</span>
+                  <span className="text-indigo-200" data-testid="text-stripe-step">
+                    {stripeStep === "connecting" && "Kobler til leser…"}
+                    {stripeStep === "awaiting_card" && "Hold kort mot leser"}
+                    {stripeStep === "approved" && "Godkjent"}
+                    {stripeStep === "declined" && "Avvist / avbrutt"}
+                  </span>
+                </div>
+                {(stripeStep === "connecting" || stripeStep === "awaiting_card") && (
+                  <button
+                    onClick={cancelStripeCharge}
+                    className="w-full px-2 py-1 rounded bg-stone-800 text-stone-300 text-[11px]"
+                    data-testid="button-stripe-cancel"
+                  >Avbryt kortbetaling</button>
+                )}
+              </div>
             )}
             <button onClick={closeShift} className="mt-auto px-3 py-2 rounded bg-stone-800 text-xs" data-testid="button-close-shift">
               Lukk skift
