@@ -117,7 +117,22 @@ export default function BilletterPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "feil");
+      if (!res.ok) {
+        // Task #2544 — serveren auto-refunderer hvis betalingen lyktes
+        // men billett-utstedelsen feilet. Vis tydelig melding i stedet
+        // for support-ref.
+        if (data && typeof data === "object" && "refunded" in data) {
+          setError(
+            data.refunded
+              ? (data.message ||
+                  "Vi kunne ikke fullføre billettkjøpet, så betalingen er refundert automatisk.")
+              : (data.message ||
+                  `Vi kunne ikke fullføre billettkjøpet. Kontakt oss med ref ${stripePaymentIntentId} for refundering.`),
+          );
+          return;
+        }
+        throw new Error(data.error || "feil");
+      }
       setIssued(data.tickets || []);
       if (stripePaymentIntentId && selectedType) {
         setPaidOre(selectedType.priceOre * qty);
