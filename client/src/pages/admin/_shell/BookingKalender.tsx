@@ -8,6 +8,11 @@ import { useToast } from "@/hooks/use-toast";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("booking-kalender");
 
+interface ReminderPolicy {
+  remindersEmailEnabled: boolean;
+  remindersSmsEnabled: boolean;
+}
+
 interface Booking {
   id: string;
   serviceId: string;
@@ -38,6 +43,7 @@ function statusTone(s: string): "info" | "warn" | "ok" | "neutral" | "crit" {
 export default function BookingKalender() {
   const { toast } = useToast();
   const [rows, setRows] = useState<Booking[]>([]);
+  const [reminders, setReminders] = useState<ReminderPolicy | null>(null);
   const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 10));
   const [to, setTo] = useState(() => {
     const d = new Date();
@@ -60,6 +66,24 @@ export default function BookingKalender() {
   }
 
   useEffect(() => { void load(); }, [from, to]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await fetch("/api/admin/booking/no-show/policy", { credentials: "include" });
+        if (!r.ok) return;
+        const j = await r.json();
+        if (j.policy) {
+          setReminders({
+            remindersEmailEnabled: j.policy.remindersEmailEnabled ?? true,
+            remindersSmsEnabled: j.policy.remindersSmsEnabled ?? true,
+          });
+        }
+      } catch {
+        // stille — varselet er kun en hjelpemarkør
+      }
+    })();
+  }, []);
 
   async function act(id: string, action: "confirm" | "cancel" | "no-show") {
     try {
@@ -85,6 +109,29 @@ export default function BookingKalender() {
 
   return (
     <NerveShell activeHub="nettbutikk" activeNavId="booking-kalender" pageTitle="Booking-kalender" nav={nav} accent={accent}>
+      {reminders && (!reminders.remindersEmailEnabled || !reminders.remindersSmsEnabled) && (
+        <Card className="p-3 mb-4 border-amber-500/40 bg-amber-500/10" data-testid="banner-reminders-off">
+          <div className="flex items-start gap-2 text-sm">
+            <span className="font-medium text-amber-300">Påminnelser er delvis av:</span>
+            <div className="flex flex-wrap gap-2">
+              {!reminders.remindersEmailEnabled && (
+                <span className="px-2 py-0.5 rounded border border-amber-500/50 text-xs" data-testid="badge-no-email-reminder">
+                  Ingen e-post-påminnelse
+                </span>
+              )}
+              {!reminders.remindersSmsEnabled && (
+                <span className="px-2 py-0.5 rounded border border-amber-500/50 text-xs" data-testid="badge-no-sms-reminder">
+                  Ingen SMS-påminnelse
+                </span>
+              )}
+            </div>
+            <span className="opacity-70 ml-auto text-xs">
+              Kunder i denne perioden får ikke automatisk varsel før timen. Endre under No-show-policy.
+            </span>
+          </div>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mb-4">
         <KpiCard label="Avventer" value={String(counts.pending)} />
         <KpiCard label="Bekreftet" value={String(counts.confirmed)} />
