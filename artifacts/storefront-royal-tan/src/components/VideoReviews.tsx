@@ -23,6 +23,10 @@ export default function VideoReviews({ limit = 12 }: { limit?: number }) {
   const [data, setData] = useState<VideoReviewListResponse | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  // Task #2225 — Sørg for at `view_video_review` kun fyres én gang per
+  // side-mount, uavhengig av React strict-mode double-effect og senere
+  // re-render. Vi triggrer først når karusellen faktisk vises (≥1 review).
+  const viewTrackedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,9 +56,41 @@ export default function VideoReviews({ limit = 12 }: { limit?: number }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [openId]);
 
+  // Task #2225 — Fyr `view_video_review` én gang når karusellen faktisk
+  // vises. Vi gjør dette i en effect (ikke under render) for å unngå
+  // side-effekter i render-fasen. Feature-gate (`tracking_pixels`)
+  // håndteres av `sdk.trackEvent`-ruten, så vi sender uten lokal sjekk.
+  useEffect(() => {
+    if (viewTrackedRef.current) return;
+    if (!data || data.reviews.length === 0) return;
+    viewTrackedRef.current = true;
+    sdk.trackEvent({
+      eventName: "view_video_review",
+      url: typeof window !== "undefined" ? window.location.href : null,
+      payload: { count: data.reviews.length },
+    }).catch((e) => {
+      // eslint-disable-next-line no-console
+      console.warn("trackEvent view_video_review failed", e);
+    });
+  }, [data]);
+
   if (!data || data.reviews.length === 0) return null;
 
   const active = openId ? data.reviews.find((r) => r.id === openId) ?? null : null;
+
+  function openReview(reviewId: string) {
+    setOpenId(reviewId);
+    // Task #2225 — Spor avspilling (modal-åpning) per review-id. Respekterer
+    // `tracking_pixels` via server-routen.
+    sdk.trackEvent({
+      eventName: "play_video_review",
+      url: typeof window !== "undefined" ? window.location.href : null,
+      payload: { reviewId },
+    }).catch((e) => {
+      // eslint-disable-next-line no-console
+      console.warn("trackEvent play_video_review failed", e);
+    });
+  }
 
   return (
     <section data-testid="region-video-reviews" style={{ marginTop: 24 }}>
@@ -75,7 +111,7 @@ export default function VideoReviews({ limit = 12 }: { limit?: number }) {
             <button
               key={r.id}
               type="button"
-              onClick={() => setOpenId(r.id)}
+              onClick={() => openReview(r.id)}
               data-testid={`button-video-review-${r.id}`}
               aria-label={`Spill av video-anmeldelse fra ${r.customerName}`}
               style={{
