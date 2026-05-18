@@ -307,6 +307,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Last-run + 30-dagers stacked-bar pr. kilde + anomali-varsel
       // (3× 7-dagers snitt) + manuell trigger.
       "upload-image-orphans-cleanup": "UploadImageOrphansCleanup",
+      // Task #2610 — Drifts-flate for den nattlige
+      // `studio_legacy_videos_cleanup`-jobben (Task #2609). Last-run +
+      // stale-watch + manuell trigger; ingen kilde-fordeling.
+      "studio-legacy-videos-cleanup": "StudioLegacyVideosCleanup",
       // Task #482 — Tema- og blokk-system per front.
       // Task #2098 — Tema-overrides og Hello-Front-håndtering er slått
       // sammen til én flate under MatrixCore → Temaer. Slugen bevares

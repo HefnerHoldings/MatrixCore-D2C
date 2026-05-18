@@ -50,6 +50,13 @@ import {
   processVideoReviewUploadsCleanup,
 } from "../scheduler/video-review-uploads-cleanup";
 import {
+  getStudioLegacyVideosCleanupLastRun,
+  getStudioLegacyVideosCleanupLastSuccessAt,
+  STUDIO_LEGACY_VIDEOS_CLEANUP_STALE_THRESHOLD_MS,
+  STUDIO_LEGACY_VIDEOS_CLEANUP_DEFAULT_AGE_HOURS,
+  processStudioLegacyVideosCleanup,
+} from "../scheduler/studio-legacy-videos-cleanup";
+import {
   getUploadImageOrphansCleanupLastRun,
   getUploadImageOrphansCleanupLastSuccessAt,
   getUploadImageOrphansCleanupTrend,
@@ -1433,6 +1440,58 @@ export function registerCampaignPageRoutes(app: Express) {
     } catch (error) {
       logger.error("CampaignPages", "Hente video-review-uploads-cleanup feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente status" });
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Task #2610 — Last-run-status + stale-watch for den nattlige
+  // `studio_legacy_videos_cleanup`-jobben (Task #2609). Jobben rydder
+  // gamle Studio-renders under `videos/`-prefikset. Ingen kilde-tagging
+  // (alle objekter har samme `videos/<uuid>/<filename>`-form), så vi
+  // viser kun last-run-kort + stale-banner, ikke trend/anomalier.
+  // Manuell trigger begrenset til superadmin (frontId IS NULL).
+  // ---------------------------------------------------------------------
+  app.get("/api/admin/studio-legacy-videos-cleanup", requireAdmin, async (_req, res) => {
+    try {
+      const lastRun = await getStudioLegacyVideosCleanupLastRun();
+      const lastSuccessAt = await getStudioLegacyVideosCleanupLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > STUDIO_LEGACY_VIDEOS_CLEANUP_STALE_THRESHOLD_MS;
+      res.json({
+        defaultAgeHours: STUDIO_LEGACY_VIDEOS_CLEANUP_DEFAULT_AGE_HOURS,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(STUDIO_LEGACY_VIDEOS_CLEANUP_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente studio-legacy-videos-cleanup feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente status" });
+    }
+  });
+
+  app.post("/api/admin/studio-legacy-videos-cleanup/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre cleanup manuelt" });
+      }
+      const result = await processStudioLegacyVideosCleanup();
+      await logAudit(req, "studio_legacy_videos_cleanup_run_now", "automation_runs", "studio_legacy_videos_cleanup", { result });
+      const lastRun = await getStudioLegacyVideosCleanupLastRun();
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Cleanup-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "studio-legacy-videos-cleanup run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   });
 

@@ -254,6 +254,114 @@ export async function processStudioLegacyVideosCleanup(
   }
 }
 
+// ---------------------------------------------------------------------
+// Task #2610 — Last-run-status + stale-watch til admin-UI. Følger samme
+// mønster som søsterjobben `video-review-uploads-cleanup.ts` slik at
+// drift kan se siste kjøring (status, scanned, deleted, cutoff) og få
+// varsel når jobben ikke har fullført vellykket på over et døgn.
+// Studio-legacy-jobben har ingen kilde-tagging (alle objekter ligger
+// under `videos/<uuid>/...` uten kilde-segment), så vi nøyer oss med
+// last-run-kort + stale-banner — ingen trend/anomali-deteksjon.
+// ---------------------------------------------------------------------
+export interface StudioLegacyVideosCleanupLastRun {
+  startedAt: string | null;
+  finishedAt: string | null;
+  status: "completed" | "failed" | "running" | null;
+  errorMessage: string | null;
+  ageHours: number | null;
+  cutoffAt: string | null;
+  scanned: number | null;
+  videoCandidates: number | null;
+  deleted: number | null;
+  skipped: string | null;
+}
+
+// Drift må fange stille feil før orphan-objekter hoper seg opp. Vi
+// regner jobben som "stale" når siste vellykkede kjøring er eldre enn
+// 26 timer (litt slack på den nattlige scheduleren).
+export const STUDIO_LEGACY_VIDEOS_CLEANUP_STALE_THRESHOLD_MS = 26 * 60 * 60 * 1000;
+
+export async function getStudioLegacyVideosCleanupLastSuccessAt(): Promise<string | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const { and, desc, eq } = await import("drizzle-orm");
+    const [row] = await db
+      .select({ finishedAt: automationRuns.finishedAt, startedAt: automationRuns.startedAt })
+      .from(automationRuns)
+      .where(
+        and(
+          eq(automationRuns.kind, RUN_KIND),
+          eq(automationRuns.referenceId, RUN_REFERENCE),
+          eq(automationRuns.status, "completed"),
+        ),
+      )
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const ts = row.finishedAt ?? row.startedAt;
+    if (!ts) return null;
+    return ts instanceof Date ? ts.toISOString() : String(ts);
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-success", { error: String(err) });
+    return null;
+  }
+}
+
+export async function getStudioLegacyVideosCleanupLastRun(): Promise<StudioLegacyVideosCleanupLastRun | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const { and, desc, eq } = await import("drizzle-orm");
+    const [row] = await db
+      .select()
+      .from(automationRuns)
+      .where(
+        and(
+          eq(automationRuns.kind, RUN_KIND),
+          eq(automationRuns.referenceId, RUN_REFERENCE),
+        ),
+      )
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const d = (row.details ?? {}) as Record<string, unknown>;
+    const num = (k: string): number | null => {
+      const v = d[k];
+      return typeof v === "number" ? v : null;
+    };
+    const str = (k: string): string | null => {
+      const v = d[k];
+      return typeof v === "string" ? v : null;
+    };
+    return {
+      startedAt:
+        row.startedAt instanceof Date
+          ? row.startedAt.toISOString()
+          : row.startedAt
+            ? String(row.startedAt)
+            : null,
+      finishedAt:
+        row.finishedAt instanceof Date
+          ? row.finishedAt.toISOString()
+          : row.finishedAt
+            ? String(row.finishedAt)
+            : null,
+      status: row.status as StudioLegacyVideosCleanupLastRun["status"],
+      errorMessage: row.errorMessage ?? null,
+      ageHours: num("ageHours"),
+      cutoffAt: str("cutoffAt"),
+      scanned: num("scanned"),
+      videoCandidates: num("videoCandidates"),
+      deleted: num("deleted"),
+      skipped: str("skipped"),
+    };
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-run", { error: String(err) });
+    return null;
+  }
+}
+
 async function persistRunRow(row: {
   status: "completed" | "failed";
   errorMessage?: string | null;

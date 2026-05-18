@@ -219,6 +219,7 @@ const META: Record<string, Meta> = {
   "innhold/ai-latency-retensjon": { kategori: "drift", navn: "AI-latency-retensjon", beskrivelse: "Prune for AI-suggestion-samples." },
   "innhold/video-cleanup-status": { kategori: "drift", navn: "Video-cleanup-status", beskrivelse: "Nattlig opprydding av video-uploads." },
   "innhold/upload-image-orphans-cleanup": { kategori: "drift", navn: "Bilde-orphans cleanup", beskrivelse: "Nattlig orphan-cleanup for opplastinger." },
+  "innhold/studio-legacy-videos-cleanup": { kategori: "drift", navn: "Studio-legacy-opprydding", beskrivelse: "Nattlig rydding av gamle Studio-renders under videos/." },
   "innhold/tema": { kategori: "innhold", navn: "Tema-overrides", beskrivelse: "Tema og Hello-Front per front." },
   "innhold/blokker": { kategori: "innhold", navn: "Blokk-bibliotek", beskrivelse: "Gjenbrukbare blokker." },
   "innhold/blokk-galleri": { kategori: "innhold", navn: "Blokk-galleri", beskrivelse: "Sentralt galleri over preview-ruter." },

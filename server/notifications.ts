@@ -53,7 +53,13 @@ export type NotificationType =
   // `uploads/` hoper seg opp og koster ekte penger. Sendes fra
   // `processVideoReviewUploadsCleanupStaleWatch` med 24t throttle pr.
   // Node-prosess.
-  | "video_review_uploads_cleanup_stale";
+  | "video_review_uploads_cleanup_stale"
+  // Task #2610 — `studio_legacy_videos_cleanup` (Task #2609) har ikke
+  // fullført vellykket på over et døgn. Gamle Studio-video-objekter
+  // under `videos/` hoper seg opp og koster ekte penger. Sendes fra
+  // `processStudioLegacyVideosCleanupStaleWatch` med 24t throttle pr.
+  // Node-prosess.
+  | "studio_legacy_videos_cleanup_stale";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error", "ad_publish_rejected"];
 
