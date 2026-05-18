@@ -35,6 +35,16 @@ interface StripeClientLike {
 
 let cachedClient: StripeClientLike | null | undefined;
 
+// Test-only helper: lar testene injisere et mocket Stripe-objekt slik
+// at auto-refund-grenene i `refundPaymentIntentIfCharged` kan dekkes
+// uten å treffe ekte Stripe. Send `null` for å simulere "stripe not
+// configured", eller `undefined` for å nullstille cachen.
+export function __setStripeClientForTests(
+  client: StripeClientLike | null | undefined,
+): void {
+  cachedClient = client;
+}
+
 async function getStripe(): Promise<StripeClientLike | null> {
   if (cachedClient !== undefined) return cachedClient;
   const apiKey = process.env.STRIPE_SECRET_KEY;
