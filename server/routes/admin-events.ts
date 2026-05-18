@@ -21,6 +21,7 @@ import { db } from "../db";
 import { logger } from "../logger";
 import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
+import { randomBytes } from "node:crypto";
 import {
   events,
   ticketTypes,
@@ -30,8 +31,10 @@ import {
   insertTicketTypeSchema,
   insertSeasonPassSchema,
   tenants,
+  customers,
 } from "@shared/schema";
 import { scanTicket } from "../services/events/tickets";
+import { sendTicketConfirmationEmail } from "../services/events/ticket-email";
 
 async function resolveTenantId(req: Request): Promise<string | null> {
   const fromCtx = req.tenantContext?.tenantId;
@@ -244,6 +247,160 @@ export function registerAdminEventsRoutes(app: Express): void {
       const userId = req.session?.userId ?? null;
       const result = await scanTicket(qr, { eventId, userId });
       res.status(result.ok ? 200 : 409).json(result);
+    }),
+  );
+
+  // Task #2547 — Detalj-visning for én billett. Brukes av BillettDetaljDrawer
+  // når operatøren åpner en `kind === 'ticket'`-rad fra unified salg-listen.
+  // Returnerer billett + event + type + (valgfri) kjøper-info i én respons.
+  async function loadTicketForTenant(ticketId: string, tenantId: string) {
+    const [row] = await db
+      .select({ ticket: tickets, type: ticketTypes, event: events })
+      .from(tickets)
+      .innerJoin(ticketTypes, eq(ticketTypes.id, tickets.ticketTypeId))
+      .innerJoin(events, eq(events.id, tickets.eventId))
+      .where(and(eq(tickets.id, ticketId), eq(events.tenantId, tenantId)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  app.get(
+    "/api/admin/tickets/:id",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId) return res.status(404).json({ error: "not_found" });
+      const row = await loadTicketForTenant(req.params.id, tenantId);
+      if (!row) return res.status(404).json({ error: "not_found" });
+      let customer: typeof customers.$inferSelect | null = null;
+      if (row.ticket.customerId) {
+        const [c] = await db.select().from(customers).where(eq(customers.id, row.ticket.customerId)).limit(1);
+        customer = c ?? null;
+      }
+      res.json({
+        ticket: row.ticket,
+        ticketType: row.type,
+        event: row.event,
+        customer,
+      });
+    }),
+  );
+
+  app.post(
+    "/api/admin/tickets/:id/mark-scanned",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId) return res.status(404).json({ error: "not_found" });
+      const row = await loadTicketForTenant(req.params.id, tenantId);
+      if (!row) return res.status(404).json({ error: "not_found" });
+      if (row.ticket.status === "cancelled" || row.ticket.status === "refunded") {
+        return res.status(409).json({ error: "ticket_inactive", status: row.ticket.status });
+      }
+      const [updated] = await db
+        .update(tickets)
+        .set({ status: "scanned", scannedAt: new Date(), scannedByUserId: req.session?.userId ?? null })
+        .where(eq(tickets.id, row.ticket.id))
+        .returning();
+      logger.info("AdminTickets", `Manuelt skannet ${updated.id}`, { userId: req.session?.userId });
+      res.json({ ticket: updated });
+    }),
+  );
+
+  app.post(
+    "/api/admin/tickets/:id/mark-unscanned",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId) return res.status(404).json({ error: "not_found" });
+      const row = await loadTicketForTenant(req.params.id, tenantId);
+      if (!row) return res.status(404).json({ error: "not_found" });
+      if (row.ticket.status !== "scanned") {
+        return res.status(409).json({ error: "ticket_not_scanned", status: row.ticket.status });
+      }
+      const [updated] = await db
+        .update(tickets)
+        .set({ status: "valid", scannedAt: null, scannedByUserId: null })
+        .where(eq(tickets.id, row.ticket.id))
+        .returning();
+      logger.info("AdminTickets", `Skanning angret ${updated.id}`, { userId: req.session?.userId });
+      res.json({ ticket: updated });
+    }),
+  );
+
+  app.post(
+    "/api/admin/tickets/:id/block",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId) return res.status(404).json({ error: "not_found" });
+      const row = await loadTicketForTenant(req.params.id, tenantId);
+      if (!row) return res.status(404).json({ error: "not_found" });
+      const [updated] = await db
+        .update(tickets)
+        .set({ status: "cancelled" })
+        .where(eq(tickets.id, row.ticket.id))
+        .returning();
+      logger.info("AdminTickets", `Blokkert ${updated.id}`, { userId: req.session?.userId });
+      res.json({ ticket: updated });
+    }),
+  );
+
+  app.post(
+    "/api/admin/tickets/:id/refund",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId) return res.status(404).json({ error: "not_found" });
+      const row = await loadTicketForTenant(req.params.id, tenantId);
+      if (!row) return res.status(404).json({ error: "not_found" });
+      if (row.ticket.status === "refunded") {
+        return res.status(409).json({ error: "already_refunded" });
+      }
+      // MVP: marker billett som refundert i DB. Faktisk PSP-refund kjøres
+      // separat (orders refund-flyt for Stripe-intent) — vi roterer også
+      // QR-tokenet slik at den gamle koden ikke kan brukes ved inngang.
+      const [updated] = await db
+        .update(tickets)
+        .set({
+          status: "refunded",
+          qrToken: randomBytes(32).toString("base64url"),
+        })
+        .where(eq(tickets.id, row.ticket.id))
+        .returning();
+      // Frigjør kapasitet på ticket-type slik at en annen billett kan
+      // selges. `soldQuantity` kan ikke gå under 0.
+      await db
+        .update(ticketTypes)
+        .set({ soldQuantity: sql`GREATEST(${ticketTypes.soldQuantity} - 1, 0)` })
+        .where(eq(ticketTypes.id, row.type.id));
+      logger.info("AdminTickets", `Refundert ${updated.id}`, { userId: req.session?.userId });
+      res.json({ ticket: updated });
+    }),
+  );
+
+  app.post(
+    "/api/admin/tickets/:id/resend",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId) return res.status(404).json({ error: "not_found" });
+      const row = await loadTicketForTenant(req.params.id, tenantId);
+      if (!row) return res.status(404).json({ error: "not_found" });
+      if (!row.ticket.holderEmail) {
+        return res.status(400).json({ error: "no_email" });
+      }
+      const sent = await sendTicketConfirmationEmail({
+        to: row.ticket.holderEmail,
+        holderName: row.ticket.holderName,
+        eventName: row.event.name,
+        eventStartsAt: row.event.startsAt,
+        venueName: row.event.venueName,
+        tickets: [{ id: row.ticket.id, qrToken: row.ticket.qrToken }],
+      });
+      if (!sent) return res.status(502).json({ error: "email_failed" });
+      logger.info("AdminTickets", `Sendt på nytt ${row.ticket.id}`);
+      res.json({ ok: true });
     }),
   );
 
