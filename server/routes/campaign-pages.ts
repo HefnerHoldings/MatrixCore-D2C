@@ -40,8 +40,13 @@ import {
 import {
   getVideoReviewUploadsCleanupLastRun,
   getVideoReviewUploadsCleanupLastSuccessAt,
+  getVideoReviewUploadsCleanupTrend,
+  detectVideoReviewUploadsCleanupAnomalies,
   VIDEO_REVIEW_UPLOADS_CLEANUP_STALE_THRESHOLD_MS,
   VIDEO_REVIEW_UPLOADS_CLEANUP_DEFAULT_AGE_HOURS,
+  VIDEO_REVIEW_UPLOADS_CLEANUP_TREND_DAYS,
+  VIDEO_REVIEW_UPLOADS_CLEANUP_ANOMALY_MULTIPLIER,
+  VIDEO_REVIEW_UPLOADS_CLEANUP_ANOMALY_MIN_LATEST,
   processVideoReviewUploadsCleanup,
 } from "../scheduler/video-review-uploads-cleanup";
 import {
@@ -1411,12 +1416,19 @@ export function registerCampaignPageRoutes(app: Express) {
       const lastSuccessAt = await getVideoReviewUploadsCleanupLastSuccessAt();
       const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
       const isStale = ageMs === null ? true : ageMs > VIDEO_REVIEW_UPLOADS_CLEANUP_STALE_THRESHOLD_MS;
+      const trend = await getVideoReviewUploadsCleanupTrend(VIDEO_REVIEW_UPLOADS_CLEANUP_TREND_DAYS);
+      const anomalies = detectVideoReviewUploadsCleanupAnomalies(trend);
       res.json({
         defaultAgeHours: VIDEO_REVIEW_UPLOADS_CLEANUP_DEFAULT_AGE_HOURS,
         lastRun,
         lastSuccessAt,
         isStale,
         staleThresholdHours: Math.round(VIDEO_REVIEW_UPLOADS_CLEANUP_STALE_THRESHOLD_MS / 3_600_000),
+        trend,
+        trendDays: VIDEO_REVIEW_UPLOADS_CLEANUP_TREND_DAYS,
+        anomalies,
+        anomalyMultiplier: VIDEO_REVIEW_UPLOADS_CLEANUP_ANOMALY_MULTIPLIER,
+        anomalyMinLatest: VIDEO_REVIEW_UPLOADS_CLEANUP_ANOMALY_MIN_LATEST,
       });
     } catch (error) {
       logger.error("CampaignPages", "Hente video-review-uploads-cleanup feilet", { error: String(error) });
