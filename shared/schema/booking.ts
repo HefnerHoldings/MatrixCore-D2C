@@ -364,3 +364,51 @@ export const insertCustomerNoShowStatsSchema = createInsertSchema(customerNoShow
 });
 export type InsertCustomerNoShowStats = z.infer<typeof insertCustomerNoShowStatsSchema>;
 export type CustomerNoShowStats = typeof customerNoShowStats.$inferSelect;
+
+// =====================================================================
+// Task #2616 — booking_auto_refunds: revisjons-logg for auto-refusjoner
+// som trigges når booking/billett-utstedelse feiler ETTER vellykket
+// Stripe-betaling. Drift bruker dette til å se hvor ofte det skjer,
+// hvilke tjenester/events som feiler mest, og hvilke refusjoner som
+// selv feilet og krever manuell oppfølging.
+// =====================================================================
+export const bookingAutoRefunds = pgTable(
+  "booking_auto_refunds",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id"),
+    frontId: varchar("front_id"),
+    // "booking" | "ticket" — hvilken funksjonell tjeneste som feilet.
+    service: text("service").notNull(),
+    // metadata.kind fra payment-intent ("booking_prepayment" | "ticket_purchase").
+    eventKind: text("event_kind").notNull(),
+    // serviceId (booking) eller eventId (ticket) — for å gruppere "hvilke
+    // events feiler oftest".
+    resourceId: varchar("resource_id"),
+    stripePaymentIntentId: text("stripe_payment_intent_id").notNull(),
+    // result.reason fra refundPaymentIntentIfCharged:
+    // "refunded" | "intent_cancelled" | "not_charged" | "stripe_error" | "stripe_not_configured"
+    refundStatus: text("refund_status").notNull(),
+    refunded: boolean("refunded").notNull(),
+    refundId: text("refund_id"),
+    amountOre: integer("amount_ore"),
+    intentStatus: text("intent_status"),
+    originalError: text("original_error"),
+    refundError: text("refund_error"),
+    metadata: jsonb("metadata").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("booking_auto_refunds_tenant_idx").on(t.tenantId),
+    index("booking_auto_refunds_front_idx").on(t.frontId),
+    index("booking_auto_refunds_created_idx").on(t.createdAt),
+    index("booking_auto_refunds_status_idx").on(t.refundStatus),
+    index("booking_auto_refunds_service_idx").on(t.service),
+  ],
+);
+export const insertBookingAutoRefundSchema = createInsertSchema(bookingAutoRefunds).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertBookingAutoRefund = z.infer<typeof insertBookingAutoRefundSchema>;
+export type BookingAutoRefund = typeof bookingAutoRefunds.$inferSelect;

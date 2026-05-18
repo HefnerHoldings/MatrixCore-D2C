@@ -3087,6 +3087,75 @@ export function useAdminAccessLog(limit = 200) {
   });
 }
 
+// Task #2616 — Auto-refusjons-revisjon for booking/billett.
+export interface AdminAutoRefundRow {
+  id: string;
+  tenantId: string | null;
+  frontId: string | null;
+  service: string;
+  eventKind: string;
+  resourceId: string | null;
+  resourceName: string | null;
+  stripePaymentIntentId: string;
+  refundStatus: string;
+  refunded: boolean;
+  refundId: string | null;
+  amountOre: number | null;
+  intentStatus: string | null;
+  originalError: string | null;
+  refundError: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface AdminAutoRefundResponse {
+  rows: AdminAutoRefundRow[];
+  counts: {
+    total: number;
+    byStatus: Record<string, number>;
+    byService: Record<string, number>;
+    byEventKind: Record<string, number>;
+    byResource: { resourceId: string; service: string; name: string; count: number }[];
+  };
+  tenants: { id: string; name: string }[];
+  filters: {
+    isSuper: boolean;
+    tenantFilter: string | null;
+    frontFilter: string | null;
+    status: string | null;
+    service: string | null;
+    from: string | null;
+    to: string | null;
+  };
+}
+
+export interface AdminAutoRefundFilters {
+  from?: string;
+  to?: string;
+  status?: string;
+  service?: string;
+  frontId?: string;
+  tenantId?: string;
+  limit?: number;
+}
+
+export function useAdminBookingAutoRefunds(filters: AdminAutoRefundFilters = {}) {
+  const params = new URLSearchParams();
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.service) params.set("service", filters.service);
+  if (filters.frontId) params.set("frontId", filters.frontId);
+  if (filters.tenantId) params.set("tenantId", filters.tenantId);
+  if (typeof filters.limit === "number") params.set("limit", String(filters.limit));
+  const qs = params.toString();
+  const url = `/api/admin/booking/auto-refunds${qs ? `?${qs}` : ""}`;
+  return useQuery<AdminAutoRefundResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdminAutoRefundResponse>(url),
+  });
+}
+
 export function useAuditLogs(filters: AuditLogFilters = {}) {
   const params = new URLSearchParams();
   if (filters.action) params.set("action", filters.action);

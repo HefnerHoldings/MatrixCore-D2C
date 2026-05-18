@@ -55,6 +55,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       audit: "AuditLogg",
       // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive operasjoner).
       "tilgang-logg": "TilgangsLogg",
+      // Task #2616 — Auto-refusjons-revisjon for booking/billett.
+      "auto-refusjoner": "AutoRefusjoner",
       // Task #752 — Agentic-handel via MCP (eksperiment). Onboarding av
       // eksterne AI-klienter (ChatGPT/Copilot/Gemini) + audit-logg av
       // hvert verktøy-kall mot /mcp.

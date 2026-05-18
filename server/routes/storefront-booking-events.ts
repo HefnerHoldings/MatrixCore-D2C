@@ -27,6 +27,7 @@ import {
   events,
   ticketTypes,
   tickets,
+  bookingAutoRefunds,
 } from "@shared/schema";
 import { computeAvailableSlots } from "../services/booking/availability";
 import { createBooking, confirmBooking, cancelBooking } from "../services/booking/bookings";
@@ -77,6 +78,42 @@ async function buildPostPaymentFailureResponse(
     ...metadata,
     original_error: originalError,
   });
+  // Task #2616 — persistér auto-refusjons-hendelsen til
+  // `booking_auto_refunds` slik at drift kan revidere i admin-UI selv
+  // når logger-rotasjonen har skylt warn/info-meldingene. Fail-soft:
+  // en feil her skal ALDRI hindre selve refund-flyten/respons-utgivelsen.
+  try {
+    const kind = metadata.kind ?? "unknown";
+    const service: "booking" | "ticket" | "unknown" =
+      kind === "booking_prepayment" ? "booking" : kind === "ticket_purchase" ? "ticket" : "unknown";
+    const resourceId =
+      service === "booking"
+        ? metadata.serviceId ?? null
+        : service === "ticket"
+          ? metadata.eventId ?? null
+          : null;
+    await db.insert(bookingAutoRefunds).values({
+      tenantId: metadata.tenantId ?? null,
+      frontId: metadata.frontId ?? null,
+      service,
+      eventKind: kind,
+      resourceId,
+      stripePaymentIntentId: intentId,
+      refundStatus: result.reason,
+      refunded: result.refunded,
+      refundId: result.refundId ?? null,
+      amountOre: result.amountOre ?? null,
+      intentStatus: result.intentStatus ?? null,
+      originalError,
+      refundError: result.error ?? null,
+      metadata,
+    });
+  } catch (persistErr: unknown) {
+    logger.error("StorefrontBookingEvents", "Klarte ikke å persistere booking_auto_refund-rad", {
+      intentId,
+      error: persistErr instanceof Error ? persistErr.message : String(persistErr),
+    });
+  }
   if (result.refunded) {
     logger.warn("StorefrontBookingEvents", "Auto-refundert etter feil", {
       intentId,
@@ -269,7 +306,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         // Fail-closed cross-front: verifiser at tjenesten tilhører fronten
         // FØR vi forsøker å opprette booking (som ellers ville bundet
         // booking til feil front).
-        const [svc] = await db.select({ frontId: services.frontId }).from(services).where(eq(services.id, body.serviceId)).limit(1);
+        const [svc] = await db.select({ frontId: services.frontId, tenantId: services.tenantId }).from(services).where(eq(services.id, body.serviceId)).limit(1);
         if (!svc || svc.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
         try {
           const created = await createBooking({
@@ -299,7 +336,12 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
             const payload = await buildPostPaymentFailureResponse(
               body.stripePaymentIntentId,
               msg,
-              { kind: "booking_prepayment", serviceId: body.serviceId, frontId: body.frontId },
+              {
+                kind: "booking_prepayment",
+                serviceId: body.serviceId,
+                frontId: body.frontId,
+                tenantId: svc.tenantId,
+              },
               { email: body.contactEmail, name: body.contactName },
             );
             return res.status(409).json(payload);
@@ -540,7 +582,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         const [tt] = await db.select().from(ticketTypes).where(eq(ticketTypes.id, body.ticketTypeId)).limit(1);
         if (!tt || tt.eventId !== req.params.id) return res.status(404).json({ error: "not_found" });
         // Fail-closed cross-front: eventet må tilhøre den opplyste fronten.
-        const [evCheck] = await db.select({ frontId: events.frontId }).from(events).where(eq(events.id, tt.eventId)).limit(1);
+        const [evCheck] = await db.select({ frontId: events.frontId, tenantId: events.tenantId }).from(events).where(eq(events.id, tt.eventId)).limit(1);
         if (!evCheck || evCheck.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
         try {
           // Purchase-level utstedelse: verifiserer ÉN intent for
@@ -581,6 +623,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
                 ticketTypeId: body.ticketTypeId,
                 eventId: req.params.id,
                 frontId: body.frontId,
+                tenantId: evCheck.tenantId,
                 quantity: String(body.quantity),
               },
               { email: body.holderEmail, name: body.holderName },
