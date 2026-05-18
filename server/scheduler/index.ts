@@ -438,6 +438,11 @@ async function runHourlyTasks(): Promise<void> {
     const { processStudioLegacyVideosCleanupStaleWatch } = await import(
       "./studio-legacy-videos-cleanup-stale-watch"
     );
+    // Task #2620 — nattlig opplasting av Parquet-eksporter (audit_logs +
+    // ai_cost_events per tenant) til DWH-bøtte. Default-disabled via
+    // `DWH_PARQUET_EXPORT_ENABLED`; idempotent pr. (scope, UTC-dato) i
+    // automation_runs så hourly cadence er trygt.
+    const { runDwhParquetUpload } = await import("../services/observability/dwh-uploader");
     // Task #2004 (RR-2) — snooze-jobb for retur-saker hvor tracking
     // mangler 'delivered'-event. Hver kjøring filtrerer på rader hvor
     // auto_decision_next_attempt_at <= NOW(), så å kalle hver time uten
@@ -516,9 +521,10 @@ async function runHourlyTasks(): Promise<void> {
       processDsrSlaReminders(),
       processVideoReviewUploadsCleanupStaleWatch(),
       processStudioLegacyVideosCleanupStaleWatch(),
+      runDwhParquetUpload(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
