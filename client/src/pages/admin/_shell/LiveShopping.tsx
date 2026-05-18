@@ -43,6 +43,9 @@ interface LiveShowRow {
   pinnedHostMessageId?: string | null;
   // Task #2379 — kobling til Bambuser Live show-id for ekstern synk.
   bambuserShowId?: string | null;
+  // Task #2603 — Objektsti til opplastet replay-klipp. Cleanup-jobben
+  // respekterer denne referansen så koblede replays ikke slettes som orphans.
+  replayVideoPath?: string | null;
 }
 
 interface OverlayRow {
@@ -161,6 +164,12 @@ export default function LiveShopping() {
   // Task #2329 — statistikk pr. show: tilskuere, klikk, salg, omsetning.
   const [stats, setStats] = useState<ShowStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
+  // Task #2603 — Opplasting av replay-klipp. Verten velger en mp4/mov,
+  // klienten ber backend om en signert PUT-URL, laster opp filen
+  // direkte, og PATCH-er deretter `replayVideoPath` på showet slik at
+  // klippet vises som on-demand-replay etter at sendingen er `ended`.
+  const [replayBusy, setReplayBusy] = useState(false);
+  const [replayMessage, setReplayMessage] = useState<string | null>(null);
 
   // Task #2122 — Send en cue uten å åpne hovedskjemaet. Brukes av
   // hurtigknappene «Spotlight», «Vis rabattkode», «Avslutt sending» osv.
@@ -574,6 +583,87 @@ export default function LiveShopping() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
 
+  // Task #2603 — Last opp et replay-klipp og koble det til valgt show.
+  // 1) Be backend om en signert PUT-URL (med påkrevde headere som
+  //    binder GCS `metadata.source`-taggen til kilden `live_shopping_clip`)
+  // 2) PUT-e filen direkte til signert URL, inkl. de påkrevde headerne.
+  // 3) PATCH-e `replayVideoPath` på showet.
+  async function uploadReplayClip(file: File) {
+    if (!selectedId) return;
+    setReplayBusy(true);
+    setReplayMessage(null);
+    setError(null);
+    try {
+      const ALLOWED = ["video/mp4", "video/quicktime"];
+      if (!ALLOWED.includes(file.type)) {
+        throw new Error("Kun MP4 og MOV er tillatt");
+      }
+      const MAX_BYTES = 500 * 1024 * 1024;
+      if (file.size > MAX_BYTES) {
+        throw new Error("Filen er for stor (maks 500 MB)");
+      }
+      const signRes = await fetch("/api/admin/live-shopping/upload-url", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contentType: file.type, size: file.size }),
+      });
+      if (!signRes.ok) throw new Error(await signRes.text());
+      const sign = (await signRes.json()) as {
+        uploadUrl: string;
+        objectPath: string;
+        requiredHeaders?: Record<string, string>;
+      };
+      setReplayMessage("Laster opp …");
+      const putRes = await fetch(sign.uploadUrl, {
+        method: "PUT",
+        body: file,
+        headers: {
+          "Content-Type": file.type,
+          ...(sign.requiredHeaders ?? {}),
+        },
+      });
+      if (!putRes.ok) throw new Error(`Opplasting feilet (HTTP ${putRes.status})`);
+
+      const patchRes = await fetch(`/api/admin/live-shopping/${selectedId}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ replayVideoPath: sign.objectPath }),
+      });
+      if (!patchRes.ok) throw new Error(await patchRes.text());
+      await loadShows();
+      setReplayMessage("Replay-klippet er koblet til sendingen.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setReplayMessage(null);
+    } finally {
+      setReplayBusy(false);
+    }
+  }
+
+  async function clearReplayClip() {
+    if (!selectedId) return;
+    setReplayBusy(true);
+    setReplayMessage(null);
+    setError(null);
+    try {
+      const patchRes = await fetch(`/api/admin/live-shopping/${selectedId}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ replayVideoPath: null }),
+      });
+      if (!patchRes.ok) throw new Error(await patchRes.text());
+      await loadShows();
+      setReplayMessage("Replay-koblingen er fjernet.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReplayBusy(false);
+    }
+  }
+
   async function generateSummary() {
     if (!selectedId) return;
     try {
@@ -787,6 +877,75 @@ export default function LiveShopping() {
                   Synk til Bambuser
                 </button>
               </div>
+            </div>
+
+            {/* Task #2603 — Replay-klipp: vert/admin laster opp et innspilt
+                klipp (mp4/mov) som lenkes til showet via
+                `replayVideoPath`. Cleanup-jobben respekterer denne
+                referansen, og storefront viser klippet som on-demand-
+                replay etter at sendingen er `ended`. */}
+            <div className="border border-slate-100 p-3 space-y-2" data-testid="panel-replay-clip">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-700">Replay-klipp</div>
+                <div className="text-[11px] text-slate-500">
+                  {selectedShow.replayVideoPath
+                    ? "Vises på storefronten etter at sendingen er avsluttet"
+                    : "Last opp et klipp som on-demand-replay (MP4/MOV, maks 500 MB)"}
+                </div>
+              </div>
+              {selectedShow.replayVideoPath ? (
+                <div className="flex items-center gap-2 flex-wrap" data-testid="row-replay-linked">
+                  <code className="text-[11px] bg-slate-50 border border-slate-200 px-2 py-1 rounded text-slate-700" data-testid="text-replay-path">
+                    {selectedShow.replayVideoPath}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={clearReplayClip}
+                    disabled={replayBusy}
+                    className="text-xs border border-slate-200 text-rose-700 px-2 py-1 rounded disabled:opacity-50"
+                    data-testid="button-clear-replay"
+                  >
+                    Fjern kobling
+                  </button>
+                  <label className="text-xs border border-slate-200 px-2 py-1 rounded cursor-pointer">
+                    Bytt klipp
+                    <input
+                      type="file"
+                      accept="video/mp4,video/quicktime"
+                      className="hidden"
+                      disabled={replayBusy}
+                      data-testid="input-replay-clip-replace"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.currentTarget.value = "";
+                        if (f) void uploadReplayClip(f);
+                      }}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <label className="inline-flex items-center gap-2 text-xs border border-slate-200 px-3 py-1.5 rounded cursor-pointer">
+                  <span>Last opp klipp</span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/quicktime"
+                    className="hidden"
+                    disabled={replayBusy}
+                    data-testid="input-replay-clip"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.currentTarget.value = "";
+                      if (f) void uploadReplayClip(f);
+                    }}
+                  />
+                </label>
+              )}
+              {replayBusy && (
+                <div className="text-[11px] text-slate-500" data-testid="text-replay-busy">Arbeider …</div>
+              )}
+              {replayMessage && !replayBusy && (
+                <div className="text-[11px] text-emerald-700" data-testid="text-replay-message">{replayMessage}</div>
+              )}
             </div>
 
             {/* Task #2329 — Statistikk pr. show. Tilskuere (unike + total visninger),

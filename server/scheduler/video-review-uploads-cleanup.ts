@@ -191,7 +191,11 @@ export async function processVideoReviewUploadsCleanup(
     // ellers blir reelt persisterte AI-videoer feilaktig regnet som
     // orphans og slettet.
     const { mediaAssets } = await import("@shared/schema/content");
-    const { inArray } = await import("drizzle-orm");
+    // Task #2603 — `live_shows.replay_video_path` peker også på objekter
+    // under `uploads/live_shopping_clip/...`; må også ekskluderes fra
+    // sletting selv om kandidat-stien er eldre enn cutoff.
+    const { liveShows } = await import("@shared/schema/live-shopping");
+    const { inArray, isNotNull } = await import("drizzle-orm");
 
     // privateDir har formen "/<bucket>/<path>". Splitt ut bucket og
     // basis-prefikset slik at vi kan liste alle objekter under
@@ -260,6 +264,9 @@ export async function processVideoReviewUploadsCleanup(
     }
 
     // Slå opp hvilke videoPath-verdier som faktisk er referert i DB.
+    // Task #2603 — `live_shows.replay_video_path` peker også på objekter
+    // under `uploads/live_shopping_clip/...`, så de må ekskluderes fra
+    // sletting selv om kandidat-stien er eldre enn cutoff.
     const paths = candidates.map((c) => c.objectPath);
     const referenced = new Set<string>();
     const rows = await db
@@ -278,6 +285,25 @@ export async function processVideoReviewUploadsCleanup(
       .where(inArray(mediaAssets.objectPath, paths));
     for (const r of mediaRows) {
       if (r.objectPath) referenced.add(r.objectPath);
+    }
+    // Task #2603 — Inkluder også `live_shows.replay_video_path` så
+    // replay-klipp koblet til en sending ikke blir slettet som orphans.
+    try {
+      const replayRows = await db
+        .select({ path: liveShows.replayVideoPath })
+        .from(liveShows)
+        .where(
+          paths.length > 0
+            ? inArray(liveShows.replayVideoPath, paths)
+            : isNotNull(liveShows.replayVideoPath),
+        );
+      for (const r of replayRows) {
+        if (r.path) referenced.add(r.path);
+      }
+    } catch (err) {
+      // Kolonnen kan mangle på helt nye miljøer før første ensure-kjøring;
+      // fall tilbake til kun video-review-referansene i så fall.
+      logger.warn(TAG, "Kunne ikke slå opp live_shows.replay_video_path", { error: String(err) });
     }
 
     // Slett orphans. ignoreNotFound for å være idempotent.

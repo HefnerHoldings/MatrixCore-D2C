@@ -64,6 +64,10 @@ const showCreateSchema = z.object({
   discountCode: z.string().max(50).nullable().optional(),
   // Task #2379 — valgfri kobling mot Bambuser-show-id.
   bambuserShowId: z.string().max(120).nullable().optional(),
+  // Task #2603 — object-path til opplastet replay-klipp. Må starte med
+  // `/objects/uploads/` slik at orphan-cleanup-jobben kan matche den mot
+  // live_show_clip-kandidatene.
+  replayVideoPath: z.string().min(1).max(2000).nullable().optional(),
 });
 
 const showUpdateSchema = showCreateSchema.partial().extend({
@@ -206,6 +210,7 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           status: parsed.data.status,
           discountCode: parsed.data.discountCode ?? null,
           bambuserShowId: parsed.data.bambuserShowId ?? null,
+          replayVideoPath: parsed.data.replayVideoPath ?? null,
           createdBy: userId,
         }).returning();
         res.status(201).json(row);
@@ -265,6 +270,24 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         if (d.status !== undefined) updates.status = d.status;
         if (d.discountCode !== undefined) updates.discountCode = d.discountCode;
         if (d.bambuserShowId !== undefined) updates.bambuserShowId = d.bambuserShowId;
+        if (d.replayVideoPath !== undefined) {
+          // Replay-stien skal være et objektsti fra `upload-url`-endepunktet
+          // (`/objects/uploads/live_shopping_clip/<uuid>`) eller null for å
+          // koble fra. Tom streng = null. Path-validering hindrer at admin
+          // limer inn en vilkårlig ekstern URL som ikke vil treffe
+          // cleanup-jobbens referanseoppslag.
+          const raw = d.replayVideoPath;
+          if (raw === null || raw === "") {
+            updates.replayVideoPath = null;
+          } else if (typeof raw === "string" && raw.startsWith("/objects/uploads/")) {
+            updates.replayVideoPath = raw;
+          } else {
+            return res.status(400).json({
+              error: "ugyldig_replay_path",
+              message: "replayVideoPath må være et objektsti fra upload-url (/objects/uploads/...)",
+            });
+          }
+        }
         if (d.startAt !== undefined) {
           const v = parseDate(d.startAt); if (!v) return res.status(400).json({ error: "ugyldig_startAt" });
           updates.startAt = v;

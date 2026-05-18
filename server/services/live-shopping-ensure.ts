@@ -37,6 +37,8 @@ export async function ensureLiveShoppingTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE live_shows ADD COLUMN IF NOT EXISTS pinned_host_message_id VARCHAR`);
       // Task #2379 — kobling mot Bambuser-show.
       await db.execute(sql`ALTER TABLE live_shows ADD COLUMN IF NOT EXISTS bambuser_show_id TEXT`);
+      // Task #2603 — object-path til opplastet replay-klipp.
+      await db.execute(sql`ALTER TABLE live_shows ADD COLUMN IF NOT EXISTS replay_video_path TEXT`);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS live_shows_front_slug_uq ON live_shows (front_id, slug)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS live_shows_front_idx ON live_shows (front_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS live_shows_status_idx ON live_shows (status)`);

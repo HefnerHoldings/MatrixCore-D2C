@@ -1437,6 +1437,10 @@ export const liveShowPublic = z.object({
   // Aktiv rabattkode under sendingen (rå kode — apply-validering kjører
   // server-side ved checkout). Null = ingen kampanjekode.
   discountCode: z.string().nullable(),
+  // Task #2603 — On-demand replay-URL satt etter at sendingen er `ended`.
+  // Tom hvis verten ikke har lastet opp et klipp. Storefront kan rendre
+  // dette som en HTML5 `<video>` når status === "ended".
+  replayVideoUrl: z.string().nullable().optional(),
   products: z.array(liveShowOverlay),
 });
 export type LiveShowPublic = z.infer<typeof liveShowPublic>;

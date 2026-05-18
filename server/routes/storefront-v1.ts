@@ -5234,6 +5234,12 @@ export function registerStorefrontV1Routes(app: Express): void {
           endAt: show.endAt.toISOString(),
           status: show.status as "draft" | "scheduled" | "live" | "ended" | "archived",
           discountCode,
+          // Task #2603 — Eksponer opplastet replay kun etter at sendingen er
+          // `ended`. Konverter intern objektsti til ekstern public URL slik
+          // at storefront kan rendre den direkte i `<video>`.
+          replayVideoUrl: show.status === "ended" && show.replayVideoPath
+            ? resolveObjectPublicUrl(req, show.replayVideoPath)
+            : null,
           products: products.map((p) => ({
             id: p.id,
             productId: p.productId ?? null,
