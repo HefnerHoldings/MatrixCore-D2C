@@ -157,23 +157,7 @@ function makeStub(opts: {
   };
 }
 
-export const fikenConnector = makeStub({
-  id: "fiken",
-  displayName: "Fiken",
-  description: "Fiken-kobling. Bruker token fra Fiken API-tilganger. Stub-modus til faktisk OAuth-flyt er på plass.",
-  fields: [
-    { key: "apiToken",     label: "API-token",     type: "password", required: true },
-    { key: "companySlug",  label: "Company slug",  type: "text",     required: true, helpText: "Fiken bruker en slug i URL-en (f.eks. firma-as)." },
-  ],
-  endpoints: {
-    voucher: "POST /api/v2/companies/{slug}/journalEntries",
-    attachment: "POST /api/v2/companies/{slug}/journalEntries/{id}/attachments",
-    payments: "GET  /api/v2/companies/{slug}/inboundPayments?fromDate=…",
-    customer: "POST /api/v2/companies/{slug}/contacts",
-    customerList: "GET  /api/v2/companies/{slug}/contacts?lastModified=…",
-    closePeriod: "POST /api/v2/companies/{slug}/accountingPeriods/{year-month}/lock",
-  },
-});
+// `fikenConnector` er nå en ekte konnektor — se `./fiken.ts` (Task #2243).
 
 export const powerofficeConnector = makeStub({
   id: "poweroffice",

@@ -6,7 +6,8 @@ import type { AccountingConnectorImpl } from "./types";
 import { csvFallbackConnector } from "./csv-fallback";
 import { sie4Connector } from "./sie4";
 import { tripletexConnector } from "./tripletex";
-import { fikenConnector, powerofficeConnector, vismaConnector, contaConnector } from "./stubs";
+import { fikenConnector } from "./fiken";
+import { powerofficeConnector, vismaConnector, contaConnector } from "./stubs";
 
 const REGISTRY = new Map<string, AccountingConnectorImpl>();
 
