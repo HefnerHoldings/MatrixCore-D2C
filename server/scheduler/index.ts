@@ -425,6 +425,13 @@ async function runHourlyTasks(): Promise<void> {
       await processEcbRateRefresh();
       await processEcbRateStaleWatch();
     })();
+    // Task #2231 — varsler drift når `video_review_uploads_cleanup`
+    // (#2222) ikke har fullført vellykket på over et døgn. Egen
+    // modul-state for throttling så lange utfall får én påminnelse
+    // pr. dag i stedet for ett varsel pr. hourly-tikk.
+    const { processVideoReviewUploadsCleanupStaleWatch } = await import(
+      "./video-review-uploads-cleanup-stale-watch"
+    );
     // Task #2004 (RR-2) — snooze-jobb for retur-saker hvor tracking
     // mangler 'delivered'-event. Hver kjøring filtrerer på rader hvor
     // auto_decision_next_attempt_at <= NOW(), så å kalle hver time uten
@@ -501,9 +508,10 @@ async function runHourlyTasks(): Promise<void> {
       runHelpdeskWeeklyReport({ trigger: "scheduler" }),
       processAnnualTaxReceiptsJob(),
       processDsrSlaReminders(),
+      processVideoReviewUploadsCleanupStaleWatch(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
