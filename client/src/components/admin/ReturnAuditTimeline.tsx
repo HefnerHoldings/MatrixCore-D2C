@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   fetchJson,
+  useDismissSupportAiDraft,
   useGenerateSupportAiDraft,
   useSendSupportReply,
 } from "@/hooks/useAdminApi";
@@ -30,6 +31,15 @@ export interface ReturnSupportThread {
   channel: string;
   createdAt: string;
   resolvedAt: string | null;
+  metadata?: {
+    aiDraft?: {
+      body?: string;
+      basedOnMessageId?: string;
+      generatedAt?: string;
+      model?: string;
+      dismissedForMessageId?: string | null;
+    };
+  };
   messages: Array<{
     id: string;
     direction: string;
@@ -283,7 +293,10 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
   // samme `/ai-draft`-rute som Innboks (cachet per siste inbound-melding
   // i thread.metadata.aiDraft), fyller textareaen og lar admin redigere
   // før send.
+  // Task #2591 — Avvis utkast + Generer på nytt (samme mønster som
+  // SakDetaljDrawer i Innboks).
   const aiDraftM = useGenerateSupportAiDraft(threadId);
+  const aiDismissM = useDismissSupportAiDraft(threadId);
   const sendReplyM = useSendSupportReply();
   const [draft, setDraft] = useState("");
   const [aiDraftSourceId, setAiDraftSourceId] = useState<string | null>(null);
@@ -301,6 +314,57 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
     setSendBanner(null);
     setAttachments([]);
   }, [threadId, lastInboundId]);
+
+  // Hvis agenten avviser utkastet må vi nullstille mutation-state
+  // — ellers vil `aiDraftM.data` fortsatt eksistere når vi avgjør om
+  // utkastet er avvist for siste inbound.
+  const aiDraftReset = aiDraftM.reset;
+  useEffect(() => {
+    if (aiDismissM.isSuccess) {
+      aiDraftReset();
+      setDraft("");
+      setAiDraftSourceId(null);
+    }
+  }, [aiDismissM.isSuccess, aiDraftReset]);
+
+  const cachedAiDraft = thread?.metadata?.aiDraft;
+  const freshDraftForLast = lastInboundId != null
+    && aiDraftM.data?.basedOnMessageId === lastInboundId;
+  const dismissedOnServer = lastInboundId != null
+    && cachedAiDraft?.dismissedForMessageId === lastInboundId;
+  const aiDismissedForLast = !freshDraftForLast
+    && (dismissedOnServer || aiDismissM.isPending || aiDismissM.isSuccess);
+
+  function handleDismiss() {
+    if (!threadId || !lastInboundId) return;
+    setAiBanner(null);
+    aiDismissM.mutate(undefined, {
+      onSuccess: () => {
+        setDraft("");
+        setAiDraftSourceId(null);
+        setAiBanner({ kind: "ok", msg: "AI-utkastet er avvist." });
+      },
+      onError: (err) => {
+        setAiBanner({ kind: "err", msg: (err as Error).message || "Klarte ikke å avvise utkast." });
+      },
+    });
+  }
+
+  function handleRegenerate() {
+    if (!threadId || !lastInboundId) return;
+    setAiBanner(null);
+    aiDismissM.reset();
+    aiDraftM.mutate({ force: true }, {
+      onSuccess: (data) => {
+        setDraft(data.draft);
+        setAiDraftSourceId(data.basedOnMessageId);
+        setAiBanner({ kind: "ok", msg: "Genererte nytt AI-utkast." });
+      },
+      onError: (err) => {
+        setAiBanner({ kind: "err", msg: (err as Error).message || "Klarte ikke å generere utkast." });
+      },
+    });
+  }
 
   async function handleAttachFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -519,6 +583,34 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
           >
             {aiDraftM.isPending ? "Henter …" : "Foreslå svar"}
           </button>
+          <button
+            type="button"
+            onClick={handleDismiss}
+            disabled={!lastInboundId || aiDismissM.isPending || aiDismissedForLast}
+            className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={
+              !lastInboundId
+                ? "Ingen kundemelding å avvise utkast for"
+                : "Avvis AI-utkastet for siste kundemelding"
+            }
+            data-testid={`btn-return-support-ai-dismiss-${withdrawalId}`}
+          >
+            {aiDismissM.isPending ? "Avviser …" : "Avvis utkast"}
+          </button>
+          <button
+            type="button"
+            onClick={handleRegenerate}
+            disabled={!lastInboundId || aiDraftM.isPending}
+            className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-0.5 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={
+              !lastInboundId
+                ? "Ingen kundemelding å generere utkast for"
+                : "Tving generering av nytt AI-utkast"
+            }
+            data-testid={`btn-return-support-ai-regenerate-${withdrawalId}`}
+          >
+            {aiDraftM.isPending ? "Genererer …" : "Generer på nytt"}
+          </button>
           {aiDraftSourceId && aiDraftSourceId === lastInboundId && (
             <span
               className="text-[10px] text-slate-500"
@@ -528,6 +620,23 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
             </span>
           )}
         </div>
+        {aiDismissedForLast && (
+          <div
+            className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1 flex items-center justify-between gap-2"
+            data-testid={`state-return-support-ai-dismissed-${withdrawalId}`}
+          >
+            <span>Forslaget er avvist for denne meldingen.</span>
+            <button
+              type="button"
+              onClick={handleRegenerate}
+              disabled={aiDraftM.isPending}
+              className="text-[11px] text-blue-700 hover:underline disabled:opacity-50"
+              data-testid={`btn-return-support-ai-regenerate-banner-${withdrawalId}`}
+            >
+              Generer på nytt
+            </button>
+          </div>
+        )}
         {aiBanner && (
           <div
             className={`text-[11px] ${aiBanner.kind === "ok" ? "text-emerald-700" : "text-rose-600"}`}
