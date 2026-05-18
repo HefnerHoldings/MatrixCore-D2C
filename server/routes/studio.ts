@@ -98,6 +98,43 @@ async function uploadToObjectStorage(localPath: string, filename: string): Promi
   return { objectPath, url: objectPath };
 }
 
+// Task #2604 — Bruk den signerte PUT-URL-en fra
+// `/api/admin/studio/upload-url` (Task #2586) i stedet for å skrive
+// rett via `file.save` til `videos/`-prefikset. Dette er klient-flyten
+// for AI-genererte klipp: vi henter en signed URL fra
+// `getObjectEntityUploadURL("ai_video")`, sender med
+// `requiredHeaders` ved PUT (binder `x-goog-meta-source=ai_video`),
+// og persisterer `objectPath` i `media_assets` etterpå. Da havner
+// objektet under `uploads/ai_video/<uuid>` slik at orphan-cleanup-
+// jobben kan telle og rapportere det riktige kilde-segmentet.
+async function uploadAiVideoViaSignedUrl(
+  localPath: string,
+): Promise<{ objectPath: string; url: string }> {
+  const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+    "../replit_integrations/object_storage/objectStorage"
+  );
+  const svc = new ObjectStorageService();
+  const uploadUrl = await svc.getObjectEntityUploadURL("ai_video");
+  const requiredHeaders = uploadRequiredHeadersFor("ai_video");
+  const buffer = fs.readFileSync(localPath);
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "video/mp4",
+      ...requiredHeaders,
+    },
+    body: buffer,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(
+      `AI-video PUT feilet (${response.status} ${response.statusText}): ${text.slice(0, 200)}`,
+    );
+  }
+  const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+  return { objectPath, url: objectPath };
+}
+
 const productHeroPropsSchema = z.object({
   imageUrl: z.string().min(1),
   headline: z.string().optional(),
@@ -495,10 +532,7 @@ export function registerStudioRoutes(app: Express) {
           );
           ensureNotCancelled(job.id);
 
-          const { objectPath, url } = await uploadToObjectStorage(
-            tmpOutput,
-            `ai-video-${params.format.replace(":", "x")}.mp4`
-          );
+          const { objectPath, url } = await uploadAiVideoViaSignedUrl(tmpOutput);
           ensureNotCancelled(job.id);
 
           const dims = FORMAT_DIMENSIONS[params.format];
@@ -822,10 +856,7 @@ export function registerStudioRoutes(app: Express) {
             );
             ensureNotCancelled(newJob.id);
 
-            const { objectPath, url } = await uploadToObjectStorage(
-              tmpOutput,
-              `ai-video-${original.format.replace(":", "x")}.mp4`,
-            );
+            const { objectPath, url } = await uploadAiVideoViaSignedUrl(tmpOutput);
             ensureNotCancelled(newJob.id);
 
             const dims = FORMAT_DIMENSIONS[original.format];

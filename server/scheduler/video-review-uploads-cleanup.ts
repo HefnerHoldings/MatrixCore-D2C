@@ -184,6 +184,13 @@ export async function processVideoReviewUploadsCleanup(
     );
     const { db } = await import("../db");
     const { videoReviews } = await import("@shared/schema/system");
+    // Task #2604 — AI-genererte video-klipp signeres nå via
+    // `/api/admin/studio/upload-url` og lagres som `media_assets`-rad
+    // som peker på `objectPath` under `uploads/ai_video/...`. Vi må
+    // derfor inkludere `media_assets.object_path` i referert-settet,
+    // ellers blir reelt persisterte AI-videoer feilaktig regnet som
+    // orphans og slettet.
+    const { mediaAssets } = await import("@shared/schema/content");
     const { inArray } = await import("drizzle-orm");
 
     // privateDir har formen "/<bucket>/<path>". Splitt ut bucket og
@@ -261,6 +268,16 @@ export async function processVideoReviewUploadsCleanup(
       .where(inArray(videoReviews.videoPath, paths));
     for (const r of rows) {
       if (r.videoPath) referenced.add(r.videoPath);
+    }
+    // Task #2604 — Inkluder også `media_assets.object_path` for
+    // video-klipp som Studio (AI-generering, trim, merge, render)
+    // signerer og persisterer som `media_assets`-rad.
+    const mediaRows = await db
+      .select({ objectPath: mediaAssets.objectPath })
+      .from(mediaAssets)
+      .where(inArray(mediaAssets.objectPath, paths));
+    for (const r of mediaRows) {
+      if (r.objectPath) referenced.add(r.objectPath);
     }
 
     // Slett orphans. ignoreNotFound for å være idempotent.
