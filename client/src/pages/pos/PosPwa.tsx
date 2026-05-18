@@ -23,13 +23,22 @@ import {
   touchCachedProduct,
   type QueuedTx,
 } from "./posOffline";
+import {
+  buildTestReceipt,
+  getProfile,
+  printReceipt,
+  readPrinterSettings,
+} from "./printerProfiles";
 
 const TOKEN_KEY = "matrixcore.pos.authToken";
 const TERMINAL_KEY = "matrixcore.pos.terminal";
 const UNLOCK_KEY = "matrixcore.pos.unlockedAt";
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 min idle → krev PIN igjen
 
-interface TerminalInfo { id: string; name: string; location: string | null; tenantId: string }
+interface TerminalInfo {
+  id: string; name: string; location: string | null; tenantId: string;
+  settings?: Record<string, unknown> | null;
+}
 interface OpenShift { id: string; openedAt: string; openingCashOre: number }
 interface CartLine { sku: string; name: string; priceOre: number; qty: number }
 interface SoldTx { id: string; amountOre: number; currency: string; createdAt: string; paymentMethod: string }
@@ -61,38 +70,6 @@ async function api<T>(path: string, init: RequestInit = {}, token?: string | nul
 function registerSw() {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   navigator.serviceWorker.register("/pos-sw.js", { scope: "/pos" }).catch(() => null);
-}
-
-// --- Web Bluetooth ESC/POS skriver-bro ----------------------------------
-// Best effort: bruker BLE-tjeneste for ESC/POS-kompatible skrivere
-// (000018f0-0000-1000-8000-00805f9b34fb er en vanlig characteristic for
-// generiske BLE-termiske skrivere, men varierer pr. modell).
-async function printViaBluetooth(text: string): Promise<void> {
-  const nav = navigator as Navigator & { bluetooth?: { requestDevice: (opts: unknown) => Promise<BluetoothDevice> } };
-  if (!nav.bluetooth) throw new Error("Web Bluetooth støttes ikke i denne nettleseren");
-  const SERVICE = "000018f0-0000-1000-8000-00805f9b34fb";
-  const CHAR = "00002af1-0000-1000-8000-00805f9b34fb";
-  const device = await nav.bluetooth.requestDevice({
-    filters: [{ services: [SERVICE] }],
-    optionalServices: [SERVICE],
-  });
-  const server = await device.gatt!.connect();
-  const service = await server.getPrimaryService(SERVICE);
-  const characteristic = await service.getCharacteristic(CHAR);
-  const enc = new TextEncoder();
-  // ESC @ (init), tekst, LF×3, GS V (cut)
-  const init = new Uint8Array([0x1b, 0x40]);
-  const cut = new Uint8Array([0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00]);
-  const body = enc.encode(text);
-  const payload = new Uint8Array(init.length + body.length + cut.length);
-  payload.set(init, 0);
-  payload.set(body, init.length);
-  payload.set(cut, init.length + body.length);
-  // Skriv i 100-byte chunker (BLE MTU-grense).
-  for (let i = 0; i < payload.length; i += 100) {
-    await characteristic.writeValue(payload.slice(i, i + 100));
-  }
-  server.disconnect();
 }
 
 function printViaWindow(text: string, title: string) {
@@ -745,10 +722,23 @@ function ReceiptModal({ tx, text, terminal, token, onClose }: {
     }
   }
 
+  const printerSettings = readPrinterSettings(terminal.settings);
+  const profile = getProfile(printerSettings.profile);
+
   async function bluetooth() {
     setErr(null);
-    try { await printViaBluetooth(text); setSent("Skrevet ut (Bluetooth)"); }
-    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    try {
+      const r = await printReceipt(text, printerSettings);
+      setSent(`Skrevet ut (${profile.label} · ${r.transport === "usb" ? "USB" : "Bluetooth"})`);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  }
+
+  async function testPrint() {
+    setErr(null);
+    try {
+      const r = await printReceipt(buildTestReceipt(terminal.name, profile.label), printerSettings);
+      setSent(`Test-utskrift OK (${r.transport === "usb" ? "USB" : "Bluetooth"})`);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }
 
   return (
@@ -761,14 +751,20 @@ function ReceiptModal({ tx, text, terminal, token, onClose }: {
         <pre className="font-mono text-[11px] bg-stone-950 p-3 rounded max-h-60 overflow-auto whitespace-pre-wrap" data-testid="text-receipt-preview">
           {text || `Kvittering #${tx.id.slice(0, 8)}\n${formatKr(tx.amountOre, tx.currency)}`}
         </pre>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="text-[10px] text-stone-500" data-testid="text-printer-profile">
+          Skriver: {profile.label}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
           <button
             onClick={() => printViaWindow(text || `Kvittering #${tx.id.slice(0, 8)}\n${formatKr(tx.amountOre, tx.currency)}`, `Kvittering ${terminal.name}`)}
             className="px-3 py-2 rounded bg-stone-800 text-sm"
             data-testid="button-print-window"
           >Skriv ut</button>
           <button onClick={bluetooth} className="px-3 py-2 rounded bg-stone-800 text-sm" data-testid="button-print-bluetooth">
-            Bluetooth-skriver
+            {printerSettings.transport === "usb" ? "USB" : "Bluetooth"}
+          </button>
+          <button onClick={testPrint} className="px-3 py-2 rounded bg-stone-800 text-sm" data-testid="button-print-test">
+            Test-utskrift
           </button>
         </div>
         <div className="space-y-2">
