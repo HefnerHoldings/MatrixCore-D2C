@@ -891,6 +891,7 @@ async function runDailyTasks(): Promise<void> {
       "StorefrontLegacyForwardsPrune",
       "ActivityLogPrune",
       "VideoReviewUploadsCleanup",
+      "StudioLegacyVideosCleanup",
       "UploadImageOrphansCleanup",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
