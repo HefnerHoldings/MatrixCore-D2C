@@ -171,6 +171,33 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`),
   },
   {
+    // Task #2615 — kort transaksjons-e-post når booking/billett-utstedelse
+    // feilet ETTER betaling og pengene ble automatisk refundert. Vi sender
+    // beløp, årsak, og lenke til Min Side hvor full historikk vises.
+    type: "auto_refund_receipt",
+    name: "Automatisk refusjon",
+    subject: "Vi har refundert {{amountFormatted}} — {{brandName}}",
+    variables: ["firstName", "amountFormatted", "reasonLabel", "kindLabel", "intentRef", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi kunne dessverre ikke fullføre {{kindLabel}}, så betalingen er refundert automatisk. Du skal se beløpet tilbake på kortet i løpet av noen virkedager.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:20px 24px;margin-bottom:20px">
+    <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Refundert</p>
+    <p style="margin:0 0 12px;font-family:Georgia,serif;font-size:22px;color:#1C1C1C">{{amountFormatted}}</p>
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:13px;color:#444">
+      <tr><td style="padding:4px 0;color:#888;width:160px">Årsak</td><td style="padding:4px 0;color:#1C1C1C">{{reasonLabel}}</td></tr>
+      <tr><td style="padding:4px 0;color:#888">Referanse</td><td style="padding:4px 0;font-family:monospace;color:#1C1C1C">{{intentRef}}</td></tr>
+    </table>
+  </div>
+  <div style="text-align:center;margin-bottom:8px">
+    <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:12px 28px;border-radius:6px">Se refusjonen på Min side</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:18px 0 0;text-align:center;line-height:1.5">Hvis du har spørsmål om refusjonen, kontakt support og oppgi referansen over.</p>
+</div>`),
+  },
+  {
     type: "fraud_alert",
     name: "Svindelvarsel",
     subject: "⚠️ Svindelvarsel: Ordre holdt (Score: {{fraudScore}}/100)",

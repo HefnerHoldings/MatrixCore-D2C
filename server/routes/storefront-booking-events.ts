@@ -34,6 +34,8 @@ import { createBookingPaymentIntent, refundPaymentIntentIfCharged } from "../ser
 import { logger } from "../logger";
 import { issueTicketsForIntent } from "../services/events/tickets";
 import { sendTicketConfirmationEmail } from "../services/events/ticket-email";
+import { autoRefunds } from "@shared/schema";
+import { sendAutoRefundEmail } from "../email";
 
 // Task #2544 — Hvis booking/billett-utstedelse feiler ETTER vellykket
 // Stripe-betaling skal vi automatisk refundere kunden i stedet for å
@@ -69,6 +71,7 @@ async function buildPostPaymentFailureResponse(
   intentId: string,
   originalError: string,
   metadata: Record<string, string>,
+  contact?: { email?: string | null; name?: string | null },
 ): Promise<RefundedFailurePayload> {
   const result = await refundPaymentIntentIfCharged(intentId, {
     ...metadata,
@@ -81,6 +84,47 @@ async function buildPostPaymentFailureResponse(
       refundReason: result.reason,
       ...metadata,
     });
+    // Task #2615 — persistér refusjonen så kunden ser den på Min Side.
+    // Fail-soft: hvis insert feiler logger vi og går videre med å gi
+    // kunden refunded-svaret som før.
+    if (result.amountOre && result.amountOre > 0) {
+      try {
+        await db.insert(autoRefunds).values({
+          tenantId: metadata.tenantId || null,
+          frontId: metadata.frontId || null,
+          kind: metadata.kind || "unknown",
+          stripePaymentIntentId: intentId,
+          stripeRefundId: result.refundId || null,
+          reason: result.reason,
+          amountOre: result.amountOre,
+          currency: "nok",
+          originalError,
+          contactEmail: contact?.email ? contact.email.trim().toLowerCase() : null,
+          metadata,
+        }).onConflictDoNothing({ target: autoRefunds.stripePaymentIntentId });
+      } catch (err) {
+        logger.error("StorefrontBookingEvents", "Kunne ikke persistere auto-refusjon", {
+          intentId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      // Fire-and-forget kvitterings-e-post. Sender ikke hvis Resend ikke
+      // er koblet på (dev) — feilen er logget i communication_logs.
+      if (contact?.email) {
+        void sendAutoRefundEmail({
+          to: contact.email,
+          firstName: contact.name || null,
+          amountOre: result.amountOre,
+          currency: "nok",
+          kind: metadata.kind || "unknown",
+          reason: result.reason,
+          intentId,
+          frontId: metadata.frontId || null,
+        }).catch((e) => logger.error("StorefrontBookingEvents", "Auto-refund email failed", {
+          intentId, error: String(e),
+        }));
+      }
+    }
     return {
       error: originalError,
       refunded: true,
@@ -88,7 +132,7 @@ async function buildPostPaymentFailureResponse(
       refundId: result.refundId,
       refundReason: result.reason,
       message:
-        "Vi kunne dessverre ikke fullføre bestillingen, så betalingen er refundert automatisk. Du skal se beløpet tilbake på kortet i løpet av noen virkedager.",
+        "Vi kunne dessverre ikke fullføre bestillingen, så betalingen er refundert automatisk. Du skal se beløpet tilbake på kortet i løpet av noen virkedager. Du finner refusjonen igjen på Min side.",
     };
   }
   logger.error("StorefrontBookingEvents", "Kunne ikke auto-refundere etter feil", {
@@ -256,6 +300,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
               body.stripePaymentIntentId,
               msg,
               { kind: "booking_prepayment", serviceId: body.serviceId, frontId: body.frontId },
+              { email: body.contactEmail, name: body.contactName },
             );
             return res.status(409).json(payload);
           }
@@ -538,6 +583,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
                 frontId: body.frontId,
                 quantity: String(body.quantity),
               },
+              { email: body.holderEmail, name: body.holderName },
             );
             return res.status(409).json(payload);
           }

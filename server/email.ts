@@ -1023,6 +1023,73 @@ export async function sendGenericEmail(params: {
   }
 }
 
+// Task #2615 — kort "vi har refundert" transaksjons-e-post til kunden
+// når booking/billett-utstedelse feilet ETTER vellykket Stripe-betaling
+// og vi automatisk refunderte intent-en. Best-effort: hvis Resend ikke
+// er koblet på (typisk i utvikling) returnerer vi {ok:false} og kalleren
+// kan logge det uten å feile selve refusjons-flyten.
+export async function sendAutoRefundEmail(params: {
+  to: string;
+  firstName?: string | null;
+  amountOre: number;
+  currency?: string | null;
+  kind: string;            // "booking_prepayment" | "ticket_purchase" | ...
+  reason: string;          // "refunded" | "intent_cancelled"
+  intentId: string;
+  frontId?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const kindLabel =
+      params.kind === "ticket_purchase" ? "billettkjøpet"
+      : params.kind === "booking_prepayment" ? "bookingen"
+      : "bestillingen";
+    const reasonLabel =
+      params.reason === "intent_cancelled"
+        ? "Vi måtte avbryte før belastningen ble fullført"
+        : "Bestillingen kunne ikke fullføres";
+    const ccy = (params.currency || "nok").toUpperCase();
+    const amountFormatted = await buildSingleAmountVar({
+      amountMinor: params.amountOre,
+      orderCurrency: ccy,
+      displayCurrency: null,
+      locale: "nb-NO",
+    });
+    const intentRef = params.intentId.length > 18
+      ? `${params.intentId.slice(0, 14)}…${params.intentId.slice(-4)}`
+      : params.intentId;
+    const minSideUrl = (process.env.STOREFRONT_PUBLIC_URL || "").replace(/\/$/, "") + "/min-side";
+
+    const tpl = await resolveTemplateWithDb("auto_refund_receipt", {
+      firstName: escapeHtml(params.firstName || "kunde"),
+      amountFormatted: escapeHtml(amountFormatted),
+      reasonLabel: escapeHtml(reasonLabel),
+      kindLabel: escapeHtml(kindLabel),
+      intentRef: escapeHtml(intentRef),
+      minSideUrl,
+    }, { frontId: params.frontId ?? null });
+    if (!tpl) return { ok: false, error: "Mal deaktivert" };
+
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand(params.frontId ?? null)).brandFromEmail;
+    await logAndSend(client, {
+      type: "auto_refund_receipt",
+      to: params.to,
+      recipientName: params.firstName || undefined,
+      from,
+      subject: tpl.subject,
+      html: tpl.html,
+      relatedEntityType: "stripe_payment_intent",
+      relatedEntityId: params.intentId,
+      frontId: params.frontId ?? null,
+      metadata: { amountOre: params.amountOre, currency: ccy, kind: params.kind, reason: params.reason },
+    });
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+}
+
 // Task #1717 — send gavekort-kvittering (PDF som vedlegg) til kundens
 // registrerte e-post fra Min side. Bruker samme template-oppslag som
 // andre kunde-mailer (DB-mal slår default; deaktivert mal ⇒ vi sender
