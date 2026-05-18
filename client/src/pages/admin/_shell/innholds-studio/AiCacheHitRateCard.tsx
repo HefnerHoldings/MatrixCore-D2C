@@ -1,7 +1,15 @@
 // Task #2208 — Vis treff-raten for AI-forslag-cachen i innholds-studio.
 // Cachen logges allerede hver 50. request server-side; denne widgeten
 // gjør tallene synlige for redaktørene ("X% av forslag returneres instant").
-import { useState } from "react";
+//
+// Task #2219 — Konverter treff til spart kostnad i kroner. Estimatet er
+// hardkodet basert på MODEL=gpt-4o-mini og MAX_TOKENS_BY_FIELD i
+// `server/routes/admin-articles-suggestions.ts` (40/90/220 ≈ 117 snitt
+// output-tokens). Anta ~400 input-tokens i snitt (system + prompt).
+// gpt-4o-mini: $0.15/1M input, $0.60/1M output ⇒ ~0.000130 USD/miss.
+// Med USD/NOK ≈ 10.5 ⇒ ~0.00137 NOK/miss. Juster `COST_PER_MISS_NOK`
+// hvis modell, pris eller token-budsjett endrer seg.
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card } from "../_shell";
 import {
@@ -15,6 +23,19 @@ import { StateNote, ErrorNote } from "./helpers";
 
 function formatPct(rate: number): string {
   return `${Math.round(rate * 1000) / 10}%`;
+}
+
+// Hardkodet estimat — se topp-kommentar for utregning.
+const COST_PER_MISS_NOK = 0.00137;
+
+function formatNok(amount: number): string {
+  if (amount < 1) {
+    return `${amount.toLocaleString("nb-NO", { maximumFractionDigits: 2 })} kr`;
+  }
+  if (amount < 100) {
+    return `${amount.toLocaleString("nb-NO", { maximumFractionDigits: 1 })} kr`;
+  }
+  return `${Math.round(amount).toLocaleString("nb-NO")} kr`;
 }
 
 function HistorySparkline({
@@ -115,6 +136,17 @@ export function AiCacheHitRateCard() {
   const q = useSuggestionCacheStats();
   const [range, setRange] = useState<"24h" | "7d">("24h");
   const history = useSuggestionCacheHistory(range);
+
+  // Task #2219 — Summer treff over valgt periode og estimer spart kostnad.
+  // Vi bruker history-punktene (per-time-deltas) i stedet for de kumulative
+  // tellerne i `q.data`, slik at beløpet matcher range-velgeren.
+  const savings = useMemo(() => {
+    const points = history.data?.points;
+    if (!points || points.length === 0) return null;
+    let hits = 0;
+    for (const p of points) hits += p.hitsL1 + p.hitsL2;
+    return { hits, nok: hits * COST_PER_MISS_NOK };
+  }, [history.data]);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -252,6 +284,23 @@ export function AiCacheHitRateCard() {
               )}
               {history.isSuccess && history.data && (
                 <HistorySparkline points={history.data.points} range={range} />
+              )}
+              {history.isSuccess && savings && (
+                <div
+                  className="mt-2 flex items-baseline justify-between rounded bg-emerald-50 border border-emerald-100 px-2 py-1.5"
+                  data-testid="row-ai-cache-savings"
+                >
+                  <span className="text-[11px] text-emerald-800">
+                    {range === "7d" ? "Spart siste 7 dager" : "Spart siste 24 timer"}
+                  </span>
+                  <span
+                    className="text-sm font-semibold text-emerald-700 tabular-nums"
+                    data-testid="text-ai-cache-savings"
+                    title={`${savings.hits.toLocaleString("nb-NO")} treff × ~${COST_PER_MISS_NOK.toLocaleString("nb-NO", { maximumFractionDigits: 5 })} kr/miss (gpt-4o-mini)`}
+                  >
+                    ~{formatNok(savings.nok)}
+                  </span>
+                </div>
               )}
             </div>
           </div>
