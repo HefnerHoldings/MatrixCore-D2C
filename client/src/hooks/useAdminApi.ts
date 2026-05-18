@@ -2752,6 +2752,32 @@ export function useCompleteExperiment() {
   });
 }
 
+// Task #2168 — UTM-lenker for et eksperiment. Henter genererte URLer per
+// landingsside × plattform × annonsetype slik at admin kan kopiere dem
+// rett fra A/B-test-listen uten å åpne KampanjeDetalj / MarketingCenter.
+export interface ExperimentUtmLink {
+  landingPage: string;
+  platform: string;
+  adType: string;
+  url: string;
+}
+
+export interface ExperimentUtmLinksResponse {
+  experimentId: string;
+  // Eldre eksperimenter kan ha `utm_campaign = null` i DB siden serveren
+  // returnerer feltet uten coalesce.
+  utmCampaign: string | null;
+  links: ExperimentUtmLink[];
+}
+
+export function useExperimentUtmLinks(experimentId: string | null) {
+  return useQuery<ExperimentUtmLinksResponse>({
+    queryKey: ["/api/admin/experiments", experimentId, "utm-links"],
+    queryFn: () => fetchJson<ExperimentUtmLinksResponse>(`/api/admin/experiments/${experimentId}/utm-links`),
+    enabled: !!experimentId,
+  });
+}
+
 // Task #2118 — Budsjett-pacing for Markedsplassen.
 // Aggregert + per-kampanje burnout-projeksjon basert på spend siste 7 dager.
 export interface BudgetPacingCampaign {
