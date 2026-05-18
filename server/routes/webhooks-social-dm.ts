@@ -45,10 +45,12 @@ export function registerSocialDmWebhookRoutes(app: Express): void {
 
   app.post("/api/webhooks/helpdesk/instagram", async (req: Request, res: Response) => {
     try {
-      // HMAC-validering: Meta signerer body med app-secret som
-      // X-Hub-Signature-256: sha256=<hex>. Vi henter app-secret fra
-      // første aktive IG-credential med config.appSecret satt. Hvis
-      // ingen er konfigurert tillater vi (bakoverkomp.) med en warn.
+      // Task #2536 — HMAC-validering per IG-account. Meta signerer rå body
+      // med app-secret som X-Hub-Signature-256: sha256=<hex>. App-secret
+      // lagres i `helpdeskChannelCredentials.config.appSecret` per credential.
+      // Vi resolverer credential ut fra `entry[].id` (IG-business-account-ID)
+      // og verifiserer signaturen mot DEN credentialens secret — slik at
+      // tenant A sin secret ikke kan signere en payload for tenant B.
       const sigHeader = String(req.header("x-hub-signature-256") ?? "");
       const captured = (req as unknown as { rawBody?: unknown }).rawBody;
       const rawBody: Buffer = Buffer.isBuffer(captured)
@@ -56,37 +58,6 @@ export function registerSocialDmWebhookRoutes(app: Express): void {
         : typeof captured === "string"
           ? Buffer.from(captured, "utf8")
           : Buffer.from(JSON.stringify(req.body ?? {}), "utf8");
-      const allCreds = await db.select().from(helpdeskChannelCredentials)
-        .where(eq(helpdeskChannelCredentials.provider, "instagram_dm"));
-      const credsWithSecret = allCreds.filter((c) => {
-        const cfg = (c.config ?? {}) as { appSecret?: string };
-        return typeof cfg.appSecret === "string" && cfg.appSecret.length > 0;
-      });
-      const isProd = process.env.NODE_ENV === "production";
-      if (credsWithSecret.length === 0) {
-        if (isProd) {
-          logger.warn(TAG, "IG webhook avvist: ingen appSecret konfigurert (fail-closed i prod)");
-          return res.sendStatus(403);
-        }
-      } else {
-        if (!sigHeader.startsWith("sha256=")) {
-          logger.warn(TAG, "IG webhook mangler X-Hub-Signature-256");
-          return res.sendStatus(403);
-        }
-        const got = sigHeader.slice("sha256=".length);
-        const matched = credsWithSecret.some((c) => {
-          const secret = ((c.config ?? {}) as { appSecret?: string }).appSecret!;
-          const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
-          try {
-            return got.length === expected.length
-              && crypto.timingSafeEqual(Buffer.from(got, "hex"), Buffer.from(expected, "hex"));
-          } catch { return false; }
-        });
-        if (!matched) {
-          logger.warn(TAG, "IG signatur-mismatch");
-          return res.sendStatus(403);
-        }
-      }
       // Meta payload: { object: "instagram", entry: [{ id, messaging: [{...}] }] }
       const body = req.body as {
         object?: string;
@@ -104,10 +75,58 @@ export function registerSocialDmWebhookRoutes(app: Express): void {
         return res.sendStatus(200);
       }
 
+      const isProd = process.env.NODE_ENV === "production";
+      // Hent unike account-IDs i payloaden og slå opp credential per account.
+      const accountIds = Array.from(new Set(
+        body.entry.map((e) => safeStr(e.id)).filter((x): x is string => !!x),
+      ));
+      const credsByAccount = new Map<string, Awaited<ReturnType<typeof findCredByExternalAccount>>>();
+      for (const accId of accountIds) {
+        const c = await findCredByExternalAccount("instagram_dm", accId);
+        if (c) credsByAccount.set(accId, c);
+      }
+
+      // Signatur-verifisering: alle accounts i payloaden må valideres med
+      // sin egen appSecret. Hvis EN account mangler appSecret i prod → 403.
+      if (credsByAccount.size > 0) {
+        if (!sigHeader.startsWith("sha256=")) {
+          logger.warn(TAG, "IG webhook mangler X-Hub-Signature-256");
+          return res.sendStatus(403);
+        }
+        const got = sigHeader.slice("sha256=".length);
+        for (const [accId, cred] of credsByAccount) {
+          const secret = ((cred!.config ?? {}) as { appSecret?: string }).appSecret;
+          if (!secret) {
+            if (isProd) {
+              logger.warn(TAG, "IG webhook avvist: ingen appSecret for account (fail-closed i prod)", { accountId: accId });
+              return res.sendStatus(403);
+            }
+            continue; // dev: tillat manglende secret
+          }
+          let ok = false;
+          try {
+            const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+            ok = got.length === expected.length
+              && crypto.timingSafeEqual(Buffer.from(got, "hex"), Buffer.from(expected, "hex"));
+          } catch { ok = false; }
+          if (!ok) {
+            logger.warn(TAG, "IG signatur-mismatch", { accountId: accId });
+            return res.sendStatus(403);
+          }
+        }
+      } else {
+        // Ingen kjente accounts. I prod krever vi at signaturen er gyldig
+        // mot minst én registrert IG-credential med appSecret — ellers 403.
+        if (isProd) {
+          logger.warn(TAG, "IG webhook avvist: ukjente accounts (fail-closed i prod)", { accountIds });
+          return res.sendStatus(403);
+        }
+      }
+
       for (const entry of body.entry) {
         const accountId = safeStr(entry.id);
         if (!accountId) continue;
-        const cred = await findCredByExternalAccount("instagram_dm", accountId);
+        const cred = credsByAccount.get(accountId);
         if (!cred) {
           logger.warn(TAG, "ukjent IG-account, ignorerer", { accountId });
           continue;
