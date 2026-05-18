@@ -154,6 +154,14 @@ Direkte canvas-prop-mutering (eller å snakke direkte til `OrbCanvas`) omgår de
 
 Nattlig prune-jobb (`processAiSuggestionLatencyPrune`) sletter rader i `ai_suggestion_latency_samples` eldre enn 30 dager (default). Konfigurerbar via `system_settings.ai_suggestion_latency_retention` eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS` (1–365). Tilsvarende: `lp_daily_prune` (default 365 d), `storefront_product_events_prune` (default 365 d), `processDriftskoSnoozeHistoryPrune` på `driftsko_alert_snooze_history` (default 90 d, env `DRIFTSKO_SNOOZE_HISTORY_RETENTION_DAYS`, range 7–365), `processStorefrontLegacyForwardsPrune` på `storefront_legacy_forward_buckets` (default 30 d, env `STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS`, system_settings `storefront_legacy_forwards_retention`, range 7–365), `processCdpAccuracyHistoryPrune` på `cdp_model_accuracy_history` (default 365 d, env `CDP_ACCURACY_HISTORY_RETENTION_DAYS`, system_settings `cdp_accuracy_history_retention`, range 30–730).
 
+## Studio video-objekt-prefikser (Task #2605 + #2609)
+
+Før Task #2605 skrev `render-video`/`trim-video`/`merge-videos` i `server/routes/studio.ts` rett via `file.save` til `${PRIVATE_OBJECT_DIR}/videos/<uuid>/<filename>`. Det prefikset ligger UTENFOR `uploads/`-orphan-cleanup-jobben (`video-review-uploads-cleanup`). Task #2605 la om alle nye Studio-renders (mal-render, trim, merge) til å gå via signert PUT under `uploads/<studio_*>/<uuid>` slik at de telles og ryddes pr. kilde.
+
+Task #2609 dekker tail-en: `processStudioLegacyVideosCleanup` (`server/scheduler/studio-legacy-videos-cleanup.ts`) kjøres nattlig fra `runDailyTasks` og scanner KUN `videos/`-prefikset for `video/*`-objekter eldre enn N timer (default 24, env `STUDIO_LEGACY_VIDEOS_CLEANUP_AGE_HOURS`, range 1–720) som ingen `media_assets.object_path` eller `video_render_jobs.output_path`/`output_url` refererer, og sletter dem. Loggføres i `automation_runs` (kind=`studio_legacy_videos_cleanup`).
+
+Bevisst valg framfor en path-rewrite-migrering: en kopier-og-oppdater-flytting måtte håndtere både `media_assets` og `video_render_jobs` i én transaksjon med risiko for delvis-flyttet tilstand. Idempotent orphan-rydding er enklere, lar referert legacy-innhold fortsette å streames via eksisterende `/objects/videos/...`-stier, og lar `videos/`-prefikset dø ut av seg selv etter hvert som referansene slettes.
+
 ## Env-vars med config-fallback
 
 Disse env-vars er KUN fallback — primær konfigurasjon ligger i database-tabeller:

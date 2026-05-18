@@ -678,6 +678,15 @@ async function runDailyTasks(): Promise<void> {
     // som ingen `video_reviews`-rad refererer. Loggføres i
     // `automation_runs` (kind=`video_review_uploads_cleanup`).
     const { processVideoReviewUploadsCleanup } = await import("./video-review-uploads-cleanup");
+    // Task #2609 — tail-cleaner for gamle Studio-renders som ble lagret
+    // under `${PRIVATE_OBJECT_DIR}/videos/<uuid>/<filename>` før Task
+    // #2605 la om alle nye renders til `uploads/<source>/<uuid>`.
+    // Sletter video-objekter under `videos/` eldre enn N timer (default
+    // 24, env: `STUDIO_LEGACY_VIDEOS_CLEANUP_AGE_HOURS`) som ingen
+    // `media_assets.object_path` eller `video_render_jobs.output_path`/
+    // `output_url` refererer. Loggføres i `automation_runs`
+    // (kind=`studio_legacy_videos_cleanup`).
+    const { processStudioLegacyVideosCleanup } = await import("./studio-legacy-videos-cleanup");
     // Task #2228 — søsterjobb til ovennevnte: rydder orphan bilde-objekter
     // (Content-Type `image/*`) under `${PRIVATE_OBJECT_DIR}/uploads/`
     // som ingen `withdrawal_requests.customer_photo_path` eller
@@ -810,6 +819,7 @@ async function runDailyTasks(): Promise<void> {
       processStorefrontLegacyForwardsPrune(),
       processActivityLogPrune(),
       processVideoReviewUploadsCleanup(),
+      processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
