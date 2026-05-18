@@ -59,6 +59,11 @@ function envAgeOverride(): number | null {
 // dekker eldre objekter uten kilde-segment / -metadata.
 const KNOWN_VIDEO_SOURCES = [
   "video_review",
+  // Task #2586 — Nye video-kilder som signerer PUT-URL-er under
+  // `uploads/`. MÅ holdes synkron med `UploadSource`-unionen i
+  // `objectStorage.ts`.
+  "live_shopping_clip",
+  "ai_video",
 ] as const;
 export type KnownVideoSource = typeof KNOWN_VIDEO_SOURCES[number];
 export type VideoSourceTag = KnownVideoSource | "unknown";
@@ -68,6 +73,8 @@ const KNOWN_VIDEO_SOURCES_SET: ReadonlySet<string> = new Set(KNOWN_VIDEO_SOURCES
 function emptyBySource(): Record<VideoSourceTag, number> {
   return {
     video_review: 0,
+    live_shopping_clip: 0,
+    ai_video: 0,
     unknown: 0,
   };
 }

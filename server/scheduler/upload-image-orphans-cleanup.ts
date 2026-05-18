@@ -62,6 +62,14 @@ const KNOWN_UPLOAD_SOURCES = [
   "returns_portal",
   "survey_ugc",
   "video_review",
+  // Task #2586 — Holdes synkront med `UploadSource`-unionen i
+  // `objectStorage.ts`. Selv om bilde-cleanup-en kun sletter
+  // `image/*`-objekter, må kilde-settet være komplett for at en
+  // upload som ved et uhell havner som image-Content-Type under
+  // `uploads/live_shopping_clip/` eller `uploads/ai_video/` skal
+  // bli regnet som "kjent" og ikke "unknown".
+  "live_shopping_clip",
+  "ai_video",
 ] as const;
 type KnownUploadSource = typeof KNOWN_UPLOAD_SOURCES[number];
 type UploadSourceTag = KnownUploadSource | "unknown";
@@ -74,6 +82,8 @@ function emptyBySource(): Record<UploadSourceTag, number> {
     returns_portal: 0,
     survey_ugc: 0,
     video_review: 0,
+    live_shopping_clip: 0,
+    ai_video: 0,
     unknown: 0,
   };
 }

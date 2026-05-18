@@ -892,6 +892,53 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
     },
   );
 
+  // Task #2586 — Signert PUT-URL for live-shopping-klipp. Verten /
+  // admin laster opp et innspilt klipp (mp4/mov) som senere lenkes
+  // til et `live_shows`-rad (f.eks. som on-demand-replay). Vi tagger
+  // opplastingen med kilde `live_shopping_clip` slik at
+  // orphan-cleanup-flata (Task #2236) ser når denne kilden
+  // genererer forlatte video-objekter.
+  app.post(
+    "/api/admin/live-shopping/upload-url",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        const schema = z.object({
+          contentType: z.string().min(1).max(120),
+          size: z.number().int().nonnegative().optional(),
+        });
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        }
+        const ALLOWED = ["video/mp4", "video/quicktime"];
+        if (!ALLOWED.includes(parsed.data.contentType)) {
+          return res.status(400).json({ error: "ugyldig_filtype", message: "Kun MP4 og MOV er tillatt" });
+        }
+        const MAX_BYTES = 500 * 1024 * 1024; // 500 MB
+        if (parsed.data.size !== undefined && parsed.data.size > MAX_BYTES) {
+          return res.status(400).json({ error: "for_stor", message: "Filen er for stor (maks 500 MB)" });
+        }
+        const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+          "../replit_integrations/object_storage/objectStorage"
+        );
+        const svc = new ObjectStorageService();
+        const uploadUrl = await svc.getObjectEntityUploadURL("live_shopping_clip");
+        const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+        res.json({
+          uploadUrl,
+          objectPath,
+          requiredHeaders: uploadRequiredHeadersFor("live_shopping_clip"),
+        });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "upload-url failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
   // Reference imports for tooling.
   void productsTable;
 }

@@ -24,17 +24,26 @@ const accent = ACCENTS.violet;
 
 const SOURCE_KEYS = [
   "video_review",
+  // Task #2586 — Nye video-kilder. MÅ holdes synkron med
+  // `KNOWN_VIDEO_SOURCES` i
+  // `server/scheduler/video-review-uploads-cleanup.ts`.
+  "live_shopping_clip",
+  "ai_video",
   "unknown",
 ] as const;
 type SourceKey = typeof SOURCE_KEYS[number];
 
 const SOURCE_LABELS: Record<SourceKey, string> = {
   video_review: "Video-anmeldelse",
+  live_shopping_clip: "Live-shopping-klipp",
+  ai_video: "AI-generert video",
   unknown: "Ukjent / eldre",
 };
 
 const SOURCE_COLORS: Record<SourceKey, string> = {
   video_review: "#f59e0b",
+  live_shopping_clip: "#ec4899",
+  ai_video: "#8b5cf6",
   unknown: "#94a3b8",
 };
 
@@ -496,6 +505,8 @@ function TrendTable({ trend }: { trend: TrendDay[] }) {
     },
     {
       video_review: 0,
+      live_shopping_clip: 0,
+      ai_video: 0,
       unknown: 0,
     },
   );

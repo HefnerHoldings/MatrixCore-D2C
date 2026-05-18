@@ -37,13 +37,22 @@ export type UploadSource =
   | "returns_storefront"
   | "returns_portal"
   | "survey_ugc"
-  | "video_review";
+  | "video_review"
+  // Task #2586 — Live-shopping-klipp (vert/admin laster opp et innspilt
+  // klipp som senere lenkes til et `live_shows`-rad) og AI-generert
+  // video (Studio render/generate-flyten når den signerer PUT-URL i
+  // stedet for `file.save`). Egne tagger så orphan-cleanup-flata kan
+  // se hvilken kilde som genererer forlatte video-objekter.
+  | "live_shopping_clip"
+  | "ai_video";
 
 export const UPLOAD_SOURCE_VALUES: ReadonlySet<UploadSource> = new Set<UploadSource>([
   "returns_storefront",
   "returns_portal",
   "survey_ugc",
   "video_review",
+  "live_shopping_clip",
+  "ai_video",
 ]);
 
 // Task #2230 — Header-navnet klienter MÅ sende ved PUT for at GCS skal

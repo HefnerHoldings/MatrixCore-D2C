@@ -288,6 +288,47 @@ export function registerStudioRoutes(app: Express) {
     }
   });
 
+  // Task #2586 — Signert PUT-URL for AI-generert video. Brukes når
+  // klienten/SDK-en vil laste opp en ferdig-rendret klipp (f.eks. fra
+  // ekstern AI-pipeline) i stedet for å la `render-video`/
+  // `generate-video` skrive via `file.save`. Vi tagger opplastingen
+  // med kilde `ai_video` slik at orphan-cleanup-flata (Task #2236)
+  // ser når denne kilden genererer forlatte video-objekter.
+  app.post("/api/admin/studio/upload-url", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        contentType: z.string().min(1).max(120),
+        size: z.number().int().nonnegative().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "bad_request", details: parsed.error.errors });
+      }
+      const ALLOWED = ["video/mp4", "video/quicktime", "video/webm"];
+      if (!ALLOWED.includes(parsed.data.contentType)) {
+        return res.status(400).json({ error: "ugyldig_filtype", message: "Kun MP4, MOV og WebM er tillatt" });
+      }
+      const MAX_BYTES = 500 * 1024 * 1024; // 500 MB
+      if (parsed.data.size !== undefined && parsed.data.size > MAX_BYTES) {
+        return res.status(400).json({ error: "for_stor", message: "Filen er for stor (maks 500 MB)" });
+      }
+      const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
+      const svc = new ObjectStorageService();
+      const uploadUrl = await svc.getObjectEntityUploadURL("ai_video");
+      const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+      res.json({
+        uploadUrl,
+        objectPath,
+        requiredHeaders: uploadRequiredHeadersFor("ai_video"),
+      });
+    } catch (error) {
+      console.error("Failed to sign studio upload URL:", error);
+      res.status(500).json({ error: "Kunne ikke signere upload-URL" });
+    }
+  });
+
   app.post("/api/admin/studio/render-video", requireAdmin, async (req, res) => {
     try {
       const schema = z.object({
