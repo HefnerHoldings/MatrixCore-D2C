@@ -186,7 +186,7 @@ type SankeyLinkExtra = { sourceId: string; targetId: string };
 type LaidOutNode = D3SankeyNode<SankeyNodeExtra, SankeyLinkExtra> & SankeyNodeExtra;
 type LaidOutLink = D3SankeyLink<SankeyNodeExtra, SankeyLinkExtra> & SankeyLinkExtra;
 
-function SankeyDiagram({ data, onNodeClick, selectedId }: { data: SankeyData; onNodeClick: (n: SankeyNode) => void; selectedId: string | null }) {
+export function SankeyDiagram({ data, onNodeClick, selectedId }: { data: SankeyData; onNodeClick: (n: SankeyNode) => void; selectedId: string | null }) {
   // Skaler høyden ut fra antall noder per kolonne så store datasett ikke
   // klemmer rektanglene flate (d3-sankey trenger plass for å få plassert
   // alle nodene uten overlapp).
