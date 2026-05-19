@@ -207,6 +207,11 @@ export const bookings = pgTable(
     serviceId: varchar("service_id")
       .notNull()
       .references(() => services.id),
+    // Task #2788 — Restaurant-bookinger kan reservere et spesifikt bord.
+    // Når satt: tilgjengelighets-motoren håndhever at ingen andre
+    // bookinger overlapper på samme bord-id (uavhengig av ressurs-
+    // kapasitet på tjeneste-nivå).
+    diningTableId: varchar("dining_table_id"),
     scheduledFor: timestamp("scheduled_for").notNull(),
     endAt: timestamp("end_at").notNull(),
     status: text("status").notNull().default("pending"),
@@ -551,3 +556,85 @@ export type InsertExternalCalendarBusyBlock = z.infer<
   typeof insertExternalCalendarBusyBlockSchema
 >;
 export type ExternalCalendarBusyBlock = typeof externalCalendarBusyBlocks.$inferSelect;
+
+// =====================================================================
+// Task #2788 — Restaurant sal-plan.
+//
+// `dining_layouts` lagrer en sal/etasje pr restaurant-front. En layout
+// kan være knyttet til en location-ressurs (rom/lokasjon) men trenger
+// det ikke. `dining_tables` lagrer fysiske bord med form, plass-antall
+// og x/y-koordinater (prosent 0..100 av canvas). Status er rent
+// visuell-default — faktisk reservasjon kommer fra overlappende
+// bookinger med `bookings.dining_table_id` satt.
+//
+// Tilgjengelighet pr bord: availability-motoren ser etter overlappende
+// intervaller (scheduled_for .. end_at) for bookinger som peker på
+// samme `dining_table_id` og status ikke er cancelled/no_show.
+// =====================================================================
+export const diningLayouts = pgTable(
+  "dining_layouts",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id").notNull(),
+    frontId: varchar("front_id"),
+    // Frivillig: knyttet til en location-ressurs (room) for å arve
+    // åpningstider og overrides.
+    locationResourceId: varchar("location_resource_id").references(() => resources.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    description: text("description"),
+    isPublished: boolean("is_published").notNull().default(false),
+    settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("dining_layouts_tenant_idx").on(t.tenantId),
+    index("dining_layouts_front_idx").on(t.frontId),
+    index("dining_layouts_location_idx").on(t.locationResourceId),
+  ],
+);
+export const insertDiningLayoutSchema = createInsertSchema(diningLayouts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertDiningLayout = z.infer<typeof insertDiningLayoutSchema>;
+export type DiningLayout = typeof diningLayouts.$inferSelect;
+
+// `shape` håndheves som "round" | "rectangle" | "square" på applikasjonslaget.
+export const diningTables = pgTable(
+  "dining_tables",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id").notNull(),
+    layoutId: varchar("layout_id")
+      .notNull()
+      .references(() => diningLayouts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    shape: text("shape").notNull().default("round"),
+    seats: integer("seats").notNull().default(2),
+    // Prosent (0..100) — canvas-uavhengige koordinater.
+    posX: integer("pos_x").notNull().default(0),
+    posY: integer("pos_y").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("dining_tables_tenant_idx").on(t.tenantId),
+    index("dining_tables_layout_idx").on(t.layoutId),
+    uniqueIndex("dining_tables_layout_name_uq").on(t.layoutId, t.name),
+  ],
+);
+export const insertDiningTableSchema = createInsertSchema(diningTables)
+  .omit({ id: true, createdAt: true, updatedAt: true })
+  .extend({
+    shape: z.enum(["round", "rectangle", "square"]).default("round"),
+    seats: z.number().int().min(1).max(50),
+    posX: z.number().int().min(0).max(100),
+    posY: z.number().int().min(0).max(100),
+  });
+export type InsertDiningTable = z.infer<typeof insertDiningTableSchema>;
+export type DiningTable = typeof diningTables.$inferSelect;
