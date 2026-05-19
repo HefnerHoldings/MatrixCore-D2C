@@ -72,6 +72,10 @@ export default function HelpdeskInnboks() {
   const [tab, setTab] = useState<Tab>("queue");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");
+  // Task #2483 — togler i kø-headeren: "Mine saker med CSAT" og "Mine lave (≤2)".
+  // `lowOnly` impliserer at vi også viser kun besvarte saker (score ≤ 2).
+  const [myCsatOnly, setMyCsatOnly] = useState(false);
+  const [myLowCsatOnly, setMyLowCsatOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   // Task #2479 — Når agenten klikker "Min CSAT"-badgen i innboksen sender vi
@@ -93,11 +97,13 @@ export default function HelpdeskInnboks() {
   selectedIdRef.current = selectedId;
 
   const ticketsQ = useQuery({
-    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, search],
+    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, search, myCsatOnly, myLowCsatOnly],
     queryFn: () => fetchJson<{ tickets: HelpdeskTicket[]; total: number }>(
       `/api/admin/helpdesk/tickets?${new URLSearchParams({
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(search ? { search } : {}),
+        ...((myCsatOnly || myLowCsatOnly) ? { assignee: "me", csatAnsweredOnly: "1" } : {}),
+        ...(myLowCsatOnly ? { csatScoreMax: "2" } : {}),
       }).toString()}`,
     ),
     // WS dytter inn nye events; polling kun som sikkerhetsnett.
@@ -281,6 +287,54 @@ export default function HelpdeskInnboks() {
                 className="flex-1 text-sm rounded border border-amber-700/30 bg-black/20 px-2 py-1"
               />
             </div>
+            {me?.id && (
+              <div className="flex gap-2 mb-3 text-xs">
+                <button
+                  type="button"
+                  data-testid="toggle-my-csat"
+                  onClick={() => {
+                    setMyCsatOnly((v) => {
+                      const next = !v;
+                      if (next) setMyLowCsatOnly(false);
+                      return next;
+                    });
+                  }}
+                  aria-pressed={myCsatOnly}
+                  className={`px-2 py-1 rounded border ${
+                    myCsatOnly
+                      ? "border-amber-500/60 bg-amber-500/15 text-amber-100"
+                      : "border-amber-700/30 text-amber-200/70 hover:border-amber-500/40"
+                  }`}
+                  title="Vis kun mine saker med CSAT-svar"
+                >Mine m/ CSAT</button>
+                <button
+                  type="button"
+                  data-testid="toggle-my-low-csat"
+                  onClick={() => {
+                    setMyLowCsatOnly((v) => {
+                      const next = !v;
+                      if (next) setMyCsatOnly(false);
+                      return next;
+                    });
+                  }}
+                  aria-pressed={myLowCsatOnly}
+                  className={`px-2 py-1 rounded border ${
+                    myLowCsatOnly
+                      ? "border-rose-500/60 bg-rose-500/15 text-rose-100"
+                      : "border-amber-700/30 text-amber-200/70 hover:border-rose-500/40"
+                  }`}
+                  title="Vis kun mine saker med lav CSAT (≤2)"
+                >Mine lave (≤2)</button>
+                {(myCsatOnly || myLowCsatOnly) && (
+                  <button
+                    type="button"
+                    data-testid="button-clear-my-csat-filter"
+                    onClick={() => { setMyCsatOnly(false); setMyLowCsatOnly(false); }}
+                    className="px-2 py-1 rounded border border-amber-700/30 text-amber-200/60 hover:text-amber-100"
+                  >Fjern</button>
+                )}
+              </div>
+            )}
             <ul className="divide-y divide-amber-700/10 max-h-[60vh] overflow-y-auto">
               {tickets.map((t) => (
                 <li

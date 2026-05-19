@@ -106,16 +106,29 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
   app.get("/api/admin/helpdesk/tickets", requireAdmin, async (req, res) => {
     const t = requireTenant(req, res); if (!t) return;
     const status = typeof req.query.status === "string" ? req.query.status : undefined;
-    const assignee = typeof req.query.assignee === "string" ? req.query.assignee : undefined;
+    const rawAssignee = typeof req.query.assignee === "string" ? req.query.assignee : undefined;
+    // Task #2483 — `assignee=me` resolves til req.session.userId så agenten kan
+    // togle "Mine saker med CSAT" / "Mine lave (≤2)" fra innboks-headeren uten
+    // å kjenne sin egen id.
+    const assignee = rawAssignee === "me"
+      ? (req.session?.userId ?? undefined)
+      : rawAssignee;
     const channel = typeof req.query.channel === "string" ? req.query.channel : undefined;
     const search = typeof req.query.search === "string" ? req.query.search : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : 50;
     const offset = req.query.offset ? Number(req.query.offset) : 0;
+    const csatAnsweredOnly = req.query.csatAnsweredOnly === "1" || req.query.csatAnsweredOnly === "true";
+    const csatScoreMaxRaw = typeof req.query.csatScoreMax === "string" ? parseInt(req.query.csatScoreMax, 10) : NaN;
+    const csatScoreMax = Number.isFinite(csatScoreMaxRaw) && csatScoreMaxRaw >= 1 && csatScoreMaxRaw <= 5
+      ? csatScoreMaxRaw
+      : undefined;
     const data = await listTickets({
       tenantId: t,
       status,
       assigneeUserId: assignee === "unassigned" ? null : assignee,
       channel, search, limit, offset,
+      csatAnsweredOnly: csatAnsweredOnly || csatScoreMax !== undefined,
+      csatScoreMax,
     });
     const enriched = data.tickets.map((tk) => ({
       ...tk,
