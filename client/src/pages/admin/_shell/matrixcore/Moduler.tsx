@@ -12,8 +12,21 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { ExternalLink, ArrowRight, Search } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ExternalLink, ArrowRight, Search, BookOpen, Power, Wrench } from "lucide-react";
 import { HUB_ROUTES, HUB_SLUGS, type HubSlug } from "../../_routes";
+import {
+  BACKEND_MODULER,
+  BACKEND_MODUL_STATS,
+  type BackendModul,
+  type BackendStatus,
+} from "./backendModulesCatalog";
 
 const accent = ACCENTS.violet;
 
@@ -423,11 +436,227 @@ const ROUTE_COVERAGE = (() => {
 
 type TypeFilter = "alle" | "Innebygd" | "Integrasjon" | "Innebygd + integrasjon";
 
+const STATUS_BADGE: Record<BackendStatus, { label: string; klass: string }> = {
+  Levert: { label: "Levert", klass: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30" },
+  Delvis: { label: "Delvis", klass: "bg-amber-500/15 text-amber-700 border-amber-500/30" },
+  "Ikke startet": { label: "Ikke startet", klass: "bg-zinc-500/15 text-zinc-600 border-zinc-500/30" },
+};
+
+function BackendModulKort({
+  modul,
+  onAktiver,
+  onAapneDoku,
+}: {
+  modul: BackendModul;
+  onAktiver: (m: BackendModul) => void;
+  onAapneDoku: (m: BackendModul) => void;
+}) {
+  const status = STATUS_BADGE[modul.status];
+  return (
+    <Card data-testid={`card-backend-${modul.id}`} className="flex flex-col">
+      <CardHeader className="pb-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-700 shrink-0"
+              data-testid={`text-bokstav-${modul.id}`}
+            >
+              {modul.bokstav}
+            </span>
+            <CardTitle className="text-sm tracking-tight truncate">{modul.navn}</CardTitle>
+          </div>
+          <Badge
+            variant="outline"
+            className={`text-[9px] uppercase tracking-wider shrink-0 ${status.klass}`}
+            data-testid={`status-${modul.id}`}
+          >
+            {status.label}
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="flex-1 flex flex-col gap-3">
+        <p className="text-xs text-zinc-600 leading-relaxed">{modul.kortBeskrivelse}</p>
+        <p className="text-[11px] text-zinc-500 italic leading-relaxed">{modul.statusDetalj}</p>
+        <div className="flex flex-wrap gap-2 mt-auto pt-1">
+          <Button
+            data-testid={`btn-aktiver-${modul.id}`}
+            size="sm"
+            variant="default"
+            onClick={() => onAktiver(modul)}
+            disabled={modul.status === "Ikke startet"}
+            title={
+              modul.status === "Ikke startet"
+                ? "Modulen er ikke implementert ennå"
+                : "Åpne Funksjons-bryteren med denne modulen forhåndsvalgt"
+            }
+          >
+            <Power className="w-3 h-3 mr-1" /> Aktiver
+          </Button>
+          <Button
+            data-testid={`btn-doku-${modul.id}`}
+            size="sm"
+            variant="outline"
+            onClick={() => onAapneDoku(modul)}
+          >
+            <BookOpen className="w-3 h-3 mr-1" /> Dokumentasjon
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BackendModulDialog({
+  modul,
+  open,
+  onOpenChange,
+}: {
+  modul: BackendModul | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  if (!modul) return null;
+  const status = STATUS_BADGE[modul.status];
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-w-2xl max-h-[85vh] overflow-y-auto"
+        data-testid={`dialog-doku-${modul.id}`}
+      >
+        <DialogHeader>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-violet-500/10 text-violet-700">
+              {modul.bokstav}
+            </span>
+            <DialogTitle className="text-base">{modul.navn}</DialogTitle>
+            <Badge variant="outline" className={`text-[9px] uppercase ${status.klass}`}>
+              {status.label}
+            </Badge>
+          </div>
+          <DialogDescription className="text-xs pt-1">{modul.kortBeskrivelse}</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 text-xs">
+          <section>
+            <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">Status</h3>
+            <p className="text-zinc-700">{modul.statusDetalj}</p>
+          </section>
+
+          {modul.leverteFeatures.length > 0 && (
+            <section data-testid={`section-levert-${modul.id}`}>
+              <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">
+                Levert ({modul.leverteFeatures.length})
+              </h3>
+              <ul className="list-disc pl-5 space-y-0.5 text-zinc-700">
+                {modul.leverteFeatures.map((f, i) => (
+                  <li key={i}>{f}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {modul.gjenstaar.length > 0 && (
+            <section data-testid={`section-gjenstaar-${modul.id}`}>
+              <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">
+                Gjenstår ({modul.gjenstaar.length})
+              </h3>
+              <ul className="list-disc pl-5 space-y-0.5 text-zinc-700">
+                {modul.gjenstaar.map((f, i) => (
+                  <li key={i}>{f}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section data-testid={`section-oppsett-${modul.id}`}>
+            <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1 flex items-center gap-1">
+              <Wrench className="w-3 h-3" /> Slik tar du den i bruk
+            </h3>
+            <ol className="list-decimal pl-5 space-y-0.5 text-zinc-700">
+              {modul.oppsettSteg.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ol>
+          </section>
+
+          {modul.envVars.length > 0 && (
+            <section data-testid={`section-env-${modul.id}`}>
+              <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">
+                Env-vars / secrets
+              </h3>
+              <div className="flex flex-wrap gap-1">
+                {modul.envVars.map((v) => (
+                  <code key={v} className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono">
+                    {v}
+                  </code>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {modul.avhengigheter.length > 0 && (
+            <section data-testid={`section-avhengigheter-${modul.id}`}>
+              <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">
+                Avhengigheter (npm-pakker / eksterne tjenester)
+              </h3>
+              <ul className="list-disc pl-5 space-y-0.5 text-zinc-700">
+                {modul.avhengigheter.map((a, i) => (
+                  <li key={i}>{a}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {modul.avhengerAv && modul.avhengerAv.length > 0 && (
+            <section>
+              <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">
+                Bygger på andre moduler
+              </h3>
+              <div className="flex flex-wrap gap-1">
+                {modul.avhengerAv.map((b) => (
+                  <Badge key={b} variant="secondary" className="text-[10px] font-mono">
+                    Kategori {b}
+                  </Badge>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {(modul.dokuPath || modul.arkitekturDocs?.length) && (
+            <section>
+              <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mb-1">
+                Detaljerte planer i repo
+              </h3>
+              <ul className="space-y-0.5">
+                {modul.dokuPath && (
+                  <li>
+                    <code className="text-[10px] font-mono text-zinc-700">{modul.dokuPath}</code>
+                  </li>
+                )}
+                {modul.arkitekturDocs?.map((d) => (
+                  <li key={d}>
+                    <code className="text-[10px] font-mono text-zinc-700">{d}</code>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function Moduler() {
   const [, setLocation] = useLocation();
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("alle");
   const [kategoriFilter, setKategoriFilter] = useState<string>("alle");
+  const [valgtBackendModul, setValgtBackendModul] = useState<BackendModul | null>(null);
+
+  const aapneBackendDoku = (m: BackendModul) => setValgtBackendModul(m);
+  const aktiverBackendModul = (m: BackendModul) =>
+    setLocation(`/admin/matrixcore/funksjoner?modul=${m.id}`);
 
   const filtrerteModuler = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -493,6 +722,45 @@ export default function Moduler() {
       nav={matrixcoreNav("moduler")}
     >
       <div className="space-y-6">
+        <section data-testid="seksjon-backend-moduler" className="space-y-3">
+          <div className="flex items-end justify-between">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight">Strategiske backend-moduler (A–O)</h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Plattform-kategoriene fra <code className="font-mono">docs/utvidelsesmuligheter-backend.md</code>.
+                Hver modul har aktiverings-snarvei til Funksjons-bryteren og full dev-doku med oppsett, env-vars og avhengigheter.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-zinc-500 font-mono">
+              <span className="text-emerald-700" data-testid="stat-backend-levert">{BACKEND_MODUL_STATS.levert} levert</span>
+              <span>·</span>
+              <span className="text-amber-700" data-testid="stat-backend-delvis">{BACKEND_MODUL_STATS.delvis} delvis</span>
+              <span>·</span>
+              <span className="text-zinc-500" data-testid="stat-backend-ikke-startet">{BACKEND_MODUL_STATS.ikkeStartet} ikke startet</span>
+              <span>·</span>
+              <span data-testid="stat-backend-total">{BACKEND_MODUL_STATS.total} totalt</span>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {BACKEND_MODULER.map((m) => (
+              <BackendModulKort
+                key={m.id}
+                modul={m}
+                onAktiver={aktiverBackendModul}
+                onAapneDoku={aapneBackendDoku}
+              />
+            ))}
+          </div>
+        </section>
+
+        <BackendModulDialog
+          modul={valgtBackendModul}
+          open={valgtBackendModul !== null}
+          onOpenChange={(open) => {
+            if (!open) setValgtBackendModul(null);
+          }}
+        />
+
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="stats-moduler">
           {[
             { label: "Moduler totalt", value: stats.totalt, testid: "stat-totalt" },

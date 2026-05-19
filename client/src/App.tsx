@@ -39,6 +39,7 @@ import {
   AdminHubSubStepPage,
 } from "@/pages/admin/Page";
 const AdminLoginPage = lazy(() => import("@/pages/admin/login"));
+const SsoTwoFactorPage = lazy(() => import("@/pages/admin/sso-2fa"));
 const CoreOrbContainer = lazy(() => import("@/components/core-orb/CoreOrbContainer").then(m => ({ default: m.CoreOrbContainer })));
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const ClusterMap = lazy(() => import("@/pages/admin/ClusterMap"));
@@ -155,6 +156,15 @@ function Router() {
             redirect-target når en intern admin-hook (f.eks. useAdminMe)
             ser at sesjonen har utløpt. ?return=... peker på siden brukeren
             kom fra slik at vi kan sende dem tilbake etter ny innlogging. */}
+        <Route path="/admin/innlogging/2fa">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<MatrixCoreLoader />}>
+                <SsoTwoFactorPage />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
         <Route path="/admin/innlogging">
           {() => (
             <AdminErrorBoundary>
