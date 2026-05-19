@@ -14,7 +14,14 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
-import { FeatureDisabledError, type FrontCapabilities } from "@matrixcore/storefront-sdk";
+import {
+  FeatureDisabledError,
+  type FrontCapabilities,
+  createMembershipGiftsClient,
+  createMembershipTransfersClient,
+  type MembershipGiftView,
+  type MembershipTransferView,
+} from "@matrixcore/storefront-sdk";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/TrackingTimeline";
 
 interface PortalOrderSummary {
@@ -259,6 +266,7 @@ function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
       )}
       <MineTilbud />
       <MittMedlemskap />
+      <MineMedlemskapsGaver />
       {caps?.features?.min_side_gift_cards && <MineGavekort />}
       <MineAutoRefusjoner />
       <h2 style={{ marginTop: 24 }}>Mine ordrer</h2>
@@ -701,8 +709,292 @@ function MittMedlemskap() {
             <Link href="/medlemskap" data-testid="link-min-side-membership-manage">
               <a className="rt-button">Bytt eller kanseller</a>
             </Link>
+            <Link href="/min-side/gave" data-testid="link-min-side-membership-gift">
+              <a className="rt-button">Send som gave</a>
+            </Link>
+            <OverforMedlemskapKnapp membershipId={me.membership.id} />
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+// Task #2774 — CTA + skjema for å overføre eget medlemskap til en
+// annen e-post. Eier av et aktivt medlemskap kan starte overføringen
+// her; mottakeren får en lenke til `/min-side/medlemskap/overforing/:token`.
+function OverforMedlemskapKnapp({ membershipId: _membershipId }: { membershipId: string }) {
+  const [open, setOpen] = useState(false);
+  const [toEmail, setToEmail] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<MembershipTransferView | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const client = createMembershipTransfersClient(portalFetch);
+      const r = await client.create({
+        toEmail: toEmail.trim(),
+        reason: reason.trim() || undefined,
+      });
+      if (!r) {
+        setError("Du må være innlogget for å overføre medlemskapet.");
+      } else {
+        setDone(r.transfer);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    const url = `${typeof window !== "undefined" ? window.location.origin : ""}/min-side/medlemskap/overforing/${encodeURIComponent(done.claimToken)}`;
+    return (
+      <div data-testid="card-transfer-created" style={{ flexBasis: "100%", marginTop: 8 }} className="rt-card">
+        <p>Overføring opprettet. Del denne lenken med mottakeren:</p>
+        <div
+          data-testid="text-transfer-claim-url"
+          style={{ fontFamily: "monospace", background: "#f6f1e6", padding: 10, borderRadius: 6, wordBreak: "break-all", fontSize: "0.85rem" }}
+        >
+          {url}
+        </div>
+        <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            className="rt-button"
+            data-testid="button-copy-transfer-url"
+            onClick={() => { void navigator.clipboard?.writeText(url); }}
+          >
+            Kopiér lenke
+          </button>
+          <button
+            type="button"
+            data-testid="button-close-transfer"
+            onClick={() => { setDone(null); setOpen(false); setToEmail(""); setReason(""); }}
+            style={{ background: "none", border: "1px solid #ccc", padding: "8px 14px", borderRadius: 4, cursor: "pointer" }}
+          >
+            Lukk
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="rt-button"
+        data-testid="button-open-transfer"
+        onClick={() => setOpen(true)}
+      >
+        Overfør medlemskapet mitt
+      </button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      data-testid="form-transfer-membership"
+      style={{ flexBasis: "100%", marginTop: 8, display: "grid", gap: 8 }}
+      className="rt-card"
+    >
+      <p className="rt-muted" style={{ marginTop: 0, fontSize: "0.85rem" }}>
+        Vi sender en innløsnings-lenke. Mottakeren må logge inn med e-posten du fyller inn for å ta over.
+      </p>
+      <label>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>Mottakerens e-post</div>
+        <input
+          type="email"
+          required
+          data-testid="input-transfer-to-email"
+          value={toEmail}
+          onChange={(e) => setToEmail(e.target.value)}
+          style={{ padding: "8px 10px", width: "100%", maxWidth: 360 }}
+        />
+      </label>
+      <label>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>Begrunnelse (valgfritt)</div>
+        <input
+          type="text"
+          maxLength={500}
+          data-testid="input-transfer-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          style={{ padding: "8px 10px", width: "100%", maxWidth: 360 }}
+        />
+      </label>
+      {error && <div className="rt-error" data-testid="text-transfer-error">{error}</div>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button
+          type="submit"
+          className="rt-button"
+          data-testid="button-submit-transfer"
+          disabled={busy || !toEmail}
+        >
+          {busy ? "Sender …" : "Send overføring"}
+        </button>
+        <button
+          type="button"
+          data-testid="button-cancel-transfer-form"
+          onClick={() => { setOpen(false); setError(null); setToEmail(""); setReason(""); }}
+          style={{ background: "none", border: "1px solid #ccc", padding: "8px 14px", borderRadius: 4, cursor: "pointer" }}
+        >
+          Avbryt
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Task #2774 — Liste over sendte gaver/overføringer. Lar giveren se
+// status (pending/claimed/cancelled/expired) og kansellere ventende
+// gaver. Mottakeren har sin egen flyt (claim-sidene) — denne seksjonen
+// er kun for giveren.
+function MineMedlemskapsGaver() {
+  const [gifts, setGifts] = useState<MembershipGiftView[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+
+  const reload = async () => {
+    try {
+      const client = createMembershipGiftsClient(portalFetch);
+      const r = await client.listMine();
+      setGifts(r?.gifts ?? []);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const client = createMembershipGiftsClient(portalFetch);
+        const r = await client.listMine();
+        if (cancelled) return;
+        setGifts(r?.gifts ?? []);
+      } catch (e) {
+        if (!cancelled) setError(String(e));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  async function cancelGift(id: string) {
+    setCancelling(id);
+    try {
+      const client = createMembershipGiftsClient(portalFetch);
+      await client.cancel(id);
+      await reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setCancelling(null);
+    }
+  }
+
+  if (error) return <div className="rt-error" data-testid="text-mine-gaver-error">{error}</div>;
+  if (gifts === null) return null;
+
+  return (
+    <div style={{ marginTop: 24 }} data-testid="section-mine-medlemskaps-gaver">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0 }}>Mine sendte gaver</h2>
+        <Link href="/min-side/gave" data-testid="link-send-new-gift">
+          <a className="rt-button">Send ny gave</a>
+        </Link>
+      </div>
+
+      {gifts.length === 0 ? (
+        <p className="rt-muted" data-testid="text-no-gifts" style={{ marginTop: 8 }}>
+          Du har ikke sendt noen medlemskaps-gaver ennå.
+        </p>
+      ) : (
+        <ul className="rt-card-list" style={{ listStyle: "none", padding: 0, marginTop: 12 }}>
+          {gifts.map((g) => {
+            const url = `${typeof window !== "undefined" ? window.location.origin : ""}/min-side/medlemskap/gave/${encodeURIComponent(g.claimToken)}`;
+            return (
+              <li key={g.id} style={{ marginBottom: 12 }}>
+                <div className="rt-card" data-testid={`card-gift-${g.id}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <strong data-testid={`text-gift-recipient-${g.id}`}>
+                      {g.recipientName ? `${g.recipientName} — ` : ""}{g.recipientEmail}
+                    </strong>
+                    <span
+                      data-testid={`badge-gift-status-${g.id}`}
+                      style={{
+                        fontSize: "0.72rem",
+                        textTransform: "uppercase",
+                        letterSpacing: 1,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                        background:
+                          g.status === "claimed" ? "#2f7a3d"
+                          : g.status === "pending" ? "#b48a4a"
+                          : g.status === "cancelled" ? "#888"
+                          : "#b91c1c",
+                        color: "#fff",
+                      }}
+                    >
+                      {g.status === "pending" ? "Venter"
+                        : g.status === "claimed" ? "Løst inn"
+                        : g.status === "cancelled" ? "Kansellert"
+                        : "Utløpt"}
+                    </span>
+                  </div>
+                  <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 4 }} data-testid={`text-gift-meta-${g.id}`}>
+                    {g.periodsGranted} periode{g.periodsGranted === 1 ? "" : "r"}
+                    {g.amountOre > 0 && <> · {oreToKr(g.amountOre)} {g.currency !== "NOK" ? g.currency : ""}</>}
+                    {" · "}Sendt {formatNoDate(g.createdAt)}
+                    {g.expiresAt && <> · Utløper {formatNoDate(g.expiresAt)}</>}
+                  </div>
+                  {g.message && (
+                    <div style={{ marginTop: 6, fontSize: "0.85rem", fontStyle: "italic" }} data-testid={`text-gift-message-${g.id}`}>
+                      «{g.message}»
+                    </div>
+                  )}
+                  {g.status === "pending" && (
+                    <>
+                      <div
+                        data-testid={`text-gift-url-${g.id}`}
+                        style={{ fontFamily: "monospace", background: "#f6f1e6", padding: 8, borderRadius: 4, wordBreak: "break-all", fontSize: "0.78rem", marginTop: 8 }}
+                      >
+                        {url}
+                      </div>
+                      <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          data-testid={`button-copy-gift-url-${g.id}`}
+                          onClick={() => { void navigator.clipboard?.writeText(url); }}
+                          style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", borderRadius: 4, cursor: "pointer", fontSize: "0.82rem" }}
+                        >
+                          Kopiér lenke
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`button-cancel-gift-${g.id}`}
+                          onClick={() => cancelGift(g.id)}
+                          disabled={cancelling === g.id}
+                          style={{ background: "none", border: "1px solid #b91c1c", color: "#b91c1c", padding: "4px 10px", borderRadius: 4, cursor: "pointer", fontSize: "0.82rem" }}
+                        >
+                          {cancelling === g.id ? "Kansellerer …" : "Kanseller gave"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

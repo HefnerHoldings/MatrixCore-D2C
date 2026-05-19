@@ -27,6 +27,9 @@ const Sok = lazy(() => import("./pages/Sok"));
 const Medlemskap = lazy(() => import("./pages/Medlemskap"));
 const MinSideMedlemskap = lazy(() => import("./pages/MinSideMedlemskap"));
 const MinSideBedriftMedlemmer = lazy(() => import("./pages/MinSideBedriftMedlemmer"));
+const MinSideGave = lazy(() => import("./pages/MinSideGave"));
+const MinSideGaveClaim = lazy(() => import("./pages/MinSideGaveClaim"));
+const MinSideOverforingClaim = lazy(() => import("./pages/MinSideOverforingClaim"));
 
 function PageLoader() {
   return <div className="rt-card" style={{ textAlign: "center" }}>Laster …</div>;
@@ -87,8 +90,11 @@ export default function App() {
             <Route path="/blogg/:slug" component={Article} />
             <Route path="/artikkel/:slug" component={Article} />
             <Route path="/kategori/:slug" component={Category} />
+            <Route path="/min-side/medlemskap/gave/:token" component={MinSideGaveClaim} />
+            <Route path="/min-side/medlemskap/overforing/:token" component={MinSideOverforingClaim} />
             <Route path="/min-side/medlemskap" component={MinSideMedlemskap} />
             <Route path="/min-side/bedrift/medlemmer" component={MinSideBedriftMedlemmer} />
+            <Route path="/min-side/gave" component={MinSideGave} />
             <Route path="/min-side/:rest*" component={MinSide} />
             <Route path="/min-side" component={MinSide} />
             <Route path="/anmeldelse/:token" component={Anmeldelse} />

@@ -34,6 +34,20 @@ export {
   type CdpIdentifyInput,
 } from "./cdp";
 
+// Task #2774 — Gaver og medlemskaps-overføringer på /min-side.
+export {
+  createMembershipGiftsClient,
+  createMembershipTransfersClient,
+  createMembershipPortalClient,
+  type MembershipGiftView,
+  type MembershipTransferView,
+  type MembershipGiftStatus,
+  type MembershipTransferStatus,
+  type CreateGiftInput,
+  type CreateTransferInput,
+  type PortalFetcher,
+} from "./membership-gifts";
+
 // Task #2533 — Web Vitals-rapportør for storefronts.
 export {
   installWebVitalsReporter,
