@@ -7,9 +7,14 @@
 // e-post med tabell pr. kanal + topp-3 årsaker. Sender ikke hvis det er
 // null avviste totalt — vi spammer aldri admin med "alt er bra".
 //
-// Idempotens: én rad i `automation_runs` pr. (tenant, Oslo-dato). Gates til
-// Oslo-time === 7 (én time etter natt-rapporten) så vi treffer vinduet
-// uavhengig av når runHourlyTasks (UTC-basert) fyrer.
+// Idempotens: én rad i `automation_runs` pr. (tenant, Oslo-dato).
+//
+// Task #2723 — Tenant kan slå rapporten av/på, sette flere mottakere og
+// velge eget klokkeslett via `tenants.settings.dailyRejectedSummary`.
+// Defaulten er fortsatt 07:00 Europe/Oslo + tenant-eier (eller ADMIN_EMAIL
+// som fallback). Siden hver tenant nå kan ha sitt eget klokkeslett kjører
+// jobben hver hel time og filtrerer per tenant — DB-idempotensen (23t-
+// vindu i automation_runs) hindrer dobbel-sending.
 
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -23,8 +28,7 @@ import { logger } from "../logger";
 
 const TAG = "ChannelRejectionsDailySummary";
 const ADMIN_FALLBACK_EMAIL = "andre@hefnerholdings.com";
-
-let lastDailySummaryRunDate: string | null = null;
+const DEFAULT_HOUR_OSLO = 7;
 
 interface ChannelBucket {
   channelId: string;
@@ -45,6 +49,12 @@ interface TenantSummary {
   // automation_runs.details så vi kan se trenden bakover i tid.
   totalNewLast24h: number;
   byChannel: ChannelBucket[];
+}
+
+export interface DigestSettings {
+  enabled: boolean;
+  recipients: string[];
+  hourOslo: number;
 }
 
 function osloDateAndHour(): { osloDate: string; osloHour: number } {
@@ -69,6 +79,89 @@ function platformLabel(channelType: string): string {
   if (channelType === "google_shopping") return "Google Merchant Center";
   if (channelType === "meta_commerce") return "Meta Commerce";
   return channelType;
+}
+
+function isValidEmail(s: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+}
+
+export function parseDigestSettings(raw: unknown): Partial<DigestSettings> {
+  if (!raw || typeof raw !== "object") return {};
+  const obj = raw as Record<string, unknown>;
+  const out: Partial<DigestSettings> = {};
+  if (typeof obj.enabled === "boolean") out.enabled = obj.enabled;
+  if (Array.isArray(obj.recipients)) {
+    out.recipients = obj.recipients
+      .filter((r): r is string => typeof r === "string")
+      .map((r) => r.trim())
+      .filter((r) => r.length > 0 && isValidEmail(r));
+  }
+  if (typeof obj.hourOslo === "number" && Number.isInteger(obj.hourOslo) && obj.hourOslo >= 0 && obj.hourOslo <= 23) {
+    out.hourOslo = obj.hourOslo;
+  }
+  return out;
+}
+
+export interface DigestSettingsView {
+  enabled: boolean;
+  hourOslo: number;
+  // Mottakere admin har lagret eksplisitt. Tom liste betyr "ikke konfigurert
+  // — bruk fallback". UI bruker dette feltet for input slik at vi ikke
+  // persisterer fallback-adressen som om den var et bevisst valg.
+  configuredRecipients: string[];
+  // Det jobben faktisk ville sendt til nå (configured hvis ikke-tom, ellers
+  // tenant-eier/ADMIN_EMAIL-fallback).
+  effectiveRecipients: string[];
+  usingFallback: boolean;
+}
+
+export async function loadDigestSettingsViewForTenant(tenantId: string): Promise<DigestSettingsView> {
+  const [row] = await db.select({ settings: tenants.settings })
+    .from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+  const settings = (row?.settings ?? {}) as Record<string, unknown>;
+  const partial = parseDigestSettings(settings.dailyRejectedSummary);
+  const configured = partial.recipients ?? [];
+  let effective = configured;
+  let usingFallback = false;
+  if (effective.length === 0) {
+    effective = [await loadFallbackRecipient(tenantId)];
+    usingFallback = true;
+  }
+  return {
+    enabled: partial.enabled ?? true,
+    hourOslo: partial.hourOslo ?? DEFAULT_HOUR_OSLO,
+    configuredRecipients: configured,
+    effectiveRecipients: effective,
+    usingFallback,
+  };
+}
+
+export async function loadDigestSettingsForTenant(tenantId: string): Promise<DigestSettings> {
+  const view = await loadDigestSettingsViewForTenant(tenantId);
+  return {
+    enabled: view.enabled,
+    recipients: view.effectiveRecipients,
+    hourOslo: view.hourOslo,
+  };
+}
+
+async function loadFallbackRecipient(tenantId: string): Promise<string> {
+  try {
+    const rows = await db.execute(sql`
+      SELECT u.email AS email
+      FROM tenants t
+      LEFT JOIN users u ON u.id = t.owner_user_id
+      WHERE t.id = ${tenantId}
+      LIMIT 1
+    `);
+    const email = (rows.rows[0] as { email: string | null } | undefined)?.email;
+    if (email && isValidEmail(email)) return email;
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke slå opp tenant-eiers e-post", { tenantId, error: String(err) });
+  }
+  const envEmail = process.env.ADMIN_EMAIL;
+  if (envEmail && isValidEmail(envEmail)) return envEmail;
+  return ADMIN_FALLBACK_EMAIL;
 }
 
 export async function aggregateRejectionsForTenant(tenantId: string): Promise<TenantSummary | null> {
@@ -224,27 +317,6 @@ export function renderRejectionsSummaryEmail(summary: TenantSummary, baseUrl: st
   return { subject, html };
 }
 
-async function loadAdminEmailForTenant(tenantId: string): Promise<string> {
-  // Forsøk å finne tenant-eier (users.email via tenants.owner_user_id).
-  // Tabellen heter `users` i Drizzle-skjemaet (admin-brukere). Faller
-  // tilbake til ADMIN_EMAIL og til slutt ADMIN_FALLBACK_EMAIL slik at
-  // jobben aldri stilltiende drop'er en rapport.
-  try {
-    const rows = await db.execute(sql`
-      SELECT u.email AS email
-      FROM tenants t
-      LEFT JOIN users u ON u.id = t.owner_user_id
-      WHERE t.id = ${tenantId}
-      LIMIT 1
-    `);
-    const email = (rows.rows[0] as { email: string | null } | undefined)?.email;
-    if (email) return email;
-  } catch (err) {
-    logger.warn(TAG, "Kunne ikke slå opp tenant-eiers e-post", { tenantId, error: String(err) });
-  }
-  return process.env.ADMIN_EMAIL || ADMIN_FALLBACK_EMAIL;
-}
-
 export interface DailySummaryResult {
   tenants: number;
   summariesBuilt: number;
@@ -259,8 +331,6 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
   };
 
   const { osloDate, osloHour } = osloDateAndHour();
-  if (osloHour !== 7) return result;
-  if (lastDailySummaryRunDate === osloDate) return result;
 
   try {
     const tenantRows = await db.select({ id: tenants.id, name: tenants.name })
@@ -270,6 +340,20 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
     const baseUrl = (process.env.STOREFRONT_ADMIN_BASE_URL || process.env.PUBLIC_BASE_URL || "https://betakaroten.plus").replace(/\/+$/, "");
 
     for (const t of tenantRows) {
+      const cfg = await loadDigestSettingsForTenant(t.id);
+      if (!cfg.enabled) {
+        result.skipped++;
+        continue;
+      }
+      if (cfg.hourOslo !== osloHour) {
+        // Ikke tenantens valgte time enda — vi sjekker igjen senere.
+        continue;
+      }
+      if (cfg.recipients.length === 0) {
+        result.skipped++;
+        continue;
+      }
+
       // Idempotens: hopp over hvis vi allerede har en rad de siste 23t.
       const since = new Date(Date.now() - 23 * 60 * 60 * 1000);
       const existing = await db.select({ id: automationRuns.id })
@@ -287,46 +371,53 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
 
       const summary = await aggregateRejectionsForTenant(t.id);
       if (!summary || summary.total === 0) {
-        // Ingen avviste — ikke send mail og ikke logg en rad. Vi vil
-        // sjekke på nytt i morgen.
+        // Ingen avviste — ikke send mail og ikke logg en rad.
         continue;
       }
       result.summariesBuilt++;
 
-      const adminEmail = await loadAdminEmailForTenant(t.id);
       const { subject, html } = renderRejectionsSummaryEmail(summary, baseUrl);
+
+      let anySent = false;
+      let anyFailed = false;
 
       if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
         logger.warn(TAG, "Outbound blocked, ville sendt sammendrag", {
-          tenantId: t.id, to: adminEmail, total: summary.total, channels: summary.byChannel.length,
+          tenantId: t.id, to: cfg.recipients, total: summary.total, channels: summary.byChannel.length,
         });
-        result.emailsSent++;
+        result.emailsSent += cfg.recipients.length;
+        anySent = true;
       } else {
-        try {
-          const { sendGenericEmail } = await import("../email");
-          const sendResult = await sendGenericEmail({
-            to: adminEmail,
-            subject,
-            html,
-            type: "daily_rejected_summary",
-            relatedEntityType: "tenant",
-            relatedEntityId: t.id,
-            metadata: {
-              osloDate,
-              total: summary.total,
-              totalNewLast24h: summary.totalNewLast24h,
-              channels: summary.byChannel.length,
-            },
-          });
-          if (sendResult.ok) {
-            result.emailsSent++;
-          } else {
+        const { sendGenericEmail } = await import("../email");
+        for (const recipient of cfg.recipients) {
+          try {
+            const sendResult = await sendGenericEmail({
+              to: recipient,
+              subject,
+              html,
+              type: "daily_rejected_summary",
+              relatedEntityType: "tenant",
+              relatedEntityId: t.id,
+              metadata: {
+                osloDate,
+                total: summary.total,
+                totalNewLast24h: summary.totalNewLast24h,
+                channels: summary.byChannel.length,
+              },
+            });
+            if (sendResult.ok) {
+              result.emailsSent++;
+              anySent = true;
+            } else {
+              result.emailsFailed++;
+              anyFailed = true;
+              logger.warn(TAG, "E-post feilet", { tenantId: t.id, to: recipient, error: sendResult.error });
+            }
+          } catch (err) {
             result.emailsFailed++;
-            logger.warn(TAG, "E-post feilet", { tenantId: t.id, to: adminEmail, error: sendResult.error });
+            anyFailed = true;
+            logger.warn(TAG, "E-post kastet", { tenantId: t.id, to: recipient, error: String(err) });
           }
-        } catch (err) {
-          result.emailsFailed++;
-          logger.warn(TAG, "E-post kastet", { tenantId: t.id, to: adminEmail, error: String(err) });
         }
       }
 
@@ -334,13 +425,15 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
         await db.insert(automationRuns).values({
           kind: "daily_rejected_summary",
           referenceId: t.id,
-          status: result.emailsFailed > 0 && result.emailsSent === 0 ? "failed" : "completed",
+          status: anyFailed && !anySent ? "failed" : "completed",
           details: {
             osloDate,
             tenantName: t.name,
             total: summary.total,
             totalNewLast24h: summary.totalNewLast24h,
             channels: summary.byChannel.length,
+            recipients: cfg.recipients,
+            hourOslo: cfg.hourOslo,
             byChannel: summary.byChannel.map((c) => ({
               channelId: c.channelId,
               channelName: c.channelName,
@@ -362,7 +455,6 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
       }
     }
 
-    lastDailySummaryRunDate = osloDate;
     logger.info(TAG, `Ferdig: ${result.summariesBuilt}/${result.tenants} tenants, ${result.emailsSent} e-post sendt, ${result.emailsFailed} feilet, ${result.skipped} hoppet over`);
   } catch (err) {
     logger.error(TAG, "Hoved-jobb feilet", { error: String(err) });

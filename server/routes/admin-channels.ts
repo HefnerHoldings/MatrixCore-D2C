@@ -22,6 +22,7 @@ import { getChannelAdapter, SUPPORTED_CHANNEL_TYPES, buildGoogleShoppingFeed } f
 import { runChannelSync, listRecentSyncJobs } from "../scheduler/channel-sync";
 import { channelConnectorId } from "../services/channels/marketplace-base";
 import { setSecret, deleteSecret, deleteAllSecretsFor, listSecretsForConnector } from "../services/connectors/secret-store";
+import { loadDigestSettingsViewForTenant, parseDigestSettings } from "../scheduler/channel-rejections-daily-summary";
 
 const TAG = "AdminChannels";
 
@@ -241,6 +242,45 @@ async function removeAssignment(req: Request, res: Response) {
   res.json({ ok: true });
 }
 
+// Task #2723 — Per-tenant innstillinger for daglig sammendrag av avviste
+// produkter. Lagres i `tenants.settings.dailyRejectedSummary` så vi slipper
+// migrasjon. Skjema: { enabled: bool, recipients: string[], hourOslo: 0-23 }.
+async function getDigestSettings(req: Request, res: Response) {
+  const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+  const settings = await loadDigestSettingsViewForTenant(tenantId);
+  res.json({ settings });
+}
+
+async function updateDigestSettings(req: Request, res: Response) {
+  const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+  try {
+    const schema = z.object({
+      enabled: z.boolean(),
+      recipients: z.array(z.string().email()).max(20),
+      hourOslo: z.number().int().min(0).max(23),
+    });
+    const parsed = schema.parse(req.body);
+    const normalized = parseDigestSettings(parsed);
+    const [row] = await db.select({ settings: tenants.settings })
+      .from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    const current = (row?.settings ?? {}) as Record<string, unknown>;
+    const next = {
+      ...current,
+      dailyRejectedSummary: {
+        enabled: normalized.enabled ?? parsed.enabled,
+        recipients: normalized.recipients ?? [],
+        hourOslo: normalized.hourOslo ?? parsed.hourOslo,
+      },
+    };
+    await db.update(tenants).set({ settings: next, updatedAt: new Date() })
+      .where(eq(tenants.id, tenantId));
+    const settings = await loadDigestSettingsViewForTenant(tenantId);
+    res.json({ settings });
+  } catch (err) {
+    res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+}
+
 async function summary(req: Request, res: Response) {
   const tenantId = tenantOrFail(req, res); if (!tenantId) return;
   const rows = await db.select({
@@ -333,6 +373,8 @@ async function publicGoogleShoppingFeedByTenant(req: Request, res: Response) {
 export function registerAdminChannelRoutes(app: Express) {
   app.get("/api/admin/channels", requireAdmin, listChannels);
   app.get("/api/admin/channels/summary", requireAdmin, summary);
+  app.get("/api/admin/channels/digest-settings", requireAdmin, getDigestSettings);
+  app.put("/api/admin/channels/digest-settings", requireAdmin, updateDigestSettings);
   app.post("/api/admin/channels", requireAdmin, createChannel);
   app.patch("/api/admin/channels/:id", requireAdmin, updateChannel);
   app.delete("/api/admin/channels/:id", requireAdmin, deleteChannel);
