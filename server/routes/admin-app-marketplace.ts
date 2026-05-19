@@ -21,6 +21,13 @@ import {
   type MarketplaceAppInstallation,
 } from "@shared/schema";
 import { ensureAppMarketplaceTables } from "../services/app-marketplace/ensure-tables";
+import {
+  invokeSandbox,
+  SANDBOX_CPU_LIMIT_MS,
+  SANDBOX_MEMORY_LIMIT_BYTES,
+  SANDBOX_RATE_LIMIT_PER_MIN,
+} from "../services/app-marketplace/sandbox-runner";
+import { issueScopeToken } from "../services/app-marketplace/scope-tokens";
 
 function tenantIdFor(req: Request): string {
   const ctx = (req as Request & { tenantContext?: { tenantId?: string } }).tenantContext;
@@ -249,6 +256,76 @@ export function registerAdminAppMarketplaceRoutes(app: Express) {
           ),
         );
       res.json({ ok: true });
+    } catch (err) {
+      bad(res, 500, (err as Error).message);
+    }
+  });
+
+  // -------------------------------------------------------------------
+  // SANDBOX-RUNTIME — Steg 2 i Task #2764 (Task #2792).
+  // -------------------------------------------------------------------
+  app.post("/api/admin/app-marketplace/installations/:id/scope-token", requireAdmin, async (req, res) => {
+    try {
+      if (!marketplaceEnabled()) {
+        return res.status(503).json({ error: "app_marketplace_disabled", policy: policyState() });
+      }
+      const tenantId = tenantIdFor(req);
+      const inst = await installationBelongsToTenant(req.params.id, tenantId);
+      if (!inst) return bad(res, 404, "not_found");
+      const grants = await db
+        .select({ scope: marketplaceAppScopeGrants.scope })
+        .from(marketplaceAppScopeGrants)
+        .where(
+          and(
+            eq(marketplaceAppScopeGrants.installationId, inst.id),
+            isNull(marketplaceAppScopeGrants.revokedAt),
+          ),
+        );
+      const issued = issueScopeToken({
+        installationId: inst.id,
+        tenantId,
+        scopes: grants.map((g) => g.scope),
+      });
+      res.json({
+        token: issued.token,
+        expiresAt: new Date(issued.expiresAt).toISOString(),
+        scopes: grants.map((g) => g.scope),
+      });
+    } catch (err) {
+      bad(res, 500, (err as Error).message);
+    }
+  });
+
+  const invokeBodySchema = z.object({
+    code: z.string().min(1).max(50_000),
+    input: z.unknown().optional(),
+    token: z.string().optional(),
+  });
+
+  app.post("/api/admin/app-marketplace/installations/:id/invoke", requireAdmin, async (req, res) => {
+    try {
+      if (!marketplaceEnabled()) {
+        return res.status(503).json({ error: "app_marketplace_disabled", policy: policyState() });
+      }
+      const tenantId = tenantIdFor(req);
+      const inst = await installationBelongsToTenant(req.params.id, tenantId);
+      if (!inst) return bad(res, 404, "not_found");
+      const parsed = invokeBodySchema.safeParse(req.body);
+      if (!parsed.success) return bad(res, 400, "invalid_body", parsed.error.flatten());
+      const result = await invokeSandbox({
+        installationId: inst.id,
+        code: parsed.data.code,
+        input: parsed.data.input,
+        token: parsed.data.token,
+      });
+      res.json({
+        ...result,
+        limits: {
+          cpuMs: SANDBOX_CPU_LIMIT_MS,
+          memoryBytes: SANDBOX_MEMORY_LIMIT_BYTES,
+          callsPerMinute: SANDBOX_RATE_LIMIT_PER_MIN,
+        },
+      });
     } catch (err) {
       bad(res, 500, (err as Error).message);
     }
