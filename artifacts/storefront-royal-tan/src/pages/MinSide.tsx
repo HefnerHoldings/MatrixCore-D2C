@@ -10,7 +10,7 @@
 // rutene), så ulogg-tilstand viser eksisterende stub. Dataflyten er
 // klar slik at rotnatten login lander vil tidslinjen virke direkte.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
@@ -1071,12 +1071,75 @@ function GiftCardUsageDownload({ card }: { card: PortalGiftCard }) {
   );
 }
 
+// Stripe.js typing — vi laster scriptet fra CDN ved behov, så vi
+// holder en minimal type-fasade i stedet for å dra inn @stripe/stripe-js
+// som dep. Bare metodene vi faktisk bruker er deklarert.
+interface StripeElementsLike {
+  create(type: string, options?: Record<string, unknown>): StripeElementLike;
+  getElement(type: string): StripeElementLike | null;
+}
+interface StripeElementLike {
+  mount(domNode: HTMLElement | string): void;
+  unmount(): void;
+  on(event: string, handler: (ev: { error?: { message?: string } }) => void): void;
+}
+interface StripeLike {
+  elements(options?: Record<string, unknown>): StripeElementsLike;
+  confirmCardSetup(
+    clientSecret: string,
+    data?: { payment_method?: { card: StripeElementLike } },
+  ): Promise<{ setupIntent?: { id: string; status: string }; error?: { message?: string } }>;
+}
+declare global {
+  interface Window {
+    Stripe?: (key: string) => StripeLike;
+  }
+}
+
+let stripeJsPromise: Promise<void> | null = null;
+function loadStripeJs(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (window.Stripe) return Promise.resolve();
+  if (stripeJsPromise) return stripeJsPromise;
+  stripeJsPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-rt-stripe-js="1"]');
+    if (existing) {
+      existing.addEventListener("load", () => resolve());
+      existing.addEventListener("error", () => reject(new Error("Klarte ikke laste Stripe.js")));
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://js.stripe.com/v3/";
+    script.async = true;
+    script.dataset.rtStripeJs = "1";
+    script.addEventListener("load", () => resolve());
+    script.addEventListener("error", () => reject(new Error("Klarte ikke laste Stripe.js")));
+    document.head.appendChild(script);
+  });
+  return stripeJsPromise;
+}
+
+interface SwapPaymentInit {
+  clientSecret: string;
+  setupIntentId: string;
+  publishableKey: string | null;
+}
+
+interface CardSummary {
+  brand: string | null;
+  last4: string | null;
+  expMonth: number | null;
+  expYear: number | null;
+}
+
 // Customer-facing subscription card with skip + swap controls.
 function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChanged: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
+  const [paymentInit, setPaymentInit] = useState<SwapPaymentInit | null>(null);
+  const [savedCard, setSavedCard] = useState<CardSummary | null>(null);
 
   const isInternal = sub.engine === "internal";
   const isCancelled = sub.status === "cancelled";
@@ -1136,14 +1199,23 @@ function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChang
             onClick={async () => {
               setBusy("payment"); setErr(null); setMsg(null);
               try {
-                const r = await portalFetch<{ ok: boolean; clientSecret: string; setupIntentId: string }>(
+                const r = await portalFetch<{
+                  ok: boolean;
+                  clientSecret: string;
+                  setupIntentId: string;
+                  publishableKey: string | null;
+                }>(
                   `/api/customer-portal/subscription/${sub.id}/payment-method`,
                   { method: "POST" },
                 );
-                if (r?.clientSecret) {
-                  setMsg(
-                    "Vi har startet et trygt bytte av kort. Du får en e-post med bekreftelses-lenke fra Stripe — fullfør der for å bytte betalingsmetode.",
-                  );
+                if (r?.clientSecret && r.publishableKey) {
+                  setPaymentInit({
+                    clientSecret: r.clientSecret,
+                    setupIntentId: r.setupIntentId,
+                    publishableKey: r.publishableKey,
+                  });
+                } else if (r?.clientSecret) {
+                  setErr("Stripe er ikke fullkonfigurert (mangler publishable key). Kontakt kundeservice.");
                 } else {
                   setErr("Klarte ikke å starte bytte av betalingsmetode.");
                 }
@@ -1158,8 +1230,35 @@ function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChang
           </button>
         </div>
       )}
+      {savedCard?.last4 && (
+        <div
+          style={{ marginTop: 8, fontSize: "0.85rem" }}
+          data-testid={`text-sub-card-${sub.id}`}
+        >
+          Lagret kort: <strong>{savedCard.brand ?? "Kort"} •••• {savedCard.last4}</strong>
+          {savedCard.expMonth && savedCard.expYear
+            ? ` (utløper ${String(savedCard.expMonth).padStart(2, "0")}/${String(savedCard.expYear).slice(-2)})`
+            : ""}
+        </div>
+      )}
       {msg && <div style={{ marginTop: 8, color: "#2e7d32", fontSize: "0.85rem" }} data-testid={`text-sub-msg-${sub.id}`}>{msg}</div>}
       {err && <div className="rt-error" style={{ marginTop: 8 }} data-testid={`text-sub-err-${sub.id}`}>{err}</div>}
+      {paymentInit && (
+        <ChangePaymentMethodDialog
+          subscriptionId={sub.id}
+          init={paymentInit}
+          onClose={() => setPaymentInit(null)}
+          onSuccess={(card) => {
+            setPaymentInit(null);
+            setSavedCard(card);
+            setMsg(
+              card.last4
+                ? `Nytt kort lagret: ${card.brand ?? "kort"} •••• ${card.last4}. Neste fornying belaster dette kortet.`
+                : "Nytt kort er lagret. Neste fornying belaster dette kortet.",
+            );
+          }}
+        />
+      )}
       {swapOpen && (
         <SwapPlanDialog
           sub={sub}
@@ -1171,6 +1270,172 @@ function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChang
           }}
         />
       )}
+    </div>
+  );
+}
+
+// Modal som monterer Stripe Elements (kort-felt) og kjører
+// `stripe.confirmCardSetup` mot SetupIntent-en backend opprettet. Når
+// Stripe svarer succeeded kaller vi /payment-method/confirm slik at
+// backend setter ny default på Stripe-customer + -subscription, og
+// returnerer sist-4 for visning. Stripe.js lastes fra CDN ved første
+// åpning så vi unngår en npm-dep i storefront-artifact-en.
+function ChangePaymentMethodDialog({
+  subscriptionId,
+  init,
+  onClose,
+  onSuccess,
+}: {
+  subscriptionId: string;
+  init: SwapPaymentInit;
+  onClose: () => void;
+  onSuccess: (card: CardSummary) => void;
+}) {
+  const cardMountRef = useRef<HTMLDivElement | null>(null);
+  const stripeRef = useRef<StripeLike | null>(null);
+  const cardElementRef = useRef<StripeElementLike | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!init.publishableKey) throw new Error("Mangler publishable key");
+        await loadStripeJs();
+        if (cancelled) return;
+        if (!window.Stripe) throw new Error("Stripe.js lastet ikke");
+        const stripe = window.Stripe(init.publishableKey);
+        const elements = stripe.elements({ clientSecret: init.clientSecret });
+        const card = elements.create("card", {
+          style: {
+            base: { fontSize: "16px", color: "#222" },
+          },
+        });
+        // React rendrer mount-noden i samme render-pass; vent én tick før
+        // vi spør etter ref-en så vi vet at noden er i DOM.
+        await new Promise<void>((r) => setTimeout(r, 0));
+        if (cancelled || !cardMountRef.current) return;
+        card.mount(cardMountRef.current);
+        card.on("change", (ev) => {
+          setErr(ev.error?.message ?? null);
+        });
+        stripeRef.current = stripe;
+        cardElementRef.current = card;
+        setLoading(false);
+      } catch (e) {
+        if (!cancelled) {
+          setErr(String((e as Error).message || e));
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      try { cardElementRef.current?.unmount(); } catch { /* ignore */ }
+      cardElementRef.current = null;
+      stripeRef.current = null;
+    };
+    // init.clientSecret er stabil for én åpning av modalen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [init.clientSecret, init.publishableKey]);
+
+  async function submit() {
+    if (!stripeRef.current || !cardElementRef.current) return;
+    setSubmitting(true);
+    setErr(null);
+    try {
+      const result = await stripeRef.current.confirmCardSetup(init.clientSecret, {
+        payment_method: { card: cardElementRef.current },
+      });
+      if (result.error) {
+        setErr(result.error.message ?? "Stripe avviste kortet.");
+        setSubmitting(false);
+        return;
+      }
+      if (!result.setupIntent || result.setupIntent.status !== "succeeded") {
+        setErr(`Stripe returnerte uventet status: ${result.setupIntent?.status ?? "ukjent"}`);
+        setSubmitting(false);
+        return;
+      }
+      const confirmed = await portalFetch<{ ok: boolean; card: CardSummary }>(
+        `/api/customer-portal/subscription/${subscriptionId}/payment-method/confirm`,
+        {
+          method: "POST",
+          body: JSON.stringify({ setupIntentId: init.setupIntentId }),
+        },
+      );
+      if (!confirmed?.ok) {
+        setErr("Kortet er gyldig, men vi klarte ikke å oppdatere abonnementet. Kontakt kundeservice.");
+        setSubmitting(false);
+        return;
+      }
+      onSuccess(confirmed.card);
+    } catch (e) {
+      setErr(String((e as Error).message || e));
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      data-testid={`dialog-change-payment-${subscriptionId}`}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60, padding: 16 }}
+      onClick={() => { if (!submitting) onClose(); }}
+    >
+      <div
+        className="rt-card"
+        style={{ maxWidth: 460, width: "100%", background: "#fff", padding: 24 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 style={{ marginTop: 0 }}>Bytt betalingsmetode</h3>
+        <p className="rt-muted" style={{ fontSize: "0.85rem" }}>
+          Skriv inn et nytt kort. Vi belaster ikke noe nå — kortet blir lagret og brukt ved neste fornying.
+        </p>
+        <div style={{ marginTop: 12 }}>
+          <label style={{ fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: 1, color: "#666" }}>
+            Kortdetaljer
+          </label>
+          <div
+            ref={cardMountRef}
+            data-testid={`region-stripe-card-${subscriptionId}`}
+            style={{ marginTop: 6, padding: "12px 10px", border: "1px solid #ddd", borderRadius: 6, background: "#fff", minHeight: 44 }}
+          />
+          {loading && (
+            <p className="rt-muted" style={{ marginTop: 8, fontSize: "0.8rem" }} data-testid={`text-stripe-loading-${subscriptionId}`}>
+              Laster sikkert kort-felt fra Stripe…
+            </p>
+          )}
+        </div>
+        {err && (
+          <div className="rt-error" style={{ marginTop: 12 }} data-testid={`text-stripe-err-${subscriptionId}`}>
+            {err}
+          </div>
+        )}
+        <div style={{ marginTop: 16, display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            className="rt-btn rt-btn--ghost"
+            onClick={onClose}
+            disabled={submitting}
+            data-testid={`btn-cancel-change-payment-${subscriptionId}`}
+          >
+            Avbryt
+          </button>
+          <button
+            type="button"
+            className="rt-btn"
+            onClick={submit}
+            disabled={submitting || loading}
+            data-testid={`btn-confirm-change-payment-${subscriptionId}`}
+          >
+            {submitting ? "Lagrer kort…" : "Lagre nytt kort"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1402,16 +1402,137 @@ export function registerCustomerPortalRoutes(app: Express) {
             kind: "swap_payment_method",
           },
         });
+        // Hent publishable-key slik at klienten kan initialisere Stripe.js
+        // og montere Elements direkte i Min side (Task #2408). Uten denne
+        // måtte vi sende kunden via e-postlenke eller Customer Portal.
+        const { getPublishableKey } = await import("../services/payments/registry");
+        const publishableKey = await getPublishableKey(owned.sub.frontId ?? null, "stripe").catch(() => null);
         return res.json({
           ok: true,
           provider: "stripe",
           clientSecret: intent.client_secret,
           setupIntentId: intent.id,
           providerCustomerId: prev.providerCustomerId,
+          publishableKey,
         });
       } catch (err) {
         logger.error("CustomerPortal", "Kunne ikke opprette SetupIntent", { error: String(err) });
         return res.status(500).json({ error: "Kunne ikke starte bytte av betalingsmetode" });
+      }
+    },
+  );
+
+  // Bekreft Stripe SetupIntent fra Min side. Klienten har allerede kjørt
+  // stripe.confirmCardSetup med clientSecret; her leser vi PaymentMethod
+  // fra SetupIntent, gjør den til default på Stripe-customer og -sub,
+  // oppdaterer payments.metadata slik at fornyings-adapteren plukker den
+  // opp, lagrer sist-4 i subscription_events og returnerer kort-detaljer
+  // for visning. Idempotent — webhook (`setup_intent.succeeded`) gjør
+  // samme jobb og kan overlappe trygt.
+  const confirmPaymentMethodSchema = z.object({
+    setupIntentId: z.string().min(1),
+  });
+  app.post(
+    "/api/customer-portal/subscription/:id/payment-method/confirm",
+    requireCustomerSession,
+    async (req, res) => {
+      const parsed = confirmPaymentMethodSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel" });
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      try {
+        const { payments } = await import("@shared/schema/payments");
+        const [prev] = await db
+          .select()
+          .from(payments)
+          .where(and(
+            eq(payments.subscriptionId, owned.sub.id),
+            eq(payments.provider, "stripe"),
+            eq(payments.status, "succeeded"),
+          ))
+          .orderBy(desc(payments.createdAt))
+          .limit(1);
+        if (!prev || !prev.providerCustomerId) {
+          return res.status(400).json({ error: "Fant ingen tidligere Stripe-betaling" });
+        }
+        const { resolveProvider } = await import("../services/payments/registry");
+        const { StripeAdapter } = await import("../services/payments/stripe-adapter");
+        let provider;
+        try {
+          provider = await resolveProvider(owned.sub.frontId ?? null, "stripe");
+        } catch {
+          return res.status(503).json({ error: "Stripe er ikke konfigurert for denne fronten" });
+        }
+        if (!(provider instanceof StripeAdapter)) {
+          return res.status(503).json({ error: "PSP-en støtter ikke bytte av betalingsmetode" });
+        }
+        const stripe = provider.getRawClient();
+        const intent = await stripe.setupIntents.retrieve(parsed.data.setupIntentId);
+        // Sikre at SetupIntent tilhører dette abonnementet — ellers kan en
+        // ondsinnet kunde sende inn en annens setupIntentId for å hijacke
+        // kortet deres.
+        if (intent.metadata?.subscriptionId !== owned.sub.id) {
+          return res.status(403).json({ error: "SetupIntent tilhører ikke dette abonnementet" });
+        }
+        if (intent.status !== "succeeded") {
+          return res.status(400).json({ error: `SetupIntent er ikke fullført (status=${intent.status})` });
+        }
+        const paymentMethodId = typeof intent.payment_method === "string"
+          ? intent.payment_method
+          : intent.payment_method?.id ?? null;
+        if (!paymentMethodId) {
+          return res.status(400).json({ error: "SetupIntent mangler PaymentMethod" });
+        }
+
+        // Hent kort-detaljer for visning + audit-log.
+        const pm = await stripe.paymentMethods.retrieve(paymentMethodId);
+        const last4 = pm.card?.last4 ?? null;
+        const brand = pm.card?.brand ?? null;
+        const expMonth = pm.card?.exp_month ?? null;
+        const expYear = pm.card?.exp_year ?? null;
+
+        // Sett default på customer (fremtidige fakturaer/nye sub-er).
+        await stripe.customers.update(prev.providerCustomerId, {
+          invoice_settings: { default_payment_method: paymentMethodId },
+        });
+        // Sett default på Stripe-side subscription hvis vi har en.
+        if (prev.providerSubscriptionId) {
+          await stripe.subscriptions.update(prev.providerSubscriptionId, {
+            default_payment_method: paymentMethodId,
+          });
+        }
+
+        // Oppdater payments.metadata.paymentMethodId på siste vellykkede
+        // betaling slik at StripeBillingAdapter.chargeRenewal bruker det
+        // nye kortet for off-session belasting.
+        const prevMeta = (prev.metadata as Record<string, unknown> | null) ?? {};
+        await db.update(payments).set({
+          metadata: { ...prevMeta, paymentMethodId },
+          updatedAt: new Date(),
+        }).where(eq(payments.id, prev.id));
+
+        // Audit-log + visning av nytt kort i admin.
+        await subStorage.recordSubscriptionEvent({
+          subscriptionId: owned.sub.id,
+          kind: "payment_method_changed",
+          actor: "customer",
+          payload: {
+            setupIntentId: intent.id,
+            paymentMethodId,
+            cardLast4: last4,
+            cardBrand: brand,
+            cardExpMonth: expMonth,
+            cardExpYear: expYear,
+          },
+        });
+
+        return res.json({
+          ok: true,
+          card: { last4, brand, expMonth, expYear },
+        });
+      } catch (err) {
+        logger.error("CustomerPortal", "Kunne ikke bekrefte ny betalingsmetode", { error: String(err) });
+        return res.status(500).json({ error: "Kunne ikke bekrefte ny betalingsmetode" });
       }
     },
   );
