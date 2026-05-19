@@ -20,9 +20,23 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { randomBytes, createHash } from "node:crypto";
 import { db } from "../db";
-import { businessAccounts, businessUsers, customers, organizations } from "@shared/schema";
+import {
+  businessAccounts,
+  businessUsers,
+  businessUserInvitations,
+  customers,
+  organizations,
+  orders,
+  orderItems,
+  invoices,
+  purchaseApprovals,
+  BUSINESS_USER_ROLES,
+  type BusinessUserRole,
+} from "@shared/schema";
 import { enforceB2bGates } from "../services/b2b/checkout-hooks";
+import { evaluateCreditForOrder } from "../services/b2b/credit";
 import { createRfq } from "../services/b2b/rfq";
 import { logger } from "../logger";
 import * as portalStorage from "../storage/customer-portal";
@@ -39,6 +53,7 @@ export interface B2bSessionContext {
   customerId: string;
   businessAccountId: string;
   tenantId: string;
+  role: BusinessUserRole;
 }
 
 declare global {
@@ -73,16 +88,32 @@ async function memberBelongsToAccount(customerId: string, businessAccountId: str
   return rows.length > 0;
 }
 
+async function membershipRole(customerId: string, businessAccountId: string): Promise<BusinessUserRole | null> {
+  const [row] = await db.select({ role: businessUsers.role }).from(businessUsers)
+    .where(and(
+      eq(businessUsers.businessAccountId, businessAccountId),
+      eq(businessUsers.customerId, customerId),
+      eq(businessUsers.isActive, true),
+    ))
+    .limit(1);
+  if (!row) return null;
+  return (BUSINESS_USER_ROLES as readonly string[]).includes(row.role)
+    ? (row.role as BusinessUserRole)
+    : null;
+}
+
 async function loadActiveB2bSession(req: Request): Promise<B2bSessionContext | null> {
   const sess = readSession(req);
   if (!sess.b2bCustomerId || !sess.b2bBusinessAccountId) return null;
   const tenantId = await tenantForBusinessAccount(sess.b2bBusinessAccountId);
   if (!tenantId) return null;
-  if (!(await memberBelongsToAccount(sess.b2bCustomerId, sess.b2bBusinessAccountId))) return null;
+  const role = await membershipRole(sess.b2bCustomerId, sess.b2bBusinessAccountId);
+  if (!role) return null;
   return {
     customerId: sess.b2bCustomerId,
     businessAccountId: sess.b2bBusinessAccountId,
     tenantId,
+    role,
   };
 }
 
@@ -90,6 +121,20 @@ async function requireB2bSession(req: Request, res: Response, next: NextFunction
   const ctx = await loadActiveB2bSession(req);
   if (!ctx) {
     res.status(401).json({ error: "Krever innlogget B2B-bruker" });
+    return;
+  }
+  req.b2bSession = ctx;
+  next();
+}
+
+async function requireB2bAdmin(req: Request, res: Response, next: NextFunction) {
+  const ctx = await loadActiveB2bSession(req);
+  if (!ctx) {
+    res.status(401).json({ error: "Krever innlogget B2B-bruker" });
+    return;
+  }
+  if (ctx.role !== "admin") {
+    res.status(403).json({ error: "Krever admin-rolle på bedriftskontoen" });
     return;
   }
   req.b2bSession = ctx;
@@ -150,7 +195,7 @@ interface MembershipSummary {
   businessAccountId: string;
   name: string;
   orgNumber: string | null;
-  role: string;
+  role: BusinessUserRole;
 }
 
 async function listMembershipsForCustomer(customerId: string): Promise<MembershipSummary[]> {
@@ -174,8 +219,51 @@ async function listMembershipsForCustomer(customerId: string): Promise<Membershi
       businessAccountId: r.businessAccountId,
       name: r.name,
       orgNumber: r.orgNumber,
-      role: r.role,
+      role: (BUSINESS_USER_ROLES as readonly string[]).includes(r.role)
+        ? (r.role as BusinessUserRole)
+        : ("purchaser" as BusinessUserRole),
     }));
+}
+
+// =====================================================================
+// Invitations (Task #2461)
+// =====================================================================
+
+const INVITATION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 dager
+
+function hashInvitationToken(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
+
+function generateInvitationToken(): string {
+  return randomBytes(24).toString("base64url");
+}
+
+function roleLabel(role: BusinessUserRole): string {
+  switch (role) {
+    case "admin": return "Admin";
+    case "purchaser": return "Innkjøper";
+    case "viewer": return "Lesetilgang";
+    default: return role;
+  }
+}
+
+function storefrontPublicBaseUrl(req: Request): string {
+  const env = (process.env.STOREFRONT_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
+  if (env) return env;
+  return `${req.protocol}://${req.get("host")}`;
+}
+
+async function inviterDisplayName(customerId: string): Promise<string> {
+  const [row] = await db.select({
+    firstName: customers.firstName,
+    lastName: customers.lastName,
+    email: customers.email,
+  }).from(customers).where(eq(customers.id, customerId)).limit(1);
+  if (!row) return "En kollega";
+  const name = `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim();
+  if (name) return name;
+  return row.email ?? "En kollega";
 }
 
 // =====================================================================
@@ -245,6 +333,21 @@ const verifyCodeSchema = z.union([
 
 const selectAccountSchema = z.object({
   businessAccountId: z.string().min(1),
+});
+
+const inviteSchema = z.object({
+  email: z.string().email().max(200),
+  phone: z.string().min(8).max(20).optional().nullable(),
+  role: z.enum(BUSINESS_USER_ROLES).optional(),
+  canApproveAboveOre: z.number().int().nonnegative().max(1_000_000_000).optional(),
+});
+
+const acceptInvitationSchema = z.object({
+  token: z.string().min(10).max(200),
+});
+
+const memberIdParamSchema = z.object({
+  id: z.string().min(1),
 });
 
 // =====================================================================
@@ -487,6 +590,447 @@ export function registerStorefrontB2BRoutes(app: Express) {
   });
 
   // -------------------------------------------------------------------
+  // MEMBERS / INVITATIONS (Task #2461)
+  // Bedrifts-admin self-service: invitere kolleger via e-post, liste
+  // medlemmer, deaktivere/fjerne medlemmer, revoke invitasjoner.
+  // -------------------------------------------------------------------
+
+  // GET /api/storefront/b2b/members
+  app.get("/api/storefront/b2b/members", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const members = await db
+        .select({
+          id: businessUsers.id,
+          customerId: businessUsers.customerId,
+          role: businessUsers.role,
+          isActive: businessUsers.isActive,
+          canApproveAboveOre: businessUsers.canApproveAboveOre,
+          invitedAt: businessUsers.invitedAt,
+          acceptedAt: businessUsers.acceptedAt,
+          createdAt: businessUsers.createdAt,
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+          email: customers.email,
+          phone: customers.phone,
+        })
+        .from(businessUsers)
+        .leftJoin(customers, eq(customers.id, businessUsers.customerId))
+        .where(eq(businessUsers.businessAccountId, ctx.businessAccountId));
+
+      const pending = await db
+        .select({
+          id: businessUserInvitations.id,
+          email: businessUserInvitations.email,
+          phone: businessUserInvitations.phone,
+          role: businessUserInvitations.role,
+          canApproveAboveOre: businessUserInvitations.canApproveAboveOre,
+          status: businessUserInvitations.status,
+          expiresAt: businessUserInvitations.expiresAt,
+          createdAt: businessUserInvitations.createdAt,
+        })
+        .from(businessUserInvitations)
+        .where(and(
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+          eq(businessUserInvitations.status, "pending"),
+        ));
+
+      res.json({ members, pendingInvitations: pending, viewerRole: ctx.role });
+    } catch (err) {
+      logger.error(TAG, "list members feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/invite
+  app.post("/api/storefront/b2b/members/invite", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const parsed = inviteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig invitasjons-data", details: parsed.error.flatten() });
+        return;
+      }
+      const ctx = req.b2bSession!;
+      const email = normalizeEmailInput(parsed.data.email);
+      if (!email) { res.status(400).json({ error: "Ugyldig e-postadresse" }); return; }
+
+      let phone: string | null = null;
+      if (parsed.data.phone) {
+        phone = normalizePhoneInput(parsed.data.phone);
+        if (!phone) { res.status(400).json({ error: "Ugyldig telefonnummer" }); return; }
+      }
+
+      const role: BusinessUserRole = parsed.data.role ?? "purchaser";
+      const canApproveAboveOre = parsed.data.canApproveAboveOre ?? 0;
+
+      // Hvis e-posten allerede er aktivt medlem: avvis i stedet for å sende
+      // duplikat-invitasjon. Vi sjekker via en eksisterende kunde-rad —
+      // skulle e-posten matche flere kunder (cross-tenant), lar vi det
+      // passere og inviterer som vanlig (token-claim håndterer matching).
+      const existingLookup = await findCustomerByEmail(email);
+      if (existingLookup.row && !existingLookup.ambiguous) {
+        const already = await memberBelongsToAccount(existingLookup.row.id, ctx.businessAccountId);
+        if (already) {
+          res.status(409).json({ error: "Denne personen er allerede medlem av bedriftskontoen" });
+          return;
+        }
+      }
+
+      // Marker tidligere pending-invitasjoner for samme e-post som revoked.
+      await db.update(businessUserInvitations)
+        .set({ status: "revoked" })
+        .where(and(
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+          eq(businessUserInvitations.email, email),
+          eq(businessUserInvitations.status, "pending"),
+        ));
+
+      const rawToken = generateInvitationToken();
+      const tokenHash = hashInvitationToken(rawToken);
+      const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+
+      const [invitation] = await db.insert(businessUserInvitations).values({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        email,
+        phone,
+        role,
+        canApproveAboveOre,
+        tokenHash,
+        expiresAt,
+        status: "pending",
+        invitedByCustomerId: ctx.customerId,
+      }).returning();
+
+      const [account] = await db.select({ name: businessAccounts.name })
+        .from(businessAccounts).where(eq(businessAccounts.id, ctx.businessAccountId)).limit(1);
+      const inviterName = await inviterDisplayName(ctx.customerId);
+      const acceptUrl = `${storefrontPublicBaseUrl(req)}/b2b/invitasjon?token=${encodeURIComponent(rawToken)}`;
+
+      sendCustomerPortalEmail({
+        to: email,
+        templateType: "b2b_invitation",
+        variables: {
+          inviterName,
+          companyName: account?.name ?? "bedriftskontoen",
+          roleLabel: roleLabel(role),
+          acceptUrl,
+          expiresAt: expiresAt.toLocaleDateString("nb-NO", {
+            day: "2-digit", month: "long", year: "numeric",
+          }),
+        },
+        frontId: req.front?.front?.id ?? null,
+      }).catch((err) =>
+        logger.error(TAG, "Sending av invitasjons-e-post feilet", { error: String(err) }));
+
+      res.status(201).json({
+        ok: true,
+        invitation: {
+          id: invitation.id,
+          email: invitation.email,
+          role: invitation.role,
+          expiresAt: invitation.expiresAt,
+          status: invitation.status,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "invite feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke sende invitasjon" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/:id/deactivate
+  app.post("/api/storefront/b2b/members/:id/deactivate", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const ctx = req.b2bSession!;
+
+      // Finn raden, sikre at den hører til admin-ens egen konto.
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      // Self-deactivate-guard: sammenligner customerId-er (memberId er
+      // businessUsers.id, ikke customerId — fix i forhold til opprinnelig
+      // implementasjon der sammenligningen aldri kunne matche).
+      if (row.customerId === ctx.customerId) {
+        res.status(409).json({ error: "Du kan ikke deaktivere deg selv" });
+        return;
+      }
+
+      // Krever minst én aktiv admin igjen for å unngå å låse seg ute.
+      if (row.role === "admin" && row.isActive) {
+        const [{ count }] = await db.select({
+          count: sql<number>`count(*)::int`,
+        }).from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+          eq(businessUsers.role, "admin"),
+          eq(businessUsers.isActive, true),
+        ));
+        if (count <= 1) {
+          res.status(409).json({ error: "Kan ikke deaktivere siste admin. Tildel admin-rolle til en annen først." });
+          return;
+        }
+      }
+
+      const [updated] = await db.update(businessUsers)
+        .set({ isActive: false })
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+      res.json({ ok: true, member: { id: updated.id, isActive: updated.isActive } });
+    } catch (err) {
+      logger.error(TAG, "deactivate feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/invitations/:id/revoke
+  app.post("/api/storefront/b2b/invitations/:id/revoke", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const ctx = req.b2bSession!;
+      const [row] = await db.update(businessUserInvitations)
+        .set({ status: "revoked" })
+        .where(and(
+          eq(businessUserInvitations.id, params.data.id),
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+          eq(businessUserInvitations.status, "pending"),
+        ))
+        .returning();
+      if (!row) { res.status(404).json({ error: "Invitasjon ikke funnet eller allerede behandlet" }); return; }
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error(TAG, "revoke feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // GET /api/storefront/b2b/invitations/lookup?token=...
+  // Public — viser invitasjons-detaljer for accept-siden uten å avsløre
+  // hvilke e-poster vi har koblet til (token er sannhetskilde).
+  app.get("/api/storefront/b2b/invitations/lookup", async (req: Request, res: Response) => {
+    try {
+      const token = typeof req.query.token === "string" ? req.query.token : "";
+      if (!token) { res.status(400).json({ error: "Mangler token" }); return; }
+      const tokenHash = hashInvitationToken(token);
+      const [row] = await db
+        .select({
+          invitation: businessUserInvitations,
+          companyName: businessAccounts.name,
+        })
+        .from(businessUserInvitations)
+        .innerJoin(businessAccounts, eq(businessAccounts.id, businessUserInvitations.businessAccountId))
+        .where(eq(businessUserInvitations.tokenHash, tokenHash))
+        .limit(1);
+      if (!row) { res.status(404).json({ error: "Ugyldig eller utløpt invitasjon" }); return; }
+      const inv = row.invitation;
+      if (inv.status !== "pending" || inv.expiresAt.getTime() < Date.now()) {
+        res.status(410).json({ error: "Invitasjonen er ikke lenger gyldig", status: inv.status });
+        return;
+      }
+      const inviterName = inv.invitedByCustomerId
+        ? await inviterDisplayName(inv.invitedByCustomerId)
+        : "En kollega";
+      res.json({
+        email: inv.email,
+        role: inv.role,
+        roleLabel: roleLabel(inv.role as BusinessUserRole),
+        companyName: row.companyName,
+        inviterName,
+        expiresAt: inv.expiresAt,
+      });
+    } catch (err) {
+      logger.error(TAG, "lookup feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/invitations/accept
+  // Engangs-claim: validerer token, finner/oppretter en kunde-rad og
+  // lager den endelige `business_users`-raden. Token-en i e-posten er
+  // bevis på e-post-eierskap (klassisk magic-link-mønster), så vi
+  // krever ikke separat login-kode her.
+  app.post("/api/storefront/b2b/invitations/accept", async (req: Request, res: Response) => {
+    try {
+      const parsed = acceptInvitationSchema.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({ error: "Ugyldig body" }); return; }
+      const tokenHash = hashInvitationToken(parsed.data.token);
+
+      const [inv] = await db.select().from(businessUserInvitations)
+        .where(eq(businessUserInvitations.tokenHash, tokenHash)).limit(1);
+      if (!inv) { res.status(404).json({ error: "Ugyldig invitasjon" }); return; }
+      // Idempotens: hvis invitasjonen allerede er akseptert, returner samme
+      // payload som ved første kall — ingen ny business_users-rad opprettes
+      // (ON CONFLICT-en under ville uansett dedupe på (account, customer)).
+      if (inv.status === "accepted" && inv.acceptedCustomerId) {
+        const [existingMember] = await db.select().from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, inv.businessAccountId),
+          eq(businessUsers.customerId, inv.acceptedCustomerId),
+        )).limit(1);
+        const [existingCustomer] = await db.select().from(customers)
+          .where(eq(customers.id, inv.acceptedCustomerId)).limit(1);
+        res.json({
+          ok: true,
+          businessAccountId: inv.businessAccountId,
+          memberId: existingMember?.id ?? null,
+          loginEmail: existingCustomer?.email ?? inv.email,
+          alreadyAccepted: true,
+        });
+        return;
+      }
+      if (inv.status !== "pending") {
+        res.status(410).json({ error: "Invitasjonen er allerede behandlet" });
+        return;
+      }
+      if (inv.expiresAt.getTime() < Date.now()) {
+        await db.update(businessUserInvitations)
+          .set({ status: "expired" })
+          .where(eq(businessUserInvitations.id, inv.id));
+        res.status(410).json({ error: "Invitasjonen er utløpt" });
+        return;
+      }
+
+      // Finn eksisterende kunde via e-post (entydig) eller telefon, ellers opprett ny.
+      let customer: typeof customers.$inferSelect | undefined;
+      const emailLookup = await findCustomerByEmail(inv.email);
+      if (emailLookup.row && !emailLookup.ambiguous) customer = emailLookup.row;
+      if (!customer && inv.phone) {
+        const byPhone = await findCustomerByPhone(inv.phone);
+        if (byPhone) customer = byPhone;
+      }
+      if (!customer) {
+        const [created] = await db.insert(customers).values({
+          email: inv.email,
+          phone: inv.phone,
+          customerType: "b2b",
+        }).returning();
+        customer = created;
+      }
+
+      // Hvis raden allerede finnes (idempotent retry): oppdater til aktiv,
+      // ellers insert. ON CONFLICT på (businessAccountId, customerId) gir oss
+      // garantert én rad uten dupe.
+      const [memberRow] = await db.insert(businessUsers).values({
+        businessAccountId: inv.businessAccountId,
+        customerId: customer.id,
+        role: inv.role,
+        canApproveAboveOre: inv.canApproveAboveOre,
+        isActive: true,
+        invitedAt: inv.createdAt,
+        acceptedAt: new Date(),
+      })
+        .onConflictDoUpdate({
+          target: [businessUsers.businessAccountId, businessUsers.customerId],
+          set: {
+            role: inv.role,
+            canApproveAboveOre: inv.canApproveAboveOre,
+            isActive: true,
+            acceptedAt: new Date(),
+          },
+        })
+        .returning();
+
+      await db.update(businessUserInvitations)
+        .set({
+          status: "accepted",
+          acceptedCustomerId: customer.id,
+          acceptedAt: new Date(),
+        })
+        .where(eq(businessUserInvitations.id, inv.id));
+
+      res.json({
+        ok: true,
+        businessAccountId: inv.businessAccountId,
+        memberId: memberRow.id,
+        loginEmail: customer.email,
+      });
+    } catch (err) {
+      logger.error(TAG, "accept feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke akseptere invitasjon" });
+    }
+  });
+
+  // GET /b2b/invitasjon — accept-side (server-rendered).
+  app.get("/b2b/invitasjon", (_req: Request, res: Response) => {
+    res.type("html").send(`<!doctype html>
+<html lang="nb"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B2B-invitasjon</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; max-width: 520px; margin: 60px auto; padding: 0 16px; color:#111; }
+  h1 { font-size: 24px; margin-bottom: 8px; }
+  .card { background:#fafafa; border:1px solid #eee; padding:20px; border-radius:8px; margin:16px 0; }
+  .row { display:flex; justify-content:space-between; padding:6px 0; font-size:14px; }
+  .row span:first-child { color:#666; }
+  button { padding:12px 24px; background:#0a7a3d; color:#fff; border:none; border-radius:4px; font-size:16px; cursor:pointer; margin-top:8px; }
+  .ok { background:#e8f5e9; color:#1b5e20; padding:12px; border-radius:4px; margin-top:16px; }
+  .err { background:#ffebee; color:#b71c1c; padding:12px; border-radius:4px; margin-top:16px; }
+  a { color:#0a7a3d; }
+</style>
+</head><body>
+  <h1>B2B-invitasjon</h1>
+  <div id="status">Sjekker invitasjon...</div>
+  <div id="details" style="display:none">
+    <div class="card">
+      <div class="row"><span>Bedrift</span><strong id="company" data-testid="text-invite-company"></strong></div>
+      <div class="row"><span>Invitert av</span><strong id="inviter" data-testid="text-invite-inviter"></strong></div>
+      <div class="row"><span>E-post</span><strong id="email" data-testid="text-invite-email"></strong></div>
+      <div class="row"><span>Rolle</span><strong id="role" data-testid="text-invite-role"></strong></div>
+    </div>
+    <button id="accept-btn" data-testid="button-invite-accept">Aksepter invitasjon</button>
+  </div>
+  <div id="result"></div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const token = params.get('token') || '';
+    const $ = (id) => document.getElementById(id);
+    function setStatus(kind, text) { $('result').className = kind || ''; $('result').textContent = text || ''; }
+
+    async function load() {
+      if (!token) { $('status').textContent = 'Mangler invitasjons-token.'; return; }
+      try {
+        const r = await fetch('/api/storefront/b2b/invitations/lookup?token=' + encodeURIComponent(token));
+        const j = await r.json();
+        if (!r.ok) { $('status').textContent = j.error || 'Ugyldig invitasjon'; return; }
+        $('status').style.display = 'none';
+        $('details').style.display = 'block';
+        $('company').textContent = j.companyName;
+        $('inviter').textContent = j.inviterName;
+        $('email').textContent = j.email;
+        $('role').textContent = j.roleLabel;
+      } catch (e) { $('status').textContent = 'Feil: ' + e.message; }
+    }
+
+    $('accept-btn').addEventListener('click', async () => {
+      $('accept-btn').disabled = true;
+      setStatus('', 'Aksepterer...');
+      try {
+        const r = await fetch('/api/storefront/b2b/invitations/accept', {
+          method:'POST', headers:{'content-type':'application/json'},
+          body: JSON.stringify({ token }),
+        });
+        const j = await r.json();
+        if (!r.ok) {
+          setStatus('err', j.error || 'Kunne ikke akseptere');
+          $('accept-btn').disabled = false;
+          return;
+        }
+        setStatus('ok', 'Du er nå medlem av bedriftskontoen. Logg inn på /b2b med e-posten din for å komme i gang.');
+        $('accept-btn').style.display = 'none';
+      } catch (e) { setStatus('err', 'Feil: ' + e.message); $('accept-btn').disabled = false; }
+    });
+
+    load();
+  </script>
+</body></html>`);
+  });
+
+  // -------------------------------------------------------------------
   // B2B-handlinger (krever sesjon)
   // -------------------------------------------------------------------
 
@@ -609,6 +1153,427 @@ export function registerStorefrontB2BRoutes(app: Express) {
       logger.error(TAG, "RFQ feilet", { err: err instanceof Error ? err.message : String(err) });
       res.status(500).json({ error: "Internal error" });
     }
+  });
+
+  // -------------------------------------------------------------------
+  // Portal-data (Task #2460): ordre-/faktura-/godkjennings-historikk
+  // for innlogget bedriftskonto. Alle endepunkter er sesjons-baserte og
+  // bruker `req.b2bSession.tenantId` for å tenant-isolere oppslagene.
+  // Vi henter via medlems-graf (business_users → customers.id) siden
+  // `orders`/`invoices` ikke har `business_account_id`-kolonne.
+  // -------------------------------------------------------------------
+
+  async function memberCustomerIds(businessAccountId: string): Promise<string[]> {
+    const rows = await db.select({ customerId: businessUsers.customerId })
+      .from(businessUsers)
+      .where(and(
+        eq(businessUsers.businessAccountId, businessAccountId),
+        eq(businessUsers.isActive, true),
+      ));
+    return Array.from(new Set(rows.map((r) => r.customerId).filter(Boolean) as string[]));
+  }
+
+  function clampPagination(req: Request, defLimit = 20, max = 100) {
+    const l = Number.parseInt(String(req.query.limit ?? defLimit), 10);
+    const o = Number.parseInt(String(req.query.offset ?? "0"), 10);
+    return {
+      limit: Number.isFinite(l) ? Math.min(Math.max(l, 1), max) : defLimit,
+      offset: Number.isFinite(o) ? Math.max(o, 0) : 0,
+    };
+  }
+
+  // GET /api/storefront/b2b/orders — ordre lagt inn av enhver innkjøper
+  // på bedriftskontoen, tenant-skopet.
+  app.get("/api/storefront/b2b/orders", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const { limit, offset } = clampPagination(req);
+      const memberIds = await memberCustomerIds(ctx.businessAccountId);
+      if (memberIds.length === 0) {
+        res.json({ total: 0, limit, offset, orders: [] });
+        return;
+      }
+      const where = and(
+        eq(orders.tenantId, ctx.tenantId),
+        inArray(orders.customerId, memberIds),
+      );
+      const { desc } = await import("drizzle-orm");
+      const [rows, totals] = await Promise.all([
+        db.select().from(orders).where(where).orderBy(desc(orders.createdAt)).limit(limit).offset(offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(orders).where(where),
+      ]);
+      const total = totals[0]?.count ?? 0;
+      const ids = rows.map((r) => r.id);
+      const items = ids.length
+        ? await db.select({
+            orderId: orderItems.orderId,
+            productName: orderItems.productName,
+            quantity: orderItems.quantity,
+          }).from(orderItems).where(inArray(orderItems.orderId, ids))
+        : [];
+      const firstByOrder = new Map<string, { productName: string; quantity: number }>();
+      for (const it of items) {
+        if (!firstByOrder.has(it.orderId)) {
+          firstByOrder.set(it.orderId, { productName: it.productName, quantity: it.quantity });
+        }
+      }
+      res.json({
+        total, limit, offset,
+        orders: rows.map((o) => ({
+          id: o.id,
+          status: o.status,
+          paymentStatus: o.paymentStatus,
+          orderValue: o.orderValue,
+          currency: o.currency,
+          buyerName: `${o.firstName ?? ""} ${o.lastName ?? ""}`.trim(),
+          buyerEmail: o.email,
+          productName: firstByOrder.get(o.id)?.productName ?? null,
+          quantity: firstByOrder.get(o.id)?.quantity ?? null,
+          purchaseOrderRef: null,
+          createdAt: o.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "Orders feilet", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // GET /api/storefront/b2b/invoices — fakturaer til bedriftens
+  // innkjøpere. Vi filtrerer på `invoices.customerId` siden invoices ikke
+  // bærer `business_account_id` direkte; tenant-isoleres indirekte via
+  // bedriftens medlemmer (som alle har customer-records).
+  app.get("/api/storefront/b2b/invoices", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const { limit, offset } = clampPagination(req);
+      const memberIds = await memberCustomerIds(ctx.businessAccountId);
+      if (memberIds.length === 0) {
+        res.json({ total: 0, limit, offset, invoices: [] });
+        return;
+      }
+      const where = inArray(invoices.customerId, memberIds);
+      const { desc } = await import("drizzle-orm");
+      const [rows, totals] = await Promise.all([
+        db.select().from(invoices).where(where).orderBy(desc(invoices.createdAt)).limit(limit).offset(offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(invoices).where(where),
+      ]);
+      res.json({
+        total: totals[0]?.count ?? 0, limit, offset,
+        invoices: rows.map((i) => ({
+          id: i.id,
+          invoiceNumber: i.invoiceNumber,
+          status: i.status,
+          amount: i.amount,
+          vatAmount: i.vatAmount,
+          currency: i.currency,
+          dueAt: i.dueAt,
+          issuedAt: i.issuedAt,
+          paidAt: i.paidAt,
+          customerOrgNumber: i.customerOrgNumber,
+          orderId: i.orderId,
+          pdfUrl: i.pdfUrl,
+          createdAt: i.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "Invoices feilet", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // GET /api/storefront/b2b/approvals — godkjennings-køen for kontoen.
+  // Med `?mine=1` ser innkjøperen kun sine egne forespørsler. Default
+  // viser alt for kontoen (innkjøpere ser hverandres status, som er
+  // nyttig når flere bestiller mot samme PO).
+  app.get("/api/storefront/b2b/approvals", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const { limit, offset } = clampPagination(req);
+      const onlyMine = String(req.query.mine ?? "") === "1";
+      const where = onlyMine
+        ? and(
+            eq(purchaseApprovals.businessAccountId, ctx.businessAccountId),
+            eq(purchaseApprovals.requestedByCustomerId, ctx.customerId),
+          )
+        : eq(purchaseApprovals.businessAccountId, ctx.businessAccountId);
+      const { desc } = await import("drizzle-orm");
+      const [rows, totals] = await Promise.all([
+        db.select().from(purchaseApprovals).where(where).orderBy(desc(purchaseApprovals.requestedAt)).limit(limit).offset(offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(purchaseApprovals).where(where),
+      ]);
+      const requesterIds = Array.from(new Set(rows.map((r) => r.requestedByCustomerId).filter(Boolean) as string[]));
+      const requesterRows = requesterIds.length
+        ? await db.select({ id: customers.id, firstName: customers.firstName, lastName: customers.lastName, email: customers.email })
+            .from(customers).where(inArray(customers.id, requesterIds))
+        : [];
+      const requesterById = new Map(requesterRows.map((r) => [r.id, r] as const));
+      res.json({
+        total: totals[0]?.count ?? 0, limit, offset,
+        onlyMine,
+        approvals: rows.map((a) => {
+          const r = requesterById.get(a.requestedByCustomerId);
+          return {
+            id: a.id,
+            status: a.status,
+            amountOre: a.amountOre,
+            currency: a.currency,
+            purchaseOrderRef: a.purchaseOrderRef,
+            comment: a.comment,
+            requestedAt: a.requestedAt,
+            decidedAt: a.decidedAt,
+            expiresAt: a.expiresAt,
+            orderId: a.orderId,
+            isOwn: a.requestedByCustomerId === ctx.customerId,
+            requestedBy: r ? {
+              name: `${r.firstName ?? ""} ${r.lastName ?? ""}`.trim() || r.email || "ukjent",
+              email: r.email,
+            } : null,
+          };
+        }),
+      });
+    } catch (err) {
+      logger.error(TAG, "Approvals feilet", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // GET /api/storefront/b2b/credit — kreditt-status (limit, utestående,
+  // gjenstående) for bedriftens dashboard-toppbar.
+  app.get("/api/storefront/b2b/credit", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const [account] = await db.select().from(businessAccounts)
+        .where(eq(businessAccounts.id, ctx.businessAccountId)).limit(1);
+      if (!account) { res.status(404).json({ error: "Bedriftskonto finnes ikke" }); return; }
+      // amountOre: 0 → kun status, ingen ekte gate-evaluering.
+      const credit = await evaluateCreditForOrder({ businessAccountId: ctx.businessAccountId, amountOre: 0 });
+      res.json({
+        accountName: account.name,
+        orgNumber: account.orgNumber,
+        status: account.status,
+        creditCurrency: account.creditCurrency,
+        paymentTermsDays: account.paymentTermsDays,
+        approvalThresholdOre: account.approvalThresholdOre,
+        limitOre: credit.limitOre,
+        outstandingOre: credit.outstandingOre,
+        remainingOre: credit.remainingOre,
+        riskBand: credit.riskBand,
+        lastCheckedAt: credit.lastCheckedAt,
+      });
+    } catch (err) {
+      logger.error(TAG, "Credit feilet", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // GET /b2b/dashboard — server-rendert innlogget portal-side for B2B.
+  // Henter ordre, fakturaer, godkjenninger og kreditt via fetch mot
+  // endepunktene over. Hvis brukeren ikke er innlogget, redirecter vi
+  // til /b2b (login + RFQ-side).
+  app.get("/b2b/dashboard", (_req: Request, res: Response) => {
+    res.type("html").send(`<!doctype html>
+<html lang="nb"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B2B-dashbord</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; max-width: 1080px; margin: 24px auto; padding: 0 16px; color:#111; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 32px 0 8px; }
+  .lead { color:#555; margin-bottom: 16px; }
+  .banner { background:#e3f2fd; color:#0d47a1; padding:12px 16px; border-radius:6px; margin-bottom: 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  .banner strong { font-weight:600; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin: 12px 0 24px; }
+  .card { background:#fafafa; border:1px solid #eee; padding:14px; border-radius:6px; }
+  .card .label { color:#666; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .card .value { font-size:22px; font-weight:600; margin-top:4px; }
+  .card .sub { color:#777; font-size:12px; margin-top:4px; }
+  table { width:100%; border-collapse: collapse; font-size:14px; margin-top:8px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #eee; vertical-align:top; }
+  th { color:#555; font-weight:600; background:#fafafa; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+  .badge.ok { background:#e8f5e9; color:#1b5e20; }
+  .badge.warn { background:#fff8e1; color:#7c5e00; }
+  .badge.bad { background:#ffebee; color:#b71c1c; }
+  .badge.muted { background:#eceff1; color:#455a64; }
+  .empty { color:#888; font-style:italic; padding:12px 0; }
+  .row-actions a { color:#0a7a3d; text-decoration:none; font-size:13px; margin-right:8px; }
+  button.link { background:none; border:none; color:#0a7a3d; cursor:pointer; padding:0; font-size:14px; text-decoration:underline; }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid #eee; margin-top:24px; }
+  .tabs button { background:none; border:none; padding:10px 14px; cursor:pointer; font-size:14px; color:#555; border-bottom:2px solid transparent; }
+  .tabs button.active { color:#0a7a3d; border-bottom-color:#0a7a3d; font-weight:600; }
+  .tabpanel.hidden { display:none; }
+  .toolbar { display:flex; align-items:center; gap:12px; margin: 8px 0; font-size:13px; color:#555; }
+  .toolbar label { display:flex; align-items:center; gap:6px; }
+</style>
+</head><body>
+  <h1>Bedrifts-dashbord</h1>
+  <p class="lead">Oversikt over ordrer, fakturaer og godkjenninger for bedriftskontoen din.</p>
+
+  <div id="banner" class="banner" style="display:none;">
+    <span data-testid="text-b2b-account">Logget inn som <strong id="account-name"></strong> <span id="account-orgnr" style="color:#555;"></span></span>
+    <span><a href="/b2b" data-testid="link-b2b-rfq">Be om nytt tilbud</a> · <button type="button" class="link" id="logout-btn" data-testid="button-b2b-logout">Logg ut</button></span>
+  </div>
+
+  <div id="not-authed" style="display:none;">
+    <p>Du må logge inn for å se dashbordet. <a href="/b2b">Gå til innlogging</a>.</p>
+  </div>
+
+  <section id="dashboard" style="display:none;">
+    <h2>Kreditt</h2>
+    <div class="grid" id="credit-cards"></div>
+
+    <div class="tabs">
+      <button type="button" class="tab-btn active" data-tab="orders" data-testid="tab-b2b-orders">Ordrer</button>
+      <button type="button" class="tab-btn" data-tab="invoices" data-testid="tab-b2b-invoices">Fakturaer</button>
+      <button type="button" class="tab-btn" data-tab="approvals" data-testid="tab-b2b-approvals">Godkjenninger</button>
+    </div>
+
+    <div id="tab-orders" class="tabpanel">
+      <h2>Ordrer</h2>
+      <div id="orders-body"></div>
+    </div>
+    <div id="tab-invoices" class="tabpanel hidden">
+      <h2>Fakturaer</h2>
+      <div id="invoices-body"></div>
+    </div>
+    <div id="tab-approvals" class="tabpanel hidden">
+      <h2>Godkjenninger</h2>
+      <div class="toolbar">
+        <label><input type="checkbox" id="approvals-mine" data-testid="checkbox-approvals-mine"> Vis kun mine</label>
+      </div>
+      <div id="approvals-body"></div>
+    </div>
+  </section>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function fmtOre(ore, currency) {
+      if (ore == null) return '—';
+      const v = (Number(ore) / 100).toLocaleString('nb-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return v + ' ' + (currency || 'NOK');
+    }
+    function fmtDate(s) {
+      if (!s) return '—';
+      try { return new Date(s).toLocaleDateString('nb-NO', { day:'numeric', month:'short', year:'numeric' }); }
+      catch (e) { return String(s); }
+    }
+    function statusBadge(s, kind) {
+      const cls = (kind && kind[s]) || 'muted';
+      return '<span class="badge ' + cls + '">' + (s || '—') + '</span>';
+    }
+    const ORDER_KIND = { pending:'warn', processing:'warn', completed:'ok', shipped:'ok', delivered:'ok', cancelled:'bad', refunded:'bad', failed:'bad' };
+    const INVOICE_KIND = { draft:'muted', issued:'warn', paid:'ok', overdue:'bad', cancelled:'muted' };
+    const APPROVAL_KIND = { pending:'warn', approved:'ok', rejected:'bad', expired:'muted' };
+
+    async function bootstrap() {
+      const r = await fetch('/api/storefront/b2b/auth/me', { credentials:'include' });
+      const j = await r.json();
+      if (!j.authenticated || !j.activeBusinessAccount) {
+        $('not-authed').style.display = 'block';
+        return;
+      }
+      $('banner').style.display = 'flex';
+      $('account-name').textContent = j.activeBusinessAccount.name;
+      if (j.activeBusinessAccount.orgNumber) {
+        $('account-orgnr').textContent = '(' + j.activeBusinessAccount.orgNumber + ')';
+      }
+      $('dashboard').style.display = 'block';
+      await Promise.all([loadCredit(), loadOrders(), loadInvoices(), loadApprovals(false)]);
+    }
+
+    async function loadCredit() {
+      try {
+        const r = await fetch('/api/storefront/b2b/credit', { credentials:'include' });
+        if (!r.ok) return;
+        const c = await r.json();
+        const riskKind = { white:'ok', yellow:'warn', red:'bad', unknown:'muted' };
+        $('credit-cards').innerHTML = [
+          card('Kreditt-grense', fmtOre(c.limitOre, c.creditCurrency)),
+          card('Utestående', fmtOre(c.outstandingOre, c.creditCurrency)),
+          card('Gjenstående', fmtOre(c.remainingOre, c.creditCurrency)),
+          card('Risk-band', statusBadge(c.riskBand || 'unknown', riskKind), c.lastCheckedAt ? 'Sist sjekket ' + fmtDate(c.lastCheckedAt) : ''),
+          card('Betalings-frist', (c.paymentTermsDays ?? 0) + ' dager', c.approvalThresholdOre ? 'Godkjenning fra ' + fmtOre(c.approvalThresholdOre, c.creditCurrency) : 'Ingen godkjennings-terskel'),
+        ].join('');
+      } catch (e) {}
+    }
+    function card(label, value, sub) {
+      return '<div class="card"><div class="label">' + label + '</div><div class="value">' + value + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>';
+    }
+
+    async function loadOrders() {
+      const body = $('orders-body');
+      body.innerHTML = '<p class="empty">Henter…</p>';
+      try {
+        const r = await fetch('/api/storefront/b2b/orders?limit=50', { credentials:'include' });
+        const j = await r.json();
+        if (!j.orders || j.orders.length === 0) { body.innerHTML = '<p class="empty">Ingen ordrer ennå.</p>'; return; }
+        body.innerHTML = '<table data-testid="table-b2b-orders"><thead><tr><th>Dato</th><th>Innkjøper</th><th>Produkt</th><th>Beløp</th><th>Status</th></tr></thead><tbody>' +
+          j.orders.map(o =>
+            '<tr data-testid="row-b2b-order-' + o.id + '"><td>' + fmtDate(o.createdAt) + '</td><td>' + escapeHtml(o.buyerName || o.buyerEmail || '—') + '</td><td>' +
+            escapeHtml(o.productName || '—') + (o.quantity ? ' × ' + o.quantity : '') + '</td><td>' +
+            fmtOre(o.orderValue, o.currency) + '</td><td>' + statusBadge(o.status, ORDER_KIND) + '</td></tr>'
+          ).join('') + '</tbody></table>';
+      } catch (e) { body.innerHTML = '<p class="empty">Kunne ikke laste ordrer.</p>'; }
+    }
+
+    async function loadInvoices() {
+      const body = $('invoices-body');
+      body.innerHTML = '<p class="empty">Henter…</p>';
+      try {
+        const r = await fetch('/api/storefront/b2b/invoices?limit=50', { credentials:'include' });
+        const j = await r.json();
+        if (!j.invoices || j.invoices.length === 0) { body.innerHTML = '<p class="empty">Ingen fakturaer ennå.</p>'; return; }
+        body.innerHTML = '<table data-testid="table-b2b-invoices"><thead><tr><th>Nr.</th><th>Utstedt</th><th>Forfall</th><th>Beløp</th><th>Status</th><th></th></tr></thead><tbody>' +
+          j.invoices.map(i =>
+            '<tr data-testid="row-b2b-invoice-' + i.id + '"><td>' + escapeHtml(i.invoiceNumber || '—') + '</td><td>' + fmtDate(i.issuedAt) + '</td><td>' +
+            fmtDate(i.dueAt) + '</td><td>' + fmtOre(i.amount, i.currency) + '</td><td>' + statusBadge(i.status, INVOICE_KIND) + '</td><td class="row-actions">' +
+            (i.pdfUrl ? '<a href="' + escapeAttr(i.pdfUrl) + '" target="_blank" rel="noopener" data-testid="link-invoice-pdf-' + i.id + '">PDF</a>' : '') + '</td></tr>'
+          ).join('') + '</tbody></table>';
+      } catch (e) { body.innerHTML = '<p class="empty">Kunne ikke laste fakturaer.</p>'; }
+    }
+
+    async function loadApprovals(onlyMine) {
+      const body = $('approvals-body');
+      body.innerHTML = '<p class="empty">Henter…</p>';
+      try {
+        const r = await fetch('/api/storefront/b2b/approvals?limit=50' + (onlyMine ? '&mine=1' : ''), { credentials:'include' });
+        const j = await r.json();
+        if (!j.approvals || j.approvals.length === 0) { body.innerHTML = '<p class="empty">Ingen godkjennings-forespørsler.</p>'; return; }
+        body.innerHTML = '<table data-testid="table-b2b-approvals"><thead><tr><th>Sendt</th><th>Innkjøper</th><th>Beløp</th><th>PO-ref</th><th>Status</th><th>Avgjort</th></tr></thead><tbody>' +
+          j.approvals.map(a =>
+            '<tr data-testid="row-b2b-approval-' + a.id + '"><td>' + fmtDate(a.requestedAt) + '</td><td>' +
+            escapeHtml((a.requestedBy && a.requestedBy.name) || '—') + (a.isOwn ? ' <span class="badge muted">deg</span>' : '') + '</td><td>' +
+            fmtOre(a.amountOre, a.currency) + '</td><td>' + escapeHtml(a.purchaseOrderRef || '—') + '</td><td>' +
+            statusBadge(a.status, APPROVAL_KIND) + '</td><td>' + (a.decidedAt ? fmtDate(a.decidedAt) : '—') + '</td></tr>'
+          ).join('') + '</tbody></table>';
+      } catch (e) { body.innerHTML = '<p class="empty">Kunne ikke laste godkjenninger.</p>'; }
+    }
+
+    function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]); }
+    function escapeAttr(s) { return escapeHtml(s).replace(/'/g, '&#39;'); }
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.getAttribute('data-tab');
+        ['orders','invoices','approvals'].forEach((t) => {
+          $('tab-' + t).classList.toggle('hidden', t !== tab);
+        });
+      });
+    });
+
+    $('approvals-mine').addEventListener('change', (e) => loadApprovals(e.target.checked));
+    $('logout-btn').addEventListener('click', async () => {
+      try { await fetch('/api/storefront/b2b/auth/logout', { method:'POST', credentials:'include' }); } catch (e) {}
+      location.href = '/b2b';
+    });
+
+    bootstrap();
+  </script>
+</body></html>`);
   });
 
   // -- Server-rendered /b2b portal-side med RFQ + login. JS bootstraper

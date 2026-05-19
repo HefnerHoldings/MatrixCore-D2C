@@ -182,6 +182,17 @@ npx tsx scripts/migrate-price-lists-to-unified.ts --verify    # rad-tall sammenl
 ```
 Migrasjonen er additiv — gamle tabellene rører vi ikke. De droppes i en senere task etter ≥1 ukes soak i prod der unified har vært primær uten regresjoner.
 
+### Bundles (Task #2423)
+
+Bundles eksisterer ikke som egne produkter i unified-modellen — `unified_price_lists_items` peker til `products.id`/slug/sku. For å gi B2B-kunder konsistent prising også på bundles på storefront aggregerer vi unified-pris pr. komponent og summerer med komponent-quantity. Implementert i `tryUnifiedStorefrontBundlePriceMinor` (`server/services/storefront/price-resolver.ts`), brukt fra `GET /api/storefront/v1/bundles`, `/checkout/drafts` og `/checkout/express-start`.
+
+**Designvalg: aggregert komponent-pris (ikke egen bundle-linje i unified-listene).**
+- Bundle-SKU er ikke en `products`-rad — en egen bundle-linje ville krevd kunstig produkt eller nytt skjema-felt.
+- Komponentene har allerede sine unified-tildelinger; bundlen arver B2B-pris/kontrakt automatisk uten ekstra konfig.
+- Aggregert sum garanterer at bundle aldri blir dyrere enn enkelt-kjøp av komponentene.
+
+Krever at ALLE komponenter har unified-treff (alt-eller-intet). Manglende treff på én komponent ⇒ fallback til legacy `computeBundleOverridePriceMinor` (no-op shim) → discount-evaluator → `bundles.priceOre`. Anonyme besøkende (ingen `customerId`/`orgNumber`) hopper over unified-aggregat — som for standalone-produkter.
+
 ### Defererte steg (utenfor #2375)
 - **Steg 6 (unified admin-UI)**: én side som dekker både B2C/B2B-prislister. Eksisterende `Prislister.tsx` (1226 linjer) + `b2b/Prislister.tsx` beholdes inntil videre. Krever eget design-pass.
 - **Steg 8 (drop legacy-tabeller)**: `price_lists`, `price_list_items`, `price_list_assignments`, `b2b_price_lists`, `b2b_price_list_items`, `b2b_customer_price_list_assignments` droppes når unified har kjørt som primær i ≥1 uke uten regresjoner. Krever `ALLOW_DESTRUCTIVE_DB_PUSH=1`.

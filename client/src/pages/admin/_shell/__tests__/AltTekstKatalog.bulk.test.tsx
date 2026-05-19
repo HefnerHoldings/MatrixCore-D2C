@@ -34,7 +34,7 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: toastMock, dismiss: vi.fn() }),
 }));
 
-vi.mock("../_shell", async () => {
+vi.mock("../shared/_shell", async () => {
   const React = await import("react");
   return {
     NerveShell: ({ children }: { children: ReactNode }) =>
@@ -62,7 +62,7 @@ vi.mock("../_shell", async () => {
   };
 });
 
-import AltTekstKatalog from "../AltTekstKatalog";
+import AltTekstKatalog from "../innhold/AltTekstKatalog";
 
 function renderWithClient(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

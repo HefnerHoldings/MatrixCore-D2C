@@ -25,7 +25,7 @@ import {
   markedNav,
   koblingerNav,
   type NavSection,
-} from "../_shell/_shell";
+} from "../_shell/shared/_shell";
 
 // Statiske palette-items fra `KommandoPalett.tsx`. Holdes inline her
 // (synket manuelt) fordi modulen rendrer JSX/icons som drar inn hele

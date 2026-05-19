@@ -1322,6 +1322,41 @@ export function registerArticleHubRoutes(app: Express): void {
     }
   });
 
+  // Task #2413 — Historikk av kvalitets-analyser så redaktøren kan se
+  // trenden (sparkline) og hente fram en spesifikk eldre rapport.
+  // Returnerer maks 10 nyeste rapporter i synkende rekkefølge.
+  app.get("/api/admin/article-hub/:articleId/quality-history", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const limitRaw = Number.parseInt(String(req.query.limit ?? "10"), 10);
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 50) : 10;
+
+      const rows = await db
+        .select({
+          id: articleQualityReports.id,
+          overallScore: articleQualityReports.overallScore,
+          hookStrength: articleQualityReports.hookStrength,
+          genericityScore: articleQualityReports.genericityScore,
+          clarityScore: articleQualityReports.clarityScore,
+          funnelFitScore: articleQualityReports.funnelFitScore,
+          verdict: articleQualityReports.verdict,
+          report: articleQualityReports.report,
+          createdAt: articleQualityReports.createdAt,
+        })
+        .from(articleQualityReports)
+        .where(eq(articleQualityReports.articleId, articleId))
+        .orderBy(desc(articleQualityReports.createdAt))
+        .limit(limit);
+
+      res.json({ reports: rows });
+    } catch (error) {
+      logger.error("ArticleHub", "Quality history fetch error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kvalitets-historikk" });
+    }
+  });
+
   app.post("/api/admin/article-hub/:articleId/critic", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;

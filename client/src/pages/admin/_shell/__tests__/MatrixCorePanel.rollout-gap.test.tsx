@@ -18,7 +18,7 @@ vi.mock("wouter", async () => {
   };
 });
 
-import { RolloutGapCard } from "../MatrixCorePanel";
+import { RolloutGapCard } from "../matrixcore/MatrixCorePanel";
 
 interface FrontFix {
   id: string;

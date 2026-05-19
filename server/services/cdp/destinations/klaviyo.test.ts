@@ -189,6 +189,45 @@ describe("klaviyoAdapter.syncDelta — bulk removed", () => {
     }
   });
 
+  it("sync (add) respekterer Retry-After ved 429 og prøver på nytt", async () => {
+    // Task #2356 — add-pathen (sync) skal også bruke klaviyoFetch.
+    const added = Array.from({ length: 50 }, (_, i) => makeMember(i));
+
+    const sleepCalls: number[] = [];
+    const originalSleep = _klaviyoSleep.fn;
+    _klaviyoSleep.fn = async (ms: number) => {
+      sleepCalls.push(ms);
+    };
+
+    let addAttempts = 0;
+    const calls = installFetchMock(async (call) => {
+      if (call.url.includes("/api/profile-subscription-bulk-create-jobs/")) {
+        addAttempts++;
+        if (addAttempts === 1) {
+          return new Response("rate limited", {
+            status: 429,
+            headers: { "Retry-After": "3" },
+          });
+        }
+        return new Response(null, { status: 202 });
+      }
+      throw new Error(`uventet kall: ${call.url}`);
+    });
+
+    try {
+      const res = await klaviyoAdapter.sync(destination, added);
+
+      assert.equal(calls.length, 2, "skal ha 1 retry på add");
+      assert.equal(addAttempts, 2);
+      assert.deepEqual(sleepCalls, [3000], "skal ha sovet 3s pga Retry-After: 3");
+      assert.equal(res.sent, 50);
+      assert.equal(res.failed, 0);
+      assert.equal(res.errors.length, 0);
+    } finally {
+      _klaviyoSleep.fn = originalSleep;
+    }
+  });
+
   it("rapporterer no_email_for_lookup og klaviyo_profile_not_found", async () => {
     const removed: AudienceMember[] = [
       makeMember(1, { email: null }),

@@ -17,9 +17,9 @@ import type { ReactNode } from "react";
 // Heavy children mockes ut — vi vil bare verifisere hub-strip + sidemeny.
 // Disse modulene drar ofte inn ekstra hooks (useQuery mot ekte endepunkter,
 // portaler, animasjoner …) som blåser opp jsdom-runs unødvendig.
-vi.mock("../_HjelpTour", () => ({ default: () => null }));
-vi.mock("../FrontProvisioningWizard", () => ({ default: () => null }));
-vi.mock("../NotifPanel", () => ({
+vi.mock("../shared/_HjelpTour", () => ({ default: () => null }));
+vi.mock("../matrixcore/FrontProvisioningWizard", () => ({ default: () => null }));
+vi.mock("../shared/NotifPanel", () => ({
   NotifPanel: () => null,
   useNotifUnreadCount: () => 0,
 }));
@@ -52,7 +52,7 @@ import {
   type HubKey,
   type NavSection,
   type NerveAdminUser,
-} from "../_shell";
+} from "../shared/_shell";
 
 const SUPERADMIN: NerveAdminUser = {
   id: "u-super",

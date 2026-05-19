@@ -132,6 +132,50 @@ export const insertPurchaseApprovalSchema = createInsertSchema(purchaseApprovals
 export type InsertPurchaseApproval = z.infer<typeof insertPurchaseApprovalSchema>;
 export type PurchaseApproval = typeof purchaseApprovals.$inferSelect;
 
+// =====================================================================
+// business_user_invitations — Task #2461.
+// Admin på en bedriftskonto inviterer kolleger via e-post. Invitasjonen
+// holder en hash av et engangs-token; aksept-endepunktet validerer
+// tokenet, finner/oppretter en `customers`-rad og lager den endelige
+// `business_users`-raden. Vi lagrer aldri rå-tokenet — kun sha256-hash
+// (16 byte token = 22 base64-tegn er nok entropi).
+// =====================================================================
+export const BUSINESS_INVITATION_STATUSES = ["pending", "accepted", "revoked", "expired"] as const;
+export type BusinessInvitationStatus = (typeof BUSINESS_INVITATION_STATUSES)[number];
+
+export const businessUserInvitations = pgTable("business_user_invitations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  businessAccountId: varchar("business_account_id").notNull().references(() => businessAccounts.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone"),
+  role: text("role").notNull().default("purchaser"),
+  canApproveAboveOre: integer("can_approve_above_ore").notNull().default(0),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  status: text("status").notNull().default("pending"),
+  invitedByCustomerId: varchar("invited_by_customer_id"),
+  acceptedCustomerId: varchar("accepted_customer_id"),
+  acceptedAt: timestamp("accepted_at"),
+  // Task #2699 — idempotens-markør for daglig påminnelses-jobb. Settes
+  // når reminder-mail er sendt vellykket, så vi ikke spammer samme
+  // mottaker. NULL = ingen påminnelse sendt enda.
+  reminderSentAt: timestamp("reminder_sent_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("business_user_invitations_token_uq").on(t.tokenHash),
+  index("business_user_invitations_account_idx").on(t.businessAccountId),
+  index("business_user_invitations_email_idx").on(t.email),
+  index("business_user_invitations_status_idx").on(t.status),
+  index("business_user_invitations_expires_idx").on(t.expiresAt),
+]);
+
+export const insertBusinessUserInvitationSchema = createInsertSchema(businessUserInvitations).omit({
+  id: true, createdAt: true,
+});
+export type InsertBusinessUserInvitation = z.infer<typeof insertBusinessUserInvitationSchema>;
+export type BusinessUserInvitation = typeof businessUserInvitations.$inferSelect;
+
 // Task #2412 — `b2bPriceLists`, `b2bPriceListItems`,
 // `customerPriceListAssignments` er fjernet. Bruk `unified_price_lists`-
 // modellen i `shared/schema/unified-pricing.ts` via `resolveUnifiedPrice`

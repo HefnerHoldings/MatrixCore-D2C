@@ -44,8 +44,8 @@ const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const ClusterMap = lazy(() => import("@/pages/admin/ClusterMap"));
 const KampanjeHubPage = lazy(() => import("@/pages/admin/KampanjeHubPage"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
-const FraudProfiles = lazy(() => import("@/pages/admin/_shell/FraudProfiles"));
-const FraudSignatures = lazy(() => import("@/pages/admin/_shell/FraudSignatures"));
+const FraudProfiles = lazy(() => import("@/pages/admin/_shell/nettbutikk/FraudProfiles"));
+const FraudSignatures = lazy(() => import("@/pages/admin/_shell/nettbutikk/FraudSignatures"));
 const LexiAuditPage = lazy(() => import("@/pages/admin/LexiAuditPage"));
 // Task #2492 — Vendor-portal (Marketplace MVP-1).
 const VendorLoginPage = lazy(() => import("@/pages/vendor/VendorLogin"));

@@ -125,13 +125,82 @@ function MatrixRain() {
   );
 }
 
+/**
+ * Leser `?sso_error=<kode>` fra URL og oversetter til en lesbar melding på
+ * norsk. Brukes når ACS-callback eller initiate-redirect-en sender brukeren
+ * tilbake hit etter en mislykket SSO-runde.
+ */
+function readSsoError(): string | null {
+  if (typeof window === "undefined") return null;
+  const code = new URLSearchParams(window.location.search).get("sso_error");
+  if (!code) return null;
+  const map: Record<string, string> = {
+    invalid_email: "Ugyldig e-post for SSO.",
+    not_configured: "Ingen SSO er konfigurert for dette domenet.",
+    invalid_relay: "SSO-økten utløp eller var ugyldig. Prøv på nytt.",
+    config_missing: "SSO-konfigurasjonen er fjernet eller deaktivert.",
+    invalid_response: "IdP-svaret kunne ikke leses.",
+    missing_response: "Mangler SAML-svar fra IdP.",
+    no_signature: "SAML-svaret manglet signatur.",
+    signature_invalid: "SAML-signaturen var ugyldig.",
+    missing_email: "IdP returnerte ingen e-postadresse.",
+    domain_mismatch: "E-posten fra IdP matcher ikke domenet i konfigurasjonen.",
+    ip_not_allowed: "Påloggingen ble blokkert av IP-allowlist.",
+    "2fa_required": "Denne kontoen krever 2FA — SSO uten 2FA er blokkert.",
+    unknown_user: "Brukeren finnes ikke, og auto-provisjonering er av.",
+    user_inactive: "Brukerkontoen er deaktivert.",
+    server_error: "Det oppsto en feil på serveren. Prøv igjen.",
+    verify_failed: "SAML-svaret kunne ikke verifiseres.",
+    not_yet_valid: "SAML-svaret er ennå ikke gyldig.",
+    expired: "SAML-svaret er utløpt.",
+    encrypted_assertion_unsupported:
+      "Krypterte SAML-assertions er ikke støttet ennå.",
+  };
+  return map[code] ?? `SSO-feil: ${code}`;
+}
+
 export default function AdminLogin({ onLogin }: AdminLoginProps) {
   const { t } = useTranslation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => readSsoError() ?? "");
   const [isLoading, setIsLoading] = useState(false);
   const [, setLocation] = useLocation();
+
+  // SSO-modus: viser bare e-post-felt og sender bruker til IdP.
+  const [ssoMode, setSsoMode] = useState(false);
+  const [ssoEmail, setSsoEmail] = useState("");
+  const [ssoBusy, setSsoBusy] = useState(false);
+
+  const handleSsoSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!ssoEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ssoEmail)) {
+      setError("Ugyldig e-postadresse.");
+      return;
+    }
+    setSsoBusy(true);
+    try {
+      // Sjekk at SSO er konfigurert for domenet før vi sender bruker bort.
+      const r = await fetch(
+        `/api/auth/sso/lookup?email=${encodeURIComponent(ssoEmail)}`,
+      );
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j?.available) {
+        setError("Ingen SSO er konfigurert for dette domenet.");
+        setSsoBusy(false);
+        return;
+      }
+      const ret = readSafeReturnPath() ?? "/admin";
+      const url =
+        `/api/auth/sso/initiate?email=${encodeURIComponent(ssoEmail)}` +
+        `&return=${encodeURIComponent(ret)}`;
+      window.location.assign(url);
+    } catch (err) {
+      setError("Kunne ikke starte SSO-pålogging.");
+      setSsoBusy(false);
+    }
+  };
 
   useEffect(() => {
     let meta = document.querySelector('meta[name="robots"]');
@@ -294,9 +363,9 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
             </div>
 
             <form
-              onSubmit={handleSubmit}
-              action="/api/admin/login"
-              method="POST"
+              onSubmit={ssoMode ? handleSsoSubmit : handleSubmit}
+              action={ssoMode ? "/api/auth/sso/initiate" : "/api/admin/login"}
+              method={ssoMode ? "GET" : "POST"}
               className="p-6 sm:p-7 space-y-5"
             >
               {error && (
@@ -310,6 +379,41 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                 </div>
               )}
 
+              {ssoMode ? (
+                <div>
+                  <label
+                    htmlFor="sso-email"
+                    className="flex items-center gap-2 text-[10px] font-mono tracking-[0.2em] uppercase text-zinc-500 mb-2"
+                  >
+                    <span className="text-zinc-600">▸</span>
+                    E-postadresse
+                  </label>
+                  <div className="relative group">
+                    <User
+                      size={14}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600 group-focus-within:text-slate-300 transition-colors"
+                    />
+                    <input
+                      id="sso-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      value={ssoEmail}
+                      onChange={(e) => setSsoEmail(e.target.value)}
+                      className="w-full h-10 pl-9 pr-3 rounded-md bg-zinc-950/60 border border-white/[0.08] font-mono text-[13px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-slate-400/40 focus:bg-zinc-950/80 focus:ring-2 focus:ring-slate-400/10 transition-all"
+                      placeholder="navn@firma.no"
+                      required
+                      data-testid="input-sso-email"
+                    />
+                  </div>
+                  <p className="mt-2 text-[10.5px] font-mono text-zinc-500">
+                    Vi finner riktig SSO-leverandør basert på e-post-domenet.
+                  </p>
+                </div>
+              ) : (
+              <>
               <div>
                 <label
                   htmlFor="admin-username"
@@ -369,10 +473,12 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                   />
                 </div>
               </div>
+              </>
+              )}
 
               <button
                 type="submit"
-                disabled={isLoading}
+                disabled={ssoMode ? ssoBusy : isLoading}
                 className="group relative w-full h-11 rounded-md font-mono text-[12px] tracking-[0.2em] uppercase text-zinc-950 transition-all disabled:opacity-60 disabled:cursor-not-allowed overflow-hidden"
                 style={{
                   background: `linear-gradient(180deg, ${matrixSlate} 0%, #7e8a9a 100%)`,
@@ -381,8 +487,14 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                 data-testid="button-login"
               >
                 <span className="relative z-10 flex items-center justify-center gap-2">
-                  {isLoading ? t("auth.login.loggingIn") : t("auth.login.logIn")}
-                  {!isLoading && (
+                  {ssoMode
+                    ? ssoBusy
+                      ? "Sender til IdP…"
+                      : "Fortsett til IdP"
+                    : isLoading
+                      ? t("auth.login.loggingIn")
+                      : t("auth.login.logIn")}
+                  {!(ssoMode ? ssoBusy : isLoading) && (
                     <ArrowRight size={14} aria-hidden="true" focusable="false" className="transition-transform group-hover:translate-x-0.5" />
                   )}
                 </span>
@@ -394,6 +506,28 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                   }}
                 />
               </button>
+
+              {/* SSO-toggle */}
+              <div className="pt-1">
+                <div className="relative flex items-center my-1">
+                  <span className="flex-1 h-px bg-white/[0.06]" />
+                  <span className="px-2 text-[9px] font-mono tracking-[0.25em] uppercase text-zinc-600">
+                    eller
+                  </span>
+                  <span className="flex-1 h-px bg-white/[0.06]" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setSsoMode((v) => !v);
+                  }}
+                  className="w-full h-10 mt-2 rounded-md font-mono text-[11.5px] tracking-[0.2em] uppercase text-zinc-300 bg-white/[0.02] border border-white/[0.08] hover:bg-white/[0.05] hover:text-white transition-colors"
+                  data-testid="button-toggle-sso"
+                >
+                  {ssoMode ? "Bruk brukernavn og passord" : "Logg inn med SSO"}
+                </button>
+              </div>
 
               {/* Status-fot under skjemaet */}
               <div className="pt-2 flex items-center justify-between text-[10px] font-mono tracking-wider text-zinc-600">

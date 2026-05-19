@@ -118,7 +118,9 @@ export const klaviyoAdapter: DestinationAdapter = {
     }
 
     try {
-      const res = await fetch("https://a.klaviyo.com/api/profile-subscription-bulk-create-jobs/", {
+      // Task #2356 — Bruk klaviyoFetch så add-pathen også respekterer
+      // Retry-After ved 429, ikke bare bulk-remove-pathen.
+      const res = await klaviyoFetch("https://a.klaviyo.com/api/profile-subscription-bulk-create-jobs/", {
         method: "POST",
         headers: {
           Authorization: `Klaviyo-API-Key ${c.apiKey}`,

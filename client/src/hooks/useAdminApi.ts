@@ -3192,6 +3192,25 @@ export function useAdminUsers() {
   });
 }
 
+// Task #2427 — Lett liste over aktive admins som brukes av @-autocomplete
+// i timeline-kommentarer. Eget endepunkt fordi `/api/admin/users` krever
+// `system`-tilgang som ikke alle support-admins har — alle som kan
+// kommentere skal kunne nevne kollegaer.
+export interface MentionCandidate {
+  id: string;
+  username: string;
+  displayName: string | null;
+}
+
+export function useMentionCandidates(enabled = true) {
+  return useQuery<{ users: MentionCandidate[] }>({
+    queryKey: ["/api/admin/mention-candidates"],
+    queryFn: () => fetchJson<{ users: MentionCandidate[] }>("/api/admin/mention-candidates"),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export interface SiteSettings {
   id?: string;
   siteName: string | null;

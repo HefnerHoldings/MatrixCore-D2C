@@ -9,7 +9,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-import { KpiCard, ACCENTS } from "@/pages/admin/_shell/_shell";
+import { KpiCard, ACCENTS } from "@/pages/admin/_shell/shared/_shell";
 import { classifyGlobalSearchNl } from "@/hooks/useAdminApi";
 
 describe("KpiCard — anomaly-badge", () => {

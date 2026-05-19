@@ -12,7 +12,7 @@
 // Test-en er ren TS — ingen render — så den kjører raskt og fanger drift
 // før den når storefront/preview.
 import { describe, it, expect } from "vitest";
-import { ALLE_MODULER } from "../_shell/Moduler";
+import { ALLE_MODULER } from "../_shell/matrixcore/Moduler";
 import { HUB_ROUTES, isHubSlug } from "../_routes";
 
 describe("Moduler — modul-katalog", () => {
@@ -41,7 +41,7 @@ describe("Moduler — modul-katalog", () => {
       throw new Error(
         `Fant ${broken.length} ugyldige modul-ruter i ALLE_MODULER:\n${lines}\n\n` +
           `Rydd opp ved å rette META-nøkkelen eller legge slugen i ALIAS_SKIP/META.skip ` +
-          `i client/src/pages/admin/_shell/Moduler.tsx.`,
+          `i client/src/pages/admin/_shell/matrixcore/Moduler.tsx.`,
       );
     }
   });

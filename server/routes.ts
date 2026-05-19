@@ -1359,6 +1359,9 @@ export async function registerRoutes(
   // Task #2389 — admin SSO IdP-konfig (erstatter mock-data i SsoKonfig).
   const { registerAdminSsoRoutes } = await import("./routes/admin-sso");
   registerAdminSsoRoutes(app);
+  // Task #2407 — SP-initiated SAML pålogging (initiate + ACS-callback).
+  const { registerAuthSsoRoutes } = await import("./routes/auth-sso");
+  registerAuthSsoRoutes(app);
   const { registerStorefrontMembershipRoutes } = await import("./routes/storefront-membership");
   registerStorefrontMembershipRoutes(app);
   registerSubscriptionCampaignRoutes(app);

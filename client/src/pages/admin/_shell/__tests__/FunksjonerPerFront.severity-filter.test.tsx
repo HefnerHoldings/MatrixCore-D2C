@@ -18,7 +18,7 @@ vi.mock("wouter", async () => {
   };
 });
 
-vi.mock("../_shell", async () => {
+vi.mock("../shared/_shell", async () => {
   const actual = await vi.importActual<typeof import("../_shell")>("../_shell");
   return {
     ...actual,
@@ -29,7 +29,7 @@ vi.mock("../_shell", async () => {
   };
 });
 
-import FunksjonerPerFront from "../FunksjonerPerFront";
+import FunksjonerPerFront from "../matrixcore/FunksjonerPerFront";
 
 interface FrontFix {
   id: string;

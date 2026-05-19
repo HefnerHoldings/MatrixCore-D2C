@@ -23,7 +23,7 @@ import { createElement, type ReactNode } from "react";
 import {
   HOME_CONFIRM_TRASH_REMOVAL_KEY,
   readHomeConfirmTrashRemoval,
-} from "../homeRemovePref";
+} from "../shared/homeRemovePref";
 
 type DndProps = {
   onDragStart?: (e: any) => void;
@@ -100,11 +100,11 @@ vi.mock("@/hooks/useAdminApi", () => ({
   useOrderStats: () => ({ data: undefined, isLoading: false }),
 }));
 
-vi.mock("../EcomKommandoSentral", () => ({
+vi.mock("../nettbutikk/EcomKommandoSentral", () => ({
   SmartInboxSection: () => null,
 }));
 
-vi.mock("../_shell", () => ({
+vi.mock("../shared/_shell", () => ({
   ACCENTS: { cyan: { fg: "", bg: "", border: "" } },
   Card: ({ title, children, action }: any) =>
     createElement("div", { "data-testid": `card-${title ?? "untitled"}` }, action, children),
@@ -126,8 +126,8 @@ vi.mock("@shared/permissions", () => ({
   },
 }));
 
-import HjemskjermRouter from "../HjemskjermRouter";
-import HjemskjermOppsett from "../HjemskjermOppsett";
+import HjemskjermRouter from "../matrixcore/HjemskjermRouter";
+import HjemskjermOppsett from "../matrixcore/HjemskjermOppsett";
 
 const TRASH_DROPPABLE_ID = "__trash__";
 

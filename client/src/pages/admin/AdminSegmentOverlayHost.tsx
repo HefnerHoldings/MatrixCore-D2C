@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   MalgruppeSegmentDetaljDrawerOverlay,
   type MalgruppeSegmentRecord,
-} from "@admin-nerve/MalgruppeSegmentDetaljDrawer";
+} from "@admin-nerve/nettbutikk/MalgruppeSegmentDetaljDrawer";
 
 const SEGMENTER: MalgruppeSegmentRecord[] = [
   { id: "0", navn: "VIP-kunder", regel: "kjøpt > 5 ganger og ordresum > kr 10 000", antall: 412, plattformer: ["M", "G", "K"], sist: "for 8 min" },

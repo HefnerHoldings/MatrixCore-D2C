@@ -12,9 +12,9 @@ import type { ReactNode } from "react";
 const reorderMock = vi.fn(async (_order: string[]) => true);
 const toggleFavMock = vi.fn(async () => undefined);
 
-vi.mock("../_HjelpTour", () => ({ default: () => null }));
-vi.mock("../FrontProvisioningWizard", () => ({ default: () => null }));
-vi.mock("../NotifPanel", () => ({
+vi.mock("../shared/_HjelpTour", () => ({ default: () => null }));
+vi.mock("../matrixcore/FrontProvisioningWizard", () => ({ default: () => null }));
+vi.mock("../shared/NotifPanel", () => ({
   NotifPanel: () => null,
   useNotifUnreadCount: () => 0,
 }));
@@ -45,7 +45,7 @@ import {
   type HubKey,
   type NavSection,
   type NerveAdminUser,
-} from "../_shell";
+} from "../shared/_shell";
 
 const REGULAR_ADMIN: NerveAdminUser = {
   id: "u-1",

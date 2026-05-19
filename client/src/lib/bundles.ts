@@ -1,7 +1,7 @@
 // Task #1975 — Helpers for Bundles-admin (B-2).
 //
 // Pure helpers — ingen DB/API-kall. Brukes både i tabell og modal i
-// `client/src/pages/admin/_shell/Bundles.tsx`.
+// `client/src/pages/admin/_shell/nettbutikk/Bundles.tsx`.
 //
 // Speiler `server/services/bundle-pricing.ts` for live-forhåndsvisning av
 // effektiv bundle-pris i UI uten et ekstra rundtur til serveren.

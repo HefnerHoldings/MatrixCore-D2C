@@ -57,13 +57,20 @@ export function useProactiveAlerts(enabled: boolean = true) {
     es.addEventListener("proactive-alert", (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.alert) {
+        const alert: ProactiveAlert | undefined = data.alert ?? data;
+        if (alert && alert.id) {
           setAlerts(prev => {
-            const exists = prev.some(a => a.id === data.alert.id);
+            const exists = prev.some(a => a.id === alert.id);
             if (exists) return prev;
-            const updated = [...prev, data.alert].sort((a, b) => a.priority - b.priority);
+            const updated = [...prev, alert].sort((a, b) => a.priority - b.priority);
             return updated.slice(0, 20);
           });
+          // Task #2404 — broadkaster også på window slik at åpne admin-views
+          // (f.eks. KampanjeHub) kan reagere på alerts om sin egen entitet
+          // uten å åpne en ny EventSource.
+          try {
+            window.dispatchEvent(new CustomEvent("coreorb:proactive-alert", { detail: alert }));
+          } catch {}
         }
       } catch {}
     });

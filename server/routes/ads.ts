@@ -6,6 +6,7 @@ import { generateAdCopy, generateAdAngles, generateTargetingSuggestions, analyze
 import {
   insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema,
   type InsertAdCampaign, type InsertAdCreative, type AdCreative,
+  type InsertAdCreativeVariant, type InsertAdSet, type InsertCampaignLandingPage,
 } from "@shared/schema";
 
 // Task #2388 — duplicate-handler trenger å droppe publiserings-meta-felter på
@@ -147,7 +148,11 @@ export function registerAdsRoutes(app: Express) {
       }
 
       // Hent gjeldende rad så vi kan diff'e front-bytte for audit-loggen.
-      const existing = hasFrontIdField ? await storage.getAdCampaign(id) : null;
+      // Task #2404 — vi trenger også eksisterende rad for å oppdage
+      // status-overgang til "paused" og varsle andre admin-økter.
+      const hasStatusField = Object.prototype.hasOwnProperty.call(body, "status");
+      const needsExisting = hasFrontIdField || hasStatusField;
+      const existing = needsExisting ? await storage.getAdCampaign(id) : null;
 
       const updated = await storage.updateAdCampaign(id, persistBody as Partial<typeof persistBody>);
       if (!updated) {
@@ -161,6 +166,27 @@ export function registerAdsRoutes(app: Express) {
         autoRepushCampaign(req, id).catch(e =>
           console.error("[CrossFrontAutoRepush] Auto-repush trigger failed:", e));
       }).catch(e => console.error("[CrossFrontAutoRepush] Import failed:", e));
+
+      // Task #2404 — Sanntid-varsel når kampanjen blir pauset av en
+      // annen admin. Vi varsler kun på faktisk overgang TIL "paused"
+      // (ikke når den allerede var pauset), så vi unngår støy ved
+      // andre PATCH-er som tilfeldigvis sender med status.
+      if (
+        hasStatusField &&
+        existing &&
+        existing.status !== "paused" &&
+        (persistBody as { status?: unknown }).status === "paused"
+      ) {
+        import("../services/ad-campaign-collab-alerts").then(({ notifyOtherAdminsOfCampaignEvent }) => {
+          notifyOtherAdminsOfCampaignEvent({
+            req,
+            kind: "paused",
+            campaignId: id,
+            campaignName: existing.name ?? "Kampanje",
+            frontId: existing.frontId ?? null,
+          }).catch((err) => console.error("[AdCampaignCollabAlerts] paused notify failed:", err));
+        }).catch((err) => console.error("[AdCampaignCollabAlerts] import failed:", err));
+      }
 
       // Audit: kun når front faktisk endrer seg. null↔null teller ikke som
       // bytte — vi sammenligner normaliserte verdier (undefined → null).
@@ -257,12 +283,20 @@ export function registerAdsRoutes(app: Express) {
 
       const newCampaign = await storage.createAdCampaign(draft);
 
-      // Kopier creatives — uten eksterne publiserings-IDer / status, slik at
-      // kopien må re-publiseres for å få nye Meta/Google/TikTok-annonse-IDer.
-      // Hvis dette feiler, slett kampanjen og returner 500 (ikke etterlat en
-      // kampanje uten creatives som ser ut som en "vellykket" duplisering).
+      // Kopier creatives, ad-sets, landingssider og creative-varianter — uten
+      // eksterne publiserings-IDer / status og uten performance-snapshots, slik
+      // at kopien må re-publiseres for å få nye Meta/Google/TikTok-annonse-IDer.
+      // Hvis noe feiler, slett kampanjen og returner 500 (ikke etterlat en
+      // halvkopi som ser ut som en "vellykket" duplisering).
+      // Task #2405 — varianter refererer creativeId / adSetId / landingPageId,
+      // så vi må kopiere i riktig rekkefølge (creatives, ad-sets, lp først) og
+      // mappe gamle → nye IDer før vi kopierer variantene.
       let copiedCreatives = 0;
+      let copiedAdSets = 0;
+      let copiedLandingPages = 0;
+      let copiedVariants = 0;
       try {
+        const creativeIdMap = new Map<string, string>();
         const creatives = await storage.getAdCreativesByCampaign(id);
         for (const c of creatives) {
           const {
@@ -282,21 +316,109 @@ export function registerAdsRoutes(app: Express) {
           void _cId; void _cCampaign; void _cCreated; void _cUpdated;
           void _cExtId; void _cExtCamp; void _cExtSet;
           void _cPubStatus; void _cPubAt; void _cReviewStatus; void _cReviewFeedback;
-          await storage.createAdCreative({
+          const newCreative = await storage.createAdCreative({
             ...(creativeData as InsertAdCreative),
             campaignId: newCampaign.id,
             publishStatus: "draft",
           });
+          creativeIdMap.set(c.id, newCreative.id);
           copiedCreatives += 1;
         }
-      } catch (creativeErr) {
-        console.error("Failed to copy creatives during duplicate, rolling back campaign:", creativeErr);
+
+        const adSetIdMap = new Map<string, string>();
+        const adSetsForCampaign = await storage.getAdSetsByCampaign(id);
+        for (const s of adSetsForCampaign) {
+          const {
+            id: _sId,
+            campaignId: _sCampaign,
+            createdAt: _sCreated,
+            updatedAt: _sUpdated,
+            ...adSetData
+          } = s;
+          void _sId; void _sCampaign; void _sCreated; void _sUpdated;
+          const newAdSet = await storage.createAdSet({
+            ...(adSetData as InsertAdSet),
+            campaignId: newCampaign.id,
+          });
+          adSetIdMap.set(s.id, newAdSet.id);
+          copiedAdSets += 1;
+        }
+
+        const landingPageIdMap = new Map<string, string>();
+        const landingPages = await storage.getCampaignLandingPages(id);
+        for (const lp of landingPages) {
+          const {
+            id: _lpId,
+            campaignId: _lpCampaign,
+            createdAt: _lpCreated,
+            ...lpData
+          } = lp;
+          void _lpId; void _lpCampaign; void _lpCreated;
+          const newLp = await storage.createCampaignLandingPage({
+            ...(lpData as InsertCampaignLandingPage),
+            campaignId: newCampaign.id,
+          });
+          landingPageIdMap.set(lp.id, newLp.id);
+          copiedLandingPages += 1;
+        }
+
+        const variants = await storage.getAdVariantsByCampaign(id);
+        for (const v of variants) {
+          const {
+            id: _vId,
+            creativeId: _vCreative,
+            campaignId: _vCampaign,
+            adSetId: _vAdSet,
+            landingPageId: _vLp,
+            createdAt: _vCreated,
+            updatedAt: _vUpdated,
+            impressions: _vImp,
+            clicks: _vClicks,
+            spend: _vSpend,
+            conversions: _vConv,
+            revenue: _vRev,
+            cpa: _vCpa,
+            roas: _vRoas,
+            ctr: _vCtr,
+            ...variantData
+          } = v;
+          void _vId; void _vCreative; void _vCampaign; void _vAdSet; void _vLp;
+          void _vCreated; void _vUpdated;
+          void _vImp; void _vClicks; void _vSpend; void _vConv; void _vRev;
+          void _vCpa; void _vRoas; void _vCtr;
+          const mappedCreativeId = creativeIdMap.get(v.creativeId);
+          if (!mappedCreativeId) {
+            // Variant peker på en creative som ikke tilhører denne kampanjen
+            // (skal ikke skje, men vi hopper heller over enn å feile hele
+            // dupliseringen på en datainkonsistens).
+            console.warn(`[duplicate] Skipper variant ${v.id} — creative ${v.creativeId} ikke i kampanje-mappingen`);
+            continue;
+          }
+          await storage.createAdVariant({
+            ...(variantData as InsertAdCreativeVariant),
+            creativeId: mappedCreativeId,
+            campaignId: newCampaign.id,
+            adSetId: v.adSetId ? adSetIdMap.get(v.adSetId) ?? null : null,
+            landingPageId: v.landingPageId ? landingPageIdMap.get(v.landingPageId) ?? null : null,
+            impressions: 0,
+            clicks: 0,
+            spend: 0,
+            conversions: 0,
+            revenue: 0,
+            cpa: 0,
+            roas: "0",
+            ctr: "0",
+          });
+          copiedVariants += 1;
+        }
+      } catch (childErr) {
+        console.error("Failed to copy children during duplicate, rolling back campaign:", childErr);
         try {
           await storage.deleteAdCampaign(newCampaign.id);
         } catch (rollbackErr) {
           console.error("Rollback of duplicated campaign failed:", rollbackErr);
         }
-        return res.status(500).json({ error: "Kunne ikke duplisere kampanje (creatives feilet)" });
+        return res.status(500).json({ error: "Kunne ikke duplisere kampanje (barn-objekter feilet)" });
       }
 
       await logAudit(req, "ad_campaign.duplicated", "ad_campaign", newCampaign.id, {
@@ -304,7 +426,23 @@ export function registerAdsRoutes(app: Express) {
         sourceName: original.name,
         copyName,
         copiedCreatives,
+        copiedAdSets,
+        copiedLandingPages,
+        copiedVariants,
       });
+
+      // Task #2404 — Varsle andre admin-økter som har original-kampanjen
+      // åpen om at den nettopp ble duplisert. Fire-and-forget.
+      import("../services/ad-campaign-collab-alerts").then(({ notifyOtherAdminsOfCampaignEvent }) => {
+        notifyOtherAdminsOfCampaignEvent({
+          req,
+          kind: "duplicated",
+          campaignId: id,
+          campaignName: original.name ?? "Kampanje",
+          frontId: original.frontId ?? null,
+          duplicateCampaignId: newCampaign.id,
+        }).catch((err) => console.error("[AdCampaignCollabAlerts] duplicated notify failed:", err));
+      }).catch((err) => console.error("[AdCampaignCollabAlerts] import failed:", err));
 
       res.status(201).json(newCampaign);
     } catch (error) {

@@ -3,6 +3,12 @@
 // Settings: { listId, dataCenter } (dataCenter = us1, us2, ...)
 // Credentials: { apiKey } (kan også inneholde dc som suffiks: "abc-us1")
 import type { CdpDestination } from "@shared/schema";
+import {
+  cdpMailchimpPollingSchema,
+  type CdpMailchimpSettings,
+} from "@shared/schema/cdp";
+import { SYSTEM_SETTING_KEYS, systemSettings } from "@shared/schema/fronts";
+import { eq } from "drizzle-orm";
 import { createHash } from "crypto";
 import zlib from "node:zlib";
 // @ts-expect-error — tar-stream har ingen typer i prosjektet.
@@ -16,11 +22,12 @@ import {
   type SyncResult,
 } from "./types";
 import { logger } from "../../../logger";
+import { db } from "../../../db";
 
 const TAG = "CDP/Mailchimp";
 
 interface MailchimpCreds { apiKey?: string }
-interface MailchimpSettings { listId?: string; dataCenter?: string; status?: "subscribed" | "transactional" }
+type MailchimpSettings = CdpMailchimpSettings;
 
 function inferDc(creds: MailchimpCreds, settings: MailchimpSettings): string | null {
   if (settings.dataCenter) return settings.dataCenter;
@@ -36,18 +43,95 @@ function inferDc(creds: MailchimpCreds, settings: MailchimpSettings): string | n
 // `response_body_url` (en gzippet tar med JSON-resultater pr.
 // operasjon) og mappe per-op-feil tilbake til addedFailed/
 // removedFailed + errors.
-let pollConfig = {
+interface ResolvedPollConfig {
+  initialDelayMs: number;
+  maxDelayMs: number;
+  timeoutMs: number;
+}
+
+const DEFAULT_POLL_CONFIG: ResolvedPollConfig = {
   initialDelayMs: 500,
   maxDelayMs: 5_000,
   timeoutMs: 60_000,
 };
 
-const DEFAULT_POLL_CONFIG = { ...pollConfig };
+// Task #2365 — Test-override og global system-settings-fallback.
+// Effektiv konfig pr. kjøring slås opp i denne rekkefølgen:
+//   1) destination.settings.polling (admin-UI pr. destinasjon)
+//   2) system_settings[cdp_mailchimp_polling] (drift-global fallback)
+//   3) DEFAULT_POLL_CONFIG
+// Test-overrides ligger på toppen for å tvinge små delays i node:test
+// uten å trenge DB.
+let testOverride: Partial<ResolvedPollConfig> | null = null;
 
 export function __setMailchimpBatchPollingForTesting(
-  cfg: Partial<typeof pollConfig> | null,
+  cfg: Partial<ResolvedPollConfig> | null,
 ): void {
-  pollConfig = cfg === null ? { ...DEFAULT_POLL_CONFIG } : { ...pollConfig, ...cfg };
+  testOverride = cfg ?? null;
+}
+
+// Lett 30s-cache for system-settings-oppslag så vi ikke treffer DB pr.
+// poll-iterasjon (kan være 100+ pr. batch ved store lister).
+let systemCache: { value: Partial<ResolvedPollConfig> | null; ts: number } | null = null;
+const SYSTEM_CACHE_TTL_MS = 30_000;
+
+async function readSystemPollConfig(): Promise<Partial<ResolvedPollConfig> | null> {
+  const now = Date.now();
+  if (systemCache && now - systemCache.ts < SYSTEM_CACHE_TTL_MS) {
+    return systemCache.value;
+  }
+  let value: Partial<ResolvedPollConfig> | null = null;
+  try {
+    const rows = await db
+      .select({ value: systemSettings.value })
+      .from(systemSettings)
+      .where(eq(systemSettings.key, SYSTEM_SETTING_KEYS.CDP_MAILCHIMP_POLLING))
+      .limit(1);
+    const raw = rows[0]?.value;
+    if (raw && typeof raw === "object") {
+      const parsed = cdpMailchimpPollingSchema.safeParse(raw);
+      if (parsed.success) value = parsed.data;
+      else {
+        logger.warn(TAG, "ugyldig system_settings.cdp_mailchimp_polling — ignorerer", {
+          issues: parsed.error.issues.map((i) => i.message),
+        });
+      }
+    }
+  } catch (err) {
+    // Best-effort — i tester eller hvis system_settings ikke finnes
+    // skal vi ikke krasje synken.
+    logger.warn(TAG, "kunne ikke lese system_settings.cdp_mailchimp_polling", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  systemCache = { value, ts: now };
+  return value;
+}
+
+/** @internal — testene resetter system_settings-cachen. */
+export function __resetMailchimpSystemPollCacheForTesting(): void {
+  systemCache = null;
+}
+
+async function resolvePollConfig(settings: MailchimpSettings): Promise<ResolvedPollConfig> {
+  let fromDest: Partial<ResolvedPollConfig> | null = null;
+  if (settings.polling) {
+    const parsed = cdpMailchimpPollingSchema.safeParse(settings.polling);
+    if (parsed.success) {
+      fromDest = parsed.data;
+    } else {
+      logger.warn(TAG, "ugyldig destination.settings.polling — bruker fallback", {
+        issues: parsed.error.issues.map((i) => i.message),
+      });
+    }
+  }
+  const fromSystem = fromDest ? null : await readSystemPollConfig();
+  return {
+    ...DEFAULT_POLL_CONFIG,
+    ...(fromSystem ?? {}),
+    ...(fromDest ?? {}),
+    ...(testOverride ?? {}),
+  };
 }
 
 interface MailchimpBatchStatus {
@@ -73,11 +157,12 @@ async function pollBatch(
   dc: string,
   auth: string,
   batchId: string,
+  cfg: ResolvedPollConfig,
 ): Promise<MailchimpBatchStatus> {
   const start = Date.now();
-  let delay = pollConfig.initialDelayMs;
+  let delay = cfg.initialDelayMs;
   let lastStatus: MailchimpBatchStatus | null = null;
-  while (Date.now() - start < pollConfig.timeoutMs) {
+  while (Date.now() - start < cfg.timeoutMs) {
     await sleep(delay);
     const res = await fetch(
       `https://${dc}.api.mailchimp.com/3.0/batches/${encodeURIComponent(batchId)}`,
@@ -87,7 +172,7 @@ async function pollBatch(
       lastStatus = (await res.json()) as MailchimpBatchStatus;
       if (lastStatus.status === "finished") return lastStatus;
     }
-    delay = Math.min(delay * 2, pollConfig.maxDelayMs);
+    delay = Math.min(delay * 2, cfg.maxDelayMs);
   }
   throw new Error(
     `batch_poll_timeout (last_status=${lastStatus?.status ?? "unknown"})`,
@@ -261,6 +346,10 @@ export const mailchimpAdapter: DestinationAdapter = {
       return { addedSent, addedFailed, removedSent, removedFailed, errors };
     }
 
+    // Task #2365 — én resolve pr. syncDelta-kall; gjenbrukes for alle
+    // chunks i denne kjøringen.
+    const pollCfg = await resolvePollConfig(s);
+
     // Mailchimp `/batches` har ingen hard grense, men store batcher
     // (>500 ops) treffer rate-limit og responsen blir ustabil. Vi
     // chunker derfor ops i bolker på 500 og teller suksess/feil pr.
@@ -318,7 +407,7 @@ export const mailchimpAdapter: DestinationAdapter = {
       // Poll til batch er ferdig.
       let finished: MailchimpBatchStatus;
       try {
-        finished = await pollBatch(dc, auth, batchId);
+        finished = await pollBatch(dc, auth, batchId, pollCfg);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.error(TAG, "syncDelta poll failed", { destinationId: destination.id, error: msg });

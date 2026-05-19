@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Sparkles, Network, Zap, Lock, Megaphone, Wand2, ExternalLink } from "lucide-react";
+import { Loader2, Sparkles, Network, Zap, Lock, Megaphone, Wand2, ExternalLink, TrendingUp, X } from "lucide-react";
 import { Link } from "wouter";
 import { useViewportPolling } from "@/hooks/useViewportPolling";
 
@@ -585,6 +585,279 @@ export function SectionRewritePanel({
           {t("articleHub.sectionRewrite.run", "Skriv om")}
         </button>
       </div>
+    </div>
+  );
+}
+
+// Task #2413 — Trend-panel som viser de siste 5–10 kvalitets-målingene
+// som en sparkline. Klikk på et punkt åpner full rapport i en modal.
+export interface QualityHistoryReport {
+  id: string;
+  overallScore: number;
+  hookStrength: number;
+  genericityScore: number;
+  clarityScore: number;
+  funnelFitScore: number;
+  verdict: string;
+  report: unknown;
+  createdAt: string;
+}
+
+function scoreColor(score: number): string {
+  if (score >= 80) return "#15803d";
+  if (score >= 60) return "#ca8a04";
+  return "#dc2626";
+}
+
+function Sparkline({
+  reports,
+  onPointClick,
+  width = 240,
+  height = 56,
+}: {
+  reports: QualityHistoryReport[];
+  onPointClick: (r: QualityHistoryReport) => void;
+  width?: number;
+  height?: number;
+}) {
+  if (reports.length === 0) return null;
+  // Reports kommer i synkende rekkefølge — snu så X-aksen er kronologisk.
+  const ordered = [...reports].reverse();
+  const padX = 8;
+  const padY = 8;
+  const innerW = width - padX * 2;
+  const innerH = height - padY * 2;
+  const n = ordered.length;
+  const xFor = (i: number) => (n === 1 ? width / 2 : padX + (i * innerW) / (n - 1));
+  const yFor = (score: number) => padY + innerH - (Math.max(0, Math.min(100, score)) / 100) * innerH;
+  const path = ordered
+    .map((r, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(r.overallScore).toFixed(1)}`)
+    .join(" ");
+  return (
+    <svg width={width} height={height} className="block" data-testid="sparkline-quality-trend">
+      <line x1={padX} y1={padY} x2={padX} y2={padY + innerH} stroke="#e7e5e4" strokeWidth="1" />
+      <line x1={padX} y1={padY + innerH} x2={padX + innerW} y2={padY + innerH} stroke="#e7e5e4" strokeWidth="1" />
+      {n > 1 && <path d={path} fill="none" stroke="#78716c" strokeWidth="1.5" />}
+      {ordered.map((r, i) => (
+        <circle
+          key={r.id}
+          cx={xFor(i)}
+          cy={yFor(r.overallScore)}
+          r={4}
+          fill={scoreColor(r.overallScore)}
+          stroke="#fff"
+          strokeWidth="1.5"
+          className="cursor-pointer"
+          onClick={() => onPointClick(r)}
+          data-testid={`sparkline-point-${r.id}`}
+        >
+          <title>
+            {`${r.overallScore}/100 · ${new Date(r.createdAt).toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}`}
+          </title>
+        </circle>
+      ))}
+    </svg>
+  );
+}
+
+function QualityHistoryModal({
+  report,
+  onClose,
+}: {
+  report: QualityHistoryReport;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const raw = report.report as
+    | { weaknessReport?: unknown; improvementSuggestions?: unknown }
+    | null
+    | undefined;
+  const weaknesses = Array.isArray(raw?.weaknessReport)
+    ? (raw!.weaknessReport as unknown[]).filter((x): x is string => typeof x === "string")
+    : [];
+  const suggestions = Array.isArray(raw?.improvementSuggestions)
+    ? (raw!.improvementSuggestions as unknown[]).filter((x): x is string => typeof x === "string")
+    : [];
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-stone-900/60 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+      data-testid="dialog-quality-history-report"
+    >
+      <div
+        className="bg-white border border-stone-300 shadow-xl w-full max-w-xl max-h-[85vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Sparkles size={14} className="text-[#D4AF37]" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">
+              {t("articleHub.qualityTrend.modalHeading", "Kvalitets-rapport")}
+            </span>
+            <span className="text-[10px] uppercase tracking-wider text-stone-500">
+              {new Date(report.createdAt).toLocaleString("nb-NO", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-stone-500 hover:text-stone-900"
+            data-testid="button-close-quality-history-report"
+          >
+            <X size={14} />
+          </button>
+        </div>
+        <div className="p-5 space-y-4 overflow-y-auto">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-400">
+                {t("articleHub.qualityTrend.totalLabel", "Totalt")}
+              </div>
+              <div
+                className="text-3xl font-bold"
+                style={{ color: scoreColor(report.overallScore) }}
+                data-testid="text-history-overall"
+              >
+                {report.overallScore}
+              </div>
+            </div>
+            <span className="text-[10px] uppercase tracking-wider px-2 py-1 border border-stone-200 bg-stone-50 text-stone-700">
+              {report.verdict}
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-2 text-center">
+            {[
+              { label: t("articleHub.qualityReport.scoreHook", "Hook"), value: report.hookStrength },
+              { label: t("articleHub.qualityReport.scoreUnique", "Unik"), value: Math.max(0, 100 - report.genericityScore) },
+              { label: t("articleHub.qualityReport.scoreClarity", "Klar"), value: report.clarityScore },
+              { label: t("articleHub.qualityReport.scoreFunnel", "Funnel"), value: report.funnelFitScore },
+            ].map((s) => (
+              <div key={s.label} className="border border-stone-200 px-2 py-2">
+                <div className="text-lg font-semibold" style={{ color: scoreColor(s.value) }}>
+                  {s.value}
+                </div>
+                <div className="text-[10px] uppercase tracking-wider text-stone-500">{s.label}</div>
+              </div>
+            ))}
+          </div>
+          {weaknesses.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[10px] uppercase tracking-wider text-stone-500">
+                {t("articleHub.qualityReport.weaknesses", "Svakheter")}
+              </div>
+              <ul className="space-y-1">
+                {weaknesses.map((w, idx) => (
+                  <li
+                    key={idx}
+                    className="text-[11px] text-stone-700 border-l-2 border-stone-200 pl-2 leading-snug"
+                    data-testid={`history-weakness-${idx}`}
+                  >
+                    {w}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {suggestions.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[10px] uppercase tracking-wider text-stone-500">
+                {t("articleHub.qualityReport.improvements", "Forbedringsforslag")}
+              </div>
+              <ul className="space-y-1">
+                {suggestions.map((s, idx) => (
+                  <li
+                    key={idx}
+                    className="text-[11px] text-stone-600 border-l-2 border-stone-200 pl-2 leading-snug"
+                    data-testid={`history-suggestion-${idx}`}
+                  >
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function QualityTrendPanel({ articleId }: { articleId: string }) {
+  const { t } = useTranslation();
+  const [selected, setSelected] = useState<QualityHistoryReport | null>(null);
+  const { data, isLoading } = useQuery<{ reports: QualityHistoryReport[] }>({
+    queryKey: ["article-quality-history", articleId],
+    queryFn: () => apiRequest(`/api/admin/article-hub/${articleId}/quality-history?limit=10`),
+    enabled: !!articleId,
+  });
+  const reports = data?.reports ?? [];
+
+  if (isLoading) {
+    return (
+      <div
+        className="border border-stone-200 bg-white px-3 py-2 text-[11px] text-stone-400"
+        data-testid="panel-quality-trend-loading"
+      >
+        {t("articleHub.qualityTrend.loading", "Laster kvalitets-trend…")}
+      </div>
+    );
+  }
+  if (reports.length < 2) {
+    // Med 0–1 målinger gir trend ingen mening — vis tom hint i stedet.
+    return (
+      <div
+        className="border border-stone-200 bg-white px-3 py-2 flex items-center gap-2 text-[11px] text-stone-400"
+        data-testid="panel-quality-trend-empty"
+      >
+        <TrendingUp size={11} />
+        <span>
+          {t(
+            "articleHub.qualityTrend.empty",
+            "Kjør kvalitets-analyse minst to ganger for å se trenden.",
+          )}
+        </span>
+      </div>
+    );
+  }
+  const newest = reports[0];
+  const oldest = reports[reports.length - 1];
+  const delta = newest.overallScore - oldest.overallScore;
+  const deltaColor = delta > 0 ? "text-emerald-700" : delta < 0 ? "text-red-700" : "text-stone-500";
+  const deltaLabel = `${delta > 0 ? "+" : ""}${delta}`;
+  return (
+    <div className="border border-stone-200 bg-white px-3 py-2" data-testid="panel-quality-trend">
+      <div className="flex items-center justify-between mb-1">
+        <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-stone-500">
+          <TrendingUp size={11} />
+          {t("articleHub.qualityTrend.title", "Kvalitets-trend ({{count}} målinger)", {
+            count: reports.length,
+          })}
+        </div>
+        <span className={`text-[10px] uppercase tracking-wider ${deltaColor}`} data-testid="text-quality-trend-delta">
+          {t("articleHub.qualityTrend.delta", "Endring: {{delta}}", { delta: deltaLabel })}
+        </span>
+      </div>
+      <Sparkline reports={reports} onPointClick={(r) => setSelected(r)} />
+      <div className="flex items-center justify-between mt-1 text-[10px] text-stone-400">
+        <span>
+          {new Date(oldest.createdAt).toLocaleDateString("nb-NO", { day: "2-digit", month: "short" })}
+        </span>
+        <span>
+          {t("articleHub.qualityTrend.clickHint", "Klikk punkt for full rapport")}
+        </span>
+        <span>
+          {new Date(newest.createdAt).toLocaleDateString("nb-NO", { day: "2-digit", month: "short" })}
+        </span>
+      </div>
+      {selected && <QualityHistoryModal report={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }

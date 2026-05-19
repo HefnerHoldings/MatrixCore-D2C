@@ -177,6 +177,39 @@ export async function touchCachedProduct(barcode: string): Promise<void> {
   });
 }
 
+export async function listCachedProducts(): Promise<CachedProduct[]> {
+  const db = await openDb();
+  return new Promise<CachedProduct[]>((resolve, reject) => {
+    const t = db.transaction(PRODUCT_STORE, "readonly");
+    const s = t.objectStore(PRODUCT_STORE);
+    const r = s.getAll();
+    r.onsuccess = () => resolve((r.result as CachedProduct[]) ?? []);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+export async function removeCachedProduct(barcode: string): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction(PRODUCT_STORE, "readwrite");
+    const s = t.objectStore(PRODUCT_STORE);
+    const r = s.delete(barcode);
+    r.onsuccess = () => resolve();
+    r.onerror = () => reject(r.error);
+  });
+}
+
+export async function clearCachedProducts(): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction(PRODUCT_STORE, "readwrite");
+    const s = t.objectStore(PRODUCT_STORE);
+    const r = s.clear();
+    r.onsuccess = () => resolve();
+    r.onerror = () => reject(r.error);
+  });
+}
+
 export async function countCachedProducts(): Promise<number> {
   const db = await openDb();
   return new Promise<number>((resolve, reject) => {

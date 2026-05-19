@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useLocation } from "wouter";
-import type { HubKey as NerveShellHubKey, PaletteItem } from "@admin-nerve/_shell";
+import type { HubKey as NerveShellHubKey, PaletteItem } from "@admin-nerve/shared/_shell";
 import { findCanonicalRoute, type HubSlug } from "./_routes";
 
 export type NerveHubKey = NerveShellHubKey;

@@ -87,6 +87,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { AiMarkdown } from "@/components/admin/AiMarkdown";
+import { MentionTextarea } from "@/components/admin/MentionTextarea";
 import { OrderDetailDialog } from "@/components/admin/OrdersTab-detail";
 import type { Order } from "@/components/admin/OrdersTab-types";
 
@@ -1465,9 +1466,9 @@ function TimelineTab({ customerId }: { customerId: string }) {
                           )}
                         </div>
                         {editing ? (
-                          <Textarea
+                          <MentionTextarea
                             value={editingCommentBody}
-                            onChange={(e) => setEditingCommentBody(e.target.value)}
+                            onChange={setEditingCommentBody}
                             rows={2}
                             className="rounded-none text-xs mt-1"
                             data-testid={`textarea-edit-comment-${c.id}`}
@@ -1543,12 +1544,12 @@ function TimelineTab({ customerId }: { customerId: string }) {
                     </div>
                     {isReplyTarget && (
                       <div className="flex items-start gap-2 pt-1 ml-3">
-                        <Textarea
+                        <MentionTextarea
                           value={replyDraft}
-                          onChange={(e) => setReplyDraft(e.target.value)}
+                          onChange={setReplyDraft}
                           rows={2}
                           placeholder={t("customers.hub.timeline.replyPlaceholder")}
-                          className="rounded-none text-xs flex-1"
+                          className="rounded-none text-xs w-full"
                           data-testid={`textarea-reply-${c.id}`}
                         />
                         <Button
@@ -1608,12 +1609,12 @@ function TimelineTab({ customerId }: { customerId: string }) {
                     ))}
                     {isOpen && (
                       <div className="flex items-start gap-2 pt-1">
-                        <Textarea
+                        <MentionTextarea
                           value={draft}
-                          onChange={(e) => setDraft(e.target.value)}
+                          onChange={setDraft}
                           rows={2}
                           placeholder={t("customers.hub.timeline.commentPlaceholder")}
-                          className="rounded-none text-xs flex-1"
+                          className="rounded-none text-xs w-full"
                           data-testid={`textarea-comment-${idx}`}
                         />
                         <Button

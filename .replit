@@ -98,4 +98,4 @@ BLOCK_OUTBOUND_COMMS = "true"
 
 [postMerge]
 path = "scripts/post-merge.sh"
-timeoutMs = 120000
+timeoutMs = 240000

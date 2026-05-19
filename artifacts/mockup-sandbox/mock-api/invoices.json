@@ -1,0 +1,10 @@
+{
+  "FAK-2026-04": { "id": "FAK-2026-04", "nr": "FAK-2026-04", "periode": "Apr 2026", "belop": "kr 19 240", "status": "warn", "statusLabel": "Skyldig",  "forfall": "01.05.2026" },
+  "FAK-2026-03": { "id": "FAK-2026-03", "nr": "FAK-2026-03", "periode": "Mar 2026", "belop": "kr 18 820", "status": "ok",   "statusLabel": "Betalt",   "forfall": "01.04.2026" },
+  "FAK-2026-02": { "id": "FAK-2026-02", "nr": "FAK-2026-02", "periode": "Feb 2026", "belop": "kr 18 400", "status": "ok",   "statusLabel": "Betalt",   "forfall": "01.03.2026" },
+  "FAK-2026-01": { "id": "FAK-2026-01", "nr": "FAK-2026-01", "periode": "Jan 2026", "belop": "kr 18 400", "status": "ok",   "statusLabel": "Betalt",   "forfall": "01.02.2026" },
+  "FAK-2025-12": { "id": "FAK-2025-12", "nr": "FAK-2025-12", "periode": "Des 2025", "belop": "kr 18 980", "status": "ok",   "statusLabel": "Betalt",   "forfall": "01.01.2026" },
+  "FAK-2025-11": { "id": "FAK-2025-11", "nr": "FAK-2025-11", "periode": "Nov 2025", "belop": "kr 18 400", "status": "ok",   "statusLabel": "Betalt",   "forfall": "01.12.2025" },
+  "FAK-2025-10": { "id": "FAK-2025-10", "nr": "FAK-2025-10", "periode": "Okt 2025", "belop": "kr 18 400", "status": "ok",   "statusLabel": "Betalt",   "forfall": "01.11.2025" },
+  "FAK-2025-09": { "id": "FAK-2025-09", "nr": "FAK-2025-09", "periode": "Sep 2025", "belop": "kr 17 940", "status": "crit", "statusLabel": "Forfalt",  "forfall": "01.10.2025" }
+}

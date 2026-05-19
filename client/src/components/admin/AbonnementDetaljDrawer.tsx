@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useToast } from "@/hooks/use-toast";
-import { useEscClose } from "@/pages/admin/_shell/_shell";
+import { useEscClose } from "@/pages/admin/_shell/shared/_shell";
 import {
   AlertDialog,
   AlertDialogAction,

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -109,6 +109,32 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
         variant: "destructive",
       }),
   });
+
+  // Task #2404 — Lytt på proaktive alerts fra core-orb-SSE. Hvis en
+  // annen admin dupliserer eller pauser akkurat denne kampanjen, vis
+  // en toast og invalider hub-spørringen så UI-et oppdaterer seg uten
+  // at brukeren må refreshe manuelt.
+  useEffect(() => {
+    const onAlert = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail as
+        | { eventType?: string; entityType?: string; entityId?: string; payload?: any; title?: string; body?: string }
+        | undefined;
+      if (!detail) return;
+      if (detail.entityType !== "ad_campaign") return;
+      if (detail.entityId !== campaignId) return;
+      const isPause = detail.eventType === "ad_campaign.paused";
+      const isDup = detail.eventType === "ad_campaign.duplicated";
+      if (!isPause && !isDup) return;
+      toast({
+        title: detail.title || (isPause ? "Kampanje pauset" : "Kampanje duplisert"),
+        description: detail.body,
+      });
+      qc.invalidateQueries({ queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+    };
+    window.addEventListener("coreorb:proactive-alert", onAlert as EventListener);
+    return () => window.removeEventListener("coreorb:proactive-alert", onAlert as EventListener);
+  }, [campaignId, qc, toast]);
 
   const duplicateMutation = useMutation({
     mutationFn: () => apiRequest(`/api/admin/ads/campaigns/${campaignId}/duplicate`, { method: "POST" }),

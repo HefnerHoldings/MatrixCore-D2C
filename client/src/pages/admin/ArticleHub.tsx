@@ -27,6 +27,7 @@ import { QualityDashboardTab } from "@/components/admin/article-hub/QualityDashb
 import { NoveltyAutoRegenBanner } from "@/components/admin/article-hub/NoveltyAutoRegenBanner";
 import {
   QualityScorePersistedBanner,
+  QualityTrendPanel,
   LinkedCampaignsPanel,
   ClusterSuggestionsCard,
   WidgetRecommendationsCard,
@@ -456,12 +457,14 @@ export default function ArticleHub() {
       {articleId && <EditLockBanner articleId={articleId} surface="hub" />}
 
       {/* Task #2382 (sub-step 1) — vis siste lagrede critic-rapport uten å re-kjøre AI. */}
-      <div className="px-6 pt-3">
+      <div className="px-6 pt-3 space-y-2">
         <QualityScorePersistedBanner
           report={hub.latestQualityReport ?? null}
           onRunFresh={() => criticMutation.mutate()}
           isRunning={criticMutation.isPending}
         />
+        {/* Task #2413 — sparkline med score-historikk; klikk åpner full rapport. */}
+        <QualityTrendPanel articleId={articleId} />
       </div>
 
       <div className="flex">

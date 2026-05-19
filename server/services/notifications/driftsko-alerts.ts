@@ -70,6 +70,15 @@ export const driftskoAlertThresholdsSchema = z.object({
   syncFailureRatePercent: z.number().min(1).max(100).default(20),
   syncFailureRateWindowMinutes: z.number().int().min(5).max(1440).default(60),
   syncFailureRateMinSamples: z.number().int().min(2).max(500).default(10),
+  // Task #2396 — Lønnsomhets-vakt. Aggregerer `orders_actual_economics`
+  // pr. product × channel × fulfillment over et rullerende vindu og
+  // varsler når 7d contribution_margin_pct faller under terskel (eller
+  // blir negativ). `minOrders` hindrer at én enkelt avvik-ordre fyrer
+  // alarm.
+  productMarginEnabled: z.boolean().default(true),
+  productMarginPercent: z.number().min(-100).max(100).default(0),
+  productMarginWindowDays: z.number().int().min(1).max(90).default(7),
+  productMarginMinOrders: z.number().int().min(1).max(100).default(3),
 });
 
 export const driftskoAlertSettingsSchema = z.object({
@@ -106,6 +115,10 @@ const DEFAULT_SETTINGS: DriftskoAlertSettings = {
     syncFailureRatePercent: 20,
     syncFailureRateWindowMinutes: 60,
     syncFailureRateMinSamples: 10,
+    productMarginEnabled: true,
+    productMarginPercent: 0,
+    productMarginWindowDays: 7,
+    productMarginMinOrders: 3,
   },
   dedupWindowMinutes: 30,
 };
@@ -689,7 +702,11 @@ export type AlertKind =
   // Task #2384 — andelen feilede synker (channel_sync_jobs + woo_sync_log)
   // over rullerende vindu har oversteget terskel. Trenger min antall
   // samples for å unngå false positives ved lav trafikk.
-  | "sync_failure_rate_high";
+  | "sync_failure_rate_high"
+  // Task #2396 — Et produkt × kanal × fulfillment har gjennomsnittlig
+  // contribution_margin_pct under terskel (eller absolutt-negativ margin)
+  // over rullerende 7-dagers-vindu i `orders_actual_economics`.
+  | "product_margin_negative";
 
 // Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
 // kinds. Hold synkronisert med AlertKind-unionen over.
@@ -708,6 +725,7 @@ export const ALERT_KINDS = [
   "dns_provision_mismatch",
   "front_brand_fallback",
   "sync_failure_rate_high",
+  "product_margin_negative",
 ] as const satisfies readonly AlertKind[];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -725,6 +743,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   dns_provision_mismatch: "Auto-DNS peker feil",
   front_brand_fallback: "Front uten egen avsender (faller til Royal Tan)",
   sync_failure_rate_high: "Sync-feilrate over terskel",
+  product_margin_negative: "Produkt taper penger",
 };
 
 interface AlertCandidate {
@@ -1414,6 +1433,13 @@ let lastConsentDuplicateScanAt = 0;
 const CONSENT_DUPLICATE_INTERVAL_MS = 60 * 60 * 1000;
 export const CONSENT_DUPLICATE_INTERVAL_MS_EXPORT = CONSENT_DUPLICATE_INTERVAL_MS;
 
+// Task #2396 — Lønnsomhets-skannen er tung (full aggregat over rullerende
+// vindu) og verdien er én gang i døgnet — vi vil ikke krasje med Quick-
+// tasks-throttlen hvert minutt. Egen markør med ~23-timers-intervall så
+// vi treffer "neste natt" uavhengig av når daily-jobben kjørte.
+let lastProductMarginScanAt = 0;
+const PRODUCT_MARGIN_INTERVAL_MS = 23 * 60 * 60 * 1000;
+
 // Task #890 — Persistert status om vakten, slik at Driftsko-konsollen kan
 // vise "sist kjørt"-tidspunkt og current-count uten å grave i loggene.
 // Modul-globalen `lastConsentDuplicateScanAt` resettes ved restart, så vi
@@ -1561,6 +1587,26 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
       settings.thresholds.syncFailureRateWindowMinutes,
       settings.thresholds.syncFailureRateMinSamples,
     )));
+  }
+
+  // Task #2396 — Lønnsomhets-vakt. Tung aggregat-spørring; throttles til
+  // én gang per døgn (eller force=true fra admin "Kjør skann nå").
+  if (
+    settings.thresholds.productMarginEnabled &&
+    (options.force || now - lastProductMarginScanAt >= PRODUCT_MARGIN_INTERVAL_MS)
+  ) {
+    lastProductMarginScanAt = now;
+    const marginCandidates = await findUnprofitableProducts(
+      settings.thresholds.productMarginPercent,
+      settings.thresholds.productMarginWindowDays,
+      settings.thresholds.productMarginMinOrders,
+    );
+    logger.info(
+      "DriftskoAlerts",
+      `Lønnsomhets-skann kjørt — ${marginCandidates.length === 0 ? "ingen produkter under terskel" : `${marginCandidates.length} produkt(er) under terskel`}`,
+      { triggered: marginCandidates.length > 0, force: Boolean(options.force) },
+    );
+    candidates.push(...marginCandidates);
   }
 
   // Task #593 — Consent-duplikat-vakt. Kjører maks én gang i timen, eller
@@ -2012,6 +2058,128 @@ async function findHighSyncFailureRate(
     }];
   } catch (err) {
     logger.error("DriftskoAlerts", "findHighSyncFailureRate feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Task #2396 — Lønnsomhets-vakt: aggregert margin pr. produkt × kanal ×
+// fulfillment over rullerende vindu fra `orders_actual_economics`. Emitter
+// en alarm pr. (product, channel, fulfillment)-kombinasjon som havner på
+// negativ margin eller under konfigurerbar prosent-terskel. `minOrders`
+// hindrer at én enkelt avvik-ordre fyrer alarm.
+// ---------------------------------------------------------------------------
+async function findUnprofitableProducts(
+  thresholdPercent: number,
+  windowDays: number,
+  minOrders: number,
+): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      WITH agg AS (
+        SELECT
+          oae.product_id,
+          oae.channel,
+          oae.fulfillment_method,
+          oae.tenant_id,
+          oae.front_id,
+          COUNT(DISTINCT oae.order_id)::int AS orders,
+          SUM(oae.gross_revenue_ore)::bigint AS gross_ore,
+          SUM(oae.net_revenue_ore)::bigint AS net_ore,
+          SUM(oae.total_cost_ore)::bigint AS cost_ore,
+          SUM(oae.contribution_margin_ore)::bigint AS margin_ore
+        FROM orders_actual_economics oae
+        WHERE oae.computed_at >= NOW() - (${windowDays} || ' days')::interval
+        GROUP BY oae.product_id, oae.channel, oae.fulfillment_method, oae.tenant_id, oae.front_id
+      )
+      SELECT
+        agg.product_id,
+        agg.channel,
+        agg.fulfillment_method,
+        agg.tenant_id,
+        agg.front_id,
+        agg.orders,
+        agg.gross_ore,
+        agg.net_ore,
+        agg.cost_ore,
+        agg.margin_ore,
+        p.name AS product_name,
+        CASE
+          WHEN agg.net_ore > 0 THEN (agg.margin_ore::numeric / agg.net_ore::numeric) * 100
+          ELSE 0
+        END AS margin_pct
+      FROM agg
+      LEFT JOIN products p ON p.id = agg.product_id
+      WHERE agg.orders >= ${minOrders}
+        AND (
+          agg.margin_ore < 0
+          OR (agg.net_ore > 0 AND (agg.margin_ore::numeric / agg.net_ore::numeric) * 100 < ${thresholdPercent})
+        )
+      ORDER BY agg.margin_ore ASC
+      LIMIT 50
+    `)).rows as Array<{
+      product_id: string;
+      channel: string | null;
+      fulfillment_method: string | null;
+      tenant_id: string | null;
+      front_id: string | null;
+      orders: number | string;
+      gross_ore: number | string;
+      net_ore: number | string;
+      cost_ore: number | string;
+      margin_ore: number | string;
+      product_name: string | null;
+      margin_pct: number | string;
+    }>;
+
+    return rows.map((r) => {
+      const productName = r.product_name?.trim() || r.product_id;
+      const channel = r.channel ?? "ukjent";
+      const fulfillment = r.fulfillment_method ?? "ukjent";
+      const orders = Number(r.orders);
+      const marginOre = Number(r.margin_ore);
+      const netOre = Number(r.net_ore);
+      const costOre = Number(r.cost_ore);
+      const marginPct = Number(r.margin_pct);
+      const marginKr = (marginOre / 100).toFixed(2);
+      const netKr = (netOre / 100).toFixed(2);
+      const costKr = (costOre / 100).toFixed(2);
+      // entityKey bucketer pr. (produkt, kanal, fulfillment) — dedup-vinduet
+      // hindrer at samme kombinasjon re-varsler innen `dedupWindowMinutes`.
+      const entityKey = `${r.product_id}::${channel}::${fulfillment}`;
+      const isLoss = marginOre < 0;
+      const title = isLoss
+        ? `"${productName}" taper penger på ${channel}/${fulfillment}`
+        : `"${productName}" har lav margin (${marginPct.toFixed(1)}%) på ${channel}/${fulfillment}`;
+      const message =
+        `Rullende ${windowDays} dager: ${orders} ordrelinje(r). ` +
+        `Netto-inntekt ${netKr} kr, totale kost ${costKr} kr, ` +
+        `contribution margin ${marginKr} kr (${marginPct.toFixed(2)}%).\n` +
+        `Terskel: ${thresholdPercent}% (eller negativ margin).\n\n` +
+        `Åpne Lønnsomhets-rapporten for å se kost-stacken og vurdere ` +
+        `pris-justering, frakt-avtale eller kost-reforhandling.`;
+      return {
+        kind: "product_margin_negative" as const,
+        entityKey,
+        title,
+        message,
+        link: "/admin/nettbutikk/lonnsomhet-rapport",
+        logMeta: {
+          productId: r.product_id,
+          productName,
+          channel,
+          fulfillmentMethod: fulfillment,
+          tenantId: r.tenant_id,
+          frontId: r.front_id,
+          orders,
+          marginOre,
+          netOre,
+          marginPct,
+        },
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findUnprofitableProducts feilet", { error: String(err) });
     return [];
   }
 }

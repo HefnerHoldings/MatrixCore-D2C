@@ -21,6 +21,7 @@ import { getSecret } from "../services/connectors/secret-store";
 import { channelConnectorId, persistChannelOrder } from "../services/channels/marketplace-base";
 import { createBambuserOrderFromEvent, hasBambuserOrderBeenMaterialized } from "../services/channels/bambuser-order-service";
 import { verifyEbayWebhook } from "../services/channels/ebay-signature";
+import { validateSnsMessage, parseSnsEnvelope } from "../services/channels/amazon-sns-validator";
 
 const TAG = "MarketplaceWebhook";
 
@@ -89,15 +90,25 @@ export async function verifySignature(channel: Channel, raw: Buffer, headers: Re
       return { ok: safeEqual(provided, expected), reason: "Bambuser x-bambuser-signature" };
     }
     case "amazon": {
-      // Amazon SQS Notification Bridge sender signed SNS-payloads. Full
-      // verifisering krever å hente sertifikatet fra `SigningCertURL` og
-      // verifisere mot SNS-public-key. Vi fail-open hvis ingen secret
-      // er konfigurert, ellers HMAC-bridge.
+      // Task #2352 — Amazon SP-API leverer notifikasjoner via SNS.
+      // Vi parser SNS-konvolutten, validerer SigningCertURL mot
+      // `sns.<region>.amazonaws.com`, henter sertifikatet (cached),
+      // og verifiserer signaturen mot kanonisk meldingsstreng.
+      // SubscriptionConfirmation håndteres automatisk i selve
+      // validator-modulen (GET av SubscribeURL). Hvis envelope er
+      // ugyldig faller vi tilbake til en eksplisitt HMAC-bro (kun
+      // hvis `webhook_secret` er satt) for å støtte oppsett som
+      // proxy-er via egen kø og signerer rå body i `x-amz-signature`.
+      const envelope = parseSnsEnvelope(raw);
+      if (envelope) {
+        const result = await validateSnsMessage(raw);
+        return { ok: result.ok, reason: `SNS ${envelope.Type}: ${result.reason ?? "OK"}` };
+      }
       const shared = await getSecret(cid, "webhook_secret");
-      if (!shared) return { ok: true, reason: "ingen Amazon webhook_secret konfigurert" };
+      if (!shared) return { ok: false, reason: "Amazon-payload er hverken gyldig SNS-konvolutt eller signert med konfigurert webhook_secret" };
       const provided = String(headerVal("x-amz-signature") || "");
       const expected = createHmac("sha256", shared).update(raw).digest("hex");
-      return { ok: safeEqual(provided, expected), reason: "Amazon HMAC bridge" };
+      return { ok: safeEqual(provided, expected), reason: "Amazon HMAC bridge (proxy)" };
     }
     default:
       return { ok: false, reason: `ukjent kanaltype ${channel.type}` };
@@ -234,7 +245,24 @@ export function registerMarketplaceWebhookRoutes(app: Express): void {
         return res.status(401).json({ ok: false, error: `Ugyldig signatur: ${verify.reason ?? "mismatch"}` });
       }
 
-      const extracted = extractOrders(channel, req.body);
+      // Task #2352 — For Amazon må vi pakke ut SNS-konvolutten før
+      // ordre-ekstraksjon. SubscriptionConfirmation skal aldri tolkes
+      // som en ordre — vi har allerede auto-bekreftet abonnementet i
+      // validator-modulen og kan returnere 200 her.
+      let payload: unknown = req.body;
+      if (channel.type === "amazon") {
+        const envelope = parseSnsEnvelope(raw);
+        if (envelope) {
+          if (envelope.Type !== "Notification") {
+            logger.info(TAG, "SNS lifecycle-melding mottatt", { type, channelId, snsType: envelope.Type, topic: envelope.TopicArn });
+            return res.status(200).json({ ok: true, snsType: envelope.Type });
+          }
+          try { payload = JSON.parse(envelope.Message); }
+          catch { payload = envelope.Message; }
+        }
+      }
+
+      const extracted = extractOrders(channel, payload);
       let inserted = 0;
       let realOrdersCreated = 0;
       for (const o of extracted) {

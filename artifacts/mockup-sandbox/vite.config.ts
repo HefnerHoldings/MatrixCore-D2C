@@ -33,7 +33,15 @@ export default defineConfig({
   base: basePath,
   plugins: [
     mockupPreviewPlugin(),
-    mockApiPlugin(),
+    // Task #2402 — sandbox-proxy `/__mock-api/` slås av i produksjonsbygget.
+    // I dev/preview er den på by default. Settes eksplisitt med
+    // `MOCK_API_DISABLED=1` (env) eller `{ enabled: false }`.
+    mockApiPlugin({
+      enabled:
+        process.env.MOCK_API_DISABLED === "1"
+          ? false
+          : process.env.NODE_ENV !== "production",
+    }),
     hubApiPlugin(),
     react(),
     tailwindcss(),

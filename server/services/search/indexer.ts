@@ -55,6 +55,7 @@ interface ProductIndexDoc {
   description: string;
   brand_id: string;
   category_ids: string[];
+  category_slugs: string[];
   front_ids: string[];
   price_ore: number;
   in_stock: boolean;
@@ -79,6 +80,13 @@ async function fetchProductDocs(tenantId: string | null, limit?: number, offset?
         ARRAY[]::text[]
       ) AS category_ids,
       COALESCE(
+        (SELECT array_agg(pc.slug)
+           FROM product_category_assignments pca
+           INNER JOIN product_categories pc ON pc.id = pca.category_id
+           WHERE pca.product_id = p.id AND pc.slug IS NOT NULL),
+        ARRAY[]::text[]
+      ) AS category_slugs,
+      COALESCE(
         (SELECT array_agg(fp.front_id) FROM front_products fp WHERE fp.product_id = p.id),
         ARRAY[]::text[]
       ) AS front_ids,
@@ -100,6 +108,9 @@ async function fetchProductDocs(tenantId: string | null, limit?: number, offset?
     description: String(r.description ?? ""),
     brand_id: String(r.brand_id ?? ""),
     category_ids: Array.isArray(r.category_ids) ? r.category_ids.map(String) : [],
+    category_slugs: Array.isArray((r as Record<string, unknown>).category_slugs)
+      ? ((r as Record<string, unknown>).category_slugs as unknown[]).map(String)
+      : [],
     front_ids: Array.isArray(r.front_ids) ? r.front_ids.map(String) : [],
     price_ore: Number(r.price_ore ?? 0),
     in_stock: Boolean(r.in_stock),
@@ -116,6 +127,7 @@ const PRODUCT_SCHEMA = (name: string) => ({
     { name: "description", type: "string", locale: "no", optional: true },
     { name: "brand_id", type: "string", facet: true, optional: true },
     { name: "category_ids", type: "string[]", facet: true, optional: true },
+    { name: "category_slugs", type: "string[]", facet: true, optional: true },
     { name: "front_ids", type: "string[]", facet: true, optional: true },
     { name: "price_ore", type: "int32", facet: true, optional: true },
     { name: "in_stock", type: "bool", facet: true, optional: true },

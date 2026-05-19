@@ -29,7 +29,7 @@ import type { ReactNode } from "react";
 // nettverkslag. Ingen av disse trengs for at AdminTab skal rendres riktig.
 // ---------------------------------------------------------------------------
 
-vi.mock("../_shell", async () => {
+vi.mock("../shared/_shell", async () => {
   const actual = await vi.importActual<typeof import("../_shell")>("../_shell");
   return {
     ...actual,
@@ -43,7 +43,7 @@ vi.mock("../_shell", async () => {
   };
 });
 
-vi.mock("../FunksjonerPerFront", () => ({
+vi.mock("../matrixcore/FunksjonerPerFront", () => ({
   default: () => <div data-testid="mock-per-front">storefront</div>,
 }));
 
@@ -60,7 +60,7 @@ vi.mock("@/hooks/useAdminApi", () => ({
   fetchJson: (...args: unknown[]) => fetchJsonMock(...args),
 }));
 
-import Funksjoner from "../Funksjoner";
+import Funksjoner from "../matrixcore/Funksjoner";
 import type {
   FeatureToggleMode,
   FeatureToggleScope,

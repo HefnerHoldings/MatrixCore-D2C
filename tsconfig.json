@@ -24,6 +24,7 @@
       "@/*": ["./client/src/*"],
       "@shared/*": ["./shared/*"],
       "@admin-nerve/*": ["./client/src/pages/admin/_shell/*"],
+      "@admin-nerve-shared/*": ["./client/src/pages/admin/_shell/shared/*"],
       "@admin-nerve-lib/*": ["./artifacts/mockup-sandbox/src/lib/*"],
       "@admin-nerve-mockups/*": ["./artifacts/mockup-sandbox/src/components/mockups/*"]
     }
