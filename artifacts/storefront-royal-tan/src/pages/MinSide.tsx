@@ -1901,6 +1901,28 @@ function KollegerAdminPanel({
     }
   }
 
+  async function reactivateMember(m: B2bMember) {
+    if (!window.confirm(`Reaktivere ${memberDisplayName(m)}? Personen får tilgang umiddelbart.`)) return;
+    setBusyId(m.id);
+    setActionError(null);
+    try {
+      const res = await portalFetchRaw(`/api/storefront/b2b/members/${encodeURIComponent(m.id)}/reactivate`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(body?.error || `Reaktivering feilet (HTTP ${res.status}).`);
+        return;
+      }
+      await reload();
+    } catch (e) {
+      setActionError(String((e as Error).message || e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function revokeInvitation(inv: B2bPendingInvitation) {
     if (!window.confirm(`Trekke tilbake invitasjonen til ${inv.email}?`)) return;
     setBusyId(inv.id);
@@ -2143,9 +2165,24 @@ function KollegerAdminPanel({
               <summary>Deaktiverte medlemmer ({inactiveMembers.length})</summary>
               <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
                 {inactiveMembers.map((m) => (
-                  <li key={m.id} style={{ padding: "6px 0" }} data-testid={`row-medlem-deaktivert-${m.id}`}>
-                    <span style={{ fontWeight: 600 }}>{memberDisplayName(m)}</span>
-                    <span className="rt-muted" style={{ marginLeft: 8, fontSize: "0.85rem" }}>{m.email ?? "—"} · {B2B_ROLE_LABEL[m.role]}</span>
+                  <li
+                    key={m.id}
+                    style={{ padding: "6px 0", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}
+                    data-testid={`row-medlem-deaktivert-${m.id}`}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <span style={{ fontWeight: 600 }}>{memberDisplayName(m)}</span>
+                      <span className="rt-muted" style={{ marginLeft: 8, fontSize: "0.85rem" }}>{m.email ?? "—"} · {B2B_ROLE_LABEL[m.role]}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="rt-button"
+                      onClick={() => reactivateMember(m)}
+                      disabled={busyId === m.id}
+                      data-testid={`button-reaktiver-medlem-${m.id}`}
+                    >
+                      {busyId === m.id ? "Reaktiverer…" : "Reaktiver"}
+                    </button>
                   </li>
                 ))}
               </ul>

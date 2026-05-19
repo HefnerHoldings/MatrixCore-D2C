@@ -446,6 +446,13 @@ const updateMemberSchema = z.object({
   message: "Minst ett felt må endres",
 });
 
+// Task #2727 — body for reaktivering. Begge felt er valgfrie; admin kan velge
+// å samtidig justere rolle/grense, eller bare snu `isActive` tilbake til true.
+const reactivateMemberSchema = z.object({
+  role: z.enum(BUSINESS_USER_ROLES).optional(),
+  canApproveAboveOre: z.number().int().nonnegative().max(1_000_000_000).nullable().optional(),
+});
+
 // =====================================================================
 // Routes
 // =====================================================================
@@ -994,6 +1001,59 @@ export function registerStorefrontB2BRoutes(app: Express) {
       res.json({ ok: true, member: { id: updated.id, isActive: updated.isActive } });
     } catch (err) {
       logger.error(TAG, "deactivate feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/:id/reactivate (Task #2727)
+  // Reaktiverer et tidligere deaktivert medlem. Admin kan eventuelt sende
+  // med ny rolle/godkjenningsgrense i samme operasjon. Krever admin-rolle og
+  // at medlemmet hører til samme bedriftskonto. Allerede aktive medlemmer
+  // returnerer 409 så UI-en kan vise tydelig feilmelding.
+  app.post("/api/storefront/b2b/members/:id/reactivate", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const parsed = reactivateMemberSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
+        return;
+      }
+      const ctx = req.b2bSession!;
+
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      if (row.isActive) {
+        res.status(409).json({ error: "Medlemmet er allerede aktivt" });
+        return;
+      }
+
+      const updates: { isActive: boolean; role?: BusinessUserRole; canApproveAboveOre?: number | null } = {
+        isActive: true,
+      };
+      if (parsed.data.role !== undefined) updates.role = parsed.data.role;
+      if (parsed.data.canApproveAboveOre !== undefined) updates.canApproveAboveOre = parsed.data.canApproveAboveOre;
+
+      const [updated] = await db.update(businessUsers)
+        .set(updates)
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+      res.json({
+        ok: true,
+        member: {
+          id: updated.id,
+          role: updated.role,
+          canApproveAboveOre: updated.canApproveAboveOre,
+          isActive: updated.isActive,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "reactivate feilet", { error: String(err) });
       res.status(500).json({ error: "Internal error" });
     }
   });
