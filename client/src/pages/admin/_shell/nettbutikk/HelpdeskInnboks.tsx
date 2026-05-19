@@ -1203,6 +1203,18 @@ function TicketDetail({
                     {nextRetryLabel ? `, neste kl. ${nextRetryLabel}` : ""})
                   </span>
                 )}
+                {/* Task #2849 — Når retry-scheduleren (DM eller e-post) til slutt
+                    fikk levert meldingen viser vi hvor mange forsøk som var
+                    nødvendige. Vises kun når ingen aktiv retry-badge står på. */}
+                {!willRetry && !manualFollowup && retryAttempts > 0 && meta?.ok === true && (
+                  <span
+                    data-testid={`badge-dispatch-retried-${m.id}`}
+                    title={historyTip ?? `Levert etter ${retryAttempts} ${retryAttempts === 1 ? "forsøk" : "forsøk"}`}
+                    className="px-1.5 py-0.5 rounded border border-emerald-500/50 bg-emerald-500/15 text-emerald-100 text-[10px] uppercase tracking-wide font-semibold"
+                  >
+                    Prøvd {retryAttempts} {retryAttempts === 1 ? "gang" : "ganger"}
+                  </span>
+                )}
                 {manualFollowup && (
                   <>
                     <span
@@ -1210,7 +1222,7 @@ function TicketDetail({
                       title={historyTip ?? "Auto-retry uttømt — manuell oppfølging kreves"}
                       className="px-1.5 py-0.5 rounded border border-rose-400/70 bg-rose-500/20 text-rose-100 text-[10px] uppercase tracking-wide font-semibold"
                     >
-                      Trenger manuell oppfølging
+                      Gitt opp etter {Math.max(retryAttempts, 1)} {Math.max(retryAttempts, 1) === 1 ? "forsøk" : "forsøk"} — trenger manuell oppfølging
                     </span>
                     <button
                       type="button"
