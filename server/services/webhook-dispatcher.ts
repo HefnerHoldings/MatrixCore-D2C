@@ -251,6 +251,25 @@ export async function replayDeadLetterForEndpoint(
   return { replayed: rows.length };
 }
 
+// Forkast alle dead_letter-leveringer for et bestemt endpoint i tenant-en.
+// Brukes av "Forkast alle"-knappen i utvikler-konsollens Oversikt-fane når
+// admin vil rydde i køen uten å spille av (typisk for endpoints som var
+// nede lenge og hvor gamle events er irrelevante).
+export async function discardDeadLetterForEndpoint(
+  endpointId: string,
+  tenantId: string,
+): Promise<{ discarded: number }> {
+  const result = await db.execute(sql`
+    UPDATE baas_webhook_deliveries
+    SET status = 'discarded', updated_at = NOW(), next_retry_at = NULL
+    WHERE endpoint_id = ${endpointId}
+      AND tenant_id = ${tenantId}
+      AND status = 'dead_letter'
+  `);
+  const count = (result as unknown as { rowCount?: number }).rowCount ?? 0;
+  return { discarded: count };
+}
+
 // Replay a previous delivery (admin-trigger). Re-uses the same payload
 // but bumps attempts and resets status to pending so dispatcher will
 // try once more right away.

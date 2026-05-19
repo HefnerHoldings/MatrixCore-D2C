@@ -91,7 +91,7 @@ export const baasWebhookDeliveries = pgTable("baas_webhook_deliveries", {
   eventId: varchar("event_id").notNull(),
   eventType: text("event_type").notNull(),
   payload: jsonb("payload").notNull(),
-  status: text("status").notNull().default("pending"), // pending|delivered|failed|dead_letter
+  status: text("status").notNull().default("pending"), // pending|delivered|failed|dead_letter|discarded
   attempt: integer("attempt").notNull().default(0),
   responseCode: integer("response_code"),
   responseBody: text("response_body"),

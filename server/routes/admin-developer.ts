@@ -17,7 +17,7 @@ import { generateApiKey } from "../api-public/middleware/api-key-auth";
 import {
   generateClientId, generateClientSecret, sha256Hex,
 } from "../api-public/oauth/tokens";
-import { processPendingWebhookDeliveries, replayWebhookDelivery, replayDeadLetterForEndpoint } from "../services/webhook-dispatcher";
+import { processPendingWebhookDeliveries, replayWebhookDelivery, replayDeadLetterForEndpoint, discardDeadLetterForEndpoint } from "../services/webhook-dispatcher";
 import { tenantScopeMiddleware } from "../middleware/tenant-scope";
 import { assertSafeImportUrl, assertResolvedHostIsPublic } from "../services/store-import/url-guard";
 import { randomBytes } from "crypto";
@@ -370,6 +370,27 @@ export function registerAdminDeveloperRoutes(app: Express): void {
       const ownedRows = (owned as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
       if (!ownedRows.length) return res.status(404).json({ error: "not_found" });
       const result = await replayDeadLetterForEndpoint(req.params.id, tenantId);
+      res.json({ data: result });
+    }),
+  );
+
+  // Forkast alle dead_letter-leveringer for ett endpoint på én knapp. Setter
+  // status='discarded' så rader forsvinner fra dead-letter-listene uten å
+  // spilles av. Brukes når et endpoint var nede lenge og gamle events er
+  // irrelevante. Returnerer antall forkastede rader.
+  app.post(
+    "/api/admin/developer/webhooks/:id/discard-dead-letter",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const owned = await db.execute(sql`
+        SELECT id FROM baas_webhook_endpoints
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId} LIMIT 1
+      `);
+      const ownedRows = (owned as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
+      if (!ownedRows.length) return res.status(404).json({ error: "not_found" });
+      const result = await discardDeadLetterForEndpoint(req.params.id, tenantId);
       res.json({ data: result });
     }),
   );
