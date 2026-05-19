@@ -1,0 +1,21 @@
+{
+  "name": "@matrixcore/edge-gate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MatrixCORE Edge-gate: Node-proxy runtime that sits in front of customer WP/Woo origins and takes over checkout/cart/product routes via the admin storefront-v1 API. See docs/architecture/23-matrixcore-edge-gate.md.",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "dev": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "fastify": "^4.28.0",
+    "undici": "^6.19.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.0"
+  }
+}

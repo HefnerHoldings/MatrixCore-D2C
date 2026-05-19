@@ -20,6 +20,7 @@
 // scope-strengen tar ned admin-trafikken.
 
 import { invalidateStorefrontProductsCache } from "../storage/storefront";
+import { bumpEdgeCacheVersion } from "./edge-gate";
 import { logger } from "../logger";
 
 const TAG = "CacheInvalidation";
@@ -74,6 +75,9 @@ function applyScope(scope: CacheScope): void {
       // ennå ikke separat — vi clearer hele listen, samme som
       // eksisterende kallere gjorde manuelt før Task #1883.
       invalidateStorefrontProductsCache();
+      // Task #2864 — bump edge-gate foran-cache slik at proxy-laget
+      // ikke serverer utdaterte produktlister fra sin TTL-cache.
+      bumpEdgeCacheVersion();
       break;
     case "inventory-low-stock":
       // Lavt-lager-snapshotet (PulseToppen) er recomputed pr. request

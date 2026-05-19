@@ -65,6 +65,7 @@ export * from "./schema/observability";
 export * from "./schema/mobile";
 export * from "./schema/tax";
 export * from "./schema/compliance";
+export * from "./schema/edge-gate";
 
 export * from "./schema/restaurant-kitchen";
 
