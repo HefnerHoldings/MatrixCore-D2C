@@ -932,4 +932,58 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     const rows = await db.select().from(helpdeskTicketChannels).where(eq(helpdeskTicketChannels.tenantId, t));
     res.json({ channels: rows });
   });
+
+  // Task #2850 — DM-kanaler med permanent feilet token siste 24 t.
+  // Retry-scheduleren markerer agent-melding `manualFollowupRequired=true`
+  // når en DM-kanal får missing_credential / 4xx auth / tiktok business-
+  // feil-koder (se `isPermanentDmError` i helpdesk-dm-reply-retry.ts).
+  // Innboksen bruker dette aggregatet til å vise et banner slik at agenten
+  // kan rotere token før flere DM-er feiler — uten å måtte åpne hver
+  // ticket-tråd og finne feil-badgen.
+  app.get("/api/admin/helpdesk/dm-permanent-failures", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    try {
+      const result = await db.execute(sql`
+        SELECT
+          t.channel AS provider,
+          COUNT(*)::int AS count,
+          MAX((t.metadata->>'externalAccountId')) AS sample_account_id,
+          MAX((m.dispatch_meta->>'error')) AS sample_error,
+          MAX(COALESCE((m.dispatch_meta->>'lastRetryAt')::timestamptz, m.sent_at)) AS last_at
+        FROM helpdesk_ticket_messages m
+        JOIN helpdesk_tickets t ON t.id = m.ticket_id
+        WHERE m.tenant_id = ${t}
+          AND t.channel IN ('instagram_dm', 'facebook_dm', 'tiktok_dm')
+          AND COALESCE((m.dispatch_meta->>'manualFollowupRequired')::boolean, false) = true
+          AND COALESCE((m.dispatch_meta->>'lastRetryAt')::timestamptz, m.sent_at)
+              >= NOW() - INTERVAL '24 hours'
+        GROUP BY t.channel
+      `);
+      const rows = (result as unknown as {
+        rows: Array<{
+          provider: string;
+          count: number;
+          sample_account_id: string | null;
+          sample_error: string | null;
+          last_at: string | Date | null;
+        }>;
+      }).rows ?? [];
+      const failures = rows.map((r) => ({
+        provider: r.provider,
+        count: Number(r.count),
+        sampleAccountId: r.sample_account_id,
+        sampleError: r.sample_error,
+        lastAt: r.last_at
+          ? (r.last_at instanceof Date ? r.last_at.toISOString() : new Date(r.last_at).toISOString())
+          : null,
+      }));
+      const total = failures.reduce((acc, f) => acc + f.count, 0);
+      res.json({ failures, total, windowHours: 24 });
+    } catch (err) {
+      logger.warn(TAG, "dm-permanent-failures spørring feilet", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.json({ failures: [], total: 0, windowHours: 24 });
+    }
+  });
 }

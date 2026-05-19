@@ -4,6 +4,7 @@
 // brukes kun som fallback (60 s) hvis WS-koblingen ikke er åpen.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { ACCENTS, NerveShell, Card, nettbutikkNav } from "../shared/_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
@@ -325,6 +326,12 @@ export default function HelpdeskInnboks() {
         />
       ) : (
       <div className="grid grid-cols-12 gap-4">
+        {/* Task #2850 — Banner som varsler agenten når en eller flere DM-
+            kanaler har permanent feilet siste 24 t, slik at token kan
+            roteres før flere DM-er feiler. */}
+        <div className="col-span-12">
+          <DmTokenFailureBanner />
+        </div>
         {/* Task #2485 — Lav-CSAT-widget. Vises over køen så agenten
             ikke mister oversikten over åpne 1–2-svar selv om bell-
             notifikasjonen er lest bort. */}
@@ -500,6 +507,81 @@ export default function HelpdeskInnboks() {
       </div>
       )}
     </NerveShell>
+  );
+}
+
+// Task #2850 — Permanent DM-token-feil siste 24 t. Polling hvert 60 s
+// så agenten ser feilen kort tid etter at retry-scheduleren har gitt
+// opp, uten å trenge WS-event.
+interface DmFailure {
+  provider: "instagram_dm" | "facebook_dm" | "tiktok_dm" | string;
+  count: number;
+  sampleAccountId: string | null;
+  sampleError: string | null;
+  lastAt: string | null;
+}
+
+const DM_PROVIDER_LABEL: Record<string, string> = {
+  instagram_dm: "Instagram DM",
+  facebook_dm: "Facebook Messenger",
+  tiktok_dm: "TikTok DM",
+};
+
+function DmTokenFailureBanner() {
+  const q = useQuery({
+    queryKey: ["/api/admin/helpdesk/dm-permanent-failures"],
+    queryFn: () => fetchJson<{ failures: DmFailure[]; total: number; windowHours: number }>(
+      "/api/admin/helpdesk/dm-permanent-failures",
+    ),
+    refetchInterval: 60000,
+  });
+  const data = q.data;
+  if (!data || data.total === 0) return null;
+  return (
+    <div
+      data-testid="banner-dm-token-failures"
+      role="alert"
+      className="rounded border border-rose-500/60 bg-rose-500/10 px-3 py-2 text-sm text-rose-100"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="font-semibold uppercase tracking-wide text-[11px] text-rose-200">
+          DM-token trenger oppmerksomhet · siste {data.windowHours} t
+        </div>
+        <Link
+          href="/admin/nettbutikk/helpdesk-eskaleringer"
+          data-testid="link-dm-token-failures-fix"
+          className="text-xs underline text-rose-100 hover:text-white"
+        >
+          Åpne kanal-credentials →
+        </Link>
+      </div>
+      <div className="mt-1 text-rose-100/90">
+        Auto-retry har gitt opp på {data.total}{" "}
+        {data.total === 1 ? "DM-svar" : "DM-svar"} — token er sannsynligvis
+        ugyldig og må roteres før flere meldinger feiler.
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {data.failures.map((f) => (
+          <li
+            key={f.provider}
+            data-testid={`dm-failure-${f.provider}`}
+            title={[
+              f.sampleAccountId ? `Konto: ${f.sampleAccountId}` : null,
+              f.sampleError ? `Feil: ${f.sampleError}` : null,
+              f.lastAt ? `Sist forsøk: ${fmtTime(f.lastAt)}` : null,
+            ].filter(Boolean).join("\n") || undefined}
+            className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-2 py-0.5 text-[11px]"
+          >
+            <ChannelIcon channel={f.provider} />
+            <span>{DM_PROVIDER_LABEL[f.provider] ?? f.provider}</span>
+            <span
+              data-testid={`dm-failure-count-${f.provider}`}
+              className="font-semibold"
+            >· {f.count}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
