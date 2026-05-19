@@ -13,6 +13,7 @@ import {
   helpdeskTicketChannels,
   businessHolidays,
   helpdeskTickets,
+  helpdeskTicketMessages,
   helpdeskKbArticles,
   helpdeskTicketCsat,
   users,
@@ -377,6 +378,46 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
     }
   });
+
+  // Task #2847 — Reset auto-retry-telleren på en agent-melding slik at
+  // helpdesk-email-reply-retry-scheduleren plukker den opp på nytt.
+  // Brukes når dispatch er gitt opp (manualFollowupRequired) eller når
+  // agenten ønsker å trigge en ny runde tidligere enn backoff-vinduet.
+  app.post(
+    "/api/admin/helpdesk/tickets/:id/messages/:messageId/retry-reset",
+    requireAdmin,
+    async (req, res) => {
+      const t = requireTenant(req, res); if (!t) return;
+      const ticketId = req.params.id;
+      const messageId = req.params.messageId;
+      const [row] = await db.select({
+        id: helpdeskTicketMessages.id,
+        dispatchMeta: helpdeskTicketMessages.dispatchMeta,
+      })
+        .from(helpdeskTicketMessages)
+        .where(and(
+          eq(helpdeskTicketMessages.tenantId, t),
+          eq(helpdeskTicketMessages.ticketId, ticketId),
+          eq(helpdeskTicketMessages.id, messageId),
+        ))
+        .limit(1);
+      if (!row) return res.status(404).json({ error: "ikke funnet" });
+      const prev = (row.dispatchMeta ?? {}) as Record<string, unknown>;
+      const nextMeta = {
+        ...prev,
+        retryAttempts: 0,
+        lastRetryAt: null,
+        manualFollowupRequired: false,
+      };
+      await db.update(helpdeskTicketMessages)
+        .set({ dispatchMeta: nextMeta })
+        .where(eq(helpdeskTicketMessages.id, messageId));
+      await logAudit(req, "helpdesk_dispatch_retry_reset", "helpdesk_ticket_message", messageId, {
+        ticketId,
+      });
+      res.json({ ok: true, dispatchMeta: nextMeta });
+    },
+  );
 
   // ---------- Macros ----------
   app.get("/api/admin/helpdesk/macros", requireAdmin, async (req, res) => {
