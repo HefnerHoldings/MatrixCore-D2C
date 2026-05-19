@@ -8,6 +8,7 @@ import { db } from "../db";
 import {
   helpdeskChatSessions, helpdeskTicketMessages, helpdeskTickets,
 } from "@shared/schema";
+import rateLimit from "express-rate-limit";
 import { logger } from "../logger";
 import { logAuditSystem } from "../audit";
 import {
@@ -16,8 +17,41 @@ import {
 import { decideHandoff } from "../services/helpdesk/orb-handoff";
 import { searchKbArticles, formatKbContextForPrompt } from "../services/helpdesk/kb";
 import { helpdeskEventBus } from "../services/helpdesk/helpdesk-event-bus";
+import {
+  ObjectStorageService,
+  uploadRequiredHeadersFor,
+} from "../replit_integrations/object_storage/objectStorage";
 
 const TAG = "StorefrontChat";
+
+// Task #2912 — Bilde-vedlegg i widgeten. Sluttkunder er anonyme, så
+// vi setter en stram rate-limit på upload-URL-endepunktet for å
+// hindre at det misbrukes til å fylle bucket-en med søppel-objekter.
+// 10 upload-URL-er per minutt per IP holder for legitim bruk (kunden
+// laster sjelden opp mer enn 1-2 skjermbilder per samtale).
+const chatAttachmentLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: "rate_limited", message: "For mange opplastinger. Prøv igjen om litt." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const ATTACHMENT_ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const attachmentRequestSchema = z.object({
+  filename: z.string().min(1).max(200),
+  contentType: z.string().min(1),
+  size: z.number().int().positive(),
+});
+
+const attachmentRefSchema = z.object({
+  objectPath: z.string().regex(/^\/objects\/[A-Za-z0-9/_-]+$/, "objectPath må starte med /objects/"),
+  filename: z.string().min(1).max(200),
+  contentType: z.string().min(1).max(100),
+  size: z.number().int().nonnegative().max(ATTACHMENT_MAX_BYTES),
+});
 
 interface FrontRow { id: string; tenantId: string | null }
 
@@ -57,8 +91,11 @@ const startSchema = z.object({
 
 const sendSchema = z.object({
   sessionId: z.string().min(1),
-  bodyText: z.string().min(1).max(4000),
+  // Task #2912 — bodyText kan være tom hvis kunden kun sender bilde(r).
+  // Tom-eller-vedlegg-validering håndteres etter parsing.
+  bodyText: z.string().max(4000).default(""),
   manualHandoff: z.boolean().optional(),
+  attachments: z.array(attachmentRefSchema).max(5).optional(),
 });
 
 async function runOrbReply(args: {
@@ -97,6 +134,54 @@ async function runOrbReply(args: {
 }
 
 export function registerStorefrontChatRoutes(app: Express): void {
+  const objectStorage = new ObjectStorageService();
+
+  // POST /api/storefront/v1/chat/attachments — Task #2912.
+  // Returnerer en signert PUT-URL slik at widgeten kan laste opp et
+  // bilde direkte til object storage. Uautentisert (chat-widgeten er
+  // åpen for alle besøkende) men strengt rate-limit-et og begrenset
+  // til bilde-typer + 5 MB. UUID-en i objectPath er uguessable, så
+  // adressen i seg selv er "security by obscurity"-tilstrekkelig for
+  // visning i widget + agent-innboks.
+  app.post(
+    "/api/storefront/v1/chat/attachments",
+    chatAttachmentLimiter,
+    async (req: Request, res: Response) => {
+      const front = await resolveFront(req);
+      if (!front?.tenantId) return res.status(503).json({ error: "no_tenant" });
+      const parsed = attachmentRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "validation", details: parsed.error.errors });
+      }
+      const { filename, contentType, size } = parsed.data;
+      if (!ATTACHMENT_ALLOWED_TYPES.has(contentType)) {
+        return res.status(400).json({
+          error: "invalid_type",
+          message: "Kun JPG, PNG og WebP er tillatt.",
+        });
+      }
+      if (size > ATTACHMENT_MAX_BYTES) {
+        return res.status(400).json({
+          error: "too_large",
+          message: "Bildet er for stort (maks 5 MB).",
+        });
+      }
+      try {
+        const uploadURL = await objectStorage.getObjectEntityUploadURL();
+        const objectPath = objectStorage.normalizeObjectEntityPath(uploadURL);
+        res.json({
+          uploadURL,
+          objectPath,
+          requiredHeaders: uploadRequiredHeadersFor(undefined),
+          metadata: { filename, contentType, size },
+        });
+      } catch (err) {
+        logger.error(TAG, "chat attachment upload-url failed", { error: String(err) });
+        res.status(500).json({ error: "upload_url_failed" });
+      }
+    },
+  );
+
   // POST /api/storefront/v1/chat/sessions — opprette eller hente sesjon.
   app.post("/api/storefront/v1/chat/sessions", async (req: Request, res: Response) => {
     const front = await resolveFront(req);
@@ -131,6 +216,20 @@ export function registerStorefrontChatRoutes(app: Express): void {
     if (!front?.tenantId) return res.status(503).json({ error: "no_tenant" });
     const parsed = sendSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+
+    // Task #2912 — meldingen må enten ha tekst eller minst ett vedlegg.
+    const attachments = parsed.data.attachments ?? [];
+    const trimmedBody = parsed.data.bodyText.trim();
+    if (!trimmedBody && attachments.length === 0) {
+      return res.status(400).json({ error: "empty_message" });
+    }
+    // Vedleggs-typer må fortsatt være i whitelist (validation-belte og bukse —
+    // klienten kan ha endret seg mellom upload-URL-utstedelse og send).
+    for (const a of attachments) {
+      if (!ATTACHMENT_ALLOWED_TYPES.has(a.contentType)) {
+        return res.status(400).json({ error: "invalid_attachment_type" });
+      }
+    }
 
     const [session] = await db.select().from(helpdeskChatSessions)
       .where(and(eq(helpdeskChatSessions.tenantId, front.tenantId), eq(helpdeskChatSessions.id, parsed.data.sessionId)))
@@ -167,7 +266,10 @@ export function registerStorefrontChatRoutes(app: Express): void {
 
     await appendMessage({
       tenantId: front.tenantId, ticketId, authorKind: "customer",
-      bodyText: parsed.data.bodyText,
+      // Task #2912 — la kunden sende kun bilde uten tekst. Vi lagrer da
+      // en kort placeholder slik at not-null-skranken på body_text holdes.
+      bodyText: trimmedBody || (attachments.length > 0 ? "[bilde]" : ""),
+      attachments,
     });
 
     // Build transcript for Orb.
@@ -179,7 +281,7 @@ export function registerStorefrontChatRoutes(app: Express): void {
 
     // Task #2466 — slå opp KB-artikler basert på siste melding +
     // forrige kunde-melding for å gi Orb mer kontekst.
-    const kbQuery = [parsed.data.bodyText, customerMessages.slice(-2, -1).join(" ")].join(" ");
+    const kbQuery = [trimmedBody, customerMessages.slice(-2, -1).join(" ")].join(" ");
     const kbMatches = await searchKbArticles(front.tenantId, kbQuery, 3);
     const kbContext = formatKbContextForPrompt(kbMatches);
 
@@ -188,12 +290,12 @@ export function registerStorefrontChatRoutes(app: Express): void {
       frontName: "Storefront",
       customerContext: session.contactEmail ? `E-post: ${session.contactEmail}` : "Anonym besøkende",
       transcript,
-      lastMessage: parsed.data.bodyText,
+      lastMessage: trimmedBody || "(kunden sendte bilde uten tekst)",
       kbContext,
     });
 
     const decision = decideHandoff({
-      lastCustomerText: parsed.data.bodyText,
+      lastCustomerText: trimmedBody,
       recentCustomerMessages: customerMessages,
       orbConfidence: orb.confidence,
       manual: parsed.data.manualHandoff === true,
@@ -264,6 +366,8 @@ export function registerStorefrontChatRoutes(app: Express): void {
       .orderBy(asc(helpdeskTicketMessages.sentAt));
     const visible = messages.filter((m) => !m.isInternalNote).map((m) => ({
       id: m.id, authorKind: m.authorKind, bodyText: m.bodyText, sentAt: m.sentAt,
+      // Task #2912 — eksponer bilde-vedlegg så widgeten kan vise dem.
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
     }));
     res.json({ session, messages: visible });
   });

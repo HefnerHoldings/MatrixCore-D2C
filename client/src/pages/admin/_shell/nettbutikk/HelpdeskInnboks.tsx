@@ -112,6 +112,13 @@ function isRetryableMeta(meta: DispatchMeta | null | undefined): boolean {
   return false;
 }
 
+interface MessageAttachment {
+  objectPath: string;
+  filename: string;
+  contentType: string;
+  size: number;
+}
+
 interface TicketMessage {
   id: string;
   authorKind: "customer" | "agent" | "orb" | "system";
@@ -122,6 +129,8 @@ interface TicketMessage {
   // `dryRun: true` betyr at credentialen sto i test-modus og payloaden
   // ikke ble levert til kunden.
   dispatchMeta?: DispatchMeta | null;
+  // Task #2912 — bilde-vedlegg som kunden laster opp i chat-widgeten.
+  attachments?: MessageAttachment[] | null;
 }
 
 interface Macro { id: string; name: string; bodyTemplate: string }
@@ -1442,6 +1451,32 @@ function TicketDetail({
                 )}
               </div>
               <div className="whitespace-pre-wrap">{m.bodyText}</div>
+              {/* Task #2912 — bilde-vedlegg fra chat-widget. Klikk åpner full-størrelse i ny fane. */}
+              {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                <div
+                  data-testid={`msg-attachments-${m.id}`}
+                  className="mt-2 flex flex-wrap gap-2"
+                >
+                  {m.attachments.map((att, idx) => (
+                    <a
+                      key={`${m.id}-att-${idx}`}
+                      href={att.objectPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`${att.filename} (${Math.round(att.size / 1024)} kB)`}
+                      data-testid={`msg-attachment-${m.id}-${idx}`}
+                      className="block rounded border border-amber-700/30 overflow-hidden hover:border-amber-500/60"
+                    >
+                      <img
+                        src={att.objectPath}
+                        alt={att.filename}
+                        loading="lazy"
+                        className="block max-h-32 max-w-[200px] object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              )}
               {showDispatchDetails && (
                 <details
                   data-testid={`dispatch-details-${m.id}`}

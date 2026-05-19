@@ -11,7 +11,26 @@ import { useEffect, useRef, useState } from "react";
 const STORAGE_KEY_VISITOR = "matrixcore.chat.visitorId";
 const STORAGE_KEY_SESSION = "matrixcore.chat.sessionId";
 
-interface ChatMessage { id: string; authorKind: string; bodyText: string; sentAt: string }
+interface ChatAttachment {
+  objectPath: string;
+  filename: string;
+  contentType: string;
+  size: number;
+}
+
+interface ChatMessage {
+  id: string;
+  authorKind: string;
+  bodyText: string;
+  sentAt: string;
+  // Task #2912 — bilde-vedlegg som kunden eller agenten har lastet opp.
+  attachments?: ChatAttachment[] | null;
+}
+
+// Task #2912 — Bilde-vedlegg-grenser, må matche serveren
+// (server/routes/storefront-chat.ts).
+const ATTACHMENT_ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 
 interface WidgetConfig {
   enabled: boolean;
@@ -84,6 +103,10 @@ export function ChatBubble() {
   const [busy, setBusy] = useState(false);
   const [handoff, setHandoff] = useState<string | null>(null);
   const [config, setConfig] = useState<WidgetConfig>(DEFAULT_CONFIG);
+  // Task #2912 — vedlegg som ennå ikke er sendt + opplastings-status.
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const visitorIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -91,6 +114,7 @@ export function ChatBubble() {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isMobile = useMediaMobile();
 
   useEffect(() => {
@@ -230,18 +254,29 @@ export function ChatBubble() {
   };
 
   const send = async () => {
-    if (!input.trim() || busy) return;
+    const hasText = input.trim().length > 0;
+    const hasAttachments = pendingAttachments.length > 0;
+    if ((!hasText && !hasAttachments) || busy || uploading) return;
     setBusy(true);
     try {
       const sid = await ensureSession();
       if (!sid) { setBusy(false); return; }
       const text = input.trim();
+      const atts = pendingAttachments;
       setInput("");
-      setMessages((prev) => [...prev, { id: `local-${Date.now()}`, authorKind: "customer", bodyText: text, sentAt: new Date().toISOString() }]);
+      setPendingAttachments([]);
+      setUploadError(null);
+      setMessages((prev) => [...prev, {
+        id: `local-${Date.now()}`,
+        authorKind: "customer",
+        bodyText: text || (atts.length > 0 ? "[bilde]" : ""),
+        sentAt: new Date().toISOString(),
+        attachments: atts,
+      }]);
       const r = await fetch("/api/storefront/v1/chat/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: sid, bodyText: text }),
+        body: JSON.stringify({ sessionId: sid, bodyText: text, attachments: atts }),
       });
       if (r.ok) {
         const data = (await r.json()) as { reply: { authorKind: string; body: string } | null; handoff: { reason: string } | null };
@@ -256,6 +291,64 @@ export function ChatBubble() {
     } finally {
       setBusy(false);
     }
+  };
+
+  // Task #2912 — last opp et bilde til object storage via 2-stegs flyt:
+  // 1) POST /attachments → få signert PUT-URL, 2) PUT fil direkte til GCS.
+  // Når begge stegene er ok lagrer vi metadata i pendingAttachments slik
+  // at neste send-melding-kall inkluderer dem.
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset så samme fil kan velges igjen om upload feilet.
+    if (e.target) e.target.value = "";
+    if (!file) return;
+    setUploadError(null);
+    if (!ATTACHMENT_ALLOWED_TYPES.includes(file.type)) {
+      setUploadError("Kun JPG, PNG og WebP er tillatt.");
+      return;
+    }
+    if (file.size > ATTACHMENT_MAX_BYTES) {
+      setUploadError("Bildet er for stort (maks 5 MB).");
+      return;
+    }
+    setUploading(true);
+    try {
+      const r = await fetch("/api/storefront/v1/chat/attachments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
+      });
+      if (!r.ok) {
+        setUploadError(r.status === 429 ? "For mange opplastinger. Vent litt." : "Kunne ikke laste opp.");
+        return;
+      }
+      const data = (await r.json()) as {
+        uploadURL: string;
+        objectPath: string;
+        requiredHeaders?: Record<string, string>;
+      };
+      const putRes = await fetch(data.uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": file.type, ...(data.requiredHeaders ?? {}) },
+        body: file,
+      });
+      if (!putRes.ok) {
+        setUploadError("Opplasting feilet. Prøv igjen.");
+        return;
+      }
+      setPendingAttachments((prev) => [
+        ...prev,
+        { objectPath: data.objectPath, filename: file.name, contentType: file.type, size: file.size },
+      ]);
+    } catch {
+      setUploadError("Opplasting feilet. Prøv igjen.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removePendingAttachment = (idx: number) => {
+    setPendingAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const requestHuman = async () => {
@@ -361,6 +454,32 @@ export function ChatBubble() {
                 {m.authorKind === "customer" ? "Du sa: " : m.authorKind === "agent" ? "Agent sa: " : m.authorKind === "orb" ? "Orb sa: " : "System: "}
               </span>
               {m.bodyText}
+              {/* Task #2912 — bilde-vedlegg, thumbnail. Klikk åpner full størrelse. */}
+              {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                <span
+                  data-testid={`chat-msg-attachments-${m.id}`}
+                  style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}
+                >
+                  {m.attachments.map((att, idx) => (
+                    <a
+                      key={`${m.id}-att-${idx}`}
+                      href={att.objectPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={att.filename}
+                      data-testid={`chat-msg-attachment-${m.id}-${idx}`}
+                      style={{ display: "block", border: "1px solid rgba(0,0,0,0.15)", borderRadius: 6, overflow: "hidden", lineHeight: 0 }}
+                    >
+                      <img
+                        src={att.objectPath}
+                        alt={att.filename}
+                        loading="lazy"
+                        style={{ display: "block", maxHeight: 120, maxWidth: 160, objectFit: "cover" }}
+                      />
+                    </a>
+                  ))}
+                </span>
+              )}
             </span>
           </div>
         ))}
@@ -400,10 +519,71 @@ export function ChatBubble() {
           </label>
         </div>
       )}
+      {/* Task #2912 — Forhåndsvisning av vedlegg som ennå ikke er sendt,
+          pluss eventuell opplastings-feilmelding. */}
+      {(pendingAttachments.length > 0 || uploadError || uploading) && (
+        <div
+          data-testid="pending-attachments"
+          style={{ padding: "6px 12px", borderTop: "1px solid #eee", display: "flex", flexDirection: "column", gap: 4, background: "#fafafa" }}
+        >
+          {uploading && (
+            <span style={{ fontSize: 12, color: "#666" }}>Laster opp bildet…</span>
+          )}
+          {uploadError && (
+            <span data-testid="upload-error" role="alert" style={{ fontSize: 12, color: "#b91c1c" }}>{uploadError}</span>
+          )}
+          {pendingAttachments.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {pendingAttachments.map((att, idx) => (
+                <span
+                  key={`pending-${idx}`}
+                  data-testid={`pending-attachment-${idx}`}
+                  style={{ position: "relative", display: "inline-block", border: "1px solid #ddd", borderRadius: 6, overflow: "hidden", lineHeight: 0 }}
+                >
+                  <img
+                    src={att.objectPath}
+                    alt={att.filename}
+                    style={{ display: "block", height: 56, width: 56, objectFit: "cover" }}
+                  />
+                  <button
+                    type="button"
+                    data-testid={`remove-pending-attachment-${idx}`}
+                    aria-label={`Fjern ${att.filename}`}
+                    onClick={() => removePendingAttachment(idx)}
+                    style={{ position: "absolute", top: 2, right: 2, width: 18, height: 18, borderRadius: 9, border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", fontSize: 12, lineHeight: 1, cursor: "pointer", padding: 0 }}
+                  >×</button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        data-testid="input-attachment-file"
+        onChange={handleFileSelected}
+        style={{ display: "none" }}
+      />
       <form
         onSubmit={(e) => { e.preventDefault(); void send(); }}
-        style={{ padding: "8px 12px", borderTop: "1px solid #eee", display: "flex", gap: 6 }}
+        style={{ padding: "8px 12px", borderTop: "1px solid #eee", display: "flex", gap: 6, alignItems: "flex-start" }}
       >
+        <button
+          type="button"
+          data-testid="button-attach-image"
+          aria-label="Last opp bilde"
+          title="Last opp bilde (JPG, PNG eller WebP, maks 5 MB)"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading || pendingAttachments.length >= 5}
+          style={{
+            border: "1px solid #ddd", background: "#fff", borderRadius: 6,
+            padding: "4px 10px", fontSize: 18, cursor: uploading || pendingAttachments.length >= 5 ? "default" : "pointer",
+            opacity: uploading || pendingAttachments.length >= 5 ? 0.5 : 1,
+            color: "#444",
+          }}
+        >📎</button>
         <label style={{ flex: 1 }}>
           <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0,0,0,0)", whiteSpace: "nowrap", border: 0 }}>Skriv en melding</span>
           <textarea
@@ -422,8 +602,8 @@ export function ChatBubble() {
           type="submit"
           data-testid="button-send-chat"
           aria-label="Send melding"
-          disabled={!input.trim() || busy}
-          style={{ background: config.primaryColor, color: "#fff", border: "none", borderRadius: 6, padding: "0 12px", fontSize: 13, cursor: input.trim() ? "pointer" : "default", opacity: input.trim() && !busy ? 1 : 0.5 }}
+          disabled={(!input.trim() && pendingAttachments.length === 0) || busy || uploading}
+          style={{ background: config.primaryColor, color: "#fff", border: "none", borderRadius: 6, padding: "0 12px", fontSize: 13, cursor: (input.trim() || pendingAttachments.length > 0) && !busy && !uploading ? "pointer" : "default", opacity: (input.trim() || pendingAttachments.length > 0) && !busy && !uploading ? 1 : 0.5 }}
         >
           {busy ? "…" : "Send"}
         </button>
