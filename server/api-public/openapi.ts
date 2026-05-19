@@ -237,12 +237,30 @@ function buildOpenApi(baseUrl: string) {
         },
       },
       "/api/v1/webhooks/{id}": {
+        patch: {
+          tags: ["Webhooks"], summary: "Update endpoint",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { $ref: "#/components/parameters/IdempotencyKey" },
+          ],
+          responses: { "200": { description: "Updated" } },
+        },
         delete: {
           tags: ["Webhooks"], parameters: [
             { name: "id", in: "path", required: true, schema: { type: "string" } },
             { $ref: "#/components/parameters/IdempotencyKey" },
           ],
           responses: { "204": { description: "Deleted" } },
+        },
+      },
+      "/api/v1/webhooks/{id}/test": {
+        post: {
+          tags: ["Webhooks"], summary: "Send a webhook.test event to endpoint",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { $ref: "#/components/parameters/IdempotencyKey" },
+          ],
+          responses: { "202": { description: "Delivery enqueued" }, "404": { description: "Endpoint not found" } },
         },
       },
     },

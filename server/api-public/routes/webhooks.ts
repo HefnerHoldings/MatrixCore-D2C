@@ -11,6 +11,7 @@ import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { ApiProblem, sendProblem, problemFromError } from "../middleware/problem-details";
 import { requireApiContext } from "../helpers";
 import { assertSafeImportUrl, assertResolvedHostIsPublic } from "../../services/store-import/url-guard";
+import { dispatchTestWebhookToEndpoint } from "../../services/webhook-dispatcher";
 
 // SSRF-vern: tenant-leverte webhook-URLer skal aldri kunne treffe interne
 // IP-er eller cloud-metadata. Gjenbruker store-import sin guard.
@@ -29,6 +30,13 @@ const createSchema = z.object({
   eventTypes: z.array(eventTypeSchema).min(1).default(["*"]),
   description: z.string().optional(),
   enabled: z.boolean().default(true),
+});
+
+const patchSchema = z.object({
+  url: z.string().url().optional(),
+  eventTypes: z.array(eventTypeSchema).min(1).optional(),
+  description: z.string().nullable().optional(),
+  enabled: z.boolean().optional(),
 });
 
 function shape(row: Record<string, unknown>) {
@@ -92,6 +100,79 @@ export function registerWebhooksV1(app: Express): void {
         const row = inserted[0] as Record<string, unknown>;
         // Secret returned ONCE on creation only.
         res.status(201).json({ data: { ...shape(row), secret } });
+      } catch (err) {
+        sendProblem(res, problemFromError(err, req));
+      }
+    },
+  );
+
+  app.patch(
+    "/api/v1/webhooks/:id",
+    requireBaasKey, rateLimitMiddleware, requireScope("webhooks:write"), idempotencyMiddleware,
+    async (req, res) => {
+      try {
+        const ctx = requireApiContext(req);
+        const parsed = patchSchema.safeParse(req.body);
+        if (!parsed.success) {
+          throw new ApiProblem({
+            status: 422, code: "validation_error", title: "Invalid webhook patch",
+            errors: parsed.error.issues.map((i) => ({ field: i.path.join("."), message: i.message })),
+          });
+        }
+        if (parsed.data.url) {
+          try { await assertSafePublicWebhookUrl(parsed.data.url); }
+          catch (e) {
+            throw new ApiProblem({
+              status: 422, code: "unsafe_webhook_url", title: "Unsafe webhook URL",
+              detail: e instanceof Error ? e.message : String(e),
+            });
+          }
+        }
+        const sets: ReturnType<typeof sql>[] = [];
+        if (parsed.data.url !== undefined) sets.push(sql`url = ${parsed.data.url}`);
+        if (parsed.data.eventTypes !== undefined) sets.push(sql`event_types = ${parsed.data.eventTypes}`);
+        if (parsed.data.description !== undefined) sets.push(sql`description = ${parsed.data.description}`);
+        if (parsed.data.enabled !== undefined) {
+          sets.push(sql`enabled = ${parsed.data.enabled}`);
+          // Re-enable nullstiller disabled_reason og consecutive_failures.
+          if (parsed.data.enabled) {
+            sets.push(sql`disabled_reason = NULL`);
+            sets.push(sql`consecutive_failures = 0`);
+          }
+        }
+        if (!sets.length) {
+          throw new ApiProblem({ status: 422, code: "validation_error", title: "No fields to update" });
+        }
+        sets.push(sql`updated_at = NOW()`);
+        const setClause = sql.join(sets, sql`, `);
+        const result = await db.execute(sql`
+          UPDATE baas_webhook_endpoints SET ${setClause}
+          WHERE id = ${req.params.id} AND tenant_id = ${ctx.tenantId}
+          RETURNING *
+        `);
+        const rows = (result as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
+        if (!rows.length) throw new ApiProblem({ status: 404, code: "webhook_not_found", title: "Webhook not found" });
+        res.json({ data: shape(rows[0]) });
+      } catch (err) {
+        sendProblem(res, problemFromError(err, req));
+      }
+    },
+  );
+
+  app.post(
+    "/api/v1/webhooks/:id/test",
+    requireBaasKey, rateLimitMiddleware, requireScope("webhooks:write"), idempotencyMiddleware,
+    async (req, res) => {
+      try {
+        const ctx = requireApiContext(req);
+        const result = await dispatchTestWebhookToEndpoint(req.params.id, ctx.tenantId);
+        if (!result) {
+          throw new ApiProblem({
+            status: 404, code: "webhook_not_found",
+            title: "Webhook not found or disabled",
+          });
+        }
+        res.status(202).json({ data: { delivery_id: result.deliveryId, event_type: "webhook.test" } });
       } catch (err) {
         sendProblem(res, problemFromError(err, req));
       }
