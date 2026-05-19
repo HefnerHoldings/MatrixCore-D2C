@@ -1678,6 +1678,12 @@ interface B2bPendingInvitation {
   createdAt: string;
   lastResendAt: string | null;
   resendCount: number;
+  // Task #2725 — leveringsstatus fra siste e-postforsøk så admin ser
+  // når en invitasjon ikke nådde mottakeren og kan resende.
+  lastEmailStatus: string | null;
+  lastEmailError: string | null;
+  lastEmailAttemptAt: string | null;
+  emailAttempts: number | null;
 }
 
 interface B2bMembersResponse {
@@ -1718,6 +1724,35 @@ function approvalLimitLabel(ore: number | null | undefined): string {
   return `Kan godkjenne opptil ${oreToKr(ore)}`;
 }
 
+// Task #2725 — visuell representasjon av leveringsstatus.
+// Backend skriver statusene `sent`, `failed` og `blocked_dev`
+// (sistnevnte når Resend ikke er konfigurert i dev). Vi farger badge-en
+// så admin raskt ser når noe må følges opp manuelt.
+function invitationEmailStatusBadge(status: string | null): { label: string; bg: string; fg: string } | null {
+  switch (status) {
+    case "sent":
+      return { label: "Sendt", bg: "#e6f4ea", fg: "#1e6b3a" };
+    case "failed":
+      return { label: "Feilet", bg: "#fde8e8", fg: "#9b1c1c" };
+    case "blocked_dev":
+      return { label: "Blokkert (dev)", bg: "#fef3c7", fg: "#92400e" };
+    case null:
+    case undefined:
+      return null;
+    default:
+      return { label: status, bg: "#eee", fg: "#444" };
+  }
+}
+
+function formatNoDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return String(iso);
+  }
+}
+
 function KollegerSeksjon() {
   const [me, setMe] = useState<B2bAuthMeResponse | null>(null);
   const [meLoading, setMeLoading] = useState(true);
@@ -1750,6 +1785,9 @@ function KollegerAdminPanel({
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Task #2725 — separat resend-busy så "Send på nytt"-knappen ikke
+  // viser "Trekker tilbake…" når admin revokerer en annen rad samtidig.
+  const [resendBusyId, setResendBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -1795,7 +1833,7 @@ function KollegerAdminPanel({
   }
 
   async function resendInvitation(inv: B2bPendingInvitation) {
-    setBusyId(inv.id);
+    setResendBusyId(inv.id);
     setActionError(null);
     try {
       const res = await portalFetchRaw(`/api/storefront/b2b/invitations/${encodeURIComponent(inv.id)}/resend`, {
@@ -1811,7 +1849,7 @@ function KollegerAdminPanel({
     } catch (e) {
       setActionError(String((e as Error).message || e));
     } finally {
-      setBusyId(null);
+      setResendBusyId(null);
     }
   }
 
@@ -1955,53 +1993,99 @@ function KollegerAdminPanel({
               <p className="rt-muted" data-testid="text-ingen-pending-invitasjoner">Ingen utestående invitasjoner.</p>
             ) : (
               <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-                {data.pendingInvitations.map((inv) => (
-                  <li
-                    key={inv.id}
-                    data-testid={`row-invitasjon-${inv.id}`}
-                    style={{ padding: "10px 0", borderBottom: "1px solid #eadfce", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600 }} data-testid={`text-invitasjon-epost-${inv.id}`}>{inv.email}</div>
-                      <div className="rt-muted" style={{ fontSize: "0.82rem" }}>
-                        <span data-testid={`text-invitasjon-rolle-${inv.id}`}>{B2B_ROLE_LABEL[inv.role]}</span>
-                        {" · "}
-                        <span data-testid={`text-invitasjon-grense-${inv.id}`}>{approvalLimitLabel(inv.canApproveAboveOre)}</span>
-                        {" · "}
-                        <span data-testid={`text-invitasjon-utlop-${inv.id}`}>Utløper {formatNoDate(inv.expiresAt)}</span>
-                        {inv.lastResendAt && (
-                          <>
-                            {" · "}
-                            <span data-testid={`text-invitasjon-sist-sendt-${inv.id}`}>
-                              Sist sendt på nytt {formatNoDate(inv.lastResendAt)}
-                              {inv.resendCount > 0 ? ` (${inv.resendCount})` : ""}
+                {data.pendingInvitations.map((inv) => {
+                  const badge = invitationEmailStatusBadge(inv.lastEmailStatus);
+                  const attempts = inv.emailAttempts ?? 0;
+                  const tooltip = inv.lastEmailAttemptAt
+                    ? `Sist forsøkt ${formatNoDateTime(inv.lastEmailAttemptAt)} · ${attempts} ${attempts === 1 ? "forsøk" : "forsøk"}`
+                    : `Ingen leveringsforsøk registrert ennå`;
+                  const canResend = inv.lastEmailStatus === "failed" || inv.lastEmailStatus === "blocked_dev";
+                  return (
+                    <li
+                      key={inv.id}
+                      data-testid={`row-invitasjon-${inv.id}`}
+                      style={{ padding: "10px 0", borderBottom: "1px solid #eadfce", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}
+                    >
+                      <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+                        <div style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <span data-testid={`text-invitasjon-epost-${inv.id}`}>{inv.email}</span>
+                          {badge && (
+                            <span
+                              title={tooltip}
+                              data-testid={`badge-invitasjon-status-${inv.id}`}
+                              style={{
+                                display: "inline-block",
+                                fontSize: "0.72rem",
+                                fontWeight: 600,
+                                padding: "2px 8px",
+                                borderRadius: 999,
+                                background: badge.bg,
+                                color: badge.fg,
+                              }}
+                            >
+                              {badge.label}
                             </span>
-                          </>
+                          )}
+                        </div>
+                        <div className="rt-muted" style={{ fontSize: "0.82rem" }}>
+                          <span data-testid={`text-invitasjon-rolle-${inv.id}`}>{B2B_ROLE_LABEL[inv.role]}</span>
+                          {" · "}
+                          <span data-testid={`text-invitasjon-grense-${inv.id}`}>{approvalLimitLabel(inv.canApproveAboveOre)}</span>
+                          {" · "}
+                          <span data-testid={`text-invitasjon-utlop-${inv.id}`}>Utløper {formatNoDate(inv.expiresAt)}</span>
+                          {inv.lastResendAt && (
+                            <>
+                              {" · "}
+                              <span data-testid={`text-invitasjon-sist-sendt-${inv.id}`}>
+                                Sist sendt på nytt {formatNoDate(inv.lastResendAt)}
+                                {inv.resendCount > 0 ? ` (${inv.resendCount})` : ""}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {inv.lastEmailAttemptAt && (
+                          <div
+                            className="rt-muted"
+                            style={{ fontSize: "0.78rem", marginTop: 2 }}
+                            data-testid={`text-invitasjon-leveringstidspunkt-${inv.id}`}
+                            title={tooltip}
+                          >
+                            Sist forsøkt {formatNoDateTime(inv.lastEmailAttemptAt)} · {attempts} {attempts === 1 ? "forsøk" : "forsøk"}
+                          </div>
+                        )}
+                        {inv.lastEmailStatus === "failed" && inv.lastEmailError && (
+                          <div
+                            style={{ fontSize: "0.78rem", marginTop: 4, color: "#9b1c1c" }}
+                            data-testid={`text-invitasjon-feilmelding-${inv.id}`}
+                          >
+                            {inv.lastEmailError}
+                          </div>
                         )}
                       </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className="rt-button"
-                        onClick={() => resendInvitation(inv)}
-                        disabled={busyId === inv.id}
-                        data-testid={`button-resend-invitasjon-${inv.id}`}
-                      >
-                        {busyId === inv.id ? "Sender…" : "Send på nytt"}
-                      </button>
-                      <button
-                        type="button"
-                        className="rt-button"
-                        onClick={() => revokeInvitation(inv)}
-                        disabled={busyId === inv.id}
-                        data-testid={`button-revoker-invitasjon-${inv.id}`}
-                      >
-                        {busyId === inv.id ? "Trekker tilbake…" : "Trekk tilbake"}
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="rt-button"
+                          onClick={() => resendInvitation(inv)}
+                          disabled={resendBusyId === inv.id || busyId === inv.id}
+                          data-testid={`button-resend-invitasjon-${inv.id}`}
+                          title={canResend ? "Send invitasjonen på nytt" : "Send invitasjonen på nytt (forrige forsøk var vellykket)"}
+                        >
+                          {resendBusyId === inv.id ? "Sender…" : "Send på nytt"}
+                        </button>
+                        <button
+                          type="button"
+                          className="rt-button"
+                          onClick={() => revokeInvitation(inv)}
+                          disabled={busyId === inv.id || resendBusyId === inv.id}
+                          data-testid={`button-revoker-invitasjon-${inv.id}`}
+                        >
+                          {busyId === inv.id ? "Trekker tilbake…" : "Trekk tilbake"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
