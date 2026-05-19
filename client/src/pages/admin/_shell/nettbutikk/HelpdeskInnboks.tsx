@@ -9,6 +9,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { Facebook, Instagram, Mail, MessageSquare, Music2, Phone } from "lucide-react";
 
 const accent = ACCENTS.amber;
 
@@ -56,7 +57,28 @@ const STATUS_LABEL: Record<string,string> = {
   awaiting_customer: "Venter kunde", resolved: "Løst", closed: "Lukket",
 };
 const PRIORITY_OPTIONS = ["low","normal","high","urgent"];
-const CHANNEL_LABEL: Record<string,string> = { email: "E-post", web_chat: "Chat", sms: "SMS" };
+const CHANNEL_LABEL: Record<string,string> = {
+  email: "E-post",
+  web_chat: "Chat",
+  sms: "SMS",
+  facebook_dm: "Facebook Messenger",
+  instagram_dm: "Instagram DM",
+  tiktok_dm: "TikTok DM",
+};
+const CHANNEL_FILTER_OPTIONS = ["email","web_chat","sms","facebook_dm","instagram_dm","tiktok_dm"];
+
+function ChannelIcon({ channel, className }: { channel: string; className?: string }) {
+  const cls = className ?? "h-3.5 w-3.5";
+  switch (channel) {
+    case "email": return <Mail className={cls} aria-hidden />;
+    case "web_chat": return <MessageSquare className={cls} aria-hidden />;
+    case "sms": return <Phone className={cls} aria-hidden />;
+    case "facebook_dm": return <Facebook className={cls} aria-hidden />;
+    case "instagram_dm": return <Instagram className={cls} aria-hidden />;
+    case "tiktok_dm": return <Music2 className={cls} aria-hidden />;
+    default: return null;
+  }
+}
 
 function fmtTime(iso: string): string {
   const d = new Date(iso);
@@ -71,6 +93,7 @@ export default function HelpdeskInnboks() {
   const { user: me } = useAdminMe();
   const [tab, setTab] = useState<Tab>("queue");
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [channelFilter, setChannelFilter] = useState<string>("");
   const [search, setSearch] = useState("");
   // Task #2483 — togler i kø-headeren: "Mine saker med CSAT" og "Mine lave (≤2)".
   // `lowOnly` impliserer at vi også viser kun besvarte saker (score ≤ 2).
@@ -97,10 +120,11 @@ export default function HelpdeskInnboks() {
   selectedIdRef.current = selectedId;
 
   const ticketsQ = useQuery({
-    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, search, myCsatOnly, myLowCsatOnly],
+    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, channelFilter, search, myCsatOnly, myLowCsatOnly],
     queryFn: () => fetchJson<{ tickets: HelpdeskTicket[]; total: number }>(
       `/api/admin/helpdesk/tickets?${new URLSearchParams({
         ...(statusFilter ? { status: statusFilter } : {}),
+        ...(channelFilter ? { channel: channelFilter } : {}),
         ...(search ? { search } : {}),
         ...((myCsatOnly || myLowCsatOnly) ? { assignee: "me", csatAnsweredOnly: "1" } : {}),
         ...(myLowCsatOnly ? { csatScoreMax: "2" } : {}),
@@ -288,6 +312,16 @@ export default function HelpdeskInnboks() {
                 <option value="">Alle</option>
                 {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
               </select>
+              <select
+                data-testid="filter-channel"
+                value={channelFilter}
+                onChange={(e) => setChannelFilter(e.target.value)}
+                className="text-sm rounded border border-amber-700/30 bg-black/20 px-2 py-1"
+                title="Filtrer på kanal"
+              >
+                <option value="">Alle kanaler</option>
+                {CHANNEL_FILTER_OPTIONS.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c] ?? c}</option>)}
+              </select>
               <input
                 data-testid="input-search"
                 placeholder="Søk emne/avsender"
@@ -353,7 +387,14 @@ export default function HelpdeskInnboks() {
                   onClick={() => setSelectedId(t.id)}
                 >
                   <div className="flex items-center justify-between text-xs text-amber-200/60">
-                    <span>#{t.ticketNumber} · {CHANNEL_LABEL[t.channel] ?? t.channel}</span>
+                    <span
+                      className="inline-flex items-center gap-1"
+                      data-testid={`ticket-channel-${t.id}`}
+                      title={CHANNEL_LABEL[t.channel] ?? t.channel}
+                    >
+                      <ChannelIcon channel={t.channel} />
+                      #{t.ticketNumber} · {CHANNEL_LABEL[t.channel] ?? t.channel}
+                    </span>
                     <span>{STATUS_LABEL[t.status] ?? t.status}</span>
                   </div>
                   <div className="text-sm font-medium truncate">{t.subject}</div>
@@ -875,6 +916,13 @@ function TicketDetail({
       title={`#${ticket.ticketNumber} · ${ticket.subject}`}
       subtitle={`${CHANNEL_LABEL[ticket.channel] ?? ticket.channel} · ${ticket.contactName ?? ticket.contactEmail ?? "anonym"} · ${fmtTime(ticket.createdAt)}`}
     >
+      <div
+        className="inline-flex items-center gap-1.5 mb-3 px-2 py-1 rounded border border-amber-700/30 bg-black/20 text-xs text-amber-100"
+        data-testid="ticket-detail-channel"
+      >
+        <ChannelIcon channel={ticket.channel} />
+        <span>{CHANNEL_LABEL[ticket.channel] ?? ticket.channel}</span>
+      </div>
       <div className="flex flex-wrap gap-2 mb-3 text-xs">
         <select
           data-testid="select-status"
