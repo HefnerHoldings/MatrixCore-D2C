@@ -55,7 +55,7 @@ function requireTenant(req: Request, res: Response): string | null {
 
 const createTicketSchema = z.object({
   subject: z.string().min(1).max(500),
-  channel: z.enum(["email","sms","web_chat","instagram_dm","tiktok_dm"]).default("email"),
+  channel: z.enum(["email","sms","web_chat","instagram_dm","facebook_dm","tiktok_dm"]).default("email"),
   contactEmail: z.string().email().optional().nullable(),
   contactName: z.string().optional().nullable(),
   contactPhone: z.string().optional().nullable(),
@@ -206,7 +206,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     // Outbound dispatch for sosiale DM-kanaler (task #2501).
     let dispatch: { ok: boolean; error?: string; externalMessageId?: string } | null = null;
     const ch = data.ticket.channel;
-    if (!msg.isInternalNote && (ch === "instagram_dm" || ch === "tiktok_dm")) {
+    if (!msg.isInternalNote && (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm")) {
       const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
       const externalAccountId = meta.externalAccountId;
       const conversationId = data.ticket.channelExternalId;

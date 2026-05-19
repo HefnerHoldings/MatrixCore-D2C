@@ -13,14 +13,14 @@ import { ingestSocialDm } from "../services/helpdesk/social-dm-adapter";
 
 const TAG = "WebhooksSocialDm";
 
-async function findCredByVerifyToken(provider: "instagram_dm" | "tiktok_dm", token: string) {
+async function findCredByVerifyToken(provider: "instagram_dm" | "facebook_dm" | "tiktok_dm", token: string) {
   const rows = await db.select().from(helpdeskChannelCredentials)
     .where(and(eq(helpdeskChannelCredentials.provider, provider), eq(helpdeskChannelCredentials.webhookVerifyToken, token)))
     .limit(1);
   return rows[0] ?? null;
 }
 
-async function findCredByExternalAccount(provider: "instagram_dm" | "tiktok_dm", externalAccountId: string) {
+async function findCredByExternalAccount(provider: "instagram_dm" | "facebook_dm" | "tiktok_dm", externalAccountId: string) {
   const rows = await db.select().from(helpdeskChannelCredentials)
     .where(and(eq(helpdeskChannelCredentials.provider, provider), eq(helpdeskChannelCredentials.externalAccountId, externalAccountId)))
     .limit(1);
@@ -153,6 +153,121 @@ export function registerSocialDmWebhookRoutes(app: Express): void {
     } catch (err) {
       logger.warn(TAG, "IG webhook feilet", { error: String(err) });
       res.sendStatus(200); // Meta retrier ved 5xx — vi svelger feil for å unngå storm.
+    }
+  });
+
+  // ---------- Facebook Messenger (Meta Graph) — Task #2762 ----------
+  // Samme verify-handshake og X-Hub-Signature-256-mekanikk som Instagram.
+  // Payload: { object: "page", entry: [{ id: <pageId>, messaging: [...] }] }
+  app.get("/api/webhooks/helpdesk/facebook", async (req: Request, res: Response) => {
+    const mode = req.query["hub.mode"];
+    const token = String(req.query["hub.verify_token"] ?? "");
+    const challenge = String(req.query["hub.challenge"] ?? "");
+    if (mode !== "subscribe" || !token) return res.sendStatus(400);
+    const cred = await findCredByVerifyToken("facebook_dm", token);
+    if (!cred) return res.sendStatus(403);
+    res.status(200).type("text/plain").send(challenge);
+  });
+
+  app.post("/api/webhooks/helpdesk/facebook", async (req: Request, res: Response) => {
+    try {
+      const sigHeader = String(req.header("x-hub-signature-256") ?? "");
+      const captured = (req as unknown as { rawBody?: unknown }).rawBody;
+      const rawBody: Buffer = Buffer.isBuffer(captured)
+        ? captured
+        : typeof captured === "string"
+          ? Buffer.from(captured, "utf8")
+          : Buffer.from(JSON.stringify(req.body ?? {}), "utf8");
+      const body = req.body as {
+        object?: string;
+        entry?: Array<{
+          id?: string;
+          messaging?: Array<{
+            sender?: { id?: string };
+            recipient?: { id?: string };
+            timestamp?: number;
+            message?: { mid?: string; text?: string; is_echo?: boolean };
+          }>;
+        }>;
+      };
+      if (!body || body.object !== "page" || !Array.isArray(body.entry)) {
+        return res.sendStatus(200);
+      }
+      const isProd = process.env.NODE_ENV === "production";
+      const accountIds = Array.from(new Set(
+        body.entry.map((e) => safeStr(e.id)).filter((x): x is string => !!x),
+      ));
+      const credsByAccount = new Map<string, Awaited<ReturnType<typeof findCredByExternalAccount>>>();
+      for (const accId of accountIds) {
+        const c = await findCredByExternalAccount("facebook_dm", accId);
+        if (c) credsByAccount.set(accId, c);
+      }
+
+      if (credsByAccount.size > 0) {
+        if (!sigHeader.startsWith("sha256=")) {
+          logger.warn(TAG, "FB webhook mangler X-Hub-Signature-256");
+          return res.sendStatus(403);
+        }
+        const got = sigHeader.slice("sha256=".length);
+        for (const [accId, cred] of credsByAccount) {
+          const secret = ((cred!.config ?? {}) as { appSecret?: string }).appSecret;
+          if (!secret) {
+            if (isProd) {
+              logger.warn(TAG, "FB webhook avvist: ingen appSecret for page (fail-closed i prod)", { pageId: accId });
+              return res.sendStatus(403);
+            }
+            continue;
+          }
+          let ok = false;
+          try {
+            const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+            ok = got.length === expected.length
+              && crypto.timingSafeEqual(Buffer.from(got, "hex"), Buffer.from(expected, "hex"));
+          } catch { ok = false; }
+          if (!ok) {
+            logger.warn(TAG, "FB signatur-mismatch", { pageId: accId });
+            return res.sendStatus(403);
+          }
+        }
+      } else {
+        if (isProd) {
+          logger.warn(TAG, "FB webhook avvist: ukjente pages (fail-closed i prod)", { accountIds });
+          return res.sendStatus(403);
+        }
+      }
+
+      for (const entry of body.entry) {
+        const accountId = safeStr(entry.id);
+        if (!accountId) continue;
+        const cred = credsByAccount.get(accountId);
+        if (!cred) {
+          logger.warn(TAG, "ukjent FB-page, ignorerer", { pageId: accountId });
+          continue;
+        }
+        for (const m of entry.messaging ?? []) {
+          if (m.message?.is_echo) continue;
+          const text = safeStr(m.message?.text);
+          const mid = safeStr(m.message?.mid);
+          const senderId = safeStr(m.sender?.id);
+          // Hopp over meldinger som er fra siden selv (recipient er PSID-en hos kunden).
+          if (!text || !mid || !senderId) continue;
+          if (senderId === accountId) continue;
+          await ingestSocialDm({
+            tenantId: cred.tenantId,
+            provider: "facebook_dm",
+            externalAccountId: accountId,
+            conversationId: senderId,
+            externalMessageId: mid,
+            contactHandle: null,
+            contactName: null,
+            bodyText: text,
+          });
+        }
+      }
+      res.sendStatus(200);
+    } catch (err) {
+      logger.warn(TAG, "FB webhook feilet", { error: String(err) });
+      res.sendStatus(200);
     }
   });
 

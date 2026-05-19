@@ -32,7 +32,7 @@ interface WidgetConfig {
 }
 interface ChannelCred {
   id: string;
-  provider: "instagram_dm" | "tiktok_dm";
+  provider: "instagram_dm" | "facebook_dm" | "tiktok_dm";
   externalAccountId: string;
   displayName: string | null;
   isActive: boolean;
@@ -275,7 +275,7 @@ function WidgetTab({ configs, qc }: { configs: WidgetConfig[]; qc: ReturnType<ty
 }
 
 interface CredDraft {
-  provider: "instagram_dm" | "tiktok_dm";
+  provider: "instagram_dm" | "facebook_dm" | "tiktok_dm";
   externalAccountId: string;
   displayName: string;
   accessToken: string;
@@ -322,6 +322,7 @@ function ChannelsTab({ creds, qc }: { creds: ChannelCred[]; qc: ReturnType<typeo
           <div className="space-y-2 text-sm">
             <select data-testid="select-provider" value={draft.provider} onChange={(e) => setDraft({ ...draft, provider: e.target.value as CredDraft["provider"] })} className="w-full rounded border border-amber-700/30 bg-black/20 px-2 py-1">
               <option value="instagram_dm">Instagram DM</option>
+              <option value="facebook_dm">Facebook Messenger</option>
               <option value="tiktok_dm">TikTok DM</option>
             </select>
             <input data-testid="input-account-id" placeholder="External account-ID" value={draft.externalAccountId} onChange={(e) => setDraft({ ...draft, externalAccountId: e.target.value })} className="w-full rounded border border-amber-700/30 bg-black/20 px-2 py-1" />
@@ -331,7 +332,7 @@ function ChannelsTab({ creds, qc }: { creds: ChannelCred[]; qc: ReturnType<typeo
             <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={draft.isActive} onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })} /> Aktiv</label>
             <div className="text-xs text-amber-200/60">
               Webhook-URL:<br />
-              <code>/api/webhooks/helpdesk/{draft.provider === "instagram_dm" ? "instagram" : "tiktok"}</code>
+              <code>/api/webhooks/helpdesk/{draft.provider === "instagram_dm" ? "instagram" : draft.provider === "facebook_dm" ? "facebook" : "tiktok"}</code>
             </div>
             <button data-testid="button-save-cred" disabled={!draft.externalAccountId} onClick={() => save.mutate(draft)} className="rounded bg-amber-500/80 text-black px-3 py-1 text-sm disabled:opacity-40">Lagre</button>
           </div>

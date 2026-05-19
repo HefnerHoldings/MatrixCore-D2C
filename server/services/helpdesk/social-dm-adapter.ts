@@ -16,7 +16,7 @@ const TAG = "SocialDmAdapter";
 
 export interface InboundSocialMessage {
   tenantId: string;
-  provider: "instagram_dm" | "tiktok_dm";
+  provider: "instagram_dm" | "facebook_dm" | "tiktok_dm";
   externalAccountId: string;        // vår side / page id
   conversationId: string;            // sender / channel-thread id
   externalMessageId: string;
@@ -77,7 +77,7 @@ export async function ingestSocialDm(input: InboundSocialMessage): Promise<{ tic
   return { ticketId, deduped: false };
 }
 
-async function getCredential(tenantId: string, provider: "instagram_dm" | "tiktok_dm", externalAccountId: string) {
+async function getCredential(tenantId: string, provider: "instagram_dm" | "facebook_dm" | "tiktok_dm", externalAccountId: string) {
   const [row] = await db.select().from(helpdeskChannelCredentials)
     .where(and(
       eq(helpdeskChannelCredentials.tenantId, tenantId),
@@ -95,9 +95,9 @@ export interface SendDmResult {
 
 export async function sendSocialDmReply(args: {
   tenantId: string;
-  provider: "instagram_dm" | "tiktok_dm";
+  provider: "instagram_dm" | "facebook_dm" | "tiktok_dm";
   externalAccountId: string;
-  conversationId: string;       // sender id (IG) eller chat id (TikTok)
+  conversationId: string;       // sender id (IG/FB) eller chat id (TikTok)
   bodyText: string;
 }): Promise<SendDmResult> {
   const cred = await getCredential(args.tenantId, args.provider, args.externalAccountId);
@@ -114,6 +114,26 @@ export async function sendSocialDmReply(args: {
           messaging_product: "instagram",
           recipient: { id: args.conversationId },
           message: { text: args.bodyText },
+          access_token: cred.accessToken,
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, error: `meta:${r.status}:${(j as { error?: { message?: string } })?.error?.message ?? "unknown"}` };
+      return { ok: true, externalMessageId: (j as { message_id?: string }).message_id };
+    }
+    if (args.provider === "facebook_dm") {
+      // Task #2762 — Facebook Messenger Send API (Meta Graph). Page-id
+      // er externalAccountId, recipient.id er PSID-en til kunden
+      // (lagret som conversationId i ticket).
+      const url = `https://graph.facebook.com/v19.0/${encodeURIComponent(cred.externalAccountId)}/messages`;
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messaging_product: "messenger",
+          recipient: { id: args.conversationId },
+          message: { text: args.bodyText },
+          messaging_type: "RESPONSE",
           access_token: cred.accessToken,
         }),
       });

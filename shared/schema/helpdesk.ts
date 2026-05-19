@@ -246,7 +246,7 @@ export type HelpdeskChatSession = typeof helpdeskChatSessions.$inferSelect;
 
 export const HELPDESK_TICKET_STATUSES = ["new","open","pending","awaiting_agent","solved","closed","spam"] as const;
 export const HELPDESK_TICKET_PRIORITIES = ["low","normal","high","urgent"] as const;
-export const HELPDESK_TICKET_CHANNELS = ["email","sms","web_chat","instagram_dm","tiktok_dm"] as const;
+export const HELPDESK_TICKET_CHANNELS = ["email","sms","web_chat","instagram_dm","facebook_dm","tiktok_dm"] as const;
 export const HELPDESK_HANDOFF_REASONS = ["low_confidence","frustration","explicit","manual"] as const;
 
 // Task #2501 — eskalerings-regler. Trigger-typene matcher hva
@@ -316,7 +316,7 @@ export const helpdeskChatWidgetConfigs = pgTable("helpdesk_chat_widget_configs",
 // tokens lagres her. På sikt bør hemmelighetene flyttes til
 // `connector_secrets`; for første iterasjon holder vi tabellen lokal
 // og enkel slik at onboardings-flyten er én enhet.
-export const HELPDESK_SOCIAL_PROVIDERS = ["instagram_dm","tiktok_dm"] as const;
+export const HELPDESK_SOCIAL_PROVIDERS = ["instagram_dm","facebook_dm","tiktok_dm"] as const;
 
 export const helpdeskChannelCredentials = pgTable("helpdesk_channel_credentials", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
