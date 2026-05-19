@@ -191,6 +191,54 @@ export const insertBusinessUserInvitationSchema = createInsertSchema(businessUse
 export type InsertBusinessUserInvitation = z.infer<typeof insertBusinessUserInvitationSchema>;
 export type BusinessUserInvitation = typeof businessUserInvitations.$inferSelect;
 
+// =====================================================================
+// business_user_audit_log — Task #2728.
+// Sporbar logg over admin-handlinger på kolleger (invite/resend/revoke,
+// rolle-/grense-endringer, deaktivering, aksept). Lagrer actor (kunden
+// som utførte handlingen) og target (medlem eller invitasjon), pluss
+// før/etter-snapshot som JSON for å rekonstruere endringene i ettertid.
+// Actor er nullable fordi aksept-flyten autentiseres via token (ikke
+// sesjon) — vi setter actor til den aksepterende kunden så snart vi har
+// `customer.id`.
+// =====================================================================
+export const BUSINESS_AUDIT_ACTIONS = [
+  "invitation_sent",
+  "invitation_resent",
+  "invitation_revoked",
+  "invitation_accepted",
+  "member_role_changed",
+  "member_limit_changed",
+  "member_deactivated",
+] as const;
+export type BusinessAuditAction = (typeof BUSINESS_AUDIT_ACTIONS)[number];
+
+export const businessUserAuditLog = pgTable("business_user_audit_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  businessAccountId: varchar("business_account_id").notNull().references(() => businessAccounts.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull(),
+  action: text("action").notNull(),
+  actorCustomerId: varchar("actor_customer_id"),
+  actorEmail: text("actor_email"),
+  actorName: text("actor_name"),
+  targetUserId: varchar("target_user_id"),
+  targetInvitationId: varchar("target_invitation_id"),
+  targetEmail: text("target_email"),
+  targetName: text("target_name"),
+  before: jsonb("before").default(sql`'{}'::jsonb`),
+  after: jsonb("after").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("business_user_audit_account_created_idx").on(t.businessAccountId, t.createdAt),
+  index("business_user_audit_tenant_idx").on(t.tenantId),
+  index("business_user_audit_action_idx").on(t.action),
+]);
+
+export const insertBusinessUserAuditLogSchema = createInsertSchema(businessUserAuditLog).omit({
+  id: true, createdAt: true,
+});
+export type InsertBusinessUserAuditLog = z.infer<typeof insertBusinessUserAuditLogSchema>;
+export type BusinessUserAuditLog = typeof businessUserAuditLog.$inferSelect;
+
 // Task #2412 — `b2bPriceLists`, `b2bPriceListItems`,
 // `customerPriceListAssignments` er fjernet. Bruk `unified_price_lists`-
 // modellen i `shared/schema/unified-pricing.ts` via `resolveUnifiedPrice`

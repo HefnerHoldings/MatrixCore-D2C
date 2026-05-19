@@ -26,6 +26,7 @@ import {
   businessAccounts,
   businessUsers,
   businessUserInvitations,
+  businessUserAuditLog,
   customers,
   organizations,
   orders,
@@ -35,6 +36,7 @@ import {
   BUSINESS_USER_ROLES,
   BUSINESS_INVITATION_STATUSES,
   type BusinessUserRole,
+  type BusinessAuditAction,
 } from "@shared/schema";
 import { enforceB2bGates } from "../services/b2b/checkout-hooks";
 import { evaluateCreditForOrder } from "../services/b2b/credit";
@@ -116,6 +118,56 @@ async function loadActiveB2bSession(req: Request): Promise<B2bSessionContext | n
     tenantId,
     role,
   };
+}
+
+// Task #2728 — felles audit-helper for KollegerAdminPanel-handlinger.
+// Krasjer aldri request-flowen — feiler logging stille (med server-log)
+// så en transient DB-feil ikke ruller tilbake en allerede-fullført
+// admin-handling. Snapshot-feltene er JSON så vi kan diffe i UI-en.
+async function logBusinessAudit(input: {
+  businessAccountId: string;
+  tenantId: string;
+  action: BusinessAuditAction;
+  actorCustomerId?: string | null;
+  targetUserId?: string | null;
+  targetInvitationId?: string | null;
+  targetEmail?: string | null;
+  targetName?: string | null;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    let actorEmail: string | null = null;
+    let actorName: string | null = null;
+    if (input.actorCustomerId) {
+      const [c] = await db
+        .select({ email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
+        .from(customers)
+        .where(eq(customers.id, input.actorCustomerId))
+        .limit(1);
+      if (c) {
+        actorEmail = c.email ?? null;
+        const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim();
+        actorName = name || null;
+      }
+    }
+    await db.insert(businessUserAuditLog).values({
+      businessAccountId: input.businessAccountId,
+      tenantId: input.tenantId,
+      action: input.action,
+      actorCustomerId: input.actorCustomerId ?? null,
+      actorEmail,
+      actorName,
+      targetUserId: input.targetUserId ?? null,
+      targetInvitationId: input.targetInvitationId ?? null,
+      targetEmail: input.targetEmail ?? null,
+      targetName: input.targetName ?? null,
+      before: input.before ?? {},
+      after: input.after ?? {},
+    });
+  } catch (err) {
+    logger.error(TAG, "audit-logging feilet", { error: String(err), action: input.action });
+  }
 }
 
 async function requireB2bSession(req: Request, res: Response, next: NextFunction) {
@@ -724,6 +776,49 @@ export function registerStorefrontB2BRoutes(app: Express) {
     }
   });
 
+  // GET /api/storefront/b2b/members/audit (Task #2728)
+  // Paginert audit-historikk for KollegerAdminPanel. Returnerer kun
+  // rader for den aktive bedriftskontoen (sesjons-skopet) — alle roller
+  // kan lese den; vi viser samme "hvem gjorde hva"-historikk til både
+  // admin og purchaser/viewer for å gjøre kontoen transparent for alle
+  // medlemmer.
+  app.get("/api/storefront/b2b/members/audit", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const { limit, offset } = clampPagination(req, 25, 100);
+      const { desc } = await import("drizzle-orm");
+      const where = eq(businessUserAuditLog.businessAccountId, ctx.businessAccountId);
+      const [rows, totals] = await Promise.all([
+        db.select().from(businessUserAuditLog).where(where)
+          .orderBy(desc(businessUserAuditLog.createdAt))
+          .limit(limit).offset(offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(businessUserAuditLog).where(where),
+      ]);
+      res.json({
+        total: totals[0]?.count ?? 0,
+        limit,
+        offset,
+        entries: rows.map((r) => ({
+          id: r.id,
+          action: r.action,
+          actorCustomerId: r.actorCustomerId,
+          actorEmail: r.actorEmail,
+          actorName: r.actorName,
+          targetUserId: r.targetUserId,
+          targetInvitationId: r.targetInvitationId,
+          targetEmail: r.targetEmail,
+          targetName: r.targetName,
+          before: r.before,
+          after: r.after,
+          createdAt: r.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "audit-list feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
   // POST /api/storefront/b2b/members/invite
   app.post("/api/storefront/b2b/members/invite", requireB2bAdmin, async (req: Request, res: Response) => {
     try {
@@ -801,6 +896,16 @@ export function registerStorefrontB2BRoutes(app: Express) {
         attemptKind: "invite",
       });
 
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "invitation_sent",
+        actorCustomerId: ctx.customerId,
+        targetInvitationId: invitation.id,
+        targetEmail: email,
+        after: { email, role, canApproveAboveOre, expiresAt: invitation.expiresAt },
+      });
+
       res.status(201).json({
         ok: true,
         invitation: {
@@ -867,6 +972,25 @@ export function registerStorefrontB2BRoutes(app: Express) {
         .set({ isActive: false })
         .where(eq(businessUsers.id, row.id))
         .returning();
+
+      const [targetCustomer] = await db
+        .select({ email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
+        .from(customers).where(eq(customers.id, row.customerId)).limit(1);
+      const targetName = targetCustomer
+        ? `${targetCustomer.firstName ?? ""} ${targetCustomer.lastName ?? ""}`.trim() || null
+        : null;
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "member_deactivated",
+        actorCustomerId: ctx.customerId,
+        targetUserId: row.id,
+        targetEmail: targetCustomer?.email ?? null,
+        targetName,
+        before: { isActive: row.isActive, role: row.role, canApproveAboveOre: row.canApproveAboveOre },
+        after: { isActive: false, role: row.role, canApproveAboveOre: row.canApproveAboveOre },
+      });
+
       res.json({ ok: true, member: { id: updated.id, isActive: updated.isActive } });
     } catch (err) {
       logger.error(TAG, "deactivate feilet", { error: String(err) });
@@ -953,6 +1077,17 @@ export function registerStorefrontB2BRoutes(app: Express) {
           reminderSentAt: null,
         })
         .where(eq(businessUserInvitations.id, inv.id));
+
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "invitation_resent",
+        actorCustomerId: ctx.customerId,
+        targetInvitationId: inv.id,
+        targetEmail: inv.email,
+        before: { status: inv.status, expiresAt: inv.expiresAt },
+        after: { status: "pending", expiresAt, role: inv.role, canApproveAboveOre: inv.canApproveAboveOre },
+      });
 
       const role = (BUSINESS_USER_ROLES as readonly string[]).includes(inv.role)
         ? (inv.role as BusinessUserRole)
@@ -1048,6 +1183,43 @@ export function registerStorefrontB2BRoutes(app: Express) {
         .set(updates)
         .where(eq(businessUsers.id, row.id))
         .returning();
+
+      const [targetCustomer] = await db
+        .select({ email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
+        .from(customers).where(eq(customers.id, row.customerId)).limit(1);
+      const targetName = targetCustomer
+        ? `${targetCustomer.firstName ?? ""} ${targetCustomer.lastName ?? ""}`.trim() || null
+        : null;
+      const roleChanged = updates.role !== undefined && updates.role !== row.role;
+      const limitChanged = updates.canApproveAboveOre !== undefined
+        && updates.canApproveAboveOre !== row.canApproveAboveOre;
+      if (roleChanged) {
+        await logBusinessAudit({
+          businessAccountId: ctx.businessAccountId,
+          tenantId: ctx.tenantId,
+          action: "member_role_changed",
+          actorCustomerId: ctx.customerId,
+          targetUserId: row.id,
+          targetEmail: targetCustomer?.email ?? null,
+          targetName,
+          before: { role: row.role },
+          after: { role: updated.role },
+        });
+      }
+      if (limitChanged) {
+        await logBusinessAudit({
+          businessAccountId: ctx.businessAccountId,
+          tenantId: ctx.tenantId,
+          action: "member_limit_changed",
+          actorCustomerId: ctx.customerId,
+          targetUserId: row.id,
+          targetEmail: targetCustomer?.email ?? null,
+          targetName,
+          before: { canApproveAboveOre: row.canApproveAboveOre },
+          after: { canApproveAboveOre: updated.canApproveAboveOre },
+        });
+      }
+
       res.json({
         ok: true,
         member: {
@@ -1081,6 +1253,16 @@ export function registerStorefrontB2BRoutes(app: Express) {
         ))
         .returning();
       if (!row) { res.status(404).json({ error: "Invitasjon ikke funnet eller allerede behandlet" }); return; }
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "invitation_revoked",
+        actorCustomerId: ctx.customerId,
+        targetInvitationId: row.id,
+        targetEmail: row.email,
+        before: { status: "pending", role: row.role, canApproveAboveOre: row.canApproveAboveOre },
+        after: { status: "revoked" },
+      });
       res.json({ ok: true });
     } catch (err) {
       logger.error(TAG, "revoke feilet", { error: String(err) });
@@ -1220,6 +1402,18 @@ export function registerStorefrontB2BRoutes(app: Express) {
           acceptedAt: new Date(),
         })
         .where(eq(businessUserInvitations.id, inv.id));
+
+      await logBusinessAudit({
+        businessAccountId: inv.businessAccountId,
+        tenantId: inv.tenantId,
+        action: "invitation_accepted",
+        actorCustomerId: customer.id,
+        targetUserId: memberRow.id,
+        targetInvitationId: inv.id,
+        targetEmail: customer.email ?? inv.email,
+        before: { status: "pending" },
+        after: { status: "accepted", role: inv.role, canApproveAboveOre: inv.canApproveAboveOre },
+      });
 
       res.json({
         ok: true,

@@ -1692,6 +1692,38 @@ interface B2bMembersResponse {
   viewerRole: B2bRole;
 }
 
+// Task #2728 — audit-historikk for KollegerAdminPanel.
+type B2bAuditAction =
+  | "invitation_sent"
+  | "invitation_resent"
+  | "invitation_revoked"
+  | "invitation_accepted"
+  | "member_role_changed"
+  | "member_limit_changed"
+  | "member_deactivated";
+
+interface B2bAuditEntry {
+  id: string;
+  action: B2bAuditAction | string;
+  actorCustomerId: string | null;
+  actorEmail: string | null;
+  actorName: string | null;
+  targetUserId: string | null;
+  targetInvitationId: string | null;
+  targetEmail: string | null;
+  targetName: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+interface B2bAuditResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  entries: B2bAuditEntry[];
+}
+
 interface B2bAuthMembership {
   businessAccountId: string;
   name: string;
@@ -1808,7 +1840,23 @@ function KollegerAdminPanel({
     }
   };
 
-  useEffect(() => { void reload(); }, []);
+  // Task #2728 — Aktivitets-historikk reloades sammen med medlemmer slik
+  // at panelet er konsistent etter en handling.
+  const [audit, setAudit] = useState<B2bAuditResponse | null>(null);
+  const [auditErr, setAuditErr] = useState<string | null>(null);
+  const reloadAudit = async () => {
+    try {
+      const r = await portalFetch<B2bAuditResponse>("/api/storefront/b2b/members/audit?limit=25");
+      if (r) {
+        setAudit(r);
+        setAuditErr(null);
+      }
+    } catch (e) {
+      setAuditErr(String((e as Error).message || e));
+    }
+  };
+  const reloadAll = async () => { await reload(); await reloadAudit(); };
+  useEffect(() => { void reloadAll(); }, []);
 
   async function deactivateMember(m: B2bMember) {
     if (!window.confirm(`Deaktivere ${memberDisplayName(m)}? Personen mister tilgang umiddelbart.`)) return;
@@ -1824,7 +1872,7 @@ function KollegerAdminPanel({
         setActionError(body?.error || `Deaktivering feilet (HTTP ${res.status}).`);
         return;
       }
-      await reload();
+      await reloadAll();
     } catch (e) {
       setActionError(String((e as Error).message || e));
     } finally {
@@ -1867,7 +1915,7 @@ function KollegerAdminPanel({
         setActionError(body?.error || `Kunne ikke trekke tilbake invitasjon (HTTP ${res.status}).`);
         return;
       }
-      await reload();
+      await reloadAll();
     } catch (e) {
       setActionError(String((e as Error).message || e));
     } finally {
@@ -1894,7 +1942,7 @@ function KollegerAdminPanel({
       {data && (
         <>
           <KollegerInviteForm
-            onInvited={() => { void reload(); }}
+            onInvited={() => { void reloadAll(); }}
             onError={(msg) => setActionError(msg)}
           />
 
@@ -1945,7 +1993,7 @@ function KollegerAdminPanel({
                                   return false;
                                 }
                                 setEditingId(null);
-                                await reload();
+                                await reloadAll();
                                 return true;
                               } catch (e) {
                                 setActionError(String((e as Error).message || e));
@@ -2103,10 +2151,132 @@ function KollegerAdminPanel({
               </ul>
             </details>
           )}
+
+          <div className="rt-card" style={{ marginTop: 16 }} data-testid="card-kolleger-aktivitet">
+            <h3 style={{ marginTop: 0 }}>Aktivitet</h3>
+            <p className="rt-muted" style={{ marginTop: -4, marginBottom: 12, fontSize: "0.85rem" }}>
+              Siste handlinger på kolleger og invitasjoner. Brukes for å se hvem som har endret rolle, godkjenningsgrense eller deaktivert noen.
+            </p>
+            {auditErr && <div className="rt-error" data-testid="text-kolleger-aktivitet-error">{auditErr}</div>}
+            {!audit && !auditErr && <div className="rt-muted" data-testid="state-kolleger-aktivitet-loading">Laster aktivitet…</div>}
+            {audit && audit.entries.length === 0 && (
+              <p className="rt-muted" data-testid="text-kolleger-aktivitet-tom">Ingen registrert aktivitet enda.</p>
+            )}
+            {audit && audit.entries.length > 0 && (
+              <ul style={{ listStyle: "none", padding: 0, margin: 0 }} data-testid="list-kolleger-aktivitet">
+                {audit.entries.map((entry) => (
+                  <li
+                    key={entry.id}
+                    data-testid={`row-aktivitet-${entry.id}`}
+                    style={{ padding: "8px 0", borderBottom: "1px solid #eadfce", fontSize: "0.88rem" }}
+                  >
+                    <div>
+                      <strong data-testid={`text-aktivitet-handling-${entry.id}`}>{auditActionLabel(entry.action)}</strong>
+                      {" — "}
+                      <span data-testid={`text-aktivitet-mal-${entry.id}`}>{auditTargetLabel(entry)}</span>
+                    </div>
+                    <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 2 }}>
+                      <span data-testid={`text-aktivitet-aktor-${entry.id}`}>{auditActorLabel(entry)}</span>
+                      {" · "}
+                      <span data-testid={`text-aktivitet-tid-${entry.id}`}>{formatNoDateTime(entry.createdAt)}</span>
+                    </div>
+                    {auditChangeSummary(entry) && (
+                      <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 2 }} data-testid={`text-aktivitet-endring-${entry.id}`}>
+                        {auditChangeSummary(entry)}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {audit && audit.total > audit.entries.length && (
+              <p className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 8 }} data-testid="text-aktivitet-mer">
+                Viser {audit.entries.length} av {audit.total} hendelser.
+              </p>
+            )}
+          </div>
         </>
       )}
     </div>
   );
+}
+
+const B2B_AUDIT_ACTION_LABEL: Record<string, string> = {
+  invitation_sent: "Invitasjon sendt",
+  invitation_resent: "Invitasjon re-sendt",
+  invitation_revoked: "Invitasjon trukket tilbake",
+  invitation_accepted: "Invitasjon akseptert",
+  member_role_changed: "Rolle endret",
+  member_limit_changed: "Godkjenningsgrense endret",
+  member_deactivated: "Medlem deaktivert",
+};
+
+function auditActionLabel(action: string): string {
+  return B2B_AUDIT_ACTION_LABEL[action] ?? action;
+}
+
+function auditActorLabel(entry: B2bAuditEntry): string {
+  if (entry.actorName) return `Av ${entry.actorName}`;
+  if (entry.actorEmail) return `Av ${entry.actorEmail}`;
+  return "Av ukjent bruker";
+}
+
+function auditTargetLabel(entry: B2bAuditEntry): string {
+  if (entry.targetName) return entry.targetName;
+  if (entry.targetEmail) return entry.targetEmail;
+  return "—";
+}
+
+function formatChangeValue(key: string, value: unknown): string {
+  if (value == null) return "—";
+  if (key === "canApproveAboveOre" && typeof value === "number") {
+    return value > 0 ? oreToKr(value) : "ingen";
+  }
+  if (key === "role" && typeof value === "string") {
+    return B2B_ROLE_LABEL[value as B2bRole] ?? value;
+  }
+  if (key === "isActive" && typeof value === "boolean") {
+    return value ? "aktiv" : "deaktivert";
+  }
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  if (typeof value === "boolean") return value ? "ja" : "nei";
+  try { return JSON.stringify(value); } catch { return String(value); }
+}
+
+const CHANGE_KEY_LABEL: Record<string, string> = {
+  role: "Rolle",
+  canApproveAboveOre: "Grense",
+  isActive: "Status",
+  status: "Status",
+};
+
+function auditChangeSummary(entry: B2bAuditEntry): string | null {
+  const before = (entry.before ?? {}) as Record<string, unknown>;
+  const after = (entry.after ?? {}) as Record<string, unknown>;
+  const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
+  const parts: string[] = [];
+  for (const k of keys) {
+    if (!(k in CHANGE_KEY_LABEL)) continue;
+    const b = before[k];
+    const a = after[k];
+    if (b === a) continue;
+    if (b === undefined) {
+      parts.push(`${CHANGE_KEY_LABEL[k]}: ${formatChangeValue(k, a)}`);
+    } else if (a === undefined) {
+      parts.push(`${CHANGE_KEY_LABEL[k]}: var ${formatChangeValue(k, b)}`);
+    } else {
+      parts.push(`${CHANGE_KEY_LABEL[k]}: ${formatChangeValue(k, b)} → ${formatChangeValue(k, a)}`);
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function formatNoDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
 }
 
 function KollegerInviteForm({
