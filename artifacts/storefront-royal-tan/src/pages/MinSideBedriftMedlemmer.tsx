@@ -35,6 +35,7 @@ interface Member {
   lastName: string | null;
   role: string;
   isActive: boolean;
+  canApproveAboveOre: number | null;
 }
 
 interface ApiResponse {
@@ -89,6 +90,21 @@ function memberName(m: Member): string {
   return full || m.email || "Ukjent medlem";
 }
 
+// Bruker samme oreToKr-helper-pattern som MinSide.tsx for konsistent
+// formatering på tvers av storefront-sidene (kr-suffiks, nb-NO-tall-format).
+function formatOreAsKr(ore: number | null | undefined): string {
+  if (!ore || ore <= 0) return "ingen grense";
+  return `${Math.round(ore / 100).toLocaleString("nb-NO")} kr`;
+}
+
+function parseLimitKrToOre(input: string): { ok: true; value: number | null } | { ok: false } {
+  const trimmed = input.trim();
+  if (trimmed === "") return { ok: true, value: null };
+  const parsed = Number(trimmed.replace(/\s+/g, "").replace(",", "."));
+  if (!Number.isFinite(parsed) || parsed < 0) return { ok: false };
+  return { ok: true, value: Math.round(parsed * 100) };
+}
+
 export default function MinSideBedriftMedlemmer() {
   const [data, setData] = useState<ApiResponse | null>(null);
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -103,6 +119,8 @@ export default function MinSideBedriftMedlemmer() {
   const [inviteApproveKr, setInviteApproveKr] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteErr, setInviteErr] = useState<string | null>(null);
+  const [limitDraft, setLimitDraft] = useState<Record<string, string>>({});
+  const [limitError, setLimitError] = useState<Record<string, string>>({});
 
   function resetInviteForm() {
     setInviteEmail("");
@@ -264,6 +282,51 @@ export default function MinSideBedriftMedlemmer() {
         throw new Error(body.error || `HTTP ${res.status}`);
       }
       setToast(`${name} er re-aktivert.`);
+      await load();
+    } catch (e) {
+      setToast(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function saveLimit(memberId: string) {
+    const raw = limitDraft[memberId] ?? "";
+    const parsed = parseLimitKrToOre(raw);
+    if (!parsed.ok) {
+      setLimitError((prev) => ({ ...prev, [memberId]: "Beløp må være et positivt tall i kroner." }));
+      return;
+    }
+    setLimitError((prev) => {
+      const next = { ...prev };
+      delete next[memberId];
+      return next;
+    });
+    setBusyId(memberId);
+    setToast(null);
+    try {
+      const res = await portalFetchRaw(
+        `/api/storefront/b2b/members/${encodeURIComponent(memberId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ canApproveAboveOre: parsed.value }),
+        },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error || `HTTP ${res.status}`);
+      }
+      setToast(
+        parsed.value === null || parsed.value === 0
+          ? "Godkjenningsgrense fjernet."
+          : `Godkjenningsgrense satt til ${formatOreAsKr(parsed.value)}.`,
+      );
+      setLimitDraft((prev) => {
+        const next = { ...prev };
+        delete next[memberId];
+        return next;
+      });
       await load();
     } catch (e) {
       setToast(`Feil: ${e instanceof Error ? e.message : String(e)}`);
@@ -556,6 +619,77 @@ export default function MinSideBedriftMedlemmer() {
                       </button>
                     )}
                   </div>
+
+                  {m.role === "purchaser" && (
+                    <div
+                      style={{ display: "flex", gap: 12, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}
+                      data-testid={`row-member-limit-${m.id}`}
+                    >
+                      <span className="rt-muted" style={{ fontSize: "0.85rem" }}>
+                        Godkjenningsgrense:
+                      </span>
+                      {canEdit ? (
+                        <>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            inputMode="numeric"
+                            data-testid={`input-member-limit-${m.id}`}
+                            disabled={isBusy}
+                            placeholder={
+                              m.canApproveAboveOre && m.canApproveAboveOre > 0
+                                ? String(Math.round(m.canApproveAboveOre / 100))
+                                : "0"
+                            }
+                            value={
+                              limitDraft[m.id] ??
+                              (m.canApproveAboveOre && m.canApproveAboveOre > 0
+                                ? String(Math.round(m.canApproveAboveOre / 100))
+                                : "")
+                            }
+                            onChange={(e) =>
+                              setLimitDraft((prev) => ({ ...prev, [m.id]: e.target.value }))
+                            }
+                            style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid #d1d5db", width: 120 }}
+                          />
+                          <span className="rt-muted" style={{ fontSize: "0.85rem" }}>kr (tom = ingen)</span>
+                          <button
+                            type="button"
+                            className="rt-button"
+                            data-testid={`button-save-member-limit-${m.id}`}
+                            disabled={isBusy || limitDraft[m.id] === undefined}
+                            onClick={() => void saveLimit(m.id)}
+                          >
+                            {isBusy ? "Lagrer …" : "Lagre"}
+                          </button>
+                          <span
+                            className="rt-muted"
+                            style={{ fontSize: "0.8rem" }}
+                            data-testid={`text-member-limit-current-${m.id}`}
+                          >
+                            Nå: {formatOreAsKr(m.canApproveAboveOre)}
+                          </span>
+                        </>
+                      ) : (
+                        <span
+                          data-testid={`text-member-limit-${m.id}`}
+                          style={{ fontWeight: 600, fontSize: "0.85rem" }}
+                        >
+                          {formatOreAsKr(m.canApproveAboveOre)}
+                        </span>
+                      )}
+                      {limitError[m.id] && (
+                        <div
+                          className="rt-error"
+                          data-testid={`text-member-limit-error-${m.id}`}
+                          style={{ flexBasis: "100%", fontSize: "0.85rem" }}
+                        >
+                          {limitError[m.id]}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </li>
             );
