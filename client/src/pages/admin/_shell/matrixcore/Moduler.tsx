@@ -132,6 +132,7 @@ const META: Record<string, Meta> = {
   "matrixcore/kost-forbruk": { kategori: "drift", navn: "Kost og forbruk", beskrivelse: "Observability og cost-attribution per tenant." },
   "matrixcore/tenant-feil": { kategori: "drift", navn: "Tenant-feil", beskrivelse: "Aggregerte feil per tenant." },
   "matrixcore/perf-budsjett": { kategori: "drift", navn: "Performance-budsjett", beskrivelse: "Latency-budsjett og overskridelser." },
+  "matrixcore/status-side": { kategori: "drift", navn: "Status-side", beskrivelse: "Uptime og hendelser per tenant — admin-intern visning." },
   "matrixcore/storefront-v1-failures": { kategori: "drift", navn: "Storefront v1-feil", beskrivelse: "Siste skrivefeil fra storefront-v1." },
   "matrixcore/innboks-makroer": { kategori: "helpdesk", navn: "Innboks-makroer", beskrivelse: "Bibliotek av hurtigsvar." },
   "matrixcore/kunnskapsbase": { kategori: "helpdesk", navn: "Kunnskapsbase", beskrivelse: "Felles kunnskaps-base for agent + Orb." },

@@ -122,6 +122,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "kost-forbruk":      "KostOgForbruk",
       "tenant-feil":       "TenantFeil",
       "perf-budsjett":     "PerformanceBudsjett",
+      // Task #2758 — Admin-intern visning av status-page (uptime + hendelser).
+      "status-side":       "StatusSide",
       // Task #590 — Siste skrivefeil fra storefront-v1 (checkout/submit,
       // consent, reviews) for on-call uten log-aggregator.
       "storefront-v1-failures": "StorefrontV1Failures",

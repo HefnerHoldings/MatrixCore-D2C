@@ -57,6 +57,31 @@ export async function ensureObservabilityTables(): Promise<void> {
   await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_status_idx ON tenant_errors (status_code)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_request_idx ON tenant_errors (request_id)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_created_idx ON tenant_errors (created_at DESC)`);
+  // Task #2758 — fingerprint for Sentry-stil dedup.
+  await db.execute(sql`ALTER TABLE tenant_errors ADD COLUMN IF NOT EXISTS fingerprint varchar`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_errors_fingerprint_idx ON tenant_errors (tenant_id, fingerprint, created_at DESC)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS tenant_error_groups (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      fingerprint varchar NOT NULL,
+      error_name text,
+      error_message text,
+      path text,
+      status_code integer,
+      occurrences integer NOT NULL DEFAULT 1,
+      first_seen_at timestamp DEFAULT now() NOT NULL,
+      last_seen_at timestamp DEFAULT now() NOT NULL,
+      status text NOT NULL DEFAULT 'open',
+      notified_at timestamp,
+      resolved_at timestamp,
+      resolved_by varchar
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS tenant_error_groups_tenant_fp_uq ON tenant_error_groups (tenant_id, fingerprint)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_error_groups_tenant_last_seen_idx ON tenant_error_groups (tenant_id, last_seen_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_error_groups_status_idx ON tenant_error_groups (tenant_id, status, last_seen_at DESC)`);
 
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS tenant_uptime_incidents (

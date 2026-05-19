@@ -7,6 +7,7 @@ import { db } from "../db";
 import { logger } from "../logger";
 import {
   tenantErrors,
+  tenantErrorGroups,
   tenantUptimeIncidents,
   performanceBudgets,
   performanceViolations,
@@ -24,7 +25,8 @@ import {
   AUDIT_PARQUET_SCHEMA_VERSION,
   AI_COST_PARQUET_SCHEMA_VERSION,
 } from "../services/observability/audit-export";
-import { clearStatusPageCache } from "../services/observability/status-page";
+import { clearStatusPageCache, buildStatusPageData } from "../services/observability/status-page";
+import { runDwhParquetUpload } from "../services/observability/dwh-uploader";
 
 const TAG = "ObservabilityAdmin";
 
@@ -125,6 +127,54 @@ export function registerObservabilityAdminRoutes(app: Express): void {
     }
   });
 
+  // === ERROR GROUPS (Sentry-stil dedup) ===
+  //
+  // Gruppe-listen tar én rad per (tenant, fingerprint). Brukes som
+  // primær-visning i admin-UI så on-call ikke drukner i duplikater.
+  app.get("/api/admin/observability/error-groups", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+      const statusFilter = (req.query.status as string) || "";
+      const where = and(
+        tenantId ? eq(tenantErrorGroups.tenantId, tenantId) : sql`1=1`,
+        statusFilter === "open" ? eq(tenantErrorGroups.status, "open")
+          : statusFilter === "acknowledged" ? eq(tenantErrorGroups.status, "acknowledged")
+          : statusFilter === "resolved" ? eq(tenantErrorGroups.status, "resolved")
+          : sql`1=1`,
+      );
+      const rows = await db.select().from(tenantErrorGroups)
+        .where(where)
+        .orderBy(desc(tenantErrorGroups.lastSeenAt))
+        .limit(limit);
+      res.json({ groups: rows });
+    } catch (err) {
+      logger.error(TAG, "error-groups list failed", { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "Error groups list failed" });
+    }
+  });
+
+  app.post("/api/admin/observability/error-groups/:id/resolve", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const isSuperadmin = req.session?.role === "superadmin";
+      const where = isSuperadmin
+        ? eq(tenantErrorGroups.id, req.params.id)
+        : (tenantId
+            ? and(eq(tenantErrorGroups.id, req.params.id), eq(tenantErrorGroups.tenantId, tenantId))
+            : sql`false`);
+      const [row] = await db.update(tenantErrorGroups)
+        .set({ status: "resolved", resolvedAt: new Date(), resolvedBy: req.session?.userId ?? null })
+        .where(where)
+        .returning({ id: tenantErrorGroups.id });
+      if (!row) return res.status(404).json({ error: "Not found or not in your tenant" });
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error(TAG, "resolve error-group failed", { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "Resolve error-group failed" });
+    }
+  });
+
   // === STATUS / INCIDENTS ===
 
   const incidentSchema = z.object({
@@ -196,6 +246,43 @@ export function registerObservabilityAdminRoutes(app: Express): void {
     } catch (err) {
       logger.error(TAG, "resolve incident failed", { error: err instanceof Error ? err.message : String(err) });
       res.status(500).json({ error: "Resolve incident failed" });
+    }
+  });
+
+  // === STATUS-PAGE (admin-intern visning) ===
+  //
+  // Public-versjonen serveres på /api/public/observability/status/:slug
+  // (cachet 60 s). Admin-intern endepunkt bygger samme data uten cache
+  // og scope-r alltid på admins egen tenant (superadmin kan oppgi
+  // `?tenantId=`).
+  app.get("/api/admin/observability/status-page", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      if (!tenantId) return res.status(400).json({ error: "tenantId required" });
+      const t = await db.select({ id: tenants.id, slug: tenants.slug, name: tenants.name })
+        .from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      if (!t[0]) return res.status(404).json({ error: "Tenant not found" });
+      const data = await buildStatusPageData(t[0], new Date());
+      res.setHeader("Cache-Control", "no-store");
+      res.json(data);
+    } catch (err) {
+      logger.error(TAG, "admin status-page failed", { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "Status-page failed" });
+    }
+  });
+
+  // === DWH PARQUET-EKSPORT (on-demand trigger) ===
+  //
+  // Nattlig jobb kjører via scheduleren. Knapp i admin trigger samme
+  // funksjon on-demand for de superadmin-ene som vil pushe forrige
+  // døgns eksport umiddelbart (typisk ved første DWH-onboarding).
+  app.post("/api/admin/observability/dwh-export/run", requireSuperAdmin, async (_req, res) => {
+    try {
+      const result = await runDwhParquetUpload();
+      res.json(result);
+    } catch (err) {
+      logger.error(TAG, "dwh-export trigger failed", { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "DWH-eksport feilet" });
     }
   });
 
