@@ -1131,6 +1131,10 @@ let isEmailOutboxRunning = false;
 // minst 60 min ventetid før første retry).
 let helpdeskEmailReplyRetryInterval: NodeJS.Timeout | null = null;
 let isHelpdeskEmailReplyRetryRunning = false;
+// Task #2848 — Auto-retry av helpdesk DM-svar (Instagram/Facebook/TikTok).
+// Egen 5-min tick av samme grunn som e-post-jobben.
+let helpdeskDmReplyRetryInterval: NodeJS.Timeout | null = null;
+let isHelpdeskDmReplyRetryRunning = false;
 // Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
 // fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
 // trigger fra admin-knapp.
@@ -1255,6 +1259,25 @@ export function startScheduler(intervalMinutes: number = 180): void {
     }
   }, 5 * 60 * 1000);
 
+  // Task #2848 — Auto-retry av helpdesk DM-svar (Instagram/Facebook/TikTok)
+  // når Meta/TikTok-API kommer tilbake. Egen 5-min tick av samme grunn
+  // som e-post-jobben (#2844).
+  helpdeskDmReplyRetryInterval = setInterval(async () => {
+    if (isHelpdeskDmReplyRetryRunning) return;
+    isHelpdeskDmReplyRetryRunning = true;
+    try {
+      const { processHelpdeskDmReplyRetries } = await import("./helpdesk-dm-reply-retry");
+      const res = await processHelpdeskDmReplyRetries();
+      if (res.attempted > 0 || res.exhausted > 0) {
+        logger.info("Scheduler", "HelpdeskDmReplyRetry", res);
+      }
+    } catch (err) {
+      logger.warn("Scheduler", "HelpdeskDmReplyRetry feilet", { error: String(err) });
+    } finally {
+      isHelpdeskDmReplyRetryRunning = false;
+    }
+  }, 5 * 60 * 1000);
+
   // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
   // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
   // som approved (auto via fraud-engine eller manuelt av admin).
@@ -1336,6 +1359,10 @@ export function stopScheduler(): void {
   if (helpdeskEmailReplyRetryInterval) {
     clearInterval(helpdeskEmailReplyRetryInterval);
     helpdeskEmailReplyRetryInterval = null;
+  }
+  if (helpdeskDmReplyRetryInterval) {
+    clearInterval(helpdeskDmReplyRetryInterval);
+    helpdeskDmReplyRetryInterval = null;
   }
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);
