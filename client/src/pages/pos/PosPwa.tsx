@@ -14,13 +14,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cacheProduct,
+  clearCachedProducts,
   countCachedProducts,
   enqueueTx,
   flushQueue,
   getCachedProduct,
+  listCachedProducts,
   listQueue,
   newClientUuid,
+  removeCachedProduct,
   touchCachedProduct,
+  type CachedProduct,
   type QueuedTx,
 } from "./posOffline";
 import {
@@ -34,6 +38,8 @@ const TOKEN_KEY = "matrixcore.pos.authToken";
 const TERMINAL_KEY = "matrixcore.pos.terminal";
 const UNLOCK_KEY = "matrixcore.pos.unlockedAt";
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 min idle → krev PIN igjen
+// Cache-rader eldre enn dette markeres som potensielt utdaterte i admin-panelet.
+const CACHE_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 interface TerminalInfo {
   id: string; name: string; location: string | null; tenantId: string;
@@ -231,6 +237,7 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [stripeStep, setStripeStep] = useState<"idle" | "connecting" | "awaiting_card" | "approved" | "declined">("idle");
+  const [showCacheModal, setShowCacheModal] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scanStreamRef = useRef<MediaStream | null>(null);
   const scanLoopRef = useRef<number | null>(null);
@@ -723,11 +730,12 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
             className={`px-2 py-0.5 rounded ${online ? "bg-emerald-900 text-emerald-300" : "bg-rose-900 text-rose-200"}`}
             data-testid="status-online"
           >{online ? "Online" : "Offline"}</span>
-          {cachedCount > 0 && (
-            <span className="px-2 py-0.5 rounded bg-stone-800 text-stone-400" data-testid="status-product-cache">
-              Cache {cachedCount}
-            </span>
-          )}
+          <button
+            onClick={() => setShowCacheModal(true)}
+            className="px-2 py-0.5 rounded bg-stone-800 text-stone-400 hover:text-stone-100"
+            data-testid="button-open-cache"
+            title="Vis lokal pris-cache"
+          >Cache {cachedCount}</button>
           {queue.length > 0 && (
             <button onClick={manualSync} className="px-2 py-0.5 rounded bg-amber-900 text-amber-200" data-testid="button-sync">
               Synk ({queue.length})
@@ -907,6 +915,13 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
         </div>
       )}
 
+      {showCacheModal && (
+        <CacheModal
+          onClose={() => setShowCacheModal(false)}
+          onChanged={async () => setCachedCount(await countCachedProducts())}
+        />
+      )}
+
       {receiptModal && (
         <ReceiptModal
           tx={receiptModal.tx}
@@ -1018,6 +1033,136 @@ function ReceiptModal({ tx, text, terminal, token, onClose }: {
         </div>
         {sent && <div className="text-xs text-emerald-400" data-testid="text-receipt-sent">{sent}</div>}
         {err && <div className="text-xs text-rose-400" data-testid="text-receipt-error">{err}</div>}
+      </div>
+    </div>
+  );
+}
+
+function formatAge(ms: number): string {
+  if (ms < 60_000) return "nettopp";
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return `${min} min siden`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return `${hrs} t siden`;
+  const days = Math.floor(hrs / 24);
+  return `${days} d siden`;
+}
+
+function CacheModal({ onClose, onChanged }: { onClose: () => void; onChanged: () => void | Promise<void> }) {
+  const [rows, setRows] = useState<CachedProduct[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    try {
+      const r = await listCachedProducts();
+      r.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+      setRows(r);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => { reload(); }, [reload]);
+
+  async function removeOne(barcode: string) {
+    setBusy(true); setErr(null);
+    try {
+      await removeCachedProduct(barcode);
+      await reload();
+      await onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  }
+
+  async function clearAll() {
+    if (!confirm("Tøm hele den lokale pris-cachen?")) return;
+    setBusy(true); setErr(null);
+    try {
+      await clearCachedProducts();
+      await reload();
+      await onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  }
+
+  const now = Date.now();
+  const staleCount = rows?.filter((r) => now - r.cachedAt >= CACHE_STALE_AFTER_MS).length ?? 0;
+
+  return (
+    <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50" data-testid="modal-cache">
+      <div className="bg-stone-900 border border-stone-800 rounded-lg max-w-lg w-full p-4 space-y-3 max-h-[80vh] flex flex-col">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-xs uppercase tracking-wider text-stone-500">Lokal pris-cache</div>
+            <div className="text-[11px] text-stone-500" data-testid="text-cache-summary">
+              {rows ? `${rows.length} produkter` : "Laster…"}
+              {staleCount > 0 && (
+                <span className="text-amber-400"> · {staleCount} kan være utdatert</span>
+              )}
+            </div>
+          </div>
+          <button onClick={onClose} className="text-stone-500 px-2" data-testid="button-cache-close">×</button>
+        </div>
+        {err && <div className="text-xs text-rose-400" data-testid="text-cache-error">{err}</div>}
+        <ul className="flex-1 overflow-auto divide-y divide-stone-800 text-sm">
+          {rows?.map((r) => {
+            const ageCachedMs = now - r.cachedAt;
+            const stale = ageCachedMs >= CACHE_STALE_AFTER_MS;
+            return (
+              <li
+                key={r.barcode}
+                className="py-2 flex items-center gap-2"
+                data-testid={`row-cache-${r.barcode}`}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="truncate">{r.name}</div>
+                  <div className="text-[10px] text-stone-500 font-mono truncate">{r.barcode}</div>
+                </div>
+                <div className="text-right">
+                  <div className="tabular-nums">{formatKr(r.priceOre)}</div>
+                  <div
+                    className={`text-[10px] ${stale ? "text-amber-400" : "text-stone-500"}`}
+                    data-testid={`text-cache-age-${r.barcode}`}
+                  >
+                    {stale ? "Kan være utdatert · " : ""}{formatAge(ageCachedMs)}
+                  </div>
+                </div>
+                <button
+                  onClick={() => removeOne(r.barcode)}
+                  disabled={busy}
+                  className="text-rose-400 px-2 disabled:opacity-40"
+                  data-testid={`button-cache-remove-${r.barcode}`}
+                  aria-label="Fjern fra cache"
+                >×</button>
+              </li>
+            );
+          })}
+          {rows && rows.length === 0 && (
+            <li className="py-3 text-xs text-stone-500 text-center" data-testid="text-cache-empty">
+              Cachen er tom.
+            </li>
+          )}
+        </ul>
+        <div className="flex gap-2">
+          <button
+            onClick={reload}
+            disabled={busy}
+            className="flex-1 px-3 py-2 rounded bg-stone-800 text-sm disabled:opacity-40"
+            data-testid="button-cache-refresh"
+          >Oppdater</button>
+          <button
+            onClick={clearAll}
+            disabled={busy || !rows || rows.length === 0}
+            className="flex-1 px-3 py-2 rounded bg-rose-700 text-sm font-medium disabled:opacity-40"
+            data-testid="button-cache-clear"
+          >Tøm cache</button>
+        </div>
+        <div className="text-[10px] text-stone-600">
+          Cachen brukes til offline-skanning. Rader eldre enn 24 timer markeres som potensielt utdaterte.
+        </div>
       </div>
     </div>
   );
