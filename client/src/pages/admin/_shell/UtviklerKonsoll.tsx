@@ -20,6 +20,9 @@ type ApiKey = {
 type Endpoint = {
   id: string; url: string; eventTypes: string[]; description?: string | null;
   enabled: boolean; consecutiveFailures?: number; disabledReason?: string | null; createdAt: string;
+  notifyOnFailure?: boolean;
+  notifiedNearThresholdAt?: string | null;
+  notifiedDisabledAt?: string | null;
 };
 type Delivery = {
   id: string; endpoint_id: string; event_id: string; event_type: string; status: string;
@@ -116,6 +119,7 @@ function OversiktTab() {
   const [deadByEp, setDeadByEp] = useState<DeadLetterByEndpoint[] | null>(null);
   const [replayBusy, setReplayBusy] = useState<string | null>(null);
   const [replayNote, setReplayNote] = useState<string | null>(null);
+  const [discardBusy, setDiscardBusy] = useState<string | null>(null);
 
   const loadDeadByEp = () =>
     api<{ data: DeadLetterByEndpoint[] }>("/deliveries/dead-letter-by-endpoint")
@@ -141,6 +145,22 @@ function OversiktTab() {
       setReplayNote(`Feilet: ${String(e)}`);
     } finally {
       setReplayBusy(null);
+    }
+  };
+
+  const discardAll = async (endpointId: string, count: number) => {
+    if (!confirm(`Forkast ${count} dead-letter-leveringer for dette endpointet? Disse vil IKKE bli spilt av — radene markeres som forkastet og forsvinner fra køen.`)) return;
+    setDiscardBusy(endpointId);
+    setReplayNote(null);
+    try {
+      const r = await api<{ data: { discarded: number } }>(`/webhooks/${endpointId}/discard-dead-letter`, { method: "POST" });
+      setReplayNote(`Forkastet ${r.data.discarded} leveringer.`);
+      await loadDeadByEp();
+      api<{ data: DeliveryStats }>("/deliveries/stats").then((rr) => setDelStats(rr.data)).catch(() => {});
+    } catch (e) {
+      setReplayNote(`Feilet: ${String(e)}`);
+    } finally {
+      setDiscardBusy(null);
     }
   };
 
@@ -176,13 +196,19 @@ function OversiktTab() {
                 <td>{d.endpoint_enabled ? "aktiv" : "av"}</td>
                 <td data-testid={`text-dead-letter-count-${d.endpoint_id}`}>{d.dead_letter_count}</td>
                 <td>{d.last_failed_at ? new Date(d.last_failed_at).toLocaleString("nb-NO") : "—"}</td>
-                <td>
+                <td className="space-x-2 whitespace-nowrap">
                   <button
                     onClick={() => replayAll(d.endpoint_id)}
-                    disabled={replayBusy === d.endpoint_id}
+                    disabled={replayBusy === d.endpoint_id || discardBusy === d.endpoint_id}
                     className="text-sm rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 hover:bg-emerald-500/25 disabled:opacity-50"
                     data-testid={`button-replay-all-${d.endpoint_id}`}
                   >{replayBusy === d.endpoint_id ? "Spiller av…" : "Replay alle"}</button>
+                  <button
+                    onClick={() => discardAll(d.endpoint_id, d.dead_letter_count)}
+                    disabled={discardBusy === d.endpoint_id || replayBusy === d.endpoint_id}
+                    className="text-sm rounded border border-rose-500/40 bg-rose-500/15 px-2 py-1 hover:bg-rose-500/25 disabled:opacity-50"
+                    data-testid={`button-discard-all-${d.endpoint_id}`}
+                  >{discardBusy === d.endpoint_id ? "Forkaster…" : "Forkast alle"}</button>
                 </td>
               </tr>
             ))}
@@ -350,6 +376,10 @@ function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
     await api(`/webhooks/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
     load();
   };
+  const toggleNotify = async (id: string, notifyOnFailure: boolean) => {
+    await api(`/webhooks/${id}`, { method: "PATCH", body: JSON.stringify({ notifyOnFailure }) });
+    load();
+  };
   const remove = async (id: string) => {
     if (!confirm("Slette webhook?")) return;
     await api(`/webhooks/${id}`, { method: "DELETE" });
@@ -397,6 +427,14 @@ function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
                 <td className="space-x-3">
                   <button onClick={() => toggle(e.id, !e.enabled)} className="text-sm underline" data-testid={`button-toggle-${e.id}`}>
                     {e.enabled ? "Deaktiver" : "Aktiver"}
+                  </button>
+                  <button
+                    onClick={() => toggleNotify(e.id, !(e.notifyOnFailure ?? true))}
+                    className="text-sm underline"
+                    title="Varsel sendes når påfølgende feil passerer 5 og når endpoint auto-deaktiveres ved 10."
+                    data-testid={`button-toggle-notify-${e.id}`}
+                  >
+                    {(e.notifyOnFailure ?? true) ? "Slå av varsel" : "Slå på varsel"}
                   </button>
                   <button onClick={() => remove(e.id)} className="text-sm text-red-400 underline" data-testid={`button-delete-${e.id}`}>Slett</button>
                 </td>
@@ -527,6 +565,7 @@ function DeliveriesTab() {
           <option value="delivered">delivered</option>
           <option value="failed">failed</option>
           <option value="dead_letter">dead_letter</option>
+          <option value="discarded">discarded</option>
         </select>
         <button onClick={processNow} className="text-sm rounded border border-white/10 px-3 py-1.5" data-testid="button-process-due">Prosesser køen nå</button>
       </div>

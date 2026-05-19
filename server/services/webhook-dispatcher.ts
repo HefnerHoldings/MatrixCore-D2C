@@ -23,6 +23,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
 import { baasRealtimeBus, channelForEventType } from "../api-public/realtime/event-bus";
+import { sendWebhookEndpointAlert } from "./notifications/webhook-endpoint-alerts";
 
 interface DispatchInput {
   tenantId: string;
@@ -166,9 +167,15 @@ async function finalizeAttempt(
         updated_at = NOW()
       WHERE id = ${deliveryId}
     `);
+    // Task #2653 — Når en levering går gjennom igjen, "lukker" vi
+    // varslings-episoden ved å nullstille begge varsel-stemplene. Hvis
+    // endepunktet starter å feile på nytt senere får utvikleren et nytt
+    // varsel ved neste passering av terskelen.
     await db.execute(sql`
       UPDATE baas_webhook_endpoints SET
-        consecutive_failures = 0, disabled_reason = NULL, updated_at = NOW()
+        consecutive_failures = 0, disabled_reason = NULL,
+        notified_near_threshold_at = NULL, notified_disabled_at = NULL,
+        updated_at = NOW()
       WHERE id = ${row.endpoint_id}
     `);
     return;
@@ -187,7 +194,11 @@ async function finalizeAttempt(
     WHERE id = ${deliveryId}
   `);
   // Bump endpoint failure counter; disable if past threshold.
-  await db.execute(sql`
+  // Returnerer post-bump-tilstanden + de tidligere notify-stemplene slik
+  // at vi kan avgjøre om dette er FØRSTE gang counter passerer terskelen
+  // (=> sender varsel) eller bare nok en retry i samme episode (=> hopper
+  // over slik at vi ikke spammer).
+  const bumped = await db.execute(sql`
     UPDATE baas_webhook_endpoints SET
       consecutive_failures = consecutive_failures + 1,
       enabled = CASE WHEN consecutive_failures + 1 >= ${BROKEN_THRESHOLD} THEN false ELSE enabled END,
@@ -195,7 +206,55 @@ async function finalizeAttempt(
         THEN ${`auto-disabled after ${BROKEN_THRESHOLD} consecutive failures`} ELSE disabled_reason END,
       updated_at = NOW()
     WHERE id = ${row.endpoint_id}
+    RETURNING id, tenant_id, url, description, consecutive_failures,
+              notify_on_failure, notified_near_threshold_at, notified_disabled_at
   `);
+  const bumpedRow = ((bumped as unknown as { rows?: Array<{
+    id: string; tenant_id: string; url: string; description: string | null;
+    consecutive_failures: number; notify_on_failure: boolean;
+    notified_near_threshold_at: string | Date | null;
+    notified_disabled_at: string | Date | null;
+  }> }).rows ?? [])[0];
+  if (!bumpedRow) return;
+
+  // Task #2653 — Varsling. Begge stemplene fungerer som dedup: vi setter
+  // dem først (atomisk WHERE … IS NULL) og sender varsel KUN hvis vi
+  // faktisk tok stemplet. Det forhindrer dobbel-varsling ved parallelle
+  // retries og ved race conditions mellom dispatcher-workere.
+  if (!bumpedRow.notify_on_failure) return;
+
+  const failures = bumpedRow.consecutive_failures;
+  const endpointInfo = {
+    id: bumpedRow.id,
+    tenantId: bumpedRow.tenant_id,
+    url: bumpedRow.url,
+    description: bumpedRow.description,
+    consecutiveFailures: failures,
+    errorMessage: result.errMsg,
+    responseCode: result.status || null,
+  };
+
+  if (failures >= BROKEN_THRESHOLD && !bumpedRow.notified_disabled_at) {
+    const claim = await db.execute(sql`
+      UPDATE baas_webhook_endpoints
+      SET notified_disabled_at = NOW(), updated_at = NOW()
+      WHERE id = ${row.endpoint_id} AND notified_disabled_at IS NULL
+      RETURNING id
+    `);
+    if (((claim as unknown as { rows?: unknown[] }).rows ?? []).length > 0) {
+      await sendWebhookEndpointAlert("auto_disabled", endpointInfo);
+    }
+  } else if (failures > 5 && failures < BROKEN_THRESHOLD && !bumpedRow.notified_near_threshold_at) {
+    const claim = await db.execute(sql`
+      UPDATE baas_webhook_endpoints
+      SET notified_near_threshold_at = NOW(), updated_at = NOW()
+      WHERE id = ${row.endpoint_id} AND notified_near_threshold_at IS NULL
+      RETURNING id
+    `);
+    if (((claim as unknown as { rows?: unknown[] }).rows ?? []).length > 0) {
+      await sendWebhookEndpointAlert("near_threshold", endpointInfo);
+    }
+  }
 }
 
 export async function processPendingWebhookDeliveries(limit = 50): Promise<{ attempted: number }> {
@@ -249,6 +308,25 @@ export async function replayDeadLetterForEndpoint(
     void attemptDelivery(r.id, r.url, r.secret, r.payload as never).catch(() => {});
   }
   return { replayed: rows.length };
+}
+
+// Forkast alle dead_letter-leveringer for et bestemt endpoint i tenant-en.
+// Brukes av "Forkast alle"-knappen i utvikler-konsollens Oversikt-fane når
+// admin vil rydde i køen uten å spille av (typisk for endpoints som var
+// nede lenge og hvor gamle events er irrelevante).
+export async function discardDeadLetterForEndpoint(
+  endpointId: string,
+  tenantId: string,
+): Promise<{ discarded: number }> {
+  const result = await db.execute(sql`
+    UPDATE baas_webhook_deliveries
+    SET status = 'discarded', updated_at = NOW(), next_retry_at = NULL
+    WHERE endpoint_id = ${endpointId}
+      AND tenant_id = ${tenantId}
+      AND status = 'dead_letter'
+  `);
+  const count = (result as unknown as { rowCount?: number }).rowCount ?? 0;
+  return { discarded: count };
 }
 
 // Replay a previous delivery (admin-trigger). Re-uses the same payload
