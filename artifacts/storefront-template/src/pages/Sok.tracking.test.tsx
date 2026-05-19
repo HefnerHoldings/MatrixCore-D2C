@@ -152,6 +152,57 @@ describe("<Sok /> — server-search + posisjons-tracking", () => {
     );
   });
 
+  it("viser 'Mente du …?'-banner og taggér fromQuery på påfølgende events", async () => {
+    // Task #2458 — Første respons: Typesense korrigerte queryen.
+    searchMock.mockResolvedValueOnce({
+      ...sampleResult,
+      query: "vae",
+      correctedQuery: "vare",
+    });
+    // Andre respons (etter klikk på banneret): korrigert query gir treff
+    // uten ny korreksjon.
+    searchMock.mockResolvedValueOnce({
+      ...sampleResult,
+      queryId: "99999999-aaaa-bbbb-cccc-dddddddddddd",
+      query: "vare",
+    });
+    renderAt("/sok");
+    const input = await screen.findByTestId("input-search-query");
+    fireEvent.change(input, { target: { value: "vae" } });
+    const banner = await screen.findByTestId("button-search-did-you-mean");
+    fireEvent.click(banner);
+
+    await waitFor(() => expect(searchMock).toHaveBeenCalledTimes(2));
+    expect(searchMock.mock.calls[1][0]).toBe("vare");
+
+    const link = await screen.findByTestId("link-search-result-vare-en");
+    fireEvent.click(link);
+
+    await waitFor(() => {
+      const clicks = trackEventMock.mock.calls.filter(
+        (c) => (c[0] as { eventName: string }).eventName === "product_click",
+      );
+      expect(clicks).toHaveLength(1);
+    });
+    const click = trackEventMock.mock.calls.find(
+      (c) => (c[0] as { eventName: string }).eventName === "product_click",
+    )!;
+    expect((click[0] as { payload: Record<string, unknown> }).payload).toMatchObject({
+      productSlug: "vare-en",
+      query: "vare",
+      fromQuery: "vae",
+    });
+    const impressions = trackEventMock.mock.calls.filter(
+      (c) =>
+        (c[0] as { eventName: string }).eventName === "search_impression" &&
+        ((c[0] as { payload: Record<string, unknown> }).payload as { query: string }).query === "vare",
+    );
+    expect(impressions.length).toBeGreaterThan(0);
+    expect((impressions[0][0] as { payload: Record<string, unknown> }).payload).toMatchObject({
+      fromQuery: "vae",
+    });
+  });
+
   it("viser tom-tilstand når server returnerer 0 treff", async () => {
     searchMock.mockResolvedValueOnce({
       queryId: QID,

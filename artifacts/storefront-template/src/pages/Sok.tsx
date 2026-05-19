@@ -44,6 +44,14 @@ export default function Sok() {
   // (og dermed konvertering) til widgeten. Resettes så snart brukeren
   // skriver i input-feltet — da er det ikke lenger trending-trafikk.
   const [searchSource, setSearchSource] = useState<string | null>(null);
+  // Task #2458 — Når brukeren klikker "Mente du <correctedQuery>?"-banneret,
+  // husker vi den opprinnelige queryen her slik at påfølgende
+  // search_impression/product_click-events kan sende `fromQuery=<original>`.
+  // Dette lar SS-4/admin koble klikk på korrigert-resultatet tilbake til
+  // den feilstavede spørringen for trakt-analyse. Resettes så snart
+  // brukeren skriver i input-feltet eller velger trending — da er det
+  // ikke lenger en "Mente du …?"-refinement.
+  const [fromQuery, setFromQuery] = useState<string | null>(null);
   const { track } = useTracking();
 
   // Task #2057 — Hent trending-søk én gang ved mount; vises som chips
@@ -104,9 +112,13 @@ export default function Sok() {
         query: debounced,
         resultCount: result.totalCount,
         hadTypoCorrection: result.hadTypoCorrection,
+        // Task #2458 — Hvis brukeren akkurat klikket "Mente du …?"-banneret,
+        // forward original-query slik at admin kan se hvilke feilstavinger
+        // som faktisk ble omformulert til et nytt søk.
+        fromQuery: fromQuery ?? undefined,
       },
     });
-  }, [result, debounced, track]);
+  }, [result, debounced, fromQuery, track]);
 
   // `search_impression` per synlig treff (batchet — én send-runde per
   // resultatskifte), med 0-basert `position`.
@@ -129,10 +141,13 @@ export default function Sok() {
           productSlug: p.slug,
           position: idx,
           resultCount: result.totalCount,
+          // Task #2458 — Hvis treffene vises fordi brukeren akkurat klikket
+          // "Mente du …?", taggér impressions med original-query.
+          fromQuery: fromQuery ?? undefined,
         },
       });
     });
-  }, [result, products, debounced, track]);
+  }, [result, products, debounced, fromQuery, track]);
 
   return (
     <section data-testid="page-search">
@@ -141,7 +156,7 @@ export default function Sok() {
         <input
           type="search"
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setSearchSource(null); }}
+          onChange={(e) => { setQuery(e.target.value); setSearchSource(null); setFromQuery(null); }}
           placeholder="Hva leter du etter?"
           data-testid="input-search-query"
           style={{ padding: "8px 10px", border: "1px solid #ccc", borderRadius: 6, fontSize: 14, width: "100%", maxWidth: 360 }}
@@ -207,6 +222,44 @@ export default function Sok() {
         {debounced && loading && !result && (
           <p data-testid="text-search-loading" style={{ fontSize: 12, color: "#666" }}>Søker …</p>
         )}
+        {/* Task #2458 — "Mente du <correctedQuery>?"-banner.
+            Vises når Typesense har korrigert spørringen (felt fra
+            /api/storefront/v1/search). Klikk på forslaget gjør et nytt
+            søk og taggér påfølgende impressions/clicks med
+            `fromQuery=<original>` slik at trakt-analysen kan koble
+            klikket tilbake til den opprinnelige feilstavingen. */}
+        {result && result.correctedQuery && result.correctedQuery !== debounced && (
+          <p
+            data-testid="text-search-did-you-mean"
+            style={{ fontSize: 13, color: "#475569", marginBottom: 8 }}
+          >
+            Mente du{" "}
+            <button
+              type="button"
+              data-testid="button-search-did-you-mean"
+              onClick={() => {
+                const original = debounced;
+                const corrected = result.correctedQuery!;
+                setFromQuery(original);
+                setSearchSource(null);
+                setQuery(corrected);
+                setDebounced(corrected);
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                color: "#0a58ca",
+                textDecoration: "underline",
+                fontSize: 13,
+                cursor: "pointer",
+              }}
+            >
+              «{result.correctedQuery}»
+            </button>
+            ?
+          </p>
+        )}
         {result && result.hadTypoCorrection && products.length > 0 && (
           <p
             data-testid="text-search-typo-correction"
@@ -270,6 +323,10 @@ export default function Sok() {
                         // search_performed hvis ikke satt eksplisitt.
                         searchSource: searchSource ?? undefined,
                         position: idx,
+                        // Task #2458 — Hvis treffene ble vist via
+                        // "Mente du …?"-omformulering, tagg klikket med
+                        // original-query for trakt-analyse.
+                        fromQuery: fromQuery ?? undefined,
                       },
                     });
                   }}
