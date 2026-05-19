@@ -345,6 +345,8 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "blokker",  label: "nav.items.blocks",       icon: <span>◫</span>, active: isActive("blokker") || isActive("blokk-galleri") },
         { id: "prod",     label: "nav.items.productCopy",  icon: <span>▣</span>, active: isActive("prod") },
         { id: "media",    label: "nav.items.mediaLibrary", icon: <span>◧</span>, active: isActive("media") },
+        // Task #2751 — DAM rights-administrasjon (lisens-type, utløp, varsel).
+        { id: "dam-lisens", label: "DAM-lisenser", icon: <span>©</span>, active: isActive("dam-lisens") },
       ],
     },
     {

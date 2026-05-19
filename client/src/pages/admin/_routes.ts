@@ -329,6 +329,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "blokk-galleri": "BlokkGalleri",
       prod: "Artikler",
       media: "Mediebibliotek",
+      // Task #2751 — DAM rights-administrasjon (lisens-type, innehaver,
+      // utløp, 30d-varsel, auto-skjult ved utløp). Backend i
+      // server/services/dam/asset-license.ts + scheduler.
+      "dam-lisens": "DamLisens",
       ko: "Artikler",
       review: "Artikler",
       auto: "InnholdsAutomatikk",

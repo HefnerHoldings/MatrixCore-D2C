@@ -237,6 +237,7 @@ const META: Record<string, Meta> = {
   "innhold/blokker": { kategori: "innhold", navn: "Blokk-bibliotek", beskrivelse: "Gjenbrukbare blokker." },
   "innhold/blokk-galleri": { kategori: "innhold", navn: "Blokk-galleri", beskrivelse: "Sentralt galleri over preview-ruter." },
   "innhold/media": { kategori: "innhold", navn: "Mediebibliotek", beskrivelse: "Bilder, video og dokumenter." },
+  "innhold/dam-lisens": { kategori: "innhold", navn: "DAM-lisenser", beskrivelse: "Lisens-type, innehaver, utløp og publiserings-blokk." },
   "innhold/auto": { kategori: "ai", navn: "Innholds-automatikk", beskrivelse: "Pipeline for AI-generert innhold." },
   "innhold/kvalitet": { kategori: "innhold", navn: "Kvalitets-dashboard", beskrivelse: "Novelty og widget-kvalitet." },
   "innhold/radar": { kategori: "innhold", navn: "SEO-radar", beskrivelse: "SEO-sjekker og varsler." },
