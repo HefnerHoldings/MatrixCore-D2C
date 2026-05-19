@@ -37,6 +37,14 @@ export const users = pgTable("users", {
   // admins tilgang til loggen uten at PII (e-post, full IP, kunde-ID,
   // payload-felter) lekkes. Superadmin har implisitt alle flagg.
   extraPermissions: text("extra_permissions").array().notNull().default(sql`ARRAY[]::text[]`),
+  // Task #2695 — TOTP-hemmelighet for 2FA-steg-opp etter SSO-pålogging.
+  // Lagres som base32. NULL = brukeren har ikke enrolled enda. Settes
+  // første gang en force2fa-konfigurert SSO-bruker fullfører enrolment
+  // på /admin/innlogging/2fa. `totpEnabledAt` settes ved første
+  // vellykket verifisering så vi kan skille "generert men ikke
+  // aktivert" fra "aktivert".
+  totpSecret: text("totp_secret"),
+  totpEnabledAt: timestamp("totp_enabled_at"),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

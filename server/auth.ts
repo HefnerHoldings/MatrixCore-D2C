@@ -42,6 +42,25 @@ declare module "express-session" {
     vendorUserId: string;
     vendorId: string;
     vendorRole: string;
+    // Task #2695 — Pending 2FA-steg-opp etter SSO-pålogging. Settes av
+    // /api/auth/sso/callback når IdP-konfigurasjonen har force2fa=true:
+    // i stedet for å sette session.isAdmin/userId direkte holder vi
+    // alle attributtene her til brukeren har bekreftet TOTP-koden via
+    // /api/auth/sso/2fa/verify. Rensker når step-up fullføres, avbrytes
+    // eller utløper.
+    pendingSso?: {
+      userId: string;
+      role: string;
+      frontId: string | null;
+      extraPermissions: string[];
+      maxSessionMs: number | null;
+      returnPath: string;
+      configId: string;
+      provider: string | null;
+      createdAt: number;
+      expiresAt: number;
+      wasCreated: boolean;
+    };
   }
 }
 

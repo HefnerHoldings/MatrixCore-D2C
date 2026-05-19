@@ -31,6 +31,11 @@ import { findActiveSsoConfigForEmail } from "./admin-sso";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
 import { loginLimiter } from "./shared";
+import {
+  buildOtpAuthUrl,
+  generateBase32Secret,
+  verifyTotp,
+} from "../lib/totp";
 
 const TAG = "AuthSso";
 
@@ -545,15 +550,6 @@ export function registerAuthSsoRoutes(app: Express): void {
         return res.redirect("/admin/innlogging?sso_error=ip_not_allowed");
       }
 
-      // force2fa: vi har ikke 2FA-løype for SSO ennå. Fail-closed.
-      if (security.force2fa) {
-        logger.warn(TAG, "SSO blokkert: force2fa krever ekstra steg som ikke er konfigurert", {
-          configId: cfg.id,
-          email: mapped.email,
-        });
-        return res.redirect("/admin/innlogging?sso_error=2fa_required");
-      }
-
       // Finn/auto-provision bruker.
       let [user] = await db.select().from(users).where(eq(users.email, mapped.email)).limit(1);
       const autoProvision = security.autoProvision !== false; // default på
@@ -608,6 +604,52 @@ export function registerAuthSsoRoutes(app: Express): void {
         logger.warn(TAG, "linkedUserCount-oppdatering feilet (ikke fatalt)", { error: String(err) });
       }
 
+      const hours = security.maxSessionHours;
+      const maxSessionMs =
+        typeof hours === "number" && hours >= 1 && hours <= 168
+          ? hours * 60 * 60 * 1000
+          : null;
+
+      // Task #2695 — Hvis force2fa er på legger vi alle attributtene i en
+      // pending-state og redirecter til 2FA-siden i stedet for å gi admin-
+      // session direkte. Sesjonen vil ikke ha `isAdmin=true` før brukeren
+      // bekrefter TOTP-kode via /api/auth/sso/2fa/verify. Pending-state
+      // utløper etter 10 minutter (samme vindu som RelayState).
+      if (security.force2fa) {
+        await new Promise<void>((resolve, reject) => {
+          req.session.regenerate((err) => {
+            if (err) return reject(err);
+            const now = Date.now();
+            req.session.pendingSso = {
+              userId: user!.id,
+              role: user!.role,
+              frontId: user!.frontId ?? null,
+              extraPermissions: user!.extraPermissions ?? [],
+              maxSessionMs,
+              returnPath: safeReturnPath(relay.returnPath),
+              configId: cfg.id,
+              provider: cfg.provider ?? null,
+              createdAt: now,
+              expiresAt: now + 10 * 60 * 1000,
+              wasCreated,
+            };
+            resolve();
+          });
+        });
+        try {
+          await logAudit(req, "auth.sso.2fa_pending", "user", user.id, {
+            configId: cfg.id,
+            provider: cfg.provider,
+            domain: cfg.domain,
+            created: wasCreated,
+            hasEnrolledTotp: !!user.totpSecret && !!user.totpEnabledAt,
+          });
+        } catch {
+          /* audit best-effort */
+        }
+        return res.redirect(302, "/admin/innlogging/2fa");
+      }
+
       // Etabler session.
       await new Promise<void>((resolve, reject) => {
         req.session.regenerate((err) => {
@@ -618,9 +660,8 @@ export function registerAuthSsoRoutes(app: Express): void {
           req.session.frontId = user!.frontId ?? null;
           req.session.extraPermissions = user!.extraPermissions ?? [];
           // maxSessionHours overstyrer cookie maxAge (1–168 timer iht. schema).
-          const hours = security.maxSessionHours;
-          if (typeof hours === "number" && hours >= 1 && hours <= 168 && req.session.cookie) {
-            req.session.cookie.maxAge = hours * 60 * 60 * 1000;
+          if (maxSessionMs && req.session.cookie) {
+            req.session.cookie.maxAge = maxSessionMs;
           }
           resolve();
         });
@@ -648,6 +689,179 @@ export function registerAuthSsoRoutes(app: Express): void {
       logger.error(TAG, "callback feilet", { error: err instanceof Error ? err.stack : String(err) });
       return res.redirect("/admin/innlogging?sso_error=server_error");
     }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #2695 — 2FA-steg-opp etter SSO. Tre endepunkter:
+  //   GET  /api/auth/sso/2fa/status   — pending-info + enrolment-state
+  //   POST /api/auth/sso/2fa/verify   — { code } → fullfører session
+  //   POST /api/auth/sso/2fa/cancel   — rydder pending-state
+  //
+  // Pending-state må eksistere og ikke være utløpt. Hvis brukeren ikke har
+  // enrolled TOTP enda, genereres en hemmelighet nå (lagres på user-raden
+  // første gang) og presenteres som otpauth://-URL slik at admin-UIet kan
+  // vise en QR-kode. Først ved første vellykket verify settes `totpEnabledAt`.
+  // -------------------------------------------------------------------------
+  app.get("/api/auth/sso/2fa/status", loginLimiter, async (req: Request, res: Response) => {
+    const pending = req.session.pendingSso;
+    if (!pending) return res.status(401).json({ error: "no_pending" });
+    if (pending.expiresAt < Date.now()) {
+      delete req.session.pendingSso;
+      return res.status(401).json({ error: "expired" });
+    }
+    try {
+      const [user] = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          displayName: users.displayName,
+          totpSecret: users.totpSecret,
+          totpEnabledAt: users.totpEnabledAt,
+        })
+        .from(users)
+        .where(eq(users.id, pending.userId))
+        .limit(1);
+      if (!user) {
+        delete req.session.pendingSso;
+        return res.status(401).json({ error: "user_missing" });
+      }
+      const enrolled = !!user.totpSecret && !!user.totpEnabledAt;
+      let enrolment: { otpauthUrl: string; secret: string } | null = null;
+      if (!enrolled) {
+        // Generér og persistér en hemmelighet hvis den ikke fins. Vi
+        // beholder en allerede generert (men ikke aktivert) hemmelighet så
+        // brukere ikke får ny QR ved reload av siden.
+        let secret = user.totpSecret;
+        if (!secret) {
+          secret = generateBase32Secret(20);
+          await db.update(users).set({ totpSecret: secret }).where(eq(users.id, user.id));
+        }
+        enrolment = {
+          secret,
+          otpauthUrl: buildOtpAuthUrl({
+            secretBase32: secret,
+            account: user.email,
+            issuer: "MatrixCORE",
+          }),
+        };
+      }
+      return res.json({
+        email: user.email,
+        displayName: user.displayName,
+        provider: pending.provider,
+        enrolled,
+        enrolment,
+        expiresAt: pending.expiresAt,
+      });
+    } catch (err) {
+      logger.error(TAG, "2fa status feilet", { error: String(err) });
+      return res.status(500).json({ error: "server_error" });
+    }
+  });
+
+  app.post("/api/auth/sso/2fa/verify", loginLimiter, async (req: Request, res: Response) => {
+    const pending = req.session.pendingSso;
+    if (!pending) return res.status(401).json({ error: "no_pending" });
+    if (pending.expiresAt < Date.now()) {
+      delete req.session.pendingSso;
+      return res.status(401).json({ error: "expired" });
+    }
+    const code = ((req.body?.code ?? "") as string).toString().replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: "invalid_code_format" });
+    }
+    try {
+      const [user] = await db.select().from(users).where(eq(users.id, pending.userId)).limit(1);
+      if (!user) {
+        delete req.session.pendingSso;
+        return res.status(401).json({ error: "user_missing" });
+      }
+      if (!user.totpSecret) {
+        return res.status(400).json({ error: "not_enrolled" });
+      }
+      const ok = verifyTotp(user.totpSecret, code);
+      if (!ok) {
+        try {
+          await logAudit(req, "auth.sso.2fa_failed", "user", user.id, {
+            configId: pending.configId,
+            provider: pending.provider,
+          });
+        } catch {
+          /* audit best-effort */
+        }
+        return res.status(401).json({ error: "invalid_code" });
+      }
+      // Første gang vi godtar en kode markerer vi TOTP som aktivert.
+      const wasFirstActivation = !user.totpEnabledAt;
+      if (wasFirstActivation) {
+        await db.update(users).set({ totpEnabledAt: new Date() }).where(eq(users.id, user.id));
+      }
+
+      // Promotér pending → ekte admin-session med ny session-ID.
+      const snapshot = pending;
+      await new Promise<void>((resolve, reject) => {
+        req.session.regenerate((err) => {
+          if (err) return reject(err);
+          req.session.userId = snapshot.userId;
+          req.session.isAdmin = true;
+          req.session.role = snapshot.role;
+          req.session.frontId = snapshot.frontId;
+          req.session.extraPermissions = snapshot.extraPermissions;
+          if (snapshot.maxSessionMs && req.session.cookie) {
+            req.session.cookie.maxAge = snapshot.maxSessionMs;
+          }
+          resolve();
+        });
+      });
+
+      db.update(users)
+        .set({ lastLoginAt: new Date() })
+        .where(eq(users.id, user.id))
+        .catch((err) => logger.warn(TAG, "lastLoginAt-feil", { error: String(err) }));
+
+      try {
+        await logAudit(req, "auth.sso.2fa_success", "user", user.id, {
+          configId: snapshot.configId,
+          provider: snapshot.provider,
+          created: snapshot.wasCreated,
+          firstActivation: wasFirstActivation,
+        });
+        await logAudit(req, "auth.sso.success", "user", user.id, {
+          configId: snapshot.configId,
+          provider: snapshot.provider,
+          created: snapshot.wasCreated,
+          via: "2fa_step_up",
+        });
+      } catch {
+        /* audit best-effort */
+      }
+
+      return res.json({
+        success: true,
+        redirectTo: safeReturnPath(snapshot.returnPath),
+        role: snapshot.role,
+      });
+    } catch (err) {
+      logger.error(TAG, "2fa verify feilet", { error: String(err) });
+      return res.status(500).json({ error: "server_error" });
+    }
+  });
+
+  app.post("/api/auth/sso/2fa/cancel", loginLimiter, async (req: Request, res: Response) => {
+    const pending = req.session.pendingSso;
+    if (pending) {
+      try {
+        await logAudit(req, "auth.sso.2fa_cancelled", "user", pending.userId, {
+          configId: pending.configId,
+          provider: pending.provider,
+        });
+      } catch {
+        /* audit best-effort */
+      }
+    }
+    req.session.destroy(() => {
+      return res.json({ success: true });
+    });
   });
 }
 
