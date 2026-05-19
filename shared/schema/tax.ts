@@ -37,6 +37,7 @@ export const TAX_PROVIDER_IDS = [
   "built-in-eu-vat",
   "built-in-uk-vat",
   "built-in-no-vat",
+  "built-in-us-sales-tax",
   "avalara",
   "taxjar",
   "manual",

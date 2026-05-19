@@ -6,6 +6,7 @@ import { db } from "../../db";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { taxRates, type TaxProductCategory } from "@shared/schema/tax";
 import { logger } from "../../logger";
+import { US_STATE_RATES } from "./built-in-us-sales-tax";
 
 const TAG = "TaxEngine/RateCache";
 
@@ -24,6 +25,9 @@ export async function refreshTaxRates(): Promise<RefreshResult> {
   let updated = 0;
 
   for (const seed of BUILT_IN_SEEDS) {
+    const regionFilter = seed.region
+      ? eq(taxRates.region, seed.region)
+      : isNull(taxRates.region);
     const existing = await db
       .select()
       .from(taxRates)
@@ -31,7 +35,7 @@ export async function refreshTaxRates(): Promise<RefreshResult> {
         eq(taxRates.countryCode, seed.countryCode),
         eq(taxRates.productCategory, seed.productCategory),
         eq(taxRates.providerId, seed.providerId),
-        isNull(taxRates.region),
+        regionFilter,
         isNull(taxRates.postalCode),
       ))
       .orderBy(sql`valid_from DESC`)
@@ -53,6 +57,7 @@ export async function refreshTaxRates(): Promise<RefreshResult> {
     }
     await db.insert(taxRates).values({
       countryCode: seed.countryCode,
+      region: seed.region ?? null,
       productCategory: seed.productCategory,
       rateBasisPoints: seed.rateBasisPoints,
       providerId: seed.providerId,
@@ -70,13 +75,18 @@ export async function getCachedRate(args: {
   countryCode: string;
   productCategory: TaxProductCategory;
   providerId?: string;
+  region?: string | null;
 }): Promise<number | null> {
+  const regionFilter = args.region
+    ? eq(taxRates.region, args.region)
+    : isNull(taxRates.region);
   const rows = await db
     .select()
     .from(taxRates)
     .where(and(
       eq(taxRates.countryCode, args.countryCode.toUpperCase()),
       eq(taxRates.productCategory, args.productCategory),
+      regionFilter,
       lte(taxRates.validFrom, new Date()),
     ))
     .orderBy(sql`valid_from DESC`)
@@ -86,6 +96,7 @@ export async function getCachedRate(args: {
 
 interface Seed {
   countryCode: string;
+  region?: string | null;
   productCategory: TaxProductCategory;
   rateBasisPoints: number;
   providerId: string;
@@ -115,5 +126,16 @@ const BUILT_IN_SEEDS: Seed[] = [
     rateBasisPoints: EU_STANDARD[c] ?? 2000,
     providerId: "built-in-eu-vat",
     label: `EU VAT standard (${c})`,
+  })),
+  // US — Task #2530. 50 stater + DC, state-rater i basis-punkter.
+  // Region lagres som ISO 3166-2 (US-XX). Lokal tax (county/city)
+  // håndteres av Avalara/TaxJar når tenanten har konfigurert det.
+  ...Object.entries(US_STATE_RATES).map(([state, rate]): Seed => ({
+    countryCode: "US",
+    region: `US-${state}`,
+    productCategory: "standard",
+    rateBasisPoints: rate,
+    providerId: "built-in-us-sales-tax",
+    label: `US sales tax state (${state})`,
   })),
 ];

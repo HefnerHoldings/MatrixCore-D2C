@@ -24,6 +24,7 @@ import { logger } from "../../logger";
 import { builtInEuVatProvider } from "./built-in-eu-vat";
 import { builtInUkVatProvider } from "./built-in-uk-vat";
 import { builtInNoVatProvider } from "./built-in-no-vat";
+import { builtInUsSalesTaxProvider } from "./built-in-us-sales-tax";
 import { avalaraProvider } from "./avalara-adapter";
 import { taxJarProvider } from "./taxjar-adapter";
 import { validateVatNumber } from "./hmrc-vat-validation";
@@ -85,6 +86,7 @@ const REGISTRY: Record<TaxProviderId, TaxProvider> = {
   "built-in-eu-vat": builtInEuVatProvider,
   "built-in-uk-vat": builtInUkVatProvider,
   "built-in-no-vat": builtInNoVatProvider,
+  "built-in-us-sales-tax": builtInUsSalesTaxProvider,
   avalara: avalaraProvider,
   taxjar: taxJarProvider,
   manual: {
@@ -141,6 +143,7 @@ export async function resolveProviderForCountry(args: {
   // Fallback: kjør built-in basert på land.
   if (country === "NO") return { provider: REGISTRY["built-in-no-vat"], manualOverrideBasisPoints: null, config: null };
   if (country === "GB") return { provider: REGISTRY["built-in-uk-vat"], manualOverrideBasisPoints: null, config: null };
+  if (country === "US") return { provider: REGISTRY["built-in-us-sales-tax"], manualOverrideBasisPoints: null, config: null };
   if (EU_COUNTRIES.has(country)) return { provider: REGISTRY["built-in-eu-vat"], manualOverrideBasisPoints: null, config: null };
   // Ut-av-EØS uten konfig: 0 % MVA, regnes som eksport.
   return { provider: REGISTRY.manual, manualOverrideBasisPoints: null, config: null };
