@@ -39,6 +39,11 @@ import { setSecret, deleteSecret, listSecretsForConnector, getSecrets, deleteAll
 import { connectorSecrets } from "@shared/schema/connectors";
 import { users } from "@shared/schema/core";
 import { recordAudit } from "../services/connectors/audit";
+import {
+  requireDpaAcceptance,
+  DpaMissingError,
+  recordBlockedActivation,
+} from "../services/compliance/dpa";
 import { replayInboxItem } from "../services/connectors/webhook-runner";
 import { migrateExistingSecrets } from "../services/connectors/migrate-existing-secrets";
 import { runMappingHealthMonitor, getMonitorConfig } from "../services/connectors/mapping-health-monitor";
@@ -75,6 +80,56 @@ function userId(req: Request): string | null {
   // Hent fra session — auth-middleware setter req.user.
   const u = (req as Request & { user?: { id?: string } }).user;
   return u?.id ?? null;
+}
+
+// Task #2780 — løs aktiv tenant fra tenant-scope-middleware. Plattform-
+// superadmin kan operere på vegne av annen tenant via `?tenantId=`.
+function resolveTenantId(req: Request): string | null {
+  const ctx = (req as Request & { tenantContext?: { tenantId?: string | null; roles?: string[] } }).tenantContext;
+  const isPlatformSuper = ctx?.roles?.includes("platform_super_admin") ?? false;
+  const queryTenant = typeof req.query.tenantId === "string" ? req.query.tenantId : null;
+  if (isPlatformSuper && queryTenant) return queryTenant;
+  return ctx?.tenantId ?? null;
+}
+
+// Task #2780 — felles gate for alle aktiverings-flyter (install med
+// status=active, PATCH til active, test som setter active). Returnerer
+// `true` hvis kallet ble blokkert (responsen er allerede sendt) — i så
+// fall skal ruten avbryte. Returnerer `false` ved OK / ukjent tenant /
+// ingen DPA-mal definert (da gjelder ingen sperre).
+async function blockedByMissingDpa(
+  req: Request,
+  res: Response,
+  params: { provider: string; flow: string; connectorId?: string; connectorKind?: string },
+): Promise<boolean> {
+  const tenantId = resolveTenantId(req);
+  if (!tenantId) return false; // ingen tenant-kontekst → ingen sperre (samme regel som compliance-API-et)
+  try {
+    await requireDpaAcceptance(tenantId, params.provider);
+    return false;
+  } catch (err) {
+    if (err instanceof DpaMissingError) {
+      recordBlockedActivation({
+        tenantId,
+        provider: params.provider,
+        templateVersion: err.templateVersion,
+        flow: params.flow,
+        connectorId: params.connectorId,
+        connectorKind: params.connectorKind,
+        actorUserId: userId(req),
+      });
+      logger.warn(TAG, "connector-aktivering blokkert — DPA mangler", {
+        tenantId, provider: params.provider, flow: params.flow, version: err.templateVersion,
+      });
+      res.status(422).json({
+        error: "dpa_missing",
+        provider: params.provider,
+        version: err.templateVersion,
+      });
+      return true;
+    }
+    throw err;
+  }
 }
 
 // Task #988 — felles hjelpere for ack-filtrering og JSON-serialisering av
@@ -223,6 +278,13 @@ export function registerAdminConnectorRoutes(app: Express): void {
     const connector = getConnector(kind as BaseConnector["kind"], provider);
     if (!connector) return res.status(400).json({ ok: false, error: `ukjent connector ${kind}/${provider}` });
 
+    // Task #2780 — hvis admin installerer rett i `active`-status må DPA
+    // være signert. Default-status (`inactive`) gir ingen sperre — admin
+    // kan da konfigurere ferdig før aktivering via PATCH/test.
+    if (parsed.data.status === "active") {
+      if (await blockedByMissingDpa(req, res, { provider, flow: "install", connectorKind: kind })) return;
+    }
+
     // Sikkerhet: aldri tillat at felter merket isSecret havner i `config`
     // ved install — samme regel som PATCH-ruten håndhever. Hemmeligheter
     // skal ALLTID skrives via SecretStore (PUT /secrets/:key), aldri som
@@ -268,6 +330,21 @@ export function registerAdminConnectorRoutes(app: Express): void {
   app.patch("/api/admin/connectors/:id", requireAdmin, async (req: Request, res: Response) => {
     const parsed = patchSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+
+    // Task #2780 — sperr aktivering hvis tenant ikke har signert DPA. Vi
+    // sjekker her FØR config-stripping/oppdatering så ingen sideeffekt
+    // skjer på en avvist aktivering.
+    if (parsed.data.status === "active") {
+      const [existing] = await db.select().from(connectorsInstalled)
+        .where(eq(connectorsInstalled.id, req.params.id)).limit(1);
+      if (!existing) return res.status(404).json({ ok: false });
+      if (await blockedByMissingDpa(req, res, {
+        provider: existing.provider,
+        flow: "activate",
+        connectorId: existing.id,
+        connectorKind: existing.kind,
+      })) return;
+    }
 
     // Sikkerhet: aldri tillat at felter merket isSecret havner i `config`
     // (de hører hjemme i den krypterte SecretStore via PUT
@@ -387,6 +464,14 @@ export function registerAdminConnectorRoutes(app: Express): void {
     if (!row) return res.status(404).json({ ok: false });
     const connector = getConnector(row.kind as BaseConnector["kind"], row.provider);
     if (!connector) return res.status(400).json({ ok: false, error: "connector ikke registrert" });
+
+    // Task #2780 — test-flyten flagger raden som `active` ved suksess, så
+    // sperre på samme måte som PATCH-til-aktiv. Uten DPA: 422 før vi gjør
+    // utgående kall mot leverandøren.
+    if (await blockedByMissingDpa(req, res, {
+      provider: row.provider, flow: "test", connectorId: row.id, connectorKind: row.kind,
+    })) return;
+
     const secretKeys = connector.requiredConfigFields.filter((f) => f.isSecret).map((f) => f.key);
     const secrets = await getSecrets(id, secretKeys);
     const result = await connector.testConnection({

@@ -205,6 +205,38 @@ export async function acceptDpa(input: {
   return { id: row.id, alreadyAccepted: false };
 }
 
+// Task #2780 — In-memory ring buffer over connector-aktiveringer som ble
+// blokkert fordi tenanten ikke har signert DPA-en. Brukes av Compliance-
+// skjermen for å vise hvilke flyter som sist ble stoppet, så admin kan
+// dypelinkje rett til riktig signering. Pr. tenant, maks N rader.
+interface BlockedActivation {
+  tenantId: string;
+  provider: string;
+  templateVersion: number;
+  flow: string;          // f.eks. "install", "activate", "test"
+  connectorId?: string;
+  connectorKind?: string;
+  blockedAt: string;     // ISO
+  actorUserId?: string | null;
+}
+const BLOCKED_MAX_PER_TENANT = 20;
+const blockedByTenant = new Map<string, BlockedActivation[]>();
+
+export function recordBlockedActivation(input: Omit<BlockedActivation, "blockedAt"> & { blockedAt?: string }): void {
+  const entry: BlockedActivation = {
+    ...input,
+    blockedAt: input.blockedAt ?? new Date().toISOString(),
+  };
+  const list = blockedByTenant.get(input.tenantId) ?? [];
+  list.unshift(entry);
+  if (list.length > BLOCKED_MAX_PER_TENANT) list.length = BLOCKED_MAX_PER_TENANT;
+  blockedByTenant.set(input.tenantId, list);
+}
+
+export function listRecentBlockedActivations(tenantId: string): BlockedActivation[] {
+  return blockedByTenant.get(tenantId)?.slice() ?? [];
+}
+
 /**
  * Sjekker at tenanten har akseptert siste aktive versjon av DPA-en for
  * en gitt provider. Kaster `DpaMissingError` hvis ikke. Brukes ved

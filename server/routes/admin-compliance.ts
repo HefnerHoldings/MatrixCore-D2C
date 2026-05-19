@@ -26,6 +26,7 @@ import {
   listAcceptancesForTenant,
   acceptDpa,
   getActiveTemplateForProvider,
+  listRecentBlockedActivations,
 } from "../services/compliance/dpa";
 import {
   getTenantResidency,
@@ -195,6 +196,20 @@ export function registerAdminComplianceRoutes(app: Express): void {
       res.json({ tenantId, region: parsed.data.region });
     } catch (err) {
       logger.error(TAG, "residency set failed", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #2780 — siste connector-aktiveringer som ble blokkert pga.
+  // manglende DPA-signatur. UI-en dypelinkjer fra hvert blokk til riktig
+  // mal-signering nedenfor.
+  app.get("/api/admin/compliance/blocked-activations", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const tenantId = resolveTenantId(req);
+      if (!tenantId) return res.json({ blocked: [] });
+      res.json({ blocked: listRecentBlockedActivations(tenantId) });
+    } catch (err) {
+      logger.error(TAG, "blocked-activations list failed", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });

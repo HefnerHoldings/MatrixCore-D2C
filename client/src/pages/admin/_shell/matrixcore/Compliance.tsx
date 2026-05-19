@@ -32,6 +32,16 @@ interface DpaAcceptance {
   acceptedAt: string;
   acceptedByName: string | null;
 }
+interface BlockedActivation {
+  tenantId: string;
+  provider: string;
+  templateVersion: number;
+  flow: string;
+  connectorId?: string;
+  connectorKind?: string;
+  blockedAt: string;
+  actorUserId?: string | null;
+}
 interface WcagRun {
   id: string;
   frontId: string;
@@ -78,6 +88,11 @@ export default function Compliance() {
   const acceptancesQ = useQuery<{ acceptances: DpaAcceptance[] }>({
     queryKey: ["/api/admin/compliance/dpa-acceptances"],
     queryFn: () => fetchJson<{ acceptances: DpaAcceptance[] }>("/api/admin/compliance/dpa-acceptances"),
+  });
+  const blockedQ = useQuery<{ blocked: BlockedActivation[] }>({
+    queryKey: ["/api/admin/compliance/blocked-activations"],
+    queryFn: () => fetchJson<{ blocked: BlockedActivation[] }>("/api/admin/compliance/blocked-activations"),
+    refetchInterval: 15_000,
   });
   const runsUrl = selectedRunsFront
     ? `/api/admin/compliance/wcag-runs?frontId=${encodeURIComponent(selectedRunsFront)}`
@@ -148,6 +163,8 @@ export default function Compliance() {
   const acceptances = acceptancesQ.data?.acceptances ?? [];
   const acceptedSet = new Set(acceptances.map((a) => a.templateId));
   const runs = runsQ.data?.runs ?? [];
+  const blocked = blockedQ.data?.blocked ?? [];
+  const templateByProvider = new Map(templates.map((t) => [t.provider, t]));
 
   return (
     <NerveShell
@@ -185,6 +202,53 @@ export default function Compliance() {
           </span>
         </div>
       </Card>
+
+      {blocked.length > 0 && (
+        <Card
+          title="Blokkerte connector-aktiveringer"
+          subtitle="Aktiveringer som ble stoppet fordi DPA-en ikke er signert. Klikk for å hoppe rett til riktig mal."
+        >
+          <div className="space-y-2">
+            {blocked.map((b, idx) => {
+              const tpl = templateByProvider.get(b.provider);
+              return (
+                <div
+                  key={`${b.blockedAt}-${idx}`}
+                  className="flex items-center gap-3 border border-amber-200 bg-amber-50/40 rounded p-3"
+                  data-testid={`row-blocked-${b.provider}-${idx}`}
+                >
+                  <StatusPill tone="warn">{b.flow}</StatusPill>
+                  <div className="flex-1">
+                    <div className="text-sm font-medium" data-testid={`text-blocked-provider-${idx}`}>
+                      {b.provider}
+                      {b.connectorKind ? <span className="text-[11px] text-slate-500 ml-2">{b.connectorKind}</span> : null}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Blokkert {new Date(b.blockedAt).toLocaleString("nb-NO")} · DPA v{b.templateVersion}
+                    </div>
+                  </div>
+                  {tpl ? (
+                    <a
+                      href={`#dpa-${tpl.provider}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        document.querySelector(`[data-testid="row-dpa-${tpl.provider}"]`)
+                          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }}
+                      className="text-[12px] underline text-slate-700"
+                      data-testid={`link-blocked-goto-${tpl.provider}`}
+                    >
+                      Gå til signering
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">Ingen mal funnet</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       <Card title="DPA — databehandleravtaler" subtitle="Signér én gang pr. integrasjon. Connector-aktivering blokkeres uten gyldig signatur.">
         {templatesQ.isLoading && <div className="text-[12px] text-slate-500">Henter maler…</div>}
