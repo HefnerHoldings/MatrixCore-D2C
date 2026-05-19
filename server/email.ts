@@ -625,7 +625,7 @@ export async function sendOrderConfirmationEmail(params: {
     // Render anbefalte produkter som enkle linjer (1–2 stk). Pris
     // formatteres med samme display+base-logikk som hovedordren.
     const recommendedHtml = (params.recommendedProducts ?? [])
-      .slice(0, 2)
+      .slice(0, 4)
       .map((p) => {
         const priceLabel = formatOrderEmailPrice({
           amountKr: p.price,
@@ -682,6 +682,10 @@ export async function sendWinbackEmail(params: {
   reactivateUrl?: string;
   discountAmount?: number;
   discountCode?: string;
+  // Task #2518 — kunde-/front-id slik at win-back-malen kan vise
+  // personaliserte produkt-anbefalinger med klikk-sporing.
+  customerId?: string | null;
+  frontId?: string | null;
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
@@ -689,10 +693,31 @@ export async function sendWinbackEmail(params: {
     const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
     const reactivateUrl = params.reactivateUrl || `${baseUrl}/min-side/abonnement?reaktiver=1`;
 
+    // Task #2518 — bygg anbefalings-blokk (3–4 produkter, personlig
+    // hvis customerId er kjent, trending ellers). Helperen logger
+    // impressions og bygger sporings-URLer.
+    let recommendedHtml = "";
+    try {
+      const { buildEmailRecommendationsBlock } = await import(
+        "./services/email/recommendations-block"
+      );
+      const recs = await buildEmailRecommendationsBlock({
+        kind: params.templateType,
+        customerId: params.customerId ?? null,
+        frontId: params.frontId ?? null,
+        baseUrl,
+        limit: 4,
+      });
+      recommendedHtml = recs.html;
+    } catch (recErr) {
+      console.warn('[Email] winback recommendations build failed:', recErr);
+    }
+
     const vars: Record<string, string> = {
       firstName: escapeHtml(params.firstName),
       minSideUrl: `${baseUrl}/min-side`,
       reactivateUrl,
+      recommendedProducts: recommendedHtml,
     };
     if (params.templateType === "winback_step3") {
       vars.discountAmount = String(params.discountAmount ?? 200);

@@ -15,6 +15,7 @@ interface TemplateListItem {
   isActive: boolean;
   isCustomized: boolean;
   updatedAt: string | null;
+  recommendationsEnabled?: boolean;
 }
 
 interface TemplateDetail {
@@ -29,7 +30,18 @@ interface TemplateDetail {
   isActive: boolean;
   isCustomized: boolean;
   updatedAt: string | null;
+  recommendationsEnabled?: boolean;
 }
+
+// Task #2518 — Maler som rendrer den dynamiske produkt-anbefalings-
+// blokken via `{{recommendedProducts}}`. Toggle vises kun for disse.
+const RECOMMENDATIONS_TYPES = new Set([
+  "order_confirmation",
+  "winback_step1",
+  "winback_step2",
+  "winback_step3",
+  "subscription_winback",
+]);
 
 const TYPE_ICONS: Record<string, string> = {
   order_pending: "📦",
@@ -266,6 +278,25 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
     },
   });
 
+  // Task #2518 — Slå anbefalings-blokken av/på pr e-post-mal.
+  const toggleRecommendationsMutation = useMutation({
+    mutationFn: async ({ type, enabled }: { type: string; enabled: boolean }) => {
+      const res = await fetch(`/api/admin/email-templates/${type}/recommendations`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!res.ok) throw new Error("Failed to toggle recommendations");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/email-templates"] });
+      if (selectedType) {
+        queryClient.invalidateQueries({ queryKey: ["/api/admin/email-templates", selectedType] });
+      }
+    },
+  });
+
   const toggleActiveMutation = useMutation({
     mutationFn: async ({ type, isActive }: { type: string; isActive: boolean }) => {
       const res = await fetch(`/api/admin/email-templates/${type}/active`, {
@@ -421,6 +452,24 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                     </p>
                   )}
                 </div>
+                {RECOMMENDATIONS_TYPES.has(detail.type) && (
+                  <button
+                    data-testid={`btn-toggle-recommendations-${detail.type}`}
+                    onClick={() => toggleRecommendationsMutation.mutate({ type: detail.type, enabled: !(detail.recommendationsEnabled ?? true) })}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 text-xs border transition-colors ${
+                      (detail.recommendationsEnabled ?? true)
+                        ? "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                        : "border-stone-300 bg-stone-50 text-stone-500 hover:bg-stone-100"
+                    }`}
+                    title={(detail.recommendationsEnabled ?? true)
+                      ? t("emailFlow.tooltips.disableRecommendations", "Slå av produkt-anbefalinger i denne malen")
+                      : t("emailFlow.tooltips.enableRecommendations", "Slå på produkt-anbefalinger i denne malen")}
+                  >
+                    {(detail.recommendationsEnabled ?? true)
+                      ? t("emailFlow.badges.recommendationsOn", "Anbefalinger: På")
+                      : t("emailFlow.badges.recommendationsOff", "Anbefalinger: Av")}
+                  </button>
+                )}
                 <button
                   data-testid="btn-toggle-active-header"
                   onClick={() => toggleActiveMutation.mutate({ type: detail.type, isActive: !detail.isActive })}

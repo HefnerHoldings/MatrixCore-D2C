@@ -94,6 +94,7 @@ router.get("/api/admin/email-templates", async (_req: Request, res: Response) =>
 
     const templates = DEFAULT_TEMPLATES.map(def => {
       const db = dbMap.get(def.type);
+      const design = (db?.designJson ?? null) as { recommendationsEnabled?: boolean } | null;
       return {
         type: def.type,
         name: def.name,
@@ -104,6 +105,9 @@ router.get("/api/admin/email-templates", async (_req: Request, res: Response) =>
         isActive: db?.isActive ?? true,
         isCustomized: !!db,
         updatedAt: db?.updatedAt ?? null,
+        // Task #2518 — eksponer av/på-toggle for anbefalings-blokken
+        // til admin-UI. Default = aktivert (true).
+        recommendationsEnabled: typeof design?.recommendationsEnabled === "boolean" ? design.recommendationsEnabled : true,
       };
     });
 
@@ -124,6 +128,7 @@ router.get("/api/admin/email-templates/:type", async (req: Request, res: Respons
 
     const dbTemplate = await storage.getEmailTemplateByType(type);
 
+    const design = (dbTemplate?.designJson ?? null) as { recommendationsEnabled?: boolean } | null;
     res.json({
       type: def.type,
       name: def.name,
@@ -136,6 +141,7 @@ router.get("/api/admin/email-templates/:type", async (req: Request, res: Respons
       isActive: dbTemplate?.isActive ?? true,
       isCustomized: !!dbTemplate,
       updatedAt: dbTemplate?.updatedAt ?? null,
+      recommendationsEnabled: typeof design?.recommendationsEnabled === "boolean" ? design.recommendationsEnabled : true,
     });
   } catch (error) {
     console.error("[EmailTemplates] Failed to get template:", error);
@@ -171,6 +177,43 @@ router.put("/api/admin/email-templates/:type", async (req: Request, res: Respons
   } catch (error) {
     console.error("[EmailTemplates] Failed to update template:", error);
     res.status(500).json({ error: "Failed to update email template" });
+  }
+});
+
+// Task #2518 — Slå anbefalings-blokken av/på pr e-post-mal. Lagres i
+// `email_templates.design_json.recommendationsEnabled` (default true)
+// og leses av `isRecommendationsBlockEnabled` i
+// `server/services/email/recommendations-block.ts`. Eksisterende
+// design_json-felter (Unlayer-state osv.) bevares.
+router.patch("/api/admin/email-templates/:type/recommendations", async (req: Request, res: Response) => {
+  try {
+    const { type } = req.params;
+    const def = getDefaultTemplate(type);
+    if (!def) {
+      return res.status(404).json({ error: "Template type not found" });
+    }
+    const { enabled } = req.body;
+    if (typeof enabled !== "boolean") {
+      return res.status(400).json({ error: "enabled (boolean) is required" });
+    }
+
+    const existing = await storage.getEmailTemplateByType(type);
+    const prevDesign = (existing?.designJson ?? {}) as Record<string, unknown>;
+    const nextDesign = { ...prevDesign, recommendationsEnabled: enabled };
+
+    const template = await storage.upsertEmailTemplate({
+      type,
+      name: def.name,
+      subject: existing?.subject ?? def.subject,
+      htmlContent: existing?.htmlContent ?? def.htmlContent,
+      designJson: nextDesign,
+      variables: def.variables,
+      isActive: existing?.isActive ?? true,
+    });
+    res.json({ type, recommendationsEnabled: enabled, template });
+  } catch (error) {
+    console.error("[EmailTemplates] Failed to toggle recommendations:", error);
+    res.status(500).json({ error: "Failed to toggle recommendations block" });
   }
 });
 

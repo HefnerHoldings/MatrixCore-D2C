@@ -165,6 +165,7 @@ import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
 import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
+import emailRecClickRoutes from "./routes/email-rec-click";
 import smsTemplateRoutes from "./routes/sms-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
@@ -1561,6 +1562,7 @@ export async function registerRoutes(
   registerAccountingReportsRoutes(app);
   registerFinanceReconciliationRoutes(app);
   app.use(emailTemplateRoutes);
+  app.use(emailRecClickRoutes);
   app.use(smsTemplateRoutes);
 
   try {

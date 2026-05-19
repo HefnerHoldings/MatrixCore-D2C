@@ -915,7 +915,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "winback_step1",
     name: "Win-back steg 1 — påminnelse om verdi (dag 7)",
     subject: "Hei {{firstName}}, vi savner deg allerede",
-    variables: ["firstName", "minSideUrl", "reactivateUrl"],
+    variables: ["firstName", "minSideUrl", "reactivateUrl", "recommendedProducts"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
@@ -929,6 +929,10 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   <div style="text-align:center;margin:18px 0">
     <a href="{{reactivateUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Aktiver abonnementet på nytt</a>
   </div>
+  <div style="margin:18px 0 12px">
+    <p style="color:#1C1C1C;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 8px">Anbefalt for deg</p>
+    {{recommendedProducts}}
+  </div>
   <p style="color:#999;font-size:12px;margin:0">Du kan også styre kontoen din på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
 </div>`),
   },
@@ -936,7 +940,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "winback_step2",
     name: "Win-back steg 2 — sosial proof / nytt produkt (dag 21)",
     subject: "{{firstName}}, dette sier andre etter 60 dager",
-    variables: ["firstName", "minSideUrl", "reactivateUrl"],
+    variables: ["firstName", "minSideUrl", "reactivateUrl", "recommendedProducts"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
@@ -954,6 +958,10 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   <div style="text-align:center;margin:18px 0">
     <a href="{{reactivateUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Prøv igjen — nye {{brandName}}</a>
   </div>
+  <div style="margin:18px 0 12px">
+    <p style="color:#1C1C1C;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 8px">Andre favoritter</p>
+    {{recommendedProducts}}
+  </div>
   <p style="color:#999;font-size:12px;margin:0;text-align:center">Du finner oss alltid på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
 </div>`),
   },
@@ -961,7 +969,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "winback_step3",
     name: "Win-back steg 3 — rabatt-tilbud (dag 45)",
     subject: "{{firstName}} — {{discountAmount}} kr i kreditt hvis du kommer tilbake",
-    variables: ["firstName", "discountAmount", "discountCode", "reactivateUrl", "minSideUrl"],
+    variables: ["firstName", "discountAmount", "discountCode", "reactivateUrl", "minSideUrl", "recommendedProducts"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
@@ -974,6 +982,10 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   </div>
   <div style="text-align:center;margin:18px 0">
     <a href="{{reactivateUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Hent tilbudet</a>
+  </div>
+  <div style="margin:18px 0 12px">
+    <p style="color:#1C1C1C;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 8px">Plukket ut til deg</p>
+    {{recommendedProducts}}
   </div>
   <p style="color:#999;font-size:11px;margin:0;text-align:center">Tilbudet er personlig og gjelder de neste 14 dagene. <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a></p>
 </div>`),
@@ -1417,7 +1429,7 @@ DEFAULT_TEMPLATES.push({
   type: "subscription_winback",
   name: "Vinn-tilbake (AI-copilot bulk-utsending)",
   subject: "Hei {{firstName}}, vi vil gjerne ha deg tilbake — {{discountPct}}% rabatt",
-  variables: ["firstName", "discountPct", "reactivateUrl", "minSideUrl"],
+  variables: ["firstName", "discountPct", "reactivateUrl", "minSideUrl", "recommendedProducts"],
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
@@ -1433,6 +1445,10 @@ DEFAULT_TEMPLATES.push({
   </div>
   <div style="text-align:center;margin:18px 0">
     <a href="{{reactivateUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Aktiver abonnementet på nytt</a>
+  </div>
+  <div style="margin:18px 0 12px">
+    <p style="color:#1C1C1C;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 8px">Anbefalt for deg</p>
+    {{recommendedProducts}}
   </div>
   <p style="color:#999;font-size:11px;margin:0;text-align:center">Du kan også styre kontoen din på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
 </div>`),
@@ -1592,9 +1608,9 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   fraud_alert: { orderId: "RT-9999", firstName: "Test", lastName: "Bruker", phone: "+47 123 45 678", email: "test@example.com", orderValue: "1599", fraudScore: "85", fraudFlags: "<li style='color:#ccc;margin:4px 0'>Mismatch mellom IP og leveringsadresse</li><li style='color:#ccc;margin:4px 0'>Nylig opprettet e-postadresse</li>" },
   abandoned_cart: { firstName: "Kari", recoveryLink: "https://betakaroten.plus/bestill?recover=abc123" },
   review_request: { firstName: "Ola", reviewUrl: "https://betakaroten.plus/anmeldelse?token=abc123", videoReviewUrl: "https://betakaroten.plus/videoanmeldelse?token=abc123" },
-  winback_step1: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1" },
-  winback_step2: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1" },
-  winback_step3: { firstName: "Ola", discountAmount: "200", discountCode: "VELKOMMEN-TILBAKE", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1&kode=VELKOMMEN-TILBAKE", minSideUrl: "https://betakaroten.plus/min-side" },
+  winback_step1: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Daily Glow Multivitamin — kr 379</p>" },
+  winback_step2: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
+  winback_step3: { firstName: "Ola", discountAmount: "200", discountCode: "VELKOMMEN-TILBAKE", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1&kode=VELKOMMEN-TILBAKE", minSideUrl: "https://betakaroten.plus/min-side", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
   article_review: { articleTitle: "5 fordeler med betakaroten", articleExcerpt: "Betakaroten er et kraftig antioksidant som kan gi huden en naturlig gylden glød...", publishDate: "2026-04-20", sectionCount: "5", magicLinkUrl: "https://betakaroten.plus/admin/review/abc123" },
   content_plan: { monthName: "Mai", year: "2026", itemCount: "8", pillarCount: "3", researchCount: "2", adminUrl: "https://betakaroten.plus/admin?tab=autopilot" },
   portal_alert: { campaignName: "Sommer-kampanje 2026", kpiType: "CPA", actualValue: "285", threshold: "200", operatorLabel: "over", alertLabel: "ADVARSEL", alertColor: "#f59e0b" },
@@ -1639,7 +1655,7 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   gift_card_receipt: { firstName: "Ola", maskedCode: "GC-1234-••••-••••", currentBalanceFormatted: "kr 350,00", initialBalanceFormatted: "kr 500,00", txCount: "3", minSideUrl: "https://betakaroten.plus/min-side" },
   order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "{{brandName}} Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side" },
+  subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Daily Glow Multivitamin — kr 379</p>" },
   reminder_1: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. april 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "", invoicePdfDownloadBlock: "" },
   inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "644,00", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "https://example.com/signed/F-2026-000123.pdf", invoicePdfDownloadBlock: `<div style="text-align:center;margin:0 0 18px"><a href="https://example.com/signed/F-2026-000123.pdf" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>` },
 };
