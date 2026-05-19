@@ -12,6 +12,7 @@ const ENTITY_FILES: Record<string, string> = {
   refunds: "refunds.json",
   customers: "customers.json",
   articles: "articles.json",
+  invoices: "invoices.json",
 };
 
 type EntityRecord = Record<string, unknown>;
@@ -143,6 +144,13 @@ const validators: Record<string, Validator> = {
     const errors: FieldErrors = {};
     if (!isPlainObject(body)) {
       errors._root = "Forventet et objekt med ordre-data.";
+    }
+    return errors;
+  },
+  invoices: (_id, body) => {
+    const errors: FieldErrors = {};
+    if (!isPlainObject(body)) {
+      errors._root = "Forventet et objekt med faktura-data.";
     }
     return errors;
   },
@@ -366,8 +374,18 @@ function attachMiddleware(server: MiddlewareServer, root: string) {
   server.middlewares.use(middleware);
 }
 
-export function mockApiPlugin(): Plugin {
+/**
+ * Task #2402 — Sandbox-proxy-laget mot `/__mock-api/` skal kunne slås
+ * helt av i produksjonsbygget. Standard er at plugin-en er aktiv i dev
+ * og preview, men ved `MOCK_API_DISABLED=1` (eller når plugin-en kalles
+ * med `{ enabled: false }`) registreres ingen middleware — dvs.
+ * `/__mock-api/*` returnerer 404 og bundle-en inneholder ingen
+ * mock-data-veier.
+ */
+export function mockApiPlugin(options: { enabled?: boolean } = {}): Plugin {
   let root = "";
+  const envDisabled = process.env.MOCK_API_DISABLED === "1";
+  const enabled = options.enabled ?? !envDisabled;
 
   return {
     name: "mockup-mock-api",
@@ -378,10 +396,12 @@ export function mockApiPlugin(): Plugin {
     },
 
     configureServer(viteServer) {
+      if (!enabled) return;
       attachMiddleware(viteServer, root);
     },
 
     configurePreviewServer(previewServer) {
+      if (!enabled) return;
       attachMiddleware(previewServer, root);
     },
   };

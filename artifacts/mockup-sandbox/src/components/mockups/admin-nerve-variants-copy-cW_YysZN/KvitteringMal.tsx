@@ -1,7 +1,10 @@
 import { useEffect, useMemo } from "react";
 import { useLocation, useSearch } from "wouter";
+// Task #2402 — KvitteringMal hentet tidligere full detalj fra inline
+// `detaljerByOrdre` i drawer-fila. Inline-mocken er fjernet; vi bruker
+// nå `fallbackDetalj(r)` for kvittering-previewet (samme deterministiske
+// data som drawer-en faller tilbake til når mock-API-et ikke svarer).
 import {
-  detaljerByOrdre,
   fallbackDetalj,
   ordreOversiktByOrdre,
   standardOrdreRecord,
@@ -171,7 +174,7 @@ export default function KvitteringMal() {
     const rå = readOrdreFromSearch(search);
     const id = normaliserOrdreId(rå);
     const r: OrdreRecord = ordreOversiktByOrdre[id] ?? standardOrdreRecord;
-    const d: OrdreDetalj = detaljerByOrdre[id] ?? detaljerByOrdre[r.id] ?? fallbackDetalj(r);
+    const d: OrdreDetalj = fallbackDetalj(r);
     return { record: r, detalj: d, ordreNr: r.id.replace(/^#/, "") };
   }, [search]);
 
