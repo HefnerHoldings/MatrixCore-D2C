@@ -1135,6 +1135,11 @@ let isHelpdeskEmailReplyRetryRunning = false;
 // Egen 5-min tick av samme grunn som e-post-jobben.
 let helpdeskDmReplyRetryInterval: NodeJS.Timeout | null = null;
 let isHelpdeskDmReplyRetryRunning = false;
+// Task #2855 — Admin-e-post når DM-token feiler permanent. Hver time
+// holder sjekken seg billig (gruppert aggregat) men sender maks ett
+// varsel per provider per døgn via site_settings-dedupe.
+let helpdeskDmTokenAlertInterval: NodeJS.Timeout | null = null;
+let isHelpdeskDmTokenAlertRunning = false;
 // Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
 // fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
 // trigger fra admin-knapp.
@@ -1278,6 +1283,27 @@ export function startScheduler(intervalMinutes: number = 180): void {
     }
   }, 5 * 60 * 1000);
 
+  // Task #2855 — Admin-e-post når DM-token feiler permanent. Egen
+  // hourly tick siden retry-jobben (#2848) er den som faktisk markerer
+  // `manualFollowupRequired=true` — vi vil ikke kalle alert-jobben fra
+  // samme tick, ellers risikerer vi å sende før retry-en har lagret
+  // flagget. Dedupe per provider per døgn ligger i selve jobben.
+  helpdeskDmTokenAlertInterval = setInterval(async () => {
+    if (isHelpdeskDmTokenAlertRunning) return;
+    isHelpdeskDmTokenAlertRunning = true;
+    try {
+      const { processHelpdeskDmTokenFailureAlerts } = await import("./helpdesk-dm-token-failure-alerts");
+      const res = await processHelpdeskDmTokenFailureAlerts();
+      if (res.alertsSent > 0) {
+        logger.info("Scheduler", "HelpdeskDmTokenFailureAlerts", res);
+      }
+    } catch (err) {
+      logger.warn("Scheduler", "HelpdeskDmTokenFailureAlerts feilet", { error: String(err) });
+    } finally {
+      isHelpdeskDmTokenAlertRunning = false;
+    }
+  }, 60 * 60 * 1000);
+
   // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
   // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
   // som approved (auto via fraud-engine eller manuelt av admin).
@@ -1363,6 +1389,10 @@ export function stopScheduler(): void {
   if (helpdeskDmReplyRetryInterval) {
     clearInterval(helpdeskDmReplyRetryInterval);
     helpdeskDmReplyRetryInterval = null;
+  }
+  if (helpdeskDmTokenAlertInterval) {
+    clearInterval(helpdeskDmTokenAlertInterval);
+    helpdeskDmTokenAlertInterval = null;
   }
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);
