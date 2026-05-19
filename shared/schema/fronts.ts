@@ -260,6 +260,12 @@ export const SYSTEM_SETTING_KEYS = {
   // (fra /api/orders/stats). Når admin har satt override brukes den i stedet.
   // Skjema: keywordRevenueBaselineOverrideSchema (under).
   KEYWORD_REVENUE_BASELINE_OVERRIDE: "keyword_revenue_baseline_override",
+  // Task #2365 — Polling-konfig for Mailchimp batch-statussjekk. Brukes som
+  // global fallback når en CDP-destinasjon ikke selv har satt
+  // `settings.polling`. Skjema: cdpMailchimpPollingSchema i
+  // `shared/schema/cdp.ts` ({ initialDelayMs, maxDelayMs, timeoutMs }).
+  // Lar drift heve timeout for store lister (50k+) uten ny deploy.
+  CDP_MAILCHIMP_POLLING: "cdp_mailchimp_polling",
 } as const;
 
 // Task #2198 — Admin-overstyring av baseline for inntekts-estimat per søkeord.

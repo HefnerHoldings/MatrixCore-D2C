@@ -254,6 +254,14 @@ function DestinationEditor({ destination, segments, onClose }: {
   const [status, setStatus] = useState(destination?.status ?? "active");
   const [respectSuppression, setRespectSuppression] = useState(destination?.respectSuppression ?? true);
   const [settingsJson, setSettingsJson] = useState(JSON.stringify(destination?.settings ?? {}, null, 2));
+  // Task #2365 — egne felt for Mailchimp-polling så drift kan heve
+  // timeout for store lister (50k+) uten å redigere rå JSON.
+  // Tomt felt = bruk system_settings-fallback eller hardkodet default.
+  const initialPolling = (destination?.settings as { polling?: { initialDelayMs?: number; maxDelayMs?: number; timeoutMs?: number } } | undefined)?.polling;
+  const msToSecStr = (ms?: number): string => (typeof ms === "number" ? String(Math.round(ms / 1000)) : "");
+  const [pollTimeoutSec, setPollTimeoutSec] = useState<string>(msToSecStr(initialPolling?.timeoutMs));
+  const [pollInitialDelayMs, setPollInitialDelayMs] = useState<string>(initialPolling?.initialDelayMs !== undefined ? String(initialPolling.initialDelayMs) : "");
+  const [pollMaxDelayMs, setPollMaxDelayMs] = useState<string>(initialPolling?.maxDelayMs !== undefined ? String(initialPolling.maxDelayMs) : "");
   // For NY destinasjon: samle initielle credentials i state pr. felt og
   // send som ett objekt i POST. For eksisterende destinasjon roteres
   // hver nøkkel via eget endepunkt (se SecretRotationPanel).
@@ -264,6 +272,39 @@ function DestinationEditor({ destination, segments, onClose }: {
     mutationFn: async () => {
       let settings: Record<string, unknown>;
       try { settings = JSON.parse(settingsJson || "{}"); } catch { throw new Error("Settings må være gyldig JSON"); }
+      // Task #2365 — flett inn Mailchimp-polling fra de dedikerte feltene.
+      // Tomme felt = ikke send (fall tilbake til system_settings/default).
+      if (type === "mailchimp") {
+        const polling: Record<string, number> = {};
+        if (pollTimeoutSec.trim() !== "") {
+          const n = Number(pollTimeoutSec);
+          if (!Number.isFinite(n) || n < 1 || n > 30 * 60) {
+            throw new Error("Timeout må være mellom 1 og 1800 sekunder");
+          }
+          polling.timeoutMs = Math.round(n * 1000);
+        }
+        if (pollInitialDelayMs.trim() !== "") {
+          const n = Number(pollInitialDelayMs);
+          if (!Number.isFinite(n) || n < 50 || n > 60_000) {
+            throw new Error("Initial-delay må være mellom 50 og 60000 ms");
+          }
+          polling.initialDelayMs = Math.round(n);
+        }
+        if (pollMaxDelayMs.trim() !== "") {
+          const n = Number(pollMaxDelayMs);
+          if (!Number.isFinite(n) || n < 50 || n > 60_000) {
+            throw new Error("Max-delay må være mellom 50 og 60000 ms");
+          }
+          polling.maxDelayMs = Math.round(n);
+        }
+        if (Object.keys(polling).length > 0) {
+          settings = { ...settings, polling };
+        } else if ("polling" in settings) {
+          const { polling: _drop, ...rest } = settings as { polling?: unknown };
+          void _drop;
+          settings = rest;
+        }
+      }
       const credentials = isNew
         ? Object.fromEntries(Object.entries(newCredentials).filter(([, v]) => v.length > 0))
         : undefined;
@@ -328,6 +369,60 @@ function DestinationEditor({ destination, segments, onClose }: {
             <textarea data-testid="textarea-settings" value={settingsJson} onChange={(e) => setSettingsJson(e.target.value)}
               rows={6} style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }} />
           </label>
+          {type === "mailchimp" && (
+            <div
+              data-testid="panel-mailchimp-polling"
+              style={{ border: "1px solid #2a2a2a", borderRadius: 4, padding: 10, background: "#141414" }}
+            >
+              <div style={{ fontSize: 13, marginBottom: 4 }}>Polling av Mailchimp batch-status</div>
+              <div style={{ fontSize: 11, color: "#888", marginBottom: 8 }}>
+                Store lister (50k+ medlemmer) kan bruke flere minutter på å fullføre en bolk på 500 ops.
+                La feltene stå tomme for å bruke fallback fra system-innstillinger eller standardverdier
+                (timeout 60s, initial-delay 500ms, max-delay 5000ms).
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                <label style={{ fontSize: 12, color: "#bbb" }}>
+                  Timeout (sekunder)
+                  <input
+                    data-testid="input-polling-timeout-sec"
+                    type="number"
+                    min={1}
+                    max={1800}
+                    value={pollTimeoutSec}
+                    onChange={(e) => setPollTimeoutSec(e.target.value)}
+                    placeholder="60"
+                    style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+                  />
+                </label>
+                <label style={{ fontSize: 12, color: "#bbb" }}>
+                  Initial-delay (ms)
+                  <input
+                    data-testid="input-polling-initial-delay-ms"
+                    type="number"
+                    min={50}
+                    max={60000}
+                    value={pollInitialDelayMs}
+                    onChange={(e) => setPollInitialDelayMs(e.target.value)}
+                    placeholder="500"
+                    style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+                  />
+                </label>
+                <label style={{ fontSize: 12, color: "#bbb" }}>
+                  Max-delay (ms)
+                  <input
+                    data-testid="input-polling-max-delay-ms"
+                    type="number"
+                    min={50}
+                    max={60000}
+                    value={pollMaxDelayMs}
+                    onChange={(e) => setPollMaxDelayMs(e.target.value)}
+                    placeholder="5000"
+                    style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+                  />
+                </label>
+              </div>
+            </div>
+          )}
           {isNew ? (
             <div>
               <div style={{ fontSize: 13, marginBottom: 6 }}>API-nøkler</div>

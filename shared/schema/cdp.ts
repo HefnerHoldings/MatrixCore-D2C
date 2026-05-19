@@ -311,6 +311,38 @@ export type InsertCdpDestination = z.infer<typeof insertCdpDestinationSchema>;
 export type CdpDestination = typeof cdpDestinations.$inferSelect;
 
 // =====================================================================
+// Task #2365 — Polling-konfig for Mailchimp `/3.0/batches`-statussjekk.
+//
+// Mailchimp er asynkron: en bolk på 500 ops kan ta langt over 60 s
+// på store lister (50k+ medlemmer). Hardkodet 60 s-timeout markerte
+// hele bolken som "timeout" selv om den faktisk gikk gjennom litt
+// seinere. Adminen kan nå sette polling-vinduet pr. CDP-destinasjon
+// (`settings.polling`) eller globalt via `system_settings`-nøkkelen
+// `cdp_mailchimp_polling`. Adapteren faller tilbake til defaults
+// (initialDelay=500ms, maxDelay=5s, timeout=60s) hvis ingen er satt.
+//
+// Verdier valideres som positive heltall (ms). Defaults velges
+// konservativt: store byråer kan ønske 5–10 min timeout for batcher
+// på 50k+, men vil samtidig hindre at en hengende batch sluker
+// scheduler-tråden i timevis — derfor 30 min hard maks.
+// =====================================================================
+export const cdpMailchimpPollingSchema = z.object({
+  initialDelayMs: z.number().int().min(50).max(60_000).optional(),
+  maxDelayMs: z.number().int().min(50).max(60_000).optional(),
+  timeoutMs: z.number().int().min(1_000).max(30 * 60_000).optional(),
+}).strict();
+export type CdpMailchimpPolling = z.infer<typeof cdpMailchimpPollingSchema>;
+
+// `settings`-form for Mailchimp-destinasjoner. Brukes som type-hint i
+// adapteren og i admin-UI så feilstaving fanges av TS.
+export interface CdpMailchimpSettings {
+  listId?: string;
+  dataCenter?: string;
+  status?: "subscribed" | "transactional";
+  polling?: CdpMailchimpPolling;
+}
+
+// =====================================================================
 // cdp_destination_syncs — historikk for hver sync-kjøring (segment ×
 // destinasjon). Audit pr. (segment, destinasjon).
 // =====================================================================
