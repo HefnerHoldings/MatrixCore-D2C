@@ -1,19 +1,17 @@
 // Task #2710 — Bedrifts-admins liste over invitasjoner.
-//
-// Bedrifts-admin på B2B-kontoen kan se hvilke invitasjoner som er
-// aktive (pending), brukt (accepted), trukket tilbake (revoked) eller
-// utløpt (expired) — og kan sende på nytt eller trekke tilbake.
-//
-// Backend: `GET /api/storefront/b2b/members` returnerer både medlemmer
-// og hele `invitations`-lista (med `effectiveStatus` som deriverer
-// "expired" fra `expiresAt < now` for pending-rader). Mutasjoner:
-// `POST .../invitations/:id/resend` og `POST .../invitations/:id/revoke`.
+// Task #2720 — Utvidet med aktiv medlems-liste, rolle-bytte og
+// deaktivering. Backend: `GET /api/storefront/b2b/members` returnerer
+// `members` (med rolle og isActive) i tillegg til `invitations`.
+// Mutasjoner: `POST .../members/:id/role` og `POST .../members/:id/deactivate`.
+// Self-/siste-admin-vakter håndteres av backend og vises som pene
+// feilmeldinger via toast.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
 
 type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
+type MemberRole = "admin" | "purchaser" | "viewer";
 
 interface Invitation {
   id: string;
@@ -64,6 +62,8 @@ const ROLE_LABEL: Record<string, string> = {
   viewer: "Lesetilgang",
 };
 
+const ROLE_OPTIONS: MemberRole[] = ["admin", "purchaser", "viewer"];
+
 const FILTERS: Array<{ value: "all" | InvitationStatus; label: string }> = [
   { value: "all", label: "Alle" },
   { value: "pending", label: "Aktive" },
@@ -80,6 +80,11 @@ function formatDate(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+function memberName(m: Member): string {
+  const full = [m.firstName, m.lastName].filter(Boolean).join(" ").trim();
+  return full || m.email || "Ukjent medlem";
 }
 
 export default function MinSideBedriftMedlemmer() {
@@ -126,7 +131,19 @@ export default function MinSideBedriftMedlemmer() {
 
   const isAdmin = data?.viewerRole === "admin";
 
-  async function mutate(id: string, action: "resend" | "revoke") {
+  const sortedMembers = useMemo(() => {
+    if (!data) return [];
+    const rolePriority: Record<string, number> = { admin: 0, purchaser: 1, viewer: 2 };
+    return [...data.members].sort((a, b) => {
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      const ra = rolePriority[a.role] ?? 9;
+      const rb = rolePriority[b.role] ?? 9;
+      if (ra !== rb) return ra - rb;
+      return memberName(a).localeCompare(memberName(b), "nb");
+    });
+  }, [data]);
+
+  async function mutateInvitation(id: string, action: "resend" | "revoke") {
     setBusyId(id);
     setToast(null);
     try {
@@ -139,6 +156,55 @@ export default function MinSideBedriftMedlemmer() {
         throw new Error(body.error || `HTTP ${res.status}`);
       }
       setToast(action === "resend" ? "Invitasjon sendt på nytt." : "Invitasjon trukket tilbake.");
+      await load();
+    } catch (e) {
+      setToast(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function changeRole(memberId: string, role: MemberRole) {
+    setBusyId(memberId);
+    setToast(null);
+    try {
+      const res = await portalFetchRaw(
+        `/api/storefront/b2b/members/${encodeURIComponent(memberId)}/role`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role }),
+        },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error || `HTTP ${res.status}`);
+      }
+      setToast(`Rolle oppdatert til ${ROLE_LABEL[role] ?? role}.`);
+      await load();
+    } catch (e) {
+      setToast(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function deactivateMember(memberId: string, name: string) {
+    if (!window.confirm(`Deaktivere ${name}? Personen mister tilgang umiddelbart.`)) {
+      return;
+    }
+    setBusyId(memberId);
+    setToast(null);
+    try {
+      const res = await portalFetchRaw(
+        `/api/storefront/b2b/members/${encodeURIComponent(memberId)}/deactivate`,
+        { method: "POST" },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error || `HTTP ${res.status}`);
+      }
+      setToast(`${name} er deaktivert.`);
       await load();
     } catch (e) {
       setToast(`Feil: ${e instanceof Error ? e.message : String(e)}`);
@@ -181,7 +247,7 @@ export default function MinSideBedriftMedlemmer() {
     <section data-testid="page-bedrift-medlemmer">
       <h1>Medlemmer og invitasjoner</h1>
       <p className="rt-muted">
-        Oversikt over invitasjoner sendt fra bedriftskontoen.{" "}
+        Oversikt over medlemmer og invitasjoner på bedriftskontoen.{" "}
         <Link href="/min-side" data-testid="link-back-min-side">Tilbake til Min side</Link>.
       </p>
 
@@ -195,10 +261,101 @@ export default function MinSideBedriftMedlemmer() {
         </div>
       )}
 
+      <h2 style={{ marginTop: 24 }}>Medlemmer ({sortedMembers.length})</h2>
+      {sortedMembers.length === 0 ? (
+        <div className="rt-card" data-testid="text-no-members">
+          Ingen aktive medlemmer på kontoen ennå.
+        </div>
+      ) : (
+        <ul className="rt-card-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          {sortedMembers.map((m) => {
+            const name = memberName(m);
+            const roleLabel = ROLE_LABEL[m.role] ?? m.role;
+            const isBusy = busyId === m.id;
+            const canEdit = isAdmin && m.isActive;
+            return (
+              <li key={m.id} style={{ marginBottom: 12 }}>
+                <div className="rt-card" data-testid={`row-member-${m.id}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "baseline" }}>
+                    <div>
+                      <strong data-testid={`text-member-name-${m.id}`}>{name}</strong>
+                      {m.email && (
+                        <div className="rt-muted" style={{ fontSize: "0.85rem" }} data-testid={`text-member-email-${m.id}`}>
+                          {m.email}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      data-testid={`badge-member-status-${m.id}`}
+                      style={{
+                        background: m.isActive ? "#e6f4ea" : "#f3f4f6",
+                        color: m.isActive ? "#1e6b32" : "#4b5563",
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        textTransform: "uppercase",
+                        letterSpacing: 0.5,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {m.isActive ? "Aktiv" : "Deaktivert"}
+                    </span>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 12, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
+                    <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "0.85rem" }}>
+                      <span className="rt-muted">Rolle:</span>
+                      {canEdit ? (
+                        <select
+                          data-testid={`select-member-role-${m.id}`}
+                          value={ROLE_OPTIONS.includes(m.role as MemberRole) ? m.role : "viewer"}
+                          disabled={isBusy}
+                          onChange={(e) => void changeRole(m.id, e.target.value as MemberRole)}
+                          style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid #d1d5db" }}
+                        >
+                          {ROLE_OPTIONS.map((r) => (
+                            <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span data-testid={`text-member-role-${m.id}`} style={{ fontWeight: 600 }}>
+                          {roleLabel}
+                        </span>
+                      )}
+                    </label>
+
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="rt-button rt-button-secondary"
+                        data-testid={`button-deactivate-member-${m.id}`}
+                        disabled={isBusy}
+                        onClick={() => void deactivateMember(m.id, name)}
+                      >
+                        {isBusy ? "Jobber …" : "Deaktiver"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {!isAdmin && (
+        <p className="rt-muted" style={{ marginTop: 12 }} data-testid="text-member-viewer-note">
+          Du kan se medlems-lista, men kun en admin kan endre roller eller deaktivere medlemmer.
+        </p>
+      )}
+
+      <h2 style={{ marginTop: 32 }}>Invitasjoner</h2>
+
       <div
         role="tablist"
         aria-label="Filtrer invitasjoner"
-        style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16, marginBottom: 16 }}
+        style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8, marginBottom: 16 }}
       >
         {FILTERS.map((f) => {
           const active = filter === f.value;
@@ -293,7 +450,7 @@ export default function MinSideBedriftMedlemmer() {
                           className="rt-button"
                           data-testid={`button-resend-invitation-${inv.id}`}
                           disabled={busyId === inv.id}
-                          onClick={() => void mutate(inv.id, "resend")}
+                          onClick={() => void mutateInvitation(inv.id, "resend")}
                         >
                           {busyId === inv.id ? "Sender …" : "Send på nytt"}
                         </button>
@@ -304,7 +461,7 @@ export default function MinSideBedriftMedlemmer() {
                           className="rt-button rt-button-secondary"
                           data-testid={`button-revoke-invitation-${inv.id}`}
                           disabled={busyId === inv.id}
-                          onClick={() => void mutate(inv.id, "revoke")}
+                          onClick={() => void mutateInvitation(inv.id, "revoke")}
                         >
                           Trekk tilbake
                         </button>

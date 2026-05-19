@@ -453,6 +453,11 @@ const reactivateMemberSchema = z.object({
   canApproveAboveOre: z.number().int().nonnegative().max(1_000_000_000).nullable().optional(),
 });
 
+// Task #2720 — body for rolle-bytte via POST /members/:id/role.
+const memberRoleBodySchema = z.object({
+  role: z.enum(BUSINESS_USER_ROLES),
+});
+
 // =====================================================================
 // Routes
 // =====================================================================
@@ -1054,6 +1059,75 @@ export function registerStorefrontB2BRoutes(app: Express) {
       });
     } catch (err) {
       logger.error(TAG, "reactivate feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/:id/role
+  // Task #2720 — bedrifts-admin kan promotere/demotere kolleger mellom
+  // admin / purchaser / viewer. Beskytter mot ut-lockout: hvis en admin
+  // demoteres slik at det ikke er flere aktive admins igjen, returneres
+  // 409. Admin kan ikke endre sin egen rolle (må delegere til en annen
+  // admin først). Inaktive medlemmer kan ikke få ny rolle — re-aktiver
+  // først.
+  //
+  // Merk: Task #2705 har en bredere PATCH /members/:id som også kan
+  // endre rolle (+ canApproveAboveOre, + audit-log). Dette endepunktet
+  // bevares for å holde kontrakten fra #2720, og fungerer som en
+  // enklere fokusert variant kun for rolle-bytte.
+  app.post("/api/storefront/b2b/members/:id/role", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const body = memberRoleBodySchema.safeParse(req.body);
+      if (!body.success) { res.status(400).json({ error: "Ugyldig rolle" }); return; }
+      const ctx = req.b2bSession!;
+      const newRole = body.data.role;
+
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      if (row.customerId === ctx.customerId) {
+        res.status(409).json({ error: "Du kan ikke endre din egen rolle. Be en annen admin gjøre det." });
+        return;
+      }
+
+      if (!row.isActive) {
+        res.status(409).json({ error: "Kan ikke endre rolle på et inaktivt medlem." });
+        return;
+      }
+
+      if (row.role === newRole) {
+        res.json({ ok: true, member: { id: row.id, role: row.role, isActive: row.isActive } });
+        return;
+      }
+
+      // Siste-admin-guard ved demotering fra admin.
+      if (row.role === "admin" && newRole !== "admin") {
+        const [{ count }] = await db.select({
+          count: sql<number>`count(*)::int`,
+        }).from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+          eq(businessUsers.role, "admin"),
+          eq(businessUsers.isActive, true),
+        ));
+        if (count <= 1) {
+          res.status(409).json({ error: "Kan ikke fjerne siste admin. Gi admin-rollen til en annen først." });
+          return;
+        }
+      }
+
+      const [updated] = await db.update(businessUsers)
+        .set({ role: newRole })
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+      res.json({ ok: true, member: { id: updated.id, role: updated.role, isActive: updated.isActive } });
+    } catch (err) {
+      logger.error(TAG, "endring av rolle feilet", { error: String(err) });
       res.status(500).json({ error: "Internal error" });
     }
   });
