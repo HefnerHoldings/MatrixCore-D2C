@@ -156,6 +156,47 @@ export async function ensureMarketplaceTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS vendor_id VARCHAR`);
       await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS vendor_commission_bps INTEGER`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS products_vendor_idx ON products (vendor_id)`);
+
+      // Task #2763 — per-vendor fulfillment-ordrer (felles handlekurv).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS vendor_fulfillment_orders (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id VARCHAR NOT NULL,
+          vendor_id VARCHAR NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+          parent_order_id VARCHAR NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          line_count INTEGER NOT NULL DEFAULT 0,
+          vendor_total_ore INTEGER NOT NULL DEFAULT 0,
+          platform_commission_ore INTEGER NOT NULL DEFAULT 0,
+          carrier TEXT,
+          tracking_number TEXT,
+          shipped_at TIMESTAMP,
+          delivered_at TIMESTAMP,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS vendor_fulfillment_orders_tenant_idx ON vendor_fulfillment_orders (tenant_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS vendor_fulfillment_orders_vendor_idx ON vendor_fulfillment_orders (vendor_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS vendor_fulfillment_orders_parent_idx ON vendor_fulfillment_orders (parent_order_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS vendor_fulfillment_orders_status_idx ON vendor_fulfillment_orders (status)`);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS vendor_fulfillment_orders_vendor_order_uq ON vendor_fulfillment_orders (vendor_id, parent_order_id)`);
+
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS vendor_fulfillment_items (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          fulfillment_order_id VARCHAR NOT NULL REFERENCES vendor_fulfillment_orders(id) ON DELETE CASCADE,
+          order_item_id VARCHAR NOT NULL,
+          product_name TEXT NOT NULL,
+          sku TEXT,
+          quantity INTEGER NOT NULL DEFAULT 1,
+          vendor_amount_ore INTEGER NOT NULL DEFAULT 0,
+          platform_commission_ore INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS vendor_fulfillment_items_order_idx ON vendor_fulfillment_items (fulfillment_order_id)`);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS vendor_fulfillment_items_orderitem_uq ON vendor_fulfillment_items (order_item_id)`);
     } catch (err) {
       logger.warn("marketplace/ensure", "" + (err as Error).message);
       throw err;

@@ -1038,6 +1038,26 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             FROM jsonb_to_recordset(${JSON.stringify(enrichedItems)}::jsonb)
               AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int, parent_bundle_id text, bundle_instance_id text, bundle_component_id text, variant_sku text, vendor_id text, vendor_amount_ore int, platform_commission_ore int)
         `);
+
+        // Task #2763 — Felles handlekurv: hvis noen linjer har vendor_id
+        // splittes ordren i én fulfillment-ordre pr. vendor, slik at hver
+        // vendor pakker og sender sine egne varer fra samme checkout.
+        if (enrichedItems.some((i) => i.vendor_id)) {
+          try {
+            const { createFulfillmentOrdersForOrder } = await import("./marketplace/fulfillment");
+            const fulfillmentTenant = (input as { tenantId?: string }).tenantId ?? "default";
+            await createFulfillmentOrdersForOrder({
+              tenantId: fulfillmentTenant,
+              orderId,
+              tx,
+            });
+          } catch (err) {
+            logger.warn("CheckoutPipeline", "fulfillment-split-failed", {
+              orderId,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
       }
 
       // Fingerprint

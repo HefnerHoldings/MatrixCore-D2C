@@ -40,7 +40,20 @@ async function getJSON<T>(url: string): Promise<T> {
 interface KycDoc { id: string; kind: string; fileName: string; status: string; reviewerNote: string | null; createdAt: string }
 interface VendorProduct { id: string; name: string; slug: string; basePriceOre: number | null; status: string; category: string | null; vendorCommissionBps: number | null }
 
-type Tab = "dashboard" | "ordrer" | "payouts" | "produkter" | "compliance";
+type Tab = "dashboard" | "ordrer" | "pakker" | "produkter" | "lager" | "payouts" | "compliance";
+
+interface InventoryItem {
+  productId: string; name: string; sku: string | null;
+  totalQuantity: number; totalReserved: number; available: number;
+  warehouses: Array<{ warehouseId: string; warehouseName: string | null; quantity: number; reserved: number }>;
+}
+
+interface FulfillmentRow {
+  id: string; parentOrderId: string; status: string; lineCount: number;
+  vendorTotalOre: number; platformCommissionOre: number;
+  carrier: string | null; trackingNumber: string | null;
+  shippedAt: string | null; deliveredAt: string | null; createdAt: string;
+}
 
 export default function VendorPortal() {
   const [, setLocation] = useLocation();
@@ -85,7 +98,7 @@ export default function VendorPortal() {
       </header>
 
       <nav className="border-b border-white/10 px-6 flex gap-1" data-testid="vendor-portal-nav">
-        {(["dashboard", "ordrer", "produkter", "payouts", "compliance"] as Tab[]).map((t) => (
+        {(["dashboard", "ordrer", "pakker", "produkter", "lager", "payouts", "compliance"] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
@@ -95,7 +108,9 @@ export default function VendorPortal() {
           >
             {t === "dashboard" ? "Dashboard"
               : t === "ordrer" ? "Ordrer"
+              : t === "pakker" ? "Pakker"
               : t === "produkter" ? "Produkter"
+              : t === "lager" ? "Lager"
               : t === "payouts" ? "Payouts"
               : "Compliance"}
           </button>
@@ -105,7 +120,9 @@ export default function VendorPortal() {
       <main className="p-6">
         {tab === "dashboard" && <DashboardView />}
         {tab === "ordrer" && <OrdersView />}
+        {tab === "pakker" && <FulfillmentView />}
         {tab === "produkter" && <ProductsView />}
+        {tab === "lager" && <InventoryView />}
         {tab === "payouts" && <PayoutsView />}
         {tab === "compliance" && <ComplianceView />}
       </main>
@@ -354,6 +371,112 @@ function ComplianceView() {
           </table>
         )}
       </div>
+    </div>
+  );
+}
+
+function InventoryView() {
+  const { data, isLoading } = useQuery<{ items: InventoryItem[] }>({
+    queryKey: ["/api/vendor/inventory"],
+    queryFn: () => getJSON("/api/vendor/inventory"),
+  });
+  if (isLoading) return <div className="text-white/60">Laster…</div>;
+  const items = data?.items ?? [];
+  return (
+    <div className="bg-zinc-900 border border-white/10 rounded-lg p-4">
+      <h2 className="text-sm font-semibold mb-3">Lager pr. produkt</h2>
+      {items.length === 0 ? (
+        <div className="text-white/60 text-sm" data-testid="text-empty-inventory">Ingen produkter med lager-data.</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="text-left text-white/60"><tr><th>Produkt</th><th>SKU</th><th>På lager</th><th>Reservert</th><th>Tilgjengelig</th><th>Lokasjoner</th></tr></thead>
+          <tbody>
+            {items.map((it) => (
+              <tr key={it.productId} className="border-t border-white/10" data-testid={`row-inventory-${it.productId}`}>
+                <td className="py-2">{it.name}</td>
+                <td className="text-xs text-white/60">{it.sku ?? "—"}</td>
+                <td>{it.totalQuantity}</td>
+                <td className="text-white/70">{it.totalReserved}</td>
+                <td className="font-medium">{it.available}</td>
+                <td className="text-xs text-white/60">
+                  {it.warehouses.length === 0 ? "—" : it.warehouses.map((w) => `${w.warehouseName ?? w.warehouseId.slice(0,6)}: ${w.quantity}`).join(", ")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function FulfillmentView() {
+  const { data, isLoading } = useQuery<{ items: FulfillmentRow[] }>({
+    queryKey: ["/api/vendor/fulfillment"],
+    queryFn: () => getJSON("/api/vendor/fulfillment"),
+  });
+  const update = useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<FulfillmentRow> }) =>
+      apiRequest("PATCH", `/api/vendor/fulfillment/${id}`, patch),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/vendor/fulfillment"] }),
+  });
+  if (isLoading) return <div className="text-white/60">Laster…</div>;
+  const items = data?.items ?? [];
+  return (
+    <div className="bg-zinc-900 border border-white/10 rounded-lg p-4">
+      <h2 className="text-sm font-semibold mb-3">Mine pakker</h2>
+      <p className="text-xs text-white/50 mb-3">
+        Per-vendor pakke-ordrer splittet ut av felles handlekurv. Sett status og legg inn sporings-nummer når du sender.
+      </p>
+      {items.length === 0 ? (
+        <div className="text-white/60 text-sm" data-testid="text-empty-fulfillment">Ingen pakker å sende enda.</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="text-left text-white/60"><tr><th>Opprettet</th><th>Ordre</th><th>Linjer</th><th>Beløp</th><th>Status</th><th>Frakt</th><th>Tracking</th></tr></thead>
+          <tbody>
+            {items.map((f) => (
+              <tr key={f.id} className="border-t border-white/10" data-testid={`row-fulfillment-${f.id}`}>
+                <td className="py-2 text-xs text-white/70">{new Date(f.createdAt).toLocaleDateString("nb-NO")}</td>
+                <td className="font-mono text-xs">{f.parentOrderId.slice(0, 8)}</td>
+                <td>{f.lineCount}</td>
+                <td>{formatCurrency(f.vendorTotalOre, "NOK")}</td>
+                <td>
+                  <select
+                    data-testid={`select-fulfillment-status-${f.id}`}
+                    value={f.status}
+                    onChange={(e) => update.mutate({ id: f.id, patch: { status: e.target.value as FulfillmentRow["status"] } })}
+                    className="bg-black/40 border border-white/10 rounded px-2 py-1 text-white text-xs"
+                  >
+                    <option value="pending">pending</option>
+                    <option value="picking">picking</option>
+                    <option value="shipped">shipped</option>
+                    <option value="delivered">delivered</option>
+                    <option value="cancelled">cancelled</option>
+                  </select>
+                </td>
+                <td>
+                  <input
+                    data-testid={`input-carrier-${f.id}`}
+                    defaultValue={f.carrier ?? ""}
+                    placeholder="postnord"
+                    onBlur={(e) => { const v = e.target.value.trim(); if (v !== (f.carrier ?? "")) update.mutate({ id: f.id, patch: { carrier: v || null } }); }}
+                    className="bg-black/40 border border-white/10 rounded px-2 py-1 text-white text-xs w-24"
+                  />
+                </td>
+                <td>
+                  <input
+                    data-testid={`input-tracking-${f.id}`}
+                    defaultValue={f.trackingNumber ?? ""}
+                    placeholder="ABC123"
+                    onBlur={(e) => { const v = e.target.value.trim(); if (v !== (f.trackingNumber ?? "")) update.mutate({ id: f.id, patch: { trackingNumber: v || null } }); }}
+                    className="bg-black/40 border border-white/10 rounded px-2 py-1 text-white text-xs w-32"
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
