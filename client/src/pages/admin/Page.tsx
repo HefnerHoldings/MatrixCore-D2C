@@ -14,6 +14,7 @@ import {
   useAdminPaletteSelect,
 } from "./navBridge";
 import { resolveAdminRoute } from "./_routes";
+import { MatrixCoreLoader } from "./MatrixCoreLoader";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { recordRecentRoute } from "@/hooks/useAdminApi";
 import { AdminPageNameContext } from "./_shell/_states";
@@ -208,16 +209,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
 
   return (
     <div className="admin-nerve-scope relative h-screen w-screen overflow-y-auto bg-[#0B1220]" data-testid="admin-page-shell">
-      <Suspense
-        fallback={
-          <div
-            className="flex h-full items-center justify-center text-sm text-slate-400"
-            data-testid="admin-page-loading"
-          >
-            <span className="animate-pulse">◐ laster …</span>
-          </div>
-        }
-      >
+      <Suspense fallback={<MatrixCoreLoader />}>
         <AdminUserBoundary>
           <NerveNavSelectProvider value={handleNavSelect}>
             <NerveHubSelectProvider value={handleHubSelect}>
