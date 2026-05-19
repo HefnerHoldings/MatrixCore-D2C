@@ -14,6 +14,7 @@ import {
   BAAS_SCOPES, BAAS_EVENT_TYPES,
 } from "@shared/schema";
 import { generateApiKey } from "../api-public/middleware/api-key-auth";
+import { logAudit } from "../audit";
 import {
   generateClientId, generateClientSecret, sha256Hex,
 } from "../api-public/oauth/tokens";
@@ -107,6 +108,9 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null,
         createdByUserId: ctx?.userId ?? null,
       } as never).returning();
+      await logAudit(req, "baas_api_key_created", "baas_api_key", inserted[0].id, {
+        tenantId, name: parsed.data.name, scopes: parsed.data.scopes, environment: parsed.data.environment,
+      });
       // Return raw key ONCE.
       res.status(201).json({ data: { ...inserted[0], key: raw } });
     }),
@@ -125,6 +129,7 @@ export function registerAdminDeveloperRoutes(app: Express): void {
       `);
       const rows = (result as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
       if (!rows.length) return res.status(404).json({ error: "not_found" });
+      await logAudit(req, "baas_api_key_revoked", "baas_api_key", req.params.id, { tenantId });
       res.status(204).end();
     }),
   );
@@ -165,6 +170,9 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         enabled: parsed.data.enabled,
         notifyOnFailure: parsed.data.notifyOnFailure,
       } as never).returning();
+      await logAudit(req, "baas_webhook_endpoint_created", "baas_webhook_endpoint", inserted[0].id, {
+        tenantId, url: parsed.data.url, eventTypes: parsed.data.eventTypes,
+      });
       res.status(201).json({ data: { ...inserted[0], secret } });
     }),
   );
@@ -210,6 +218,9 @@ export function registerAdminDeveloperRoutes(app: Express): void {
       if (!rows.length) return res.status(404).json({ error: "not_found" });
       const r = rows[0];
       delete r.secret;
+      await logAudit(req, "baas_webhook_endpoint_updated", "baas_webhook_endpoint", req.params.id, {
+        tenantId, changes: set.data,
+      });
       res.json({ data: r });
     }),
   );
@@ -225,6 +236,7 @@ export function registerAdminDeveloperRoutes(app: Express): void {
       `);
       const rows = (result as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
       if (!rows.length) return res.status(404).json({ error: "not_found" });
+      await logAudit(req, "baas_webhook_endpoint_deleted", "baas_webhook_endpoint", req.params.id, { tenantId });
       res.status(204).end();
     }),
   );
@@ -499,6 +511,9 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         grantTypes: data.grantTypes,
         createdByUserId: ctx?.userId ?? null,
       } as never).returning();
+      await logAudit(req, "oauth_client_created", "baas_oauth_client", inserted[0].id, {
+        tenantId, clientId, name: data.name, type: data.type, scopes: data.scopes, grantTypes: data.grantTypes,
+      });
       res.status(201).json({
         data: { ...inserted[0], client_id: clientId, client_secret: secret?.raw ?? null },
       });
@@ -528,6 +543,9 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         UPDATE baas_oauth_tokens SET revoked_at = NOW()
         WHERE client_id = ${c.id} AND grant_type = 'client_credentials' AND revoked_at IS NULL
       `);
+      await logAudit(req, "oauth_client_secret_rotated", "baas_oauth_client", c.id, {
+        tenantId, clientId: c.clientId,
+      });
       res.json({ data: { client_secret: secret.raw } });
     }),
   );
@@ -547,6 +565,7 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         UPDATE baas_oauth_tokens SET revoked_at = NOW()
         WHERE client_id = ${req.params.id} AND tenant_id = ${tenantId} AND revoked_at IS NULL
       `);
+      await logAudit(req, "oauth_client_revoked", "baas_oauth_client", req.params.id, { tenantId });
       res.status(204).end();
     }),
   );
@@ -581,6 +600,9 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         UPDATE baas_oauth_tokens SET revoked_at = NOW()
         WHERE id = ${req.params.id} AND tenant_id = ${tenantId} AND revoked_at IS NULL
       `);
+      await logAudit(req, "oauth_token_revoked", "baas_oauth_token", req.params.id, {
+        tenantId, revokedBy: "admin",
+      });
       res.status(204).end();
     }),
   );

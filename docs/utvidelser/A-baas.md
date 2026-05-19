@@ -2,9 +2,15 @@
 
 ## Status pr. mai 2026
 
-**Levert:** Ingenting av denne kategorien er bygd ennå. Intern `/api/storefront/v1`-kontrakt finnes (decoupled storefront), men det er ikke et per-tenant public API.
+**Levert (MVP-1 + MVP-2 + OAuth/webhooks — Task #2860):**
+- Public REST `/api/v1/*` for orders/products/customers/inventory/webhooks med cursor-paginering, sparse fields, RFC 7807 og `Idempotency-Key`.
+- API-nøkler (`mck_live_…`/`mck_test_…`) med scopes, rate-limit, request-audit (`baas_api_audit_log`).
+- OAuth 2.0 authorization-code + PKCE + refresh-rotation (replay-detection revokerer hele chainet) + client_credentials + introspection + revocation. Alle grants/refresh/revoke skrives til `audit_logs` (`oauth_grant_code`, `oauth_token_issued`, `oauth_refresh_rotated`, `oauth_refresh_replay`, `oauth_token_revoked`).
+- Webhook-subscriptions: tenant-CRUD på `/api/v1/webhooks`, HMAC-SHA256-signering (header `X-Matrixcore-Signature: t=…,v1=…`), retry 5m → 30m → 2h → 6h → 16h, dead-letter, replay, near-threshold-varsel. Admin-mutasjoner audit-loggføres (`baas_webhook_endpoint_created/_updated/_deleted`).
+- Utvikler-konsoll i admin (`/admin/utvikler`): API-nøkler, OAuth-klienter, webhooks, leveranser, audit-tidslinje.
+- OpenAPI 3.1 på `/api/v1/docs/openapi.json` (Scalar-viewer på `/api/v1/docs`) inkluderer OAuth-endepunktene, webhook-signaturformat og event-katalog.
 
-**Gjenstår:** Hele kategorien. Anbefalt start: MVP-1 (REST + API-nøkler + idempotency).
+**Gjenstår:** GraphQL-fasaden, WordPress-plugin, drop-in JS-bundle, mobile device-registry, anbefalingsmotor — tracked som egne tasks.
 
 ## Mål + verdi
 
