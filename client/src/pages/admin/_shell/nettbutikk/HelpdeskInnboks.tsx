@@ -570,16 +570,49 @@ const DM_PROVIDER_LABEL: Record<string, string> = {
   tiktok_dm: "TikTok DM",
 };
 
+// Task #2854 — proaktivt varsel om DM-credentials som utløper innen 7
+// dager, så agenten kan rotere før retry-scheduleren gir opp og det
+// permanente feil-bannerét slår inn. Bruker samme channel-credentials-
+// endepunktet som eskaleringer-fanen.
+interface DmCredential {
+  id: string;
+  provider: string;
+  externalAccountId: string;
+  displayName: string | null;
+  isActive: boolean;
+  tokenExpiresAt: string | null;
+}
+
 function DmTokenFailureBanner() {
-  const q = useQuery({
+  const failQ = useQuery({
     queryKey: ["/api/admin/helpdesk/dm-permanent-failures"],
     queryFn: () => fetchJson<{ failures: DmFailure[]; total: number; windowHours: number }>(
       "/api/admin/helpdesk/dm-permanent-failures",
     ),
     refetchInterval: 60000,
   });
-  const data = q.data;
-  if (!data || data.total === 0) return null;
+  const credQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/channel-credentials"],
+    queryFn: () => fetchJson<{ credentials: DmCredential[] }>(
+      "/api/admin/helpdesk/channel-credentials",
+    ),
+    refetchInterval: 5 * 60_000,
+  });
+
+  const data = failQ.data;
+  const hasFailures = !!data && data.total > 0;
+
+  const now = Date.now();
+  const expiringSoon = (credQ.data?.credentials ?? []).filter((c) => {
+    if (!c.isActive || !c.tokenExpiresAt) return false;
+    const t = new Date(c.tokenExpiresAt).getTime();
+    if (!Number.isFinite(t)) return false;
+    return t - now < 7 * 86_400_000;
+  });
+  const hasExpiring = expiringSoon.length > 0;
+
+  if (!hasFailures && !hasExpiring) return null;
+
   return (
     <div
       data-testid="banner-dm-token-failures"
@@ -588,7 +621,7 @@ function DmTokenFailureBanner() {
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="font-semibold uppercase tracking-wide text-[11px] text-rose-200">
-          DM-token trenger oppmerksomhet · siste {data.windowHours} t
+          DM-token trenger oppmerksomhet{data?.windowHours ? ` · siste ${data.windowHours} t` : ""}
         </div>
         <Link
           href="/admin/nettbutikk/helpdesk-eskaleringer"
@@ -598,32 +631,66 @@ function DmTokenFailureBanner() {
           Åpne kanal-credentials →
         </Link>
       </div>
-      <div className="mt-1 text-rose-100/90">
-        Auto-retry har gitt opp på {data.total}{" "}
-        {data.total === 1 ? "DM-svar" : "DM-svar"} — token er sannsynligvis
-        ugyldig og må roteres før flere meldinger feiler.
-      </div>
-      <ul className="mt-2 flex flex-wrap gap-2">
-        {data.failures.map((f) => (
-          <li
-            key={f.provider}
-            data-testid={`dm-failure-${f.provider}`}
-            title={[
-              f.sampleAccountId ? `Konto: ${f.sampleAccountId}` : null,
-              f.sampleError ? `Feil: ${f.sampleError}` : null,
-              f.lastAt ? `Sist forsøk: ${fmtTime(f.lastAt)}` : null,
-            ].filter(Boolean).join("\n") || undefined}
-            className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-2 py-0.5 text-[11px]"
-          >
-            <ChannelIcon channel={f.provider} />
-            <span>{DM_PROVIDER_LABEL[f.provider] ?? f.provider}</span>
-            <span
-              data-testid={`dm-failure-count-${f.provider}`}
-              className="font-semibold"
-            >· {f.count}</span>
-          </li>
-        ))}
-      </ul>
+      {hasFailures && data && (
+        <>
+          <div className="mt-1 text-rose-100/90">
+            Auto-retry har gitt opp på {data.total}{" "}
+            {data.total === 1 ? "DM-svar" : "DM-svar"} — token er sannsynligvis
+            ugyldig og må roteres før flere meldinger feiler.
+          </div>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {data.failures.map((f) => (
+              <li
+                key={f.provider}
+                data-testid={`dm-failure-${f.provider}`}
+                title={[
+                  f.sampleAccountId ? `Konto: ${f.sampleAccountId}` : null,
+                  f.sampleError ? `Feil: ${f.sampleError}` : null,
+                  f.lastAt ? `Sist forsøk: ${fmtTime(f.lastAt)}` : null,
+                ].filter(Boolean).join("\n") || undefined}
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-2 py-0.5 text-[11px]"
+              >
+                <ChannelIcon channel={f.provider} />
+                <span>{DM_PROVIDER_LABEL[f.provider] ?? f.provider}</span>
+                <span
+                  data-testid={`dm-failure-count-${f.provider}`}
+                  className="font-semibold"
+                >· {f.count}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {hasExpiring && (
+        <div data-testid="dm-token-expiring-field" className="mt-2 border-t border-rose-400/30 pt-2">
+          <div className="text-[11px] uppercase tracking-wide text-rose-200/90">
+            Roter proaktivt — utløper innen 7 dager
+          </div>
+          <ul className="mt-1 flex flex-wrap gap-2">
+            {expiringSoon.map((c) => {
+              const ts = new Date(c.tokenExpiresAt!).getTime();
+              const daysLeft = Math.floor((ts - now) / 86_400_000);
+              const label = daysLeft < 0
+                ? `utløpt for ${Math.abs(daysLeft)} d siden`
+                : daysLeft === 0
+                  ? "utløper i dag"
+                  : `${daysLeft} d igjen`;
+              return (
+                <li
+                  key={c.id}
+                  data-testid={`dm-token-expiring-${c.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-2 py-0.5 text-[11px]"
+                  title={`${c.externalAccountId} · ${new Date(c.tokenExpiresAt!).toLocaleString("nb-NO")}`}
+                >
+                  <ChannelIcon channel={c.provider} />
+                  <span>{DM_PROVIDER_LABEL[c.provider] ?? c.provider}</span>
+                  <span className="font-semibold">· {label}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
