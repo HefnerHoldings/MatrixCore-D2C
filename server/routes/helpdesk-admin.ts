@@ -223,7 +223,17 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     // ticket-meldingen og vises i ticket-tråden. Task #2841 — samme
     // mønster for e-post-svar: dispatch først, så appendMessage med
     // dispatchMeta så agenten ser dry-run / send-feil-badge.
-    let dispatch: { ok: boolean; error?: string; externalMessageId?: string; dryRun?: boolean } | null = null;
+    let dispatch: {
+      ok: boolean;
+      error?: string;
+      externalMessageId?: string;
+      dryRun?: boolean;
+      // Task #2843 — fra-/til-adresse + dry-run-grunn fra e-post-adapteren,
+      // som vises i ticket-tråden så agenten ser hvor svaret faktisk gikk.
+      from?: string;
+      to?: string;
+      reason?: string;
+    } | null = null;
     const ch = data.ticket.channel;
     if (!isInternal && (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm")) {
       const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
@@ -290,6 +300,11 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
             dryRun: dispatch.dryRun ?? false,
             externalMessageId: dispatch.externalMessageId ?? null,
             error: dispatch.error ?? null,
+            // Task #2843 — fra-/til-adresse + dry-run-grunn slik at
+            // ticket-tråden viser hvor svaret faktisk gikk.
+            from: dispatch.from ?? null,
+            to: dispatch.to ?? (ch === "email" ? data.ticket.contactEmail ?? null : null),
+            reason: dispatch.reason ?? null,
           }
         : null,
     });

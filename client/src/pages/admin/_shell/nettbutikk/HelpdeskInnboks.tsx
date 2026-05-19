@@ -38,7 +38,17 @@ interface DispatchMeta {
   dryRun?: boolean;
   externalMessageId?: string | null;
   error?: string | null;
+  // Task #2843 — for e-post-svar viser vi hvilken adresse svaret faktisk
+  // gikk til/fra og hvorfor dry-run ble trigget.
+  from?: string | null;
+  to?: string | null;
+  reason?: "outbound_blocked" | "resend_not_configured" | string | null;
 }
+
+const DISPATCH_REASON_LABEL: Record<string, string> = {
+  outbound_blocked: "Outbound blokkert (test-modus)",
+  resend_not_configured: "Resend ikke konfigurert",
+};
 
 interface TicketMessage {
   id: string;
@@ -1057,6 +1067,13 @@ function TicketDetail({
         {visibleMessages.map((m) => {
           const isDryRun = m.dispatchMeta?.dryRun === true;
           const dispatchFailed = m.dispatchMeta && m.dispatchMeta.ok === false;
+          const meta = m.dispatchMeta;
+          // Task #2843 — vis kun dispatch-detaljer for agent-svar med meta
+          // (e-post / DM). Customer/orb-meldinger har ingen dispatch.
+          const showDispatchDetails = !!meta && (meta.from || meta.to || meta.externalMessageId);
+          const reasonLabel = meta?.reason
+            ? (DISPATCH_REASON_LABEL[meta.reason] ?? meta.reason)
+            : null;
           return (
             <div
               key={m.id}
@@ -1077,10 +1094,14 @@ function TicketDetail({
                 {isDryRun && (
                   <span
                     data-testid={`badge-dry-run-${m.id}`}
-                    title="Credentialen står i test-modus — meldingen ble logget, ikke sendt til kunden."
+                    title={
+                      reasonLabel
+                        ? `Dry-run-grunn: ${reasonLabel}. Meldingen ble logget, ikke sendt til kunden.`
+                        : "Credentialen står i test-modus — meldingen ble logget, ikke sendt til kunden."
+                    }
                     className="px-1.5 py-0.5 rounded border border-sky-400/60 bg-sky-500/15 text-sky-100 text-[10px] uppercase tracking-wide font-semibold"
                   >
-                    Dry-run — ikke sendt
+                    Dry-run — ikke sendt{reasonLabel ? ` · ${reasonLabel}` : ""}
                   </span>
                 )}
                 {dispatchFailed && !isDryRun && (
@@ -1094,6 +1115,48 @@ function TicketDetail({
                 )}
               </div>
               <div className="whitespace-pre-wrap">{m.bodyText}</div>
+              {showDispatchDetails && (
+                <details
+                  data-testid={`dispatch-details-${m.id}`}
+                  className="mt-2 text-[11px] text-amber-200/60"
+                >
+                  <summary className="cursor-pointer select-none hover:text-amber-100">
+                    Leverings-detaljer
+                  </summary>
+                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+                    {meta?.from && (
+                      <>
+                        <dt className="text-amber-200/40">Fra</dt>
+                        <dd data-testid={`dispatch-from-${m.id}`} className="font-mono break-all">{meta.from}</dd>
+                      </>
+                    )}
+                    {meta?.to && (
+                      <>
+                        <dt className="text-amber-200/40">Til</dt>
+                        <dd data-testid={`dispatch-to-${m.id}`} className="font-mono break-all">{meta.to}</dd>
+                      </>
+                    )}
+                    {meta?.externalMessageId && (
+                      <>
+                        <dt className="text-amber-200/40">Message-id</dt>
+                        <dd data-testid={`dispatch-message-id-${m.id}`} className="font-mono break-all">{meta.externalMessageId}</dd>
+                      </>
+                    )}
+                    {reasonLabel && (
+                      <>
+                        <dt className="text-amber-200/40">Dry-run-grunn</dt>
+                        <dd data-testid={`dispatch-reason-${m.id}`}>{reasonLabel}</dd>
+                      </>
+                    )}
+                    {meta?.error && (
+                      <>
+                        <dt className="text-amber-200/40">Feil</dt>
+                        <dd className="text-rose-300 break-all">{meta.error}</dd>
+                      </>
+                    )}
+                  </dl>
+                </details>
+              )}
             </div>
           );
         })}

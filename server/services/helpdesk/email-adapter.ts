@@ -109,6 +109,12 @@ export interface SendEmailReplyResult {
   // og returnerer et syntetisk id slik at reply-flyten fortsatt
   // appendMessage-er og UI-et kan vise dry-run-merkelappen.
   dryRun?: boolean;
+  // Task #2843 — fra-/til-adresse som faktisk ble brukt (eller ville
+  // blitt brukt ved dry-run), slik at agenten i ticket-tråden ser hvor
+  // svaret gikk. `reason` forteller HVORFOR det ble dry-run.
+  from?: string;
+  to?: string;
+  reason?: "outbound_blocked" | "resend_not_configured";
 }
 
 function ensureSubjectRe(subject: string): string {
@@ -134,15 +140,30 @@ export async function sendEmailReply(args: SendEmailReplyArgs): Promise<SendEmai
   // Test-modus #1: outbound globalt blokkert (dev/test).
   if (isOutboundBlocked()) {
     const syntheticId = `dryrun_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    // Vi forsøker fortsatt å hente from-adressen fra credentialen slik
+    // at dry-run-loggen viser hvilken avsender svaret ville hatt.
+    const { requireConnectorSettings: req1 } = await import("../../lib/replit-connector");
+    const settings1 = await req1("resend").catch(() => null) as
+      | { from_email?: string }
+      | null;
+    const from1 = settings1?.from_email ?? "noreply@hefnerholdings.com";
     logger.info(TAG, "sendEmailReply dry-run (outbound blocked)", {
       tenantId: args.tenantId,
       ticketId: args.ticketId,
       to: toEmail,
+      from: from1,
       subject,
       bodyLength: args.bodyText.length,
       syntheticMessageId: syntheticId,
     });
-    return { ok: true, dryRun: true, externalMessageId: syntheticId };
+    return {
+      ok: true,
+      dryRun: true,
+      externalMessageId: syntheticId,
+      from: from1,
+      to: toEmail,
+      reason: "outbound_blocked",
+    };
   }
 
   // Test-modus #2: Resend-credentialen er ikke konfigurert.
@@ -152,14 +173,23 @@ export async function sendEmailReply(args: SendEmailReplyArgs): Promise<SendEmai
     | null;
   if (!settings?.api_key) {
     const syntheticId = `dryrun_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const fromFallback = settings?.from_email ?? "noreply@hefnerholdings.com";
     logger.warn(TAG, "sendEmailReply dry-run (resend not configured)", {
       tenantId: args.tenantId,
       ticketId: args.ticketId,
       to: toEmail,
+      from: fromFallback,
       subject,
       syntheticMessageId: syntheticId,
     });
-    return { ok: true, dryRun: true, externalMessageId: syntheticId };
+    return {
+      ok: true,
+      dryRun: true,
+      externalMessageId: syntheticId,
+      from: fromFallback,
+      to: toEmail,
+      reason: "resend_not_configured",
+    };
   }
 
   const from = settings.from_email ?? "noreply@hefnerholdings.com";
@@ -183,9 +213,16 @@ export async function sendEmailReply(args: SendEmailReplyArgs): Promise<SendEmai
     // er allerede dekket av isOutboundBlocked()-grenen over, men vi tar
     // det også her som en sikkerhetslinje.
     if (id === "blocked_dev") {
-      return { ok: true, dryRun: true, externalMessageId: id };
+      return {
+        ok: true,
+        dryRun: true,
+        externalMessageId: id,
+        from,
+        to: toEmail,
+        reason: "outbound_blocked",
+      };
     }
-    return { ok: true, externalMessageId: id ?? undefined };
+    return { ok: true, externalMessageId: id ?? undefined, from, to: toEmail };
   } catch (err) {
     logger.warn(TAG, "sendEmailReply kastet", {
       ticketId: args.ticketId,
