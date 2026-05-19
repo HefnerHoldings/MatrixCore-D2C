@@ -1145,25 +1145,59 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         customerVatNumber: input.orgNumber ?? null,
       });
 
-      // Task #2493 — auto-generér CN22/CN23 ved forsendelse ut av tollunion
-      // (NO sender til alt utenom NO). PostNord/Bring-adapteren leser den
-      // nyeste raden ved pakke-bestilling.
+      // Task #2493/#2757 — auto-generér CN22/CN23 ved forsendelse ut av
+      // tollunion (NO sender til alt utenom NO). PostNord/Bring-adapteren
+      // leser den nyeste raden ved pakke-bestilling.
       const dest = (input.marketCode ?? "NO").toUpperCase();
       const { requiresCustomsDeclaration, generateCustomsDeclaration } = await import("./tax");
       if (requiresCustomsDeclaration(dest, "NO")) {
-        // ØRE → EUR-cent: grov omregning 1 EUR ≈ 11.50 NOK. Nøyaktig
-        // valuta-konvertering kan komme i en oppfølgings-task; her er
-        // målet å levere et papir som tollvesenet aksepterer.
-        const NOK_PER_EUR = 11.5;
-        const items = (itemRows.rows ?? []).map((r) => {
+        // Task #2757 — Bruk faktisk ECB-kurs NOK→EUR fra rates-cache i
+        // stedet for den gamle hardkodede 11.5-faktoren. Fallback til
+        // 11.5 hvis ingen kurs er sync'et ennå (CI/uten ECB-tilgang).
+        let nokPerEur = 11.5;
+        try {
+          const { getCachedRatesTable } = await import("./currency/rates-cache");
+          const { getRate } = await import("@shared/lib/money");
+          const table = await getCachedRatesTable();
+          const r = getRate(table, "NOK", "EUR");
+          if (r && r > 0) nokPerEur = 1 / r;
+        } catch { /* behold fallback */ }
+
+        // Task #2757 — Hent SKU-spesifikke HS-koder + vekter i stedet for
+        // hardkodede "9999.99.99" og 250 g. SKU-er uten HS-kode får
+        // generisk fallback; vekter faller tilbake på products.weight_grams
+        // eller systemets default-pakkevekt.
+        const enriched = await db.execute<{
+          id: string;
+          unit_price: number;
+          quantity: number;
+          sku: string | null;
+          product_name: string | null;
+          weight_grams: number | null;
+          hs_code: string | null;
+        }>(sql`
+          SELECT oi.id, oi.unit_price, oi.quantity, oi.sku, oi.product_name,
+                 p.weight_grams,
+                 hs.hs_code
+            FROM order_items oi
+            LEFT JOIN products p ON p.id = oi.product_id
+            LEFT JOIN product_hs_codes hs ON hs.sku = oi.sku
+           WHERE oi.order_id = ${createdOrderId}
+        `);
+
+        const { resolveDefaultParcelWeightGrams } = await import("./auto-tuning-config");
+        let fallbackWeight = 250;
+        try { fallbackWeight = await resolveDefaultParcelWeightGrams(); } catch { /* keep */ }
+
+        const items = (enriched.rows ?? []).map((r) => {
           const unitOre = Number(r.unit_price) || 0;
           const qty = Number(r.quantity) || 1;
           return {
-            hsCode: "9999.99.99",
-            description: "Vare",
+            hsCode: r.hs_code ?? "9999.99.99",
+            description: r.product_name ?? r.sku ?? "Vare",
             quantity: qty,
-            unitValueEurCents: Math.round(unitOre / NOK_PER_EUR),
-            weightGrams: 250,
+            unitValueEurCents: Math.round(unitOre / nokPerEur),
+            weightGrams: r.weight_grams && r.weight_grams > 0 ? r.weight_grams : fallbackWeight,
           };
         });
         if (items.length > 0) {

@@ -77,6 +77,15 @@ export const frontLocaleConfigSchema = z.object({
   manualRates: z.record(z.string(), z.number().positive()).default({}),
   // Vist suffix på prislapp, f.eks. "inkl. mva". Per locale.
   priceSuffix: z.record(z.string(), z.string()).default({}),
+  // Task #2757 — Storefront-rundings-regel for konvertert pris. Per
+  // valuta: "psychological_99" rundes ned til nærmeste hele enhet og
+  // setter desimaler til .99 (89.42 → 89.99). "nearest_1" runder til
+  // nærmeste hele enhet. "nearest_10" runder til nærmeste 10. "none"
+  // bevarer rå konvertert verdi (default).
+  roundingRules: z.record(
+    z.string(),
+    z.enum(["none", "nearest_1", "nearest_10", "psychological_99"]),
+  ).default({}),
 });
 export type FrontLocaleConfig = z.infer<typeof frontLocaleConfigSchema>;
 
@@ -88,6 +97,7 @@ export const DEFAULT_FRONT_LOCALE_CONFIG: FrontLocaleConfig = {
   rateMode: "manual",
   manualRates: {},
   priceSuffix: {},
+  roundingRules: {},
 };
 
 export const frontLocales = pgTable("front_locales", {

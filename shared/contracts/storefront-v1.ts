@@ -837,6 +837,13 @@ export const localesResponse = z.object({
   baseCurrency: z.string().length(3),
   rateMode: z.enum(["manual", "ecb_daily"]),
   priceSuffix: z.record(z.string(), z.string()),
+  // Task #2757 — Per-valuta rundings-regel. Storefront bruker dette på
+  // konverterte priser så lokale verdier ser "naturlige" ut (89.42 €
+  // → 89.99 € med "psychological_99").
+  roundingRules: z.record(
+    z.string(),
+    z.enum(["none", "nearest_1", "nearest_10", "psychological_99"]),
+  ).optional(),
   rates: z.array(localesRate),
   // Task #883 — den nyeste fetched_at på tvers av alle kursene som
   // serveren returnerer. Brukes som én samlet "sist oppdatert"-markør

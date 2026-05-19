@@ -555,6 +555,7 @@ export function registerI18nRoutes(app: Express): void {
       baseCurrency: base,
       rateMode: config?.rateMode ?? "manual",
       priceSuffix: config?.priceSuffix ?? {},
+      roundingRules: config?.roundingRules ?? {},
       rates: out,
       ratesFetchedAt: newestFetchedAt ? newestFetchedAt.toISOString() : null,
       catalog: { currencies: SUPPORTED_CURRENCIES, locales: SUPPORTED_LOCALES },
