@@ -409,11 +409,42 @@ function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
             {(rows ?? []).map((e) => {
               const fails = e.consecutiveFailures ?? 0;
               const warn = fails > 5;
+              const nearTs = e.notifiedNearThresholdAt ? new Date(e.notifiedNearThresholdAt) : null;
+              const disabledTs = e.notifiedDisabledAt ? new Date(e.notifiedDisabledAt) : null;
+              const lastNotified =
+                nearTs && disabledTs
+                  ? (disabledTs.getTime() >= nearTs.getTime()
+                      ? { ts: disabledTs, kind: "auto_disabled" as const }
+                      : { ts: nearTs, kind: "near_threshold" as const })
+                  : disabledTs
+                    ? { ts: disabledTs, kind: "auto_disabled" as const }
+                    : nearTs
+                      ? { ts: nearTs, kind: "near_threshold" as const }
+                      : null;
+              const lastNotifiedLabel = lastNotified
+                ? lastNotified.ts.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" })
+                : null;
+              const lastNotifiedTitle = lastNotified
+                ? (lastNotified.kind === "auto_disabled"
+                    ? `Auto-deaktivert varsel sendt ${lastNotified.ts.toLocaleString("nb-NO")}`
+                    : `Nær-grense varsel sendt ${lastNotified.ts.toLocaleString("nb-NO")}`)
+                : undefined;
               return (
               <tr key={e.id} className="border-t border-white/5" data-testid={`row-webhook-${e.id}`}>
                 <td className="py-2 font-mono break-all">{e.url}</td>
                 <td className="text-xs opacity-70">{e.eventTypes.join(", ")}</td>
-                <td>{e.enabled ? "aktiv" : (e.disabledReason ?? "av")}</td>
+                <td>
+                  <div>{e.enabled ? "aktiv" : (e.disabledReason ?? "av")}</div>
+                  {lastNotified && (
+                    <div
+                      className="text-[11px] opacity-60 mt-0.5"
+                      title={lastNotifiedTitle}
+                      data-testid={`text-last-notified-${e.id}`}
+                    >
+                      sist varslet: {lastNotifiedLabel}
+                    </div>
+                  )}
+                </td>
                 <td>
                   <span className={warn ? "text-amber-400 font-semibold" : ""} data-testid={`text-failures-${e.id}`}>{fails}</span>
                   {warn && (
