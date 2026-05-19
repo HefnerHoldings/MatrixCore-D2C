@@ -20,16 +20,20 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { randomBytes, createHash } from "node:crypto";
 import { db } from "../db";
 import {
   businessAccounts,
   businessUsers,
+  businessUserInvitations,
   customers,
   organizations,
   orders,
   orderItems,
   invoices,
   purchaseApprovals,
+  BUSINESS_USER_ROLES,
+  type BusinessUserRole,
 } from "@shared/schema";
 import { enforceB2bGates } from "../services/b2b/checkout-hooks";
 import { evaluateCreditForOrder } from "../services/b2b/credit";
@@ -49,6 +53,7 @@ export interface B2bSessionContext {
   customerId: string;
   businessAccountId: string;
   tenantId: string;
+  role: BusinessUserRole;
 }
 
 declare global {
@@ -83,16 +88,32 @@ async function memberBelongsToAccount(customerId: string, businessAccountId: str
   return rows.length > 0;
 }
 
+async function membershipRole(customerId: string, businessAccountId: string): Promise<BusinessUserRole | null> {
+  const [row] = await db.select({ role: businessUsers.role }).from(businessUsers)
+    .where(and(
+      eq(businessUsers.businessAccountId, businessAccountId),
+      eq(businessUsers.customerId, customerId),
+      eq(businessUsers.isActive, true),
+    ))
+    .limit(1);
+  if (!row) return null;
+  return (BUSINESS_USER_ROLES as readonly string[]).includes(row.role)
+    ? (row.role as BusinessUserRole)
+    : null;
+}
+
 async function loadActiveB2bSession(req: Request): Promise<B2bSessionContext | null> {
   const sess = readSession(req);
   if (!sess.b2bCustomerId || !sess.b2bBusinessAccountId) return null;
   const tenantId = await tenantForBusinessAccount(sess.b2bBusinessAccountId);
   if (!tenantId) return null;
-  if (!(await memberBelongsToAccount(sess.b2bCustomerId, sess.b2bBusinessAccountId))) return null;
+  const role = await membershipRole(sess.b2bCustomerId, sess.b2bBusinessAccountId);
+  if (!role) return null;
   return {
     customerId: sess.b2bCustomerId,
     businessAccountId: sess.b2bBusinessAccountId,
     tenantId,
+    role,
   };
 }
 
@@ -100,6 +121,20 @@ async function requireB2bSession(req: Request, res: Response, next: NextFunction
   const ctx = await loadActiveB2bSession(req);
   if (!ctx) {
     res.status(401).json({ error: "Krever innlogget B2B-bruker" });
+    return;
+  }
+  req.b2bSession = ctx;
+  next();
+}
+
+async function requireB2bAdmin(req: Request, res: Response, next: NextFunction) {
+  const ctx = await loadActiveB2bSession(req);
+  if (!ctx) {
+    res.status(401).json({ error: "Krever innlogget B2B-bruker" });
+    return;
+  }
+  if (ctx.role !== "admin") {
+    res.status(403).json({ error: "Krever admin-rolle på bedriftskontoen" });
     return;
   }
   req.b2bSession = ctx;
@@ -160,7 +195,7 @@ interface MembershipSummary {
   businessAccountId: string;
   name: string;
   orgNumber: string | null;
-  role: string;
+  role: BusinessUserRole;
 }
 
 async function listMembershipsForCustomer(customerId: string): Promise<MembershipSummary[]> {
@@ -184,8 +219,51 @@ async function listMembershipsForCustomer(customerId: string): Promise<Membershi
       businessAccountId: r.businessAccountId,
       name: r.name,
       orgNumber: r.orgNumber,
-      role: r.role,
+      role: (BUSINESS_USER_ROLES as readonly string[]).includes(r.role)
+        ? (r.role as BusinessUserRole)
+        : ("purchaser" as BusinessUserRole),
     }));
+}
+
+// =====================================================================
+// Invitations (Task #2461)
+// =====================================================================
+
+const INVITATION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 dager
+
+function hashInvitationToken(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
+
+function generateInvitationToken(): string {
+  return randomBytes(24).toString("base64url");
+}
+
+function roleLabel(role: BusinessUserRole): string {
+  switch (role) {
+    case "admin": return "Admin";
+    case "purchaser": return "Innkjøper";
+    case "viewer": return "Lesetilgang";
+    default: return role;
+  }
+}
+
+function storefrontPublicBaseUrl(req: Request): string {
+  const env = (process.env.STOREFRONT_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
+  if (env) return env;
+  return `${req.protocol}://${req.get("host")}`;
+}
+
+async function inviterDisplayName(customerId: string): Promise<string> {
+  const [row] = await db.select({
+    firstName: customers.firstName,
+    lastName: customers.lastName,
+    email: customers.email,
+  }).from(customers).where(eq(customers.id, customerId)).limit(1);
+  if (!row) return "En kollega";
+  const name = `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim();
+  if (name) return name;
+  return row.email ?? "En kollega";
 }
 
 // =====================================================================
@@ -255,6 +333,21 @@ const verifyCodeSchema = z.union([
 
 const selectAccountSchema = z.object({
   businessAccountId: z.string().min(1),
+});
+
+const inviteSchema = z.object({
+  email: z.string().email().max(200),
+  phone: z.string().min(8).max(20).optional().nullable(),
+  role: z.enum(BUSINESS_USER_ROLES).optional(),
+  canApproveAboveOre: z.number().int().nonnegative().max(1_000_000_000).optional(),
+});
+
+const acceptInvitationSchema = z.object({
+  token: z.string().min(10).max(200),
+});
+
+const memberIdParamSchema = z.object({
+  id: z.string().min(1),
 });
 
 // =====================================================================
@@ -494,6 +587,424 @@ export function registerStorefrontB2BRoutes(app: Express) {
       logger.error(TAG, "me feilet", { error: String(err) });
       res.status(500).json({ error: "Internal error" });
     }
+  });
+
+  // -------------------------------------------------------------------
+  // MEMBERS / INVITATIONS (Task #2461)
+  // Bedrifts-admin self-service: invitere kolleger via e-post, liste
+  // medlemmer, deaktivere/fjerne medlemmer, revoke invitasjoner.
+  // -------------------------------------------------------------------
+
+  // GET /api/storefront/b2b/members
+  app.get("/api/storefront/b2b/members", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const members = await db
+        .select({
+          id: businessUsers.id,
+          customerId: businessUsers.customerId,
+          role: businessUsers.role,
+          isActive: businessUsers.isActive,
+          canApproveAboveOre: businessUsers.canApproveAboveOre,
+          invitedAt: businessUsers.invitedAt,
+          acceptedAt: businessUsers.acceptedAt,
+          createdAt: businessUsers.createdAt,
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+          email: customers.email,
+          phone: customers.phone,
+        })
+        .from(businessUsers)
+        .leftJoin(customers, eq(customers.id, businessUsers.customerId))
+        .where(eq(businessUsers.businessAccountId, ctx.businessAccountId));
+
+      const pending = await db
+        .select({
+          id: businessUserInvitations.id,
+          email: businessUserInvitations.email,
+          phone: businessUserInvitations.phone,
+          role: businessUserInvitations.role,
+          canApproveAboveOre: businessUserInvitations.canApproveAboveOre,
+          status: businessUserInvitations.status,
+          expiresAt: businessUserInvitations.expiresAt,
+          createdAt: businessUserInvitations.createdAt,
+        })
+        .from(businessUserInvitations)
+        .where(and(
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+          eq(businessUserInvitations.status, "pending"),
+        ));
+
+      res.json({ members, pendingInvitations: pending, viewerRole: ctx.role });
+    } catch (err) {
+      logger.error(TAG, "list members feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/invite
+  app.post("/api/storefront/b2b/members/invite", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const parsed = inviteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig invitasjons-data", details: parsed.error.flatten() });
+        return;
+      }
+      const ctx = req.b2bSession!;
+      const email = normalizeEmailInput(parsed.data.email);
+      if (!email) { res.status(400).json({ error: "Ugyldig e-postadresse" }); return; }
+
+      let phone: string | null = null;
+      if (parsed.data.phone) {
+        phone = normalizePhoneInput(parsed.data.phone);
+        if (!phone) { res.status(400).json({ error: "Ugyldig telefonnummer" }); return; }
+      }
+
+      const role: BusinessUserRole = parsed.data.role ?? "purchaser";
+      const canApproveAboveOre = parsed.data.canApproveAboveOre ?? 0;
+
+      // Hvis e-posten allerede er aktivt medlem: avvis i stedet for å sende
+      // duplikat-invitasjon. Vi sjekker via en eksisterende kunde-rad —
+      // skulle e-posten matche flere kunder (cross-tenant), lar vi det
+      // passere og inviterer som vanlig (token-claim håndterer matching).
+      const existingLookup = await findCustomerByEmail(email);
+      if (existingLookup.row && !existingLookup.ambiguous) {
+        const already = await memberBelongsToAccount(existingLookup.row.id, ctx.businessAccountId);
+        if (already) {
+          res.status(409).json({ error: "Denne personen er allerede medlem av bedriftskontoen" });
+          return;
+        }
+      }
+
+      // Marker tidligere pending-invitasjoner for samme e-post som revoked.
+      await db.update(businessUserInvitations)
+        .set({ status: "revoked" })
+        .where(and(
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+          eq(businessUserInvitations.email, email),
+          eq(businessUserInvitations.status, "pending"),
+        ));
+
+      const rawToken = generateInvitationToken();
+      const tokenHash = hashInvitationToken(rawToken);
+      const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+
+      const [invitation] = await db.insert(businessUserInvitations).values({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        email,
+        phone,
+        role,
+        canApproveAboveOre,
+        tokenHash,
+        expiresAt,
+        status: "pending",
+        invitedByCustomerId: ctx.customerId,
+      }).returning();
+
+      const [account] = await db.select({ name: businessAccounts.name })
+        .from(businessAccounts).where(eq(businessAccounts.id, ctx.businessAccountId)).limit(1);
+      const inviterName = await inviterDisplayName(ctx.customerId);
+      const acceptUrl = `${storefrontPublicBaseUrl(req)}/b2b/invitasjon?token=${encodeURIComponent(rawToken)}`;
+
+      sendCustomerPortalEmail({
+        to: email,
+        templateType: "b2b_invitation",
+        variables: {
+          inviterName,
+          companyName: account?.name ?? "bedriftskontoen",
+          roleLabel: roleLabel(role),
+          acceptUrl,
+          expiresAt: expiresAt.toLocaleDateString("nb-NO", {
+            day: "2-digit", month: "long", year: "numeric",
+          }),
+        },
+        frontId: req.front?.front?.id ?? null,
+      }).catch((err) =>
+        logger.error(TAG, "Sending av invitasjons-e-post feilet", { error: String(err) }));
+
+      res.status(201).json({
+        ok: true,
+        invitation: {
+          id: invitation.id,
+          email: invitation.email,
+          role: invitation.role,
+          expiresAt: invitation.expiresAt,
+          status: invitation.status,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "invite feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke sende invitasjon" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/:id/deactivate
+  app.post("/api/storefront/b2b/members/:id/deactivate", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const ctx = req.b2bSession!;
+      if (params.data.id === ctx.customerId) {
+        res.status(400).json({ error: "Du kan ikke deaktivere deg selv" });
+        return;
+      }
+
+      // Finn raden, sikre at den hører til admin-ens egen konto.
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      // Krever minst én aktiv admin igjen for å unngå å låse seg ute.
+      if (row.role === "admin" && row.isActive) {
+        const [{ count }] = await db.select({
+          count: sql<number>`count(*)::int`,
+        }).from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+          eq(businessUsers.role, "admin"),
+          eq(businessUsers.isActive, true),
+        ));
+        if (count <= 1) {
+          res.status(400).json({ error: "Kan ikke deaktivere siste admin. Tildel admin-rolle til en annen først." });
+          return;
+        }
+      }
+
+      const [updated] = await db.update(businessUsers)
+        .set({ isActive: false })
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+      res.json({ ok: true, member: { id: updated.id, isActive: updated.isActive } });
+    } catch (err) {
+      logger.error(TAG, "deactivate feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/invitations/:id/revoke
+  app.post("/api/storefront/b2b/invitations/:id/revoke", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const ctx = req.b2bSession!;
+      const [row] = await db.update(businessUserInvitations)
+        .set({ status: "revoked" })
+        .where(and(
+          eq(businessUserInvitations.id, params.data.id),
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+          eq(businessUserInvitations.status, "pending"),
+        ))
+        .returning();
+      if (!row) { res.status(404).json({ error: "Invitasjon ikke funnet eller allerede behandlet" }); return; }
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error(TAG, "revoke feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // GET /api/storefront/b2b/invitations/lookup?token=...
+  // Public — viser invitasjons-detaljer for accept-siden uten å avsløre
+  // hvilke e-poster vi har koblet til (token er sannhetskilde).
+  app.get("/api/storefront/b2b/invitations/lookup", async (req: Request, res: Response) => {
+    try {
+      const token = typeof req.query.token === "string" ? req.query.token : "";
+      if (!token) { res.status(400).json({ error: "Mangler token" }); return; }
+      const tokenHash = hashInvitationToken(token);
+      const [row] = await db
+        .select({
+          invitation: businessUserInvitations,
+          companyName: businessAccounts.name,
+        })
+        .from(businessUserInvitations)
+        .innerJoin(businessAccounts, eq(businessAccounts.id, businessUserInvitations.businessAccountId))
+        .where(eq(businessUserInvitations.tokenHash, tokenHash))
+        .limit(1);
+      if (!row) { res.status(404).json({ error: "Ugyldig eller utløpt invitasjon" }); return; }
+      const inv = row.invitation;
+      if (inv.status !== "pending" || inv.expiresAt.getTime() < Date.now()) {
+        res.status(410).json({ error: "Invitasjonen er ikke lenger gyldig", status: inv.status });
+        return;
+      }
+      const inviterName = inv.invitedByCustomerId
+        ? await inviterDisplayName(inv.invitedByCustomerId)
+        : "En kollega";
+      res.json({
+        email: inv.email,
+        role: inv.role,
+        roleLabel: roleLabel(inv.role as BusinessUserRole),
+        companyName: row.companyName,
+        inviterName,
+        expiresAt: inv.expiresAt,
+      });
+    } catch (err) {
+      logger.error(TAG, "lookup feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/invitations/accept
+  // Engangs-claim: validerer token, finner/oppretter en kunde-rad og
+  // lager den endelige `business_users`-raden. Token-en i e-posten er
+  // bevis på e-post-eierskap (klassisk magic-link-mønster), så vi
+  // krever ikke separat login-kode her.
+  app.post("/api/storefront/b2b/invitations/accept", async (req: Request, res: Response) => {
+    try {
+      const parsed = acceptInvitationSchema.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({ error: "Ugyldig body" }); return; }
+      const tokenHash = hashInvitationToken(parsed.data.token);
+
+      const [inv] = await db.select().from(businessUserInvitations)
+        .where(eq(businessUserInvitations.tokenHash, tokenHash)).limit(1);
+      if (!inv) { res.status(404).json({ error: "Ugyldig invitasjon" }); return; }
+      if (inv.status !== "pending") {
+        res.status(410).json({ error: "Invitasjonen er allerede behandlet" });
+        return;
+      }
+      if (inv.expiresAt.getTime() < Date.now()) {
+        await db.update(businessUserInvitations)
+          .set({ status: "expired" })
+          .where(eq(businessUserInvitations.id, inv.id));
+        res.status(410).json({ error: "Invitasjonen er utløpt" });
+        return;
+      }
+
+      // Finn eksisterende kunde via e-post (entydig) eller telefon, ellers opprett ny.
+      let customer: typeof customers.$inferSelect | undefined;
+      const emailLookup = await findCustomerByEmail(inv.email);
+      if (emailLookup.row && !emailLookup.ambiguous) customer = emailLookup.row;
+      if (!customer && inv.phone) {
+        const byPhone = await findCustomerByPhone(inv.phone);
+        if (byPhone) customer = byPhone;
+      }
+      if (!customer) {
+        const [created] = await db.insert(customers).values({
+          email: inv.email,
+          phone: inv.phone,
+          customerType: "b2b",
+        }).returning();
+        customer = created;
+      }
+
+      // Hvis raden allerede finnes (idempotent retry): oppdater til aktiv,
+      // ellers insert. ON CONFLICT på (businessAccountId, customerId) gir oss
+      // garantert én rad uten dupe.
+      const [memberRow] = await db.insert(businessUsers).values({
+        businessAccountId: inv.businessAccountId,
+        customerId: customer.id,
+        role: inv.role,
+        canApproveAboveOre: inv.canApproveAboveOre,
+        isActive: true,
+        invitedAt: inv.createdAt,
+        acceptedAt: new Date(),
+      })
+        .onConflictDoUpdate({
+          target: [businessUsers.businessAccountId, businessUsers.customerId],
+          set: {
+            role: inv.role,
+            canApproveAboveOre: inv.canApproveAboveOre,
+            isActive: true,
+            acceptedAt: new Date(),
+          },
+        })
+        .returning();
+
+      await db.update(businessUserInvitations)
+        .set({
+          status: "accepted",
+          acceptedCustomerId: customer.id,
+          acceptedAt: new Date(),
+        })
+        .where(eq(businessUserInvitations.id, inv.id));
+
+      res.json({
+        ok: true,
+        businessAccountId: inv.businessAccountId,
+        memberId: memberRow.id,
+        loginEmail: customer.email,
+      });
+    } catch (err) {
+      logger.error(TAG, "accept feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke akseptere invitasjon" });
+    }
+  });
+
+  // GET /b2b/invitasjon — accept-side (server-rendered).
+  app.get("/b2b/invitasjon", (_req: Request, res: Response) => {
+    res.type("html").send(`<!doctype html>
+<html lang="nb"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B2B-invitasjon</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; max-width: 520px; margin: 60px auto; padding: 0 16px; color:#111; }
+  h1 { font-size: 24px; margin-bottom: 8px; }
+  .card { background:#fafafa; border:1px solid #eee; padding:20px; border-radius:8px; margin:16px 0; }
+  .row { display:flex; justify-content:space-between; padding:6px 0; font-size:14px; }
+  .row span:first-child { color:#666; }
+  button { padding:12px 24px; background:#0a7a3d; color:#fff; border:none; border-radius:4px; font-size:16px; cursor:pointer; margin-top:8px; }
+  .ok { background:#e8f5e9; color:#1b5e20; padding:12px; border-radius:4px; margin-top:16px; }
+  .err { background:#ffebee; color:#b71c1c; padding:12px; border-radius:4px; margin-top:16px; }
+  a { color:#0a7a3d; }
+</style>
+</head><body>
+  <h1>B2B-invitasjon</h1>
+  <div id="status">Sjekker invitasjon...</div>
+  <div id="details" style="display:none">
+    <div class="card">
+      <div class="row"><span>Bedrift</span><strong id="company" data-testid="text-invite-company"></strong></div>
+      <div class="row"><span>Invitert av</span><strong id="inviter" data-testid="text-invite-inviter"></strong></div>
+      <div class="row"><span>E-post</span><strong id="email" data-testid="text-invite-email"></strong></div>
+      <div class="row"><span>Rolle</span><strong id="role" data-testid="text-invite-role"></strong></div>
+    </div>
+    <button id="accept-btn" data-testid="button-invite-accept">Aksepter invitasjon</button>
+  </div>
+  <div id="result"></div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const token = params.get('token') || '';
+    const $ = (id) => document.getElementById(id);
+    function setStatus(kind, text) { $('result').className = kind || ''; $('result').textContent = text || ''; }
+
+    async function load() {
+      if (!token) { $('status').textContent = 'Mangler invitasjons-token.'; return; }
+      try {
+        const r = await fetch('/api/storefront/b2b/invitations/lookup?token=' + encodeURIComponent(token));
+        const j = await r.json();
+        if (!r.ok) { $('status').textContent = j.error || 'Ugyldig invitasjon'; return; }
+        $('status').style.display = 'none';
+        $('details').style.display = 'block';
+        $('company').textContent = j.companyName;
+        $('inviter').textContent = j.inviterName;
+        $('email').textContent = j.email;
+        $('role').textContent = j.roleLabel;
+      } catch (e) { $('status').textContent = 'Feil: ' + e.message; }
+    }
+
+    $('accept-btn').addEventListener('click', async () => {
+      $('accept-btn').disabled = true;
+      setStatus('', 'Aksepterer...');
+      try {
+        const r = await fetch('/api/storefront/b2b/invitations/accept', {
+          method:'POST', headers:{'content-type':'application/json'},
+          body: JSON.stringify({ token }),
+        });
+        const j = await r.json();
+        if (!r.ok) {
+          setStatus('err', j.error || 'Kunne ikke akseptere');
+          $('accept-btn').disabled = false;
+          return;
+        }
+        setStatus('ok', 'Du er nå medlem av bedriftskontoen. Logg inn på /b2b med e-posten din for å komme i gang.');
+        $('accept-btn').style.display = 'none';
+      } catch (e) { setStatus('err', 'Feil: ' + e.message); $('accept-btn').disabled = false; }
+    });
+
+    load();
+  </script>
+</body></html>`);
   });
 
   // -------------------------------------------------------------------

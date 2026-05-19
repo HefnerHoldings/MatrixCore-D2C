@@ -388,6 +388,27 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`),
   },
   {
+    // Task #2461 — B2B-invitasjon fra bedrifts-admin til ny kollega.
+    type: "b2b_invitation",
+    name: "B2B: Invitasjon fra kollega",
+    subject: "{{inviterName}} har invitert deg til {{companyName}}",
+    variables: ["inviterName", "companyName", "roleLabel", "acceptUrl", "expiresAt"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Du er invitert</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    <strong style="color:#1C1C1C">{{inviterName}}</strong> har invitert deg til å bli med på bedriftskontoen for <strong style="color:#1C1C1C">{{companyName}}</strong> hos {{brandName}}.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:20px 24px;margin-bottom:20px">
+    <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Din rolle</p>
+    <p style="margin:0;color:#1C1C1C;font-size:15px;font-family:Georgia,serif">{{roleLabel}}</p>
+  </div>
+  <div style="text-align:center;margin-bottom:16px">
+    <a href="{{acceptUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.08em;text-transform:uppercase">Aksepter invitasjon</a>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0;text-align:center">Lenken utløper {{expiresAt}}. Hvis du ikke kjenner avsenderen, kan du trygt ignorere e-posten.</p>
+</div>`),
+  },
+  {
     type: "subscription_date_changed",
     name: "Min side: Neste leveranse flyttet",
     subject: "Vi har flyttet neste leveranse — {{brandName}}",
@@ -1618,6 +1639,7 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   video_approved: { firstName: "Kari", giftCardCode: "RT-GAVE-500-XYZ" },
   abandoned_cart_sms: { firstName: "Ola", recoveryUrl: "https://betakaroten.plus/bestill?recover=abc" },
   portal_login_code: { firstName: "Ola", code: "482913" },
+  b2b_invitation: { inviterName: "Kari Hansen", companyName: "Eksempel AS", roleLabel: "Innkjøper", acceptUrl: "https://betakaroten.plus/b2b/invitasjon?token=abc123", expiresAt: "26. mai 2026" },
   subscription_date_changed: { firstName: "Ola", newDate: "20. mai 2026" },
   subscription_skip_next: { firstName: "Ola", newDate: "15. juni 2026" },
   subscription_paused: { firstName: "Ola", untilLine: "Vi starter den igjen 1. juli 2026." },
