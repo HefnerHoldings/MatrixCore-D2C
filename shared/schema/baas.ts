@@ -208,6 +208,11 @@ export const BAAS_SCOPES = [
   "customers:read", "customers:write",
   "inventory:read", "inventory:write",
   "webhooks:read", "webhooks:write",
+  // Task #2869 — Unified Profile API. Granuleres separat fra
+  // `customers:read` slik at tredjeparts-personaliserings-apper kan få
+  // tilgang til CDP-profil (segmenter, prediksjoner, identity-links) uten
+  // å automatisk få lesetilgang på rå kunde-PII.
+  "profile:read", "profile:write",
 ] as const;
 export type BaasScope = typeof BAAS_SCOPES[number];
 

@@ -28,7 +28,11 @@ interface ProfileRow {
 export function registerProfilesV1(app: Express): void {
   app.get(
     "/api/v1/profiles/:customer_id",
-    requireBaasKey, rateLimitMiddleware, requireScope("customers:read"),
+    // Task #2869 — `profile:read` er den kanoniske scopen for Unified
+    // Profile API. `customers:read` aksepteres som fallback for å unngå
+    // bryte tredjeparts-integrasjoner som ble etablert før scopet ble
+    // splittet ut.
+    requireBaasKey, rateLimitMiddleware, requireScope("profile:read", "customers:read"),
     async (req, res) => {
       try {
         const ctx = requireApiContext(req);

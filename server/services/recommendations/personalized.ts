@@ -33,7 +33,17 @@ export interface PersonalizedOpts {
   // inn i score pr kilde slik at variant-eksperimenter faktisk endrer
   // rangering (ikke bare merker hva som ble vist). Default-vekter (1)
   // gir samme rangering som før hvis ikke satt.
-  weights?: { boughtTogether?: number; similar?: number; trending?: number };
+  weights?: {
+    boughtTogether?: number;
+    similar?: number;
+    trending?: number;
+    // Task #2869 — RFM- og kategori-affinitets-vekter. `rfm` skalerer
+    // bidraget fra kundens RFM-segment (champions/loyal/at_risk/...),
+    // `categoryAffinity` skalerer boost for produkter i kundens
+    // top-kategorier basert på 180-dagers kjøps-historikk.
+    rfm?: number;
+    categoryAffinity?: number;
+  };
 }
 
 async function fetchRecentPurchases(customerId: string, limit = 10): Promise<string[]> {
@@ -52,6 +62,82 @@ async function fetchRecentPurchases(customerId: string, limit = 10): Promise<str
   } catch {
     return [];
   }
+}
+
+// Task #2869 — RFM-segment-multiplier. Champions/loyal-kunder reagerer
+// best på dypere/dyrere anbefalinger, mens "at_risk"/"hibernating" trenger
+// trygge bestselgere. Vi multipliserer kandidat-score pr kilde slik at
+// RFM påvirker rangering uten å fjerne fallback-kanaler. Verdiene er
+// kalibrert konservativt — varianter kan amplifisere via `weights.rfm`.
+const RFM_SOURCE_BIAS: Record<string, Partial<Record<RecHit["source"], number>>> = {
+  champions:           { personalized: 1.40, similar: 1.25, trending: 0.90, bestseller: 0.80 },
+  loyal_customers:     { personalized: 1.30, similar: 1.20, trending: 0.95, bestseller: 0.85 },
+  potential_loyalists: { personalized: 1.15, similar: 1.15, trending: 1.05, bestseller: 0.95 },
+  new_customers:       { personalized: 0.95, similar: 1.10, trending: 1.20, bestseller: 1.20 },
+  promising:           { personalized: 1.05, similar: 1.10, trending: 1.10, bestseller: 1.05 },
+  need_attention:      { personalized: 1.05, similar: 1.05, trending: 1.05, bestseller: 1.10 },
+  about_to_sleep:      { personalized: 0.90, similar: 0.95, trending: 1.10, bestseller: 1.25 },
+  at_risk:             { personalized: 0.85, similar: 0.90, trending: 1.15, bestseller: 1.30 },
+  cant_lose_them:      { personalized: 1.20, similar: 1.10, trending: 1.00, bestseller: 1.00 },
+  hibernating:         { personalized: 0.80, similar: 0.85, trending: 1.20, bestseller: 1.35 },
+  lost:                { personalized: 0.70, similar: 0.80, trending: 1.10, bestseller: 1.40 },
+};
+
+async function fetchRfmSegment(customerId: string): Promise<string | null> {
+  try {
+    const r = await db.execute<{ rfm_segment: string | null }>(sql`
+      SELECT rfm_segment FROM customers WHERE id = ${customerId} LIMIT 1
+    `);
+    const seg = r.rows[0]?.rfm_segment;
+    return seg ? String(seg).toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Task #2869 — Top-kategori-affinitet. Henter kategoriene en kunde har
+// kjøpt mest fra i de siste 180 dagene, vektet etter kjøpsfrekvens. Brukes
+// til å boost-e kandidater hvor produktets `category_id` matcher kundens
+// preferanser.
+async function fetchCategoryAffinity(customerId: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  try {
+    const r = await db.execute<{ category_id: string | null; weight: number }>(sql`
+      SELECT p.category_id, COUNT(*)::float AS weight
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      JOIN products p ON p.id = oi.product_id
+      WHERE o.customer_id = ${customerId}
+        AND p.category_id IS NOT NULL
+        AND o.created_at > NOW() - INTERVAL '180 days'
+      GROUP BY p.category_id
+      ORDER BY weight DESC
+      LIMIT 8
+    `);
+    const total = r.rows.reduce((s, row) => s + Number(row.weight ?? 0), 0) || 1;
+    for (const row of r.rows) {
+      if (row.category_id) out.set(String(row.category_id), Number(row.weight) / total);
+    }
+  } catch {
+    /* fall through to empty map */
+  }
+  return out;
+}
+
+async function fetchProductCategories(productIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (productIds.length === 0) return out;
+  try {
+    const r = await db.execute<{ id: string; category_id: string | null }>(sql`
+      SELECT id, category_id FROM products WHERE id = ANY(${productIds}::text[])
+    `);
+    for (const row of r.rows) {
+      if (row.category_id) out.set(String(row.id), String(row.category_id));
+    }
+  } catch {
+    /* ignore — affinity-boost is best-effort */
+  }
+  return out;
 }
 
 async function fetchTrending(frontId: string | null, days: number, limit: number): Promise<string[]> {
@@ -163,7 +249,10 @@ export async function getPersonalizedRecommendations(opts: PersonalizedOpts): Pr
   const wBought = opts.weights?.boughtTogether ?? 1;
   const wSimilar = opts.weights?.similar ?? 1;
   const wTrending = opts.weights?.trending ?? 1;
-  const hasCustomWeights = wBought !== 1 || wSimilar !== 1 || wTrending !== 1;
+  const wRfm = opts.weights?.rfm ?? 1;
+  const wAffinity = opts.weights?.categoryAffinity ?? 1;
+  const hasCustomWeights =
+    wBought !== 1 || wSimilar !== 1 || wTrending !== 1 || wRfm !== 1 || wAffinity !== 1;
 
   // Cache-oppslag (kun for kjent customer eller stabil visitor + ingen
   // variant-vekter — variant-rangering må ikke deles på tvers av
@@ -187,6 +276,16 @@ export async function getPersonalizedRecommendations(opts: PersonalizedOpts): Pr
     seen.add(hit.productId);
     candidates.push({ ...hit, score: hit.score * weight });
   }
+
+  // Task #2869 — RFM-segment + kategori-affinitet hentes parallelt med
+  // kjøps-historikken. Begge er best-effort — får vi `null`/tom map
+  // faller vi tilbake på rene vekt-multipliers fra A/B-rammeverket.
+  const [rfmSegment, categoryAffinity] = opts.customerId
+    ? await Promise.all([
+        fetchRfmSegment(opts.customerId),
+        fetchCategoryAffinity(opts.customerId),
+      ])
+    : [null, new Map<string, number>()];
 
   if (opts.customerId) {
     const recent = await fetchRecentPurchases(opts.customerId, 5);
@@ -213,6 +312,32 @@ export async function getPersonalizedRecommendations(opts: PersonalizedOpts): Pr
     best.forEach((pid, idx) => {
       push({ productId: pid, source: "bestseller", score: 0.1 - idx * 0.001 }, 1);
     });
+  }
+
+  // Task #2869 — Appliser RFM-segment-bias og kategori-affinitets-boost
+  // FØR sortering. RFM-bias-tabellen multipliserer pr kilde (personalized
+  // for champions etc.), affinity-boost løfter produkter i kundens
+  // top-kategorier proporsjonalt med deres andel av kjøpene siste 180 d.
+  const segBias = rfmSegment ? RFM_SOURCE_BIAS[rfmSegment] : undefined;
+  const productCategories = categoryAffinity.size > 0
+    ? await fetchProductCategories(candidates.map((c) => c.productId))
+    : new Map<string, string>();
+  for (const c of candidates) {
+    if (segBias && wRfm > 0) {
+      const factor = segBias[c.source];
+      if (factor != null && factor !== 1) {
+        const blended = 1 + (factor - 1) * wRfm;
+        c.score *= blended;
+      }
+    }
+    if (productCategories.size > 0 && wAffinity > 0) {
+      const catId = productCategories.get(c.productId);
+      const share = catId ? categoryAffinity.get(catId) : undefined;
+      if (share && share > 0) {
+        // share ∈ (0, 1]; full match (alle kjøp i samme kategori) ⇒ +0.5 score.
+        c.score *= 1 + 0.5 * share * wAffinity;
+      }
+    }
   }
 
   candidates.sort((a, b) => b.score - a.score);
