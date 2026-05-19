@@ -38,7 +38,8 @@ import {
   type BusinessUserRole,
   type BusinessAuditAction,
 } from "@shared/schema";
-import { enforceB2bGates } from "../services/b2b/checkout-hooks";
+import { enforceB2bGates, validateOneClickToken } from "../services/b2b/checkout-hooks";
+import { decideApproval } from "../services/b2b/purchase-approvals";
 import { evaluateCreditForOrder } from "../services/b2b/credit";
 import { createRfq } from "../services/b2b/rfq";
 import { logger } from "../logger";
@@ -1941,6 +1942,52 @@ export function registerStorefrontB2BRoutes(app: Express) {
     } catch (err) {
       logger.error(TAG, "Approvals feilet", { err: err instanceof Error ? err.message : String(err) });
       res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // Task #2752 — Ett-klikks-godkjenning fra e-post. Godkjenneren klikker
+  // på lenken i mailen og blir tatt direkte til en bekreftelses-side uten
+  // å måtte logge inn i admin. Tokenet er en engangs-nøkkel som ble
+  // generert da godkjenningen ble opprettet (sha256-hash i DB). GET er
+  // OK her fordi tokenet kun fungerer én gang og rate-limites av at
+  // godkjenningen flipper status etter første treff.
+  app.get("/api/storefront/b2b/approvals/:id/one-click", async (req: Request, res: Response) => {
+    const action = String(req.query.action ?? "");
+    const token = String(req.query.token ?? "");
+    const renderResult = (ok: boolean, title: string, body: string) => {
+      res.status(ok ? 200 : 400).type("html").send(`<!doctype html>
+<html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>
+<style>body{font-family:-apple-system,system-ui,sans-serif;max-width:520px;margin:64px auto;padding:0 16px;color:#111}
+h1{font-size:24px;margin:0 0 8px}.box{padding:20px;border-radius:8px;margin-top:16px}
+.ok{background:#dcfce7;color:#14532d}.err{background:#fee2e2;color:#7f1d1d}
+.muted{color:#666;font-size:13px;margin-top:24px}</style>
+</head><body><h1>${title}</h1><div class="box ${ok ? "ok" : "err"}">${body}</div>
+<p class="muted">MatrixCORE B2B</p></body></html>`);
+    };
+    if (action !== "approve" && action !== "reject") {
+      return renderResult(false, "Ugyldig handling", "Lenken må inneholde action=approve eller action=reject.");
+    }
+    const validation = await validateOneClickToken({ approvalId: req.params.id, token });
+    if (!validation.ok) {
+      return renderResult(false, "Lenken kan ikke brukes", validation.reason);
+    }
+    try {
+      const row = await decideApproval({
+        approvalId: req.params.id,
+        tenantId: validation.tenantId,
+        decidedByCustomerId: "email-one-click",
+        approve: action === "approve",
+      });
+      if (!row) {
+        return renderResult(false, "Allerede behandlet", "Denne godkjenningen er allerede avgjort.");
+      }
+      const verb = action === "approve" ? "godkjent" : "avvist";
+      return renderResult(true, `Kjøpet er ${verb}`,
+        `Takk! Godkjenningen er nå <strong>${verb}</strong>. Innkjøperen får en bekreftelses-e-post.`);
+    } catch (err) {
+      logger.error(TAG, "One-click feilet", { err: err instanceof Error ? err.message : String(err) });
+      return renderResult(false, "Noe gikk galt", "Vi fikk ikke fullført handlingen. Prøv igjen eller åpne admin.");
     }
   });
 

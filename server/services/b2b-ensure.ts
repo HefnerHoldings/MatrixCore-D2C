@@ -55,6 +55,9 @@ export async function ensureB2BTables(): Promise<void> {
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS business_users_account_customer_uq ON business_users (business_account_id, customer_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS business_users_customer_idx ON business_users (customer_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS business_users_role_idx ON business_users (role)`);
+      // Task #2752 — daglig/månedlig kjøps-grense pr innkjøper.
+      await db.execute(sql`ALTER TABLE business_users ADD COLUMN IF NOT EXISTS daily_limit_ore INTEGER NOT NULL DEFAULT 0`);
+      await db.execute(sql`ALTER TABLE business_users ADD COLUMN IF NOT EXISTS monthly_limit_ore INTEGER NOT NULL DEFAULT 0`);
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS purchase_approvals (
@@ -77,6 +80,9 @@ export async function ensureB2BTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS purchase_approvals_account_idx ON purchase_approvals (business_account_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS purchase_approvals_status_idx ON purchase_approvals (status)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS purchase_approvals_requested_idx ON purchase_approvals (requested_at)`);
+      // Task #2752 — token-hash + utløp for ett-klikks-godkjenning fra e-post.
+      await db.execute(sql`ALTER TABLE purchase_approvals ADD COLUMN IF NOT EXISTS decision_token_hash TEXT`);
+      await db.execute(sql`ALTER TABLE purchase_approvals ADD COLUMN IF NOT EXISTS decision_token_expires_at TIMESTAMP`);
 
       // Task #2412 — `b2b_price_lists`, `b2b_price_list_items` og
       // `b2b_customer_price_list_assignments` er fjernet. Bruk

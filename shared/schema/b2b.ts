@@ -80,6 +80,13 @@ export const businessUsers = pgTable("business_users", {
   // Personlig godkjennings-fullmakt: 0 = ingen, ellers = maks-beløp i øre
   // som denne brukeren selv kan bestille uten admin-godkjenning.
   canApproveAboveOre: integer("can_approve_above_ore").notNull().default(0),
+  // Task #2752 — Daglig/månedlig kjøps-grense pr innkjøper.
+  // 0 = ingen grense. Brukes av `enforceB2bGates`: hvis sum av godkjente
+  // B2B-ordrer for denne kunden mot denne bedriftskontoen innenfor
+  // perioden + ny ordre overstiger grensen, routes ordren til
+  // admin-godkjenning uavhengig av `approvalThresholdOre`.
+  dailyLimitOre: integer("daily_limit_ore").notNull().default(0),
+  monthlyLimitOre: integer("monthly_limit_ore").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
   invitedAt: timestamp("invited_at"),
   acceptedAt: timestamp("accepted_at"),
@@ -117,6 +124,13 @@ export const purchaseApprovals = pgTable("purchase_approvals", {
   decidedByCustomerId: varchar("decided_by_customer_id"),
   status: text("status").notNull().default("pending"),
   comment: text("comment"),
+  // Task #2752 — Ett-klikks godkjenning fra e-post. `decisionTokenHash`
+  // er sha256-hash av engangs-token som ligger i godkjenner-mailen.
+  // Vi lagrer aldri rå-tokenet. Validering: status='pending' OG token
+  // matcher OG nå < expiresAt. Token er felles for alle godkjennere på
+  // bedriften — først-til-mølla vinner.
+  decisionTokenHash: text("decision_token_hash"),
+  decisionTokenExpiresAt: timestamp("decision_token_expires_at"),
   requestedAt: timestamp("requested_at").defaultNow().notNull(),
   decidedAt: timestamp("decided_at"),
   expiresAt: timestamp("expires_at"),
