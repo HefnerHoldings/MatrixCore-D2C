@@ -214,17 +214,18 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
 
   // Task #2444 (G.MVP-1) — Typesense-grenen. Når Typesense er
   // konfigurert, prøv den først. Fall tilbake til Postgres-FTS ved
-  // tom respons eller feil, slik at storefront aldri 500-er. Vi
-  // kjører kun Typesense-grenen når category-filteret er av — kategori-
-  // matching skjer fortsatt mot Postgres for å gjenbruke FTS-grenens
-  // join-logikk og slippe duplisert filter-kode i denne MVP-en.
-  if (isTypesenseEnabled() && !categorySlug) {
+  // tom respons eller feil, slik at storefront aldri 500-er.
+  // Task #2459 — kategori-filteret propageres til Typesense via
+  // `filter_by=category_slugs:=<slug>` slik at kategori-søk også får
+  // typo-toleranse og "Mente du …?"-forslag.
+  if (isTypesenseEnabled()) {
     try {
       const ts = await searchProductsViaTypesense({
         tenantId: opts.tenantId ?? null,
         query: synonymExpansion ?? query,
         limit,
         offset,
+        categorySlug,
       });
       if (ts && ts.hits.length > 0) {
         let products: SearchProductHit[] = ts.hits.map((h) => ({

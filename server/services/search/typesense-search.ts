@@ -69,6 +69,8 @@ export interface TypesenseSearchOpts {
   query: string;
   limit: number;
   offset: number;
+  /** Task #2459 — filter Typesense-treff til ett kategori-slug. */
+  categorySlug?: string | null;
 }
 
 /**
@@ -95,6 +97,16 @@ export async function searchProductsViaTypesense(
     prioritize_token_position: "true",
     sort_by: "_text_match:desc,popularity_score:desc",
   });
+  // Task #2459 — propager kategori-filter til Typesense slik at
+  // kategori-filtrerte søk også får typo-toleranse og "Mente du …?".
+  const categorySlug = typeof opts.categorySlug === "string" && opts.categorySlug.trim()
+    ? opts.categorySlug.trim().toLowerCase()
+    : null;
+  if (categorySlug) {
+    // Escape backticks i slug for å unngå filter-injection.
+    const safeSlug = categorySlug.replace(/`/g, "");
+    params.set("filter_by", `category_slugs:=\`${safeSlug}\``);
+  }
   const path = `/collections/${encodeURIComponent(indexName)}/documents/search?${params.toString()}`;
   const res = await typesenseRequest<TypesenseSearchResponse>("GET", path);
   if (!res.ok || !res.data) {
