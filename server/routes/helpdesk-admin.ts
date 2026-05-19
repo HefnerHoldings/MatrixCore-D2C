@@ -204,7 +204,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     });
 
     // Outbound dispatch for sosiale DM-kanaler (task #2501).
-    let dispatch: { ok: boolean; error?: string; externalMessageId?: string } | null = null;
+    let dispatch: { ok: boolean; error?: string; externalMessageId?: string; dryRun?: boolean } | null = null;
     const ch = data.ticket.channel;
     if (!msg.isInternalNote && (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm")) {
       const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
@@ -230,7 +230,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     await logAudit(req, "helpdesk_ticket_reply", "helpdesk_ticket", data.ticket.id, {
       internal: msg.isInternalNote,
       channel: ch,
-      dispatch: dispatch ? { ok: dispatch.ok, error: dispatch.error ?? null } : null,
+      dispatch: dispatch ? { ok: dispatch.ok, error: dispatch.error ?? null, dryRun: dispatch.dryRun ?? false } : null,
     });
     res.json({ message: msg, dispatch });
   });

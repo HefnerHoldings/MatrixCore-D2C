@@ -330,6 +330,10 @@ export const helpdeskChannelCredentials = pgTable("helpdesk_channel_credentials"
   webhookVerifyToken: text("webhook_verify_token"),
   config: jsonb("config").default(sql`'{}'::jsonb`),
   isActive: boolean("is_active").notNull().default(true),
+  // Task #2805 — `test_mode` lar agenter trene/QA-teste DM-svar uten å
+  // ramme ekte kunder: outbound dispatch hopper over Graph/TikTok-kallet
+  // og logger payload + svar-objekt i stedet.
+  testMode: boolean("test_mode").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [

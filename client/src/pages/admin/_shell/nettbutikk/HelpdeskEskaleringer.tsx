@@ -36,6 +36,7 @@ interface ChannelCred {
   externalAccountId: string;
   displayName: string | null;
   isActive: boolean;
+  testMode: boolean;
   webhookVerifyToken: string | null;
 }
 
@@ -281,8 +282,9 @@ interface CredDraft {
   accessToken: string;
   webhookVerifyToken: string;
   isActive: boolean;
+  testMode: boolean;
 }
-const EMPTY_CRED: CredDraft = { provider: "instagram_dm", externalAccountId: "", displayName: "", accessToken: "", webhookVerifyToken: "", isActive: true };
+const EMPTY_CRED: CredDraft = { provider: "instagram_dm", externalAccountId: "", displayName: "", accessToken: "", webhookVerifyToken: "", isActive: true, testMode: false };
 
 function ChannelsTab({ creds, qc }: { creds: ChannelCred[]; qc: ReturnType<typeof useQueryClient> }) {
   const [draft, setDraft] = useState<CredDraft>(EMPTY_CRED);
@@ -294,13 +296,24 @@ function ChannelsTab({ creds, qc }: { creds: ChannelCred[]; qc: ReturnType<typeo
     mutationFn: async (id: string) => apiRequest("DELETE", `/api/admin/helpdesk/channel-credentials/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/channel-credentials"] }),
   });
+  const activeTestModeCreds = creds.filter((c) => c.isActive && c.testMode);
   return (
     <div className="grid grid-cols-12 gap-4">
+      {activeTestModeCreds.length > 0 && (
+        <div
+          data-testid="banner-test-mode-warning"
+          className="col-span-12 rounded border border-amber-400/60 bg-amber-500/10 px-3 py-2 text-xs text-amber-100"
+        >
+          <span className="font-semibold">Test-modus er på</span> for{" "}
+          {activeTestModeCreds.map((c) => `${c.provider} (${c.externalAccountId})`).join(", ")}
+          . Agent-svar logges men sendes ikke til ekte kunder.
+        </div>
+      )}
       <div className="col-span-12 lg:col-span-7">
         <Card title="DM-kanaler">
           <table className="w-full text-sm">
             <thead className="text-xs text-amber-200/60 text-left">
-              <tr><th className="py-1">Kanal</th><th>Account</th><th>Navn</th><th>Aktiv</th><th></th></tr>
+              <tr><th className="py-1">Kanal</th><th>Account</th><th>Navn</th><th>Aktiv</th><th>Test-modus</th><th></th></tr>
             </thead>
             <tbody>
               {creds.map((c) => (
@@ -309,10 +322,13 @@ function ChannelsTab({ creds, qc }: { creds: ChannelCred[]; qc: ReturnType<typeo
                   <td className="font-mono text-xs">{c.externalAccountId}</td>
                   <td>{c.displayName ?? "—"}</td>
                   <td>{c.isActive ? "Ja" : "Nei"}</td>
+                  <td data-testid={`text-test-mode-${c.id}`}>
+                    {c.testMode ? <span className="text-amber-300 font-semibold">PÅ</span> : <span className="text-amber-200/50">av</span>}
+                  </td>
                   <td className="text-right"><button className="text-xs text-rose-300 underline" onClick={() => { if (confirm("Fjern?")) del.mutate(c.id); }}>Slett</button></td>
                 </tr>
               ))}
-              {creds.length === 0 && <tr><td colSpan={5} className="py-4 text-amber-200/50">Ingen DM-kanaler.</td></tr>}
+              {creds.length === 0 && <tr><td colSpan={6} className="py-4 text-amber-200/50">Ingen DM-kanaler.</td></tr>}
             </tbody>
           </table>
         </Card>
@@ -330,6 +346,19 @@ function ChannelsTab({ creds, qc }: { creds: ChannelCred[]; qc: ReturnType<typeo
             <input data-testid="input-access-token" type="password" placeholder="Access-token" value={draft.accessToken} onChange={(e) => setDraft({ ...draft, accessToken: e.target.value })} className="w-full rounded border border-amber-700/30 bg-black/20 px-2 py-1" />
             <input data-testid="input-verify-token" placeholder="Webhook verify-token" value={draft.webhookVerifyToken} onChange={(e) => setDraft({ ...draft, webhookVerifyToken: e.target.value })} className="w-full rounded border border-amber-700/30 bg-black/20 px-2 py-1" />
             <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={draft.isActive} onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })} /> Aktiv</label>
+            <label className="text-xs flex items-center gap-1">
+              <input
+                data-testid="checkbox-test-mode"
+                type="checkbox"
+                checked={draft.testMode}
+                onChange={(e) => setDraft({ ...draft, testMode: e.target.checked })}
+              /> Test-modus (ingen ekte DM sendes)
+            </label>
+            {draft.testMode && (
+              <div data-testid="text-test-mode-help" className="text-xs text-amber-300/80">
+                Outbound svar logges som dry-run og sendes ikke til Meta/TikTok. Bruk for QA og opplæring.
+              </div>
+            )}
             <div className="text-xs text-amber-200/60">
               Webhook-URL:<br />
               <code>/api/webhooks/helpdesk/{draft.provider === "instagram_dm" ? "instagram" : draft.provider === "facebook_dm" ? "facebook" : "tiktok"}</code>

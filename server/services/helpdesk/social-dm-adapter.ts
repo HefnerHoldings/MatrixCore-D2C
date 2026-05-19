@@ -91,6 +91,9 @@ export interface SendDmResult {
   ok: boolean;
   externalMessageId?: string;
   error?: string;
+  // Task #2805 — true når credentialen står i test-modus og vi
+  // logget payload i stedet for å kalle Graph/TikTok.
+  dryRun?: boolean;
 }
 
 export async function sendSocialDmReply(args: {
@@ -101,7 +104,26 @@ export async function sendSocialDmReply(args: {
   bodyText: string;
 }): Promise<SendDmResult> {
   const cred = await getCredential(args.tenantId, args.provider, args.externalAccountId);
-  if (!cred?.accessToken) return { ok: false, error: "missing_credential" };
+  if (!cred) return { ok: false, error: "missing_credential" };
+
+  // Task #2805 — test-modus: hopp over alle eksterne Graph/TikTok-kall.
+  // Logg payloaden og returner et syntetisk svar-objekt slik at reply-
+  // flyten (audit, ticket-melding, UI-bekreftelse) fortsatt fungerer.
+  if (cred.testMode) {
+    const syntheticId = `dryrun_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    logger.info(TAG, "sendSocialDmReply test-modus — payload ikke sendt", {
+      tenantId: args.tenantId,
+      provider: args.provider,
+      externalAccountId: args.externalAccountId,
+      conversationId: args.conversationId,
+      bodyPreview: args.bodyText.slice(0, 200),
+      bodyLength: args.bodyText.length,
+      syntheticMessageId: syntheticId,
+    });
+    return { ok: true, dryRun: true, externalMessageId: syntheticId };
+  }
+
+  if (!cred.accessToken) return { ok: false, error: "missing_credential" };
 
   try {
     if (args.provider === "instagram_dm") {
