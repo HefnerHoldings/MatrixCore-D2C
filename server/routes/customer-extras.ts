@@ -19,6 +19,7 @@ import {
   customerTasks,
   customerHealthHistory,
   customerActivityComments,
+  customerCommentRevisions,
   CUSTOMER_TASK_STATUSES,
 } from "@shared/schema/customer-extras";
 import { customers, subscriptions, orders } from "@shared/schema/orders";
@@ -152,11 +153,41 @@ export function registerCustomerExtrasRoutes(app: Express) {
       if (parsed.data.pinned !== undefined) updates.pinned = parsed.data.pinned;
       if (parsed.data.body !== undefined) updates.body = parsed.data.body;
       if (Object.keys(updates).length === 0) return res.status(400).json({ error: "Ingen endringer" });
+      // Task #2436 — Hvis tekst-kropp endres, snapshot den forrige
+      // versjonen til `customer_comment_revisions` før vi overskriver.
+      // Pin/unpin teller ikke som tekst-revisjon — endrer ikke innhold.
+      const callerId = adminUserId(req);
+      if (parsed.data.body !== undefined) {
+        const [prev] = await db
+          .select({
+            body: customerNotes.body,
+            customerId: customerNotes.customerId,
+            adminId: customerNotes.adminId,
+            updatedBy: customerNotes.updatedBy,
+            updatedAt: customerNotes.updatedAt,
+            createdAt: customerNotes.createdAt,
+          })
+          .from(customerNotes)
+          .where(and(eq(customerNotes.id, req.params.noteId), eq(customerNotes.customerId, req.params.id)))
+          .limit(1);
+        if (prev && prev.body !== parsed.data.body) {
+          await db.insert(customerCommentRevisions).values({
+            entityType: "note",
+            entityId: req.params.noteId,
+            customerId: prev.customerId,
+            body: prev.body,
+            editorId: prev.updatedBy ?? prev.adminId ?? null,
+            editedAt: prev.updatedAt ?? prev.createdAt,
+          }).catch((err) => {
+            logger.error(TAG, "snapshot note revision failed (ikke-fatal)", { error: String(err) });
+          });
+        }
+      }
       // Task #2386 — Sett updated_at + updated_by ved hver patch så UI
       // kan vise "redigert av X kl Y". Pin/unpin teller også som
       // redigering (det viser at noen rørte raden).
       updates.updatedAt = new Date();
-      updates.updatedBy = adminUserId(req);
+      updates.updatedBy = callerId;
       const [row] = await db
         .update(customerNotes)
         .set(updates)
@@ -693,6 +724,31 @@ export function registerCustomerExtrasRoutes(app: Express) {
         });
         return res.status(403).json({ error: "Kun forfatter kan endre denne kommentaren" });
       }
+      // Task #2436 — Snapshot forrige versjon før PATCH overskriver,
+      // så `customer_comment_revisions` får komplett historikk.
+      const [prevBodyRow] = await db
+        .select({
+          body: customerActivityComments.body,
+          adminId: customerActivityComments.adminId,
+          updatedBy: customerActivityComments.updatedBy,
+          updatedAt: customerActivityComments.updatedAt,
+          createdAt: customerActivityComments.createdAt,
+        })
+        .from(customerActivityComments)
+        .where(eq(customerActivityComments.id, req.params.commentId))
+        .limit(1);
+      if (prevBodyRow && prevBodyRow.body !== parsed.data.body) {
+        await db.insert(customerCommentRevisions).values({
+          entityType: "activity_comment",
+          entityId: req.params.commentId,
+          customerId: req.params.id,
+          body: prevBodyRow.body,
+          editorId: prevBodyRow.updatedBy ?? prevBodyRow.adminId ?? null,
+          editedAt: prevBodyRow.updatedAt ?? prevBodyRow.createdAt,
+        }).catch((err) => {
+          logger.error(TAG, "snapshot activity-comment revision failed (ikke-fatal)", { error: String(err) });
+        });
+      }
       const [row] = await db
         .update(customerActivityComments)
         .set({
@@ -773,6 +829,135 @@ export function registerCustomerExtrasRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error(TAG, "delete activity-comment feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke slette kommentar" });
+    }
+  });
+
+  // ===================================================================
+  // Task #2436 — Full redigeringshistorikk for notater og inline
+  // kommentarer. Returnerer alle tidligere versjoner sortert nyest
+  // først, samt nåværende versjon. Bare forfatter eller superadmin
+  // får se selve `body`-feltet — andre admins får kun metadata
+  // (forfatter + tidsstempel) så de kan se AT noen har redigert
+  // uten å lese sensitivt innhold.
+  // ===================================================================
+  async function loadRevisionRows(entityType: "note" | "activity_comment", entityId: string, customerId: string) {
+    return db
+      .select({
+        id: customerCommentRevisions.id,
+        body: customerCommentRevisions.body,
+        editorId: customerCommentRevisions.editorId,
+        editorName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+        editedAt: customerCommentRevisions.editedAt,
+      })
+      .from(customerCommentRevisions)
+      .leftJoin(users, eq(users.id, customerCommentRevisions.editorId))
+      .where(and(
+        eq(customerCommentRevisions.entityType, entityType),
+        eq(customerCommentRevisions.entityId, entityId),
+        eq(customerCommentRevisions.customerId, customerId),
+      ))
+      .orderBy(desc(customerCommentRevisions.editedAt))
+      .limit(100);
+  }
+
+  function redactRevisions<R extends { id: string; body: string; editorId: string | null; editorName: string | null; editedAt: Date | null }>(
+    rows: R[],
+    canViewBody: boolean,
+  ) {
+    return rows.map((r) => ({
+      id: r.id,
+      editorId: r.editorId,
+      editorName: r.editorName,
+      editedAt: r.editedAt,
+      body: canViewBody ? r.body : null,
+      redacted: !canViewBody,
+    }));
+  }
+
+  app.get("/api/admin/customers/:id/notes/:noteId/revisions", requireAdmin, async (req, res) => {
+    try {
+      const [note] = await db
+        .select({
+          id: customerNotes.id,
+          adminId: customerNotes.adminId,
+          adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+          body: customerNotes.body,
+          createdAt: customerNotes.createdAt,
+          updatedAt: customerNotes.updatedAt,
+          updatedBy: customerNotes.updatedBy,
+          updatedByName: sql<string | null>`(
+            select coalesce(u2.display_name, u2.username)
+            from users u2 where u2.id = ${customerNotes.updatedBy}
+          )`,
+        })
+        .from(customerNotes)
+        .leftJoin(users, eq(users.id, customerNotes.adminId))
+        .where(and(eq(customerNotes.id, req.params.noteId), eq(customerNotes.customerId, req.params.id)))
+        .limit(1);
+      if (!note) return res.status(404).json({ error: "Notat ikke funnet" });
+      const callerId = adminUserId(req);
+      const isSuperadmin = req.session.role === "superadmin";
+      const canViewBody = isSuperadmin || (!!callerId && note.adminId === callerId);
+      const rows = await loadRevisionRows("note", req.params.noteId, req.params.id);
+      res.json({
+        current: {
+          body: canViewBody ? note.body : null,
+          editorId: note.updatedBy ?? note.adminId,
+          editorName: note.updatedByName ?? note.adminName,
+          editedAt: note.updatedAt ?? note.createdAt,
+          redacted: !canViewBody,
+        },
+        revisions: redactRevisions(rows, canViewBody),
+        canViewBody,
+      });
+    } catch (error: unknown) {
+      logger.error(TAG, "list note revisions feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
+  app.get("/api/admin/customers/:id/activity-comments/:commentId/revisions", requireAdmin, async (req, res) => {
+    try {
+      const [comment] = await db
+        .select({
+          id: customerActivityComments.id,
+          adminId: customerActivityComments.adminId,
+          adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+          body: customerActivityComments.body,
+          createdAt: customerActivityComments.createdAt,
+          updatedAt: customerActivityComments.updatedAt,
+          updatedBy: customerActivityComments.updatedBy,
+          updatedByName: sql<string | null>`(
+            select coalesce(u2.display_name, u2.username)
+            from users u2 where u2.id = ${customerActivityComments.updatedBy}
+          )`,
+        })
+        .from(customerActivityComments)
+        .leftJoin(users, eq(users.id, customerActivityComments.adminId))
+        .where(and(
+          eq(customerActivityComments.id, req.params.commentId),
+          eq(customerActivityComments.customerId, req.params.id),
+        ))
+        .limit(1);
+      if (!comment) return res.status(404).json({ error: "Kommentar ikke funnet" });
+      const callerId = adminUserId(req);
+      const isSuperadmin = req.session.role === "superadmin";
+      const canViewBody = isSuperadmin || (!!callerId && comment.adminId === callerId);
+      const rows = await loadRevisionRows("activity_comment", req.params.commentId, req.params.id);
+      res.json({
+        current: {
+          body: canViewBody ? comment.body : null,
+          editorId: comment.updatedBy ?? comment.adminId,
+          editorName: comment.updatedByName ?? comment.adminName,
+          editedAt: comment.updatedAt ?? comment.createdAt,
+          redacted: !canViewBody,
+        },
+        revisions: redactRevisions(rows, canViewBody),
+        canViewBody,
+      });
+    } catch (error: unknown) {
+      logger.error(TAG, "list comment revisions feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
     }
   });
 

@@ -82,6 +82,44 @@ export const customerActivityComments = pgTable("customer_activity_comments", {
 
 export type CustomerActivityComment = typeof customerActivityComments.$inferSelect;
 
+// =====================================================================
+// Task #2436 — Full redigeringshistorikk for kommentarer og notater.
+// Hver redigering snapshotter den FORRIGE tilstanden av raden (body,
+// forrige editor/forfatter, tidsstempel for forrige versjon) før
+// PATCH overskriver den. Slik kan UI vise en komplett tidslinje av
+// alle tidligere versjoner pluss den nåværende.
+//
+// Vi bruker en delt tabell med (entity_type, entity_id) diskriminator
+// så både `customer_notes` og `customer_activity_comments` kan dele
+// samme tilgangs- og hente-mønster uten å duplisere skjemaet.
+// =====================================================================
+export const CUSTOMER_COMMENT_REVISION_ENTITY_TYPES = [
+  "note",
+  "activity_comment",
+] as const;
+export type CustomerCommentRevisionEntityType =
+  typeof CUSTOMER_COMMENT_REVISION_ENTITY_TYPES[number];
+
+export const customerCommentRevisions = pgTable("customer_comment_revisions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  entityType: text("entity_type").notNull(),
+  entityId: varchar("entity_id").notNull(),
+  customerId: varchar("customer_id")
+    .notNull()
+    .references(() => customers.id, { onDelete: "cascade" }),
+  // Snapshot av kropp og editor for versjonen som blir erstattet.
+  body: text("body").notNull(),
+  editorId: varchar("editor_id"),
+  editedAt: timestamp("edited_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_comment_revisions_entity_idx")
+    .on(table.entityType, table.entityId, table.editedAt),
+  index("customer_comment_revisions_customer_idx")
+    .on(table.customerId, table.editedAt),
+]);
+
+export type CustomerCommentRevision = typeof customerCommentRevisions.$inferSelect;
+
 export const insertCustomerNoteSchema = createInsertSchema(customerNotes).omit({
   id: true,
   createdAt: true,

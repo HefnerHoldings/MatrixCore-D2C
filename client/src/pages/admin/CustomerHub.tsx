@@ -79,7 +79,11 @@ import {
   useCreateActivityComment,
   useDeleteActivityComment,
   useSendCustomerSms,
+  useNoteRevisions,
+  useActivityCommentRevisions,
+  type CommentRevisionResponse,
 } from "@/hooks/useAdminApi";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { AiMarkdown } from "@/components/admin/AiMarkdown";
@@ -270,6 +274,105 @@ function formatRelativeShort(dateStr: string | null, t: (k: string, opts?: any) 
   if (days < 30) return t("customers.hub.timeline.relative.days", { count: days });
   const months = Math.floor(days / 30);
   return t("customers.hub.timeline.relative.months", { count: months });
+}
+
+// Task #2436 — Felles popover som viser full redigeringshistorikk for et
+// notat eller en inline-kommentar. Klient-koden henter revisjons-listen
+// kun når popoveren åpnes (lazy via `enabled`-flagget i hook'en) for å
+// unngå å laste alle historikker for hver render. Server returnerer
+// `body: null` med `redacted: true` for andre admins enn forfatter, så
+// vi viser en placeholder-tekst i stedet for innholdet.
+type RevisionKind = "note" | "activity_comment";
+
+function EditHistoryPopover({
+  customerId,
+  entityId,
+  kind,
+  trigger,
+  testIdPrefix,
+}: {
+  customerId: string;
+  entityId: string;
+  kind: RevisionKind;
+  trigger: React.ReactNode;
+  testIdPrefix: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const noteQuery = useNoteRevisions(customerId, kind === "note" && open ? entityId : null);
+  const commentQuery = useActivityCommentRevisions(customerId, kind === "activity_comment" && open ? entityId : null);
+  const query = kind === "note" ? noteQuery : commentQuery;
+  const data: CommentRevisionResponse | undefined = query.data;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-96 rounded-none p-0 border-stone-300"
+        data-testid={`popover-history-${testIdPrefix}-${entityId}`}
+      >
+        <div className="px-4 py-2 border-b border-stone-200 bg-stone-50">
+          <h4 className="text-xs font-semibold text-stone-800">{t("customers.hub.notes.history.title")}</h4>
+        </div>
+        <div className="max-h-80 overflow-y-auto">
+          {query.isLoading && (
+            <div className="px-4 py-6 text-center text-xs text-stone-500" data-testid={`text-history-loading-${testIdPrefix}-${entityId}`}>
+              <Loader2 size={14} className="inline animate-spin mr-1" />
+              {t("customers.hub.notes.history.loading")}
+            </div>
+          )}
+          {query.isError && (
+            <div className="px-4 py-6 text-center text-xs text-amber-700" data-testid={`text-history-error-${testIdPrefix}-${entityId}`}>
+              {t("customers.hub.notes.history.errorTitle")}
+            </div>
+          )}
+          {data && (
+            <ul className="divide-y divide-stone-100">
+              {[
+                { entry: { ...data.current, id: "__current__" }, isCurrent: true, index: 0 },
+                ...data.revisions.map((r, i) => ({ entry: r, isCurrent: false, index: i + 1 })),
+              ].map(({ entry, isCurrent, index }) => {
+                const versionLabel = isCurrent
+                  ? t("customers.hub.notes.history.currentLabel")
+                  : t("customers.hub.notes.history.versionLabel", { n: data.revisions.length - index + 1 });
+                const editorName = entry.editorName || t("customers.hub.notes.history.noAuthor");
+                return (
+                  <li
+                    key={entry.id ?? `${index}`}
+                    className="px-4 py-3 text-xs space-y-1"
+                    data-testid={`row-history-${testIdPrefix}-${entityId}-${index}`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
+                      <span className="font-medium text-stone-700">{versionLabel}</span>
+                      <span>{entry.editedAt ? formatDateTime(entry.editedAt) : "—"}</span>
+                    </div>
+                    <div className="text-[11px] text-stone-500">
+                      {t("customers.hub.notes.history.by", { name: editorName })}
+                    </div>
+                    {entry.redacted || entry.body == null ? (
+                      <p className="italic text-stone-400" data-testid={`text-history-redacted-${testIdPrefix}-${entityId}-${index}`}>
+                        {t("customers.hub.notes.history.redacted")}
+                      </p>
+                    ) : (
+                      <p className="text-stone-800 whitespace-pre-wrap" data-testid={`text-history-body-${testIdPrefix}-${entityId}-${index}`}>
+                        {entry.body}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+              {data.revisions.length === 0 && (
+                <li className="px-4 py-3 text-[11px] text-stone-500 italic" data-testid={`text-history-empty-${testIdPrefix}-${entityId}`}>
+                  {t("customers.hub.notes.history.empty")}
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function RfmBadge({ segment }: { segment: string | null }) {
@@ -1333,22 +1436,31 @@ function TimelineTab({ customerId }: { customerId: string }) {
                           {c.updatedAt && (
                             <>
                               {" "}
-                              <span
-                                data-testid={`text-comment-updated-${c.id}`}
-                                title={t("customers.hub.timeline.editedTooltip", {
-                                  name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
-                                  at: formatDateTime(c.updatedAt),
-                                })}
-                                className="inline-flex items-center gap-1 align-middle ml-1 px-1.5 py-0.5 text-[11px] text-stone-600 bg-stone-100 border border-stone-200 rounded-sm cursor-help"
-                              >
-                                <Pencil size={10} className="shrink-0" />
-                                <span>
-                                  {t("customers.hub.timeline.editedByPill", {
-                                    name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
-                                  })}
-                                </span>
-                                <span className="text-stone-400">· {formatRelativeShort(c.updatedAt, t)}</span>
-                              </span>
+                              <EditHistoryPopover
+                                customerId={customerId}
+                                entityId={c.id}
+                                kind="activity_comment"
+                                testIdPrefix="comment"
+                                trigger={
+                                  <button
+                                    type="button"
+                                    data-testid={`text-comment-updated-${c.id}`}
+                                    title={t("customers.hub.timeline.editedTooltip", {
+                                      name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
+                                      at: formatDateTime(c.updatedAt),
+                                    })}
+                                    className="inline-flex items-center gap-1 align-middle ml-1 px-1.5 py-0.5 text-[11px] text-stone-600 bg-stone-100 border border-stone-200 rounded-sm cursor-pointer hover:bg-stone-200"
+                                  >
+                                    <Pencil size={10} className="shrink-0" />
+                                    <span>
+                                      {t("customers.hub.timeline.editedByPill", {
+                                        name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
+                                      })}
+                                    </span>
+                                    <span className="text-stone-400">· {formatRelativeShort(c.updatedAt, t)}</span>
+                                  </button>
+                                }
+                              />
                             </>
                           )}
                         </div>
@@ -2772,9 +2884,33 @@ function NotesTab({ customerId }: { customerId: string }) {
                         <span>·</span>
                         <span data-testid={`text-note-created-${note.id}`}>{formatDateTime(note.createdAt)}</span>
                         {note.updatedAt && (
-                          <span data-testid={`text-note-updated-${note.id}`} className="text-stone-400">
-                            · {t("customers.hub.notes.editedBy", { name: note.updatedByName || t("customers.hub.notes.unknownAuthor"), at: formatDateTime(note.updatedAt) })}
-                          </span>
+                          <>
+                            <span>·</span>
+                            <EditHistoryPopover
+                              customerId={customerId}
+                              entityId={note.id}
+                              kind="note"
+                              testIdPrefix="note"
+                              trigger={
+                                <button
+                                  type="button"
+                                  data-testid={`text-note-updated-${note.id}`}
+                                  title={t("customers.hub.notes.editedTooltip", {
+                                    name: note.updatedByName || t("customers.hub.notes.unknownAuthor"),
+                                    at: formatDateTime(note.updatedAt),
+                                  })}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-stone-600 bg-stone-100 border border-stone-200 rounded-sm cursor-pointer hover:bg-stone-200"
+                                >
+                                  <Pencil size={10} className="shrink-0" />
+                                  <span>
+                                    {t("customers.hub.notes.editedByPillShort", {
+                                      name: note.updatedByName || t("customers.hub.notes.unknownAuthor"),
+                                    })}
+                                  </span>
+                                </button>
+                              }
+                            />
+                          </>
                         )}
                       </div>
                       {editing ? (

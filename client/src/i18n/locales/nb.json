@@ -1689,7 +1689,19 @@
         "replyTitle": "Svar i tråden",
         "replyPlaceholder": "Skriv et svar… (bruk @brukernavn for å varsle)",
         "editedByPill": "redigert av {{name}}",
-        "editedTooltip": "Sist redigert av {{name}} {{at}}",
+        "editedTooltip": "Sist redigert av {{name}} {{at}}. Klikk for å se historikken.",
+        "history": {
+          "title": "Redigeringshistorikk",
+          "loading": "Laster historikk…",
+          "empty": "Ingen tidligere versjoner.",
+          "currentLabel": "Nåværende versjon",
+          "versionLabel": "Versjon #{{n}}",
+          "by": "av {{name}}",
+          "at": "{{at}}",
+          "redacted": "Bare forfatter eller admin kan se innholdet i denne versjonen.",
+          "noAuthor": "ukjent",
+          "errorTitle": "Kunne ikke hente historikk"
+        },
         "relative": {
           "now": "nå",
           "minutes_one": "{{count}} min siden",
@@ -1809,6 +1821,20 @@
         "confirmDeleteTitle": "Slette andres notat?",
         "confirmDeleteBody": "Dette notatet er skrevet av {{author}}. Er du sikker på at du vil slette det?",
         "editedBy": "redigert av {{name}} {{at}}",
+        "editedByPillShort": "redigert av {{name}}",
+        "editedTooltip": "Sist redigert av {{name}} {{at}}. Klikk for å se historikken.",
+        "history": {
+          "title": "Redigeringshistorikk",
+          "loading": "Laster historikk…",
+          "empty": "Ingen tidligere versjoner.",
+          "currentLabel": "Nåværende versjon",
+          "versionLabel": "Versjon #{{n}}",
+          "by": "av {{name}}",
+          "at": "{{at}}",
+          "redacted": "Bare forfatter eller admin kan se innholdet i denne versjonen.",
+          "noAuthor": "ukjent",
+          "errorTitle": "Kunne ikke hente historikk"
+        },
         "unknownAuthor": "ukjent",
         "conflict": {
           "updatedBy": "{{name}} oppdaterte dette notatet mens du redigerte det",

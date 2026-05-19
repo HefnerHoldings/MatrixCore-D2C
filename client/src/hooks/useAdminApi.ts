@@ -10676,6 +10676,41 @@ export function useCreateActivityComment(customerId: string) {
 
 // Task #2429 — PATCH for inline-edit av aktivitets-kommentar. Eier samme
 // invaliderings-mønster som create/delete så listen oppdateres etter save.
+// Task #2436 — Full redigeringshistorikk for kommentarer og notater.
+// Server returnerer alle tidligere versjoner + nåværende; bare forfatter
+// eller superadmin får body-feltet, andre får `redacted: true` med
+// `body: null` så UI kan vise metadata (forfatter + tidsstempel) uten
+// å lekke sensitivt innhold.
+export interface CommentRevisionEntry {
+  id?: string;
+  editorId: string | null;
+  editorName: string | null;
+  editedAt: string | null;
+  body: string | null;
+  redacted: boolean;
+}
+export interface CommentRevisionResponse {
+  current: Omit<CommentRevisionEntry, "id">;
+  revisions: CommentRevisionEntry[];
+  canViewBody: boolean;
+}
+
+export function useNoteRevisions(customerId: string, noteId: string | null) {
+  return useQuery<CommentRevisionResponse>({
+    queryKey: [`/api/admin/customers/${customerId}/notes/${noteId ?? ""}/revisions`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId!)}/revisions`),
+    enabled: !!noteId,
+  });
+}
+
+export function useActivityCommentRevisions(customerId: string, commentId: string | null) {
+  return useQuery<CommentRevisionResponse>({
+    queryKey: [`/api/admin/customers/${customerId}/activity-comments/${commentId ?? ""}/revisions`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId!)}/revisions`),
+    enabled: !!commentId,
+  });
+}
+
 export function useUpdateActivityComment(customerId: string) {
   const qc = useQueryClient();
   return useMutation<{ comment: CustomerActivityComment }, Error, { commentId: string; body: string }>({
@@ -10683,7 +10718,12 @@ export function useUpdateActivityComment(customerId: string) {
       const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId)}`, { body });
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] });
+      // Task #2436 — revisjon-cache for denne kommentaren må refreshes
+      // så historikk-popoveren viser den ferske snapshoten umiddelbart.
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments/${vars.commentId}/revisions`] });
+    },
   });
 }
 
@@ -10724,7 +10764,11 @@ export function useUpdateCustomerNote(customerId: string) {
       const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId)}`, rest);
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] });
+      // Task #2436 — refresh revisjon-historikk for det redigerte notatet.
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes/${vars.noteId}/revisions`] });
+    },
   });
 }
 
