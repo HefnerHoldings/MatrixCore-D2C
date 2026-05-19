@@ -220,7 +220,9 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     // Outbound dispatch for sosiale DM-kanaler (task #2501). Vi gjør dette
     // FØR vi persisterer meldingen slik at dispatch-resultatet (inkl.
     // dryRun-flagget fra test-modus, task #2828) kan lagres på selve
-    // ticket-meldingen og vises i ticket-tråden.
+    // ticket-meldingen og vises i ticket-tråden. Task #2841 — samme
+    // mønster for e-post-svar: dispatch først, så appendMessage med
+    // dispatchMeta så agenten ser dry-run / send-feil-badge.
     let dispatch: { ok: boolean; error?: string; externalMessageId?: string; dryRun?: boolean } | null = null;
     const ch = data.ticket.channel;
     if (!isInternal && (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm")) {
@@ -241,6 +243,36 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       }
       if (!dispatch?.ok) {
         logger.warn(TAG, "DM-dispatch feilet", { ticketId: data.ticket.id, channel: ch, error: dispatch?.error });
+      }
+    } else if (!isInternal && ch === "email") {
+      if (!data.ticket.contactEmail) {
+        dispatch = { ok: false, error: "missing_routing_metadata" };
+      } else {
+        const { sendEmailReply } = await import("../services/helpdesk/email-adapter");
+        // Tråd-headers: forrige innkommende kunde-melding sin
+        // channelMessageId (provider Message-Id) brukes som In-Reply-To,
+        // og alle tidligere channelMessageId-er bygger References-kjeden.
+        const inboundIds = data.messages
+          .filter((m) => m.channelMessageId)
+          .map((m) => m.channelMessageId as string);
+        const lastInbound = [...data.messages]
+          .reverse()
+          .find((m) => m.authorKind === "customer" && m.channelMessageId)?.channelMessageId
+          ?? data.ticket.channelExternalId
+          ?? null;
+        dispatch = await sendEmailReply({
+          tenantId: t,
+          ticketId: data.ticket.id,
+          toEmail: data.ticket.contactEmail,
+          toName: data.ticket.contactName ?? null,
+          subject: data.ticket.subject,
+          bodyText: parsed.data.bodyText,
+          inReplyTo: lastInbound,
+          references: inboundIds,
+        });
+      }
+      if (!dispatch?.ok) {
+        logger.warn(TAG, "E-post-dispatch feilet", { ticketId: data.ticket.id, error: dispatch?.error });
       }
     }
 
