@@ -31,6 +31,7 @@ export * from "./schema/store-import";
 export * from "./schema/tracking-test-results";
 export * from "./schema/search-recommendations";
 export * from "./schema/booking";
+export * from "./schema/restaurant";
 export * from "./schema/auto-refunds";
 export * from "./schema/events";
 export * from "./schema/membership";

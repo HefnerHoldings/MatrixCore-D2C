@@ -1812,3 +1812,60 @@ export const returnUploadUrlResponse = z.object({
   requiredHeaders: z.record(z.string()).optional(),
 });
 export type ReturnUploadUrlResponse = z.infer<typeof returnUploadUrlResponse>;
+
+// ---------------------------------------------------------------------
+// Task #2789 — Restaurant-booking (bord-velger + forhåndsbestilt meny)
+// ---------------------------------------------------------------------
+// Når en service tilbyr restaurantbooking returnerer
+// `/api/v1/services/:id/restaurant-options` både sal-plan og meny så
+// storefront-en kan vise samme flyt som mockupen
+// (artifacts/mockup-sandbox/src/preview/restaurant/booking.tsx). En tom
+// `tables`-array betyr at servicen ikke har restaurant-modus skrudd på.
+// ---------------------------------------------------------------------
+
+export const restaurantTableDto = z.object({
+  id: uuid,
+  name: z.string(),
+  seats: z.number().int().positive(),
+  shape: z.enum(["rund", "rektangel", "kvadrat"]),
+  posX: z.number().int().min(0).max(100),
+  posY: z.number().int().min(0).max(100),
+  // "available" eller "reserved" for det forespurte tidsvinduet. Klienten
+  // bruker dette til å fargelegge bord-knappen og deaktivere reserverte.
+  status: z.enum(["available", "reserved"]),
+});
+export type RestaurantTableDto = z.infer<typeof restaurantTableDto>;
+
+export const restaurantMenuItemDto = z.object({
+  id: uuid,
+  slug,
+  name: z.string(),
+  description: z.string().nullable(),
+  priceOre: moneyMinor,
+  category: z.string(),
+  allergens: z.array(z.string()).default([]),
+  sortOrder: z.number().int().default(0),
+});
+export type RestaurantMenuItemDto = z.infer<typeof restaurantMenuItemDto>;
+
+export const restaurantOptionsResponse = z.object({
+  tables: z.array(restaurantTableDto),
+  menu: z.array(restaurantMenuItemDto),
+});
+export type RestaurantOptionsResponse = z.infer<typeof restaurantOptionsResponse>;
+
+export const bookingMenuPreorderInput = z.object({
+  menuItemId: uuid,
+  qty: z.number().int().min(1).max(50),
+  note: z.string().max(500).nullable().optional(),
+});
+export type BookingMenuPreorderInput = z.infer<typeof bookingMenuPreorderInput>;
+
+// Brukes som "restaurant"-tillegg på POST /api/v1/bookings.
+export const restaurantBookingInput = z.object({
+  tableId: uuid,
+  partySize: z.number().int().min(1).max(40),
+  seatingMinutes: z.number().int().min(15).max(480).optional(),
+  menuPreorders: z.array(bookingMenuPreorderInput).max(50).default([]),
+});
+export type RestaurantBookingInput = z.infer<typeof restaurantBookingInput>;

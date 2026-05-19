@@ -227,6 +227,12 @@ export const bookings = pgTable(
     noShowChargedAt: timestamp("no_show_charged_at"),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     stripePaymentMethodId: text("stripe_payment_method_id"),
+    // Task #2789 — Restaurant-booking: hvilket bord gjesten valgte,
+    // antall gjester og ønsket sittetid (minutter). Alle nullable så
+    // ikke-restaurant-bookinger (klipp/massasje/kurs) er uendret.
+    tableId: varchar("table_id"),
+    partySize: integer("party_size"),
+    seatingMinutes: integer("seating_minutes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -238,6 +244,7 @@ export const bookings = pgTable(
     index("bookings_scheduled_idx").on(t.scheduledFor),
     index("bookings_confirm_token_idx").on(t.confirmToken),
     index("bookings_cancel_token_idx").on(t.cancelToken),
+    index("bookings_table_scheduled_idx").on(t.tableId, t.scheduledFor),
   ],
 );
 export const insertBookingSchema = createInsertSchema(bookings).omit({
