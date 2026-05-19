@@ -212,9 +212,21 @@ export const helpdeskTicketCsat = pgTable("helpdesk_ticket_csat", {
   // kunden ikke har svart. Settes av `helpdesk-csat-reminder`-jobben
   // og hindrer dobbel-påminnelse via `IS NULL`-filter i scheduler.
   remindedAt: timestamp("reminded_at"),
+  // Task #2485 — markeres når agenten har fulgt opp en lav-CSAT-sak
+  // (≤ 2). Settes automatisk når agenten sender et nytt ikke-internt
+  // svar etter at CSAT er besvart, eller manuelt via
+  // `POST /api/admin/helpdesk/tickets/:id/csat-followup`. `followUpBy`
+  // peker til user-id som gjorde oppfølgingen.
+  followUpAt: timestamp("follow_up_at"),
+  followUpBy: varchar("follow_up_by"),
 }, (t) => [
   uniqueIndex("helpdesk_ticket_csat_ticket_uq").on(t.ticketId),
   index("helpdesk_ticket_csat_tenant_idx").on(t.tenantId, t.answeredAt),
+  // Task #2485 — støtter lav-CSAT-widget som filtrerer åpne saker med
+  // score ≤ 2 og ingen oppfølging. `followUpAt`-først i indeksen for
+  // `IS NULL`-filter (delvis indeks ville vært finest, men ensure*
+  // her er begrenset til drizzle-skjemaet).
+  index("helpdesk_ticket_csat_tenant_score_followup_idx").on(t.tenantId, t.score, t.followUpAt),
 ]);
 
 export type HelpdeskTicketCsat = typeof helpdeskTicketCsat.$inferSelect;

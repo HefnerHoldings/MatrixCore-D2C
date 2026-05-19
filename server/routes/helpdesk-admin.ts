@@ -26,7 +26,7 @@ import {
   getTicketWithMessages,
   listTickets,
 } from "../services/helpdesk/ticket-store";
-import { gte } from "drizzle-orm";
+import { gte, inArray, isNull, lte } from "drizzle-orm";
 import {
   assignTicket, claimTicket, releaseTicket, setTicketPriority, setTicketStatus,
 } from "../services/helpdesk/queue-service";
@@ -668,6 +668,122 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       return b.average - a.average;
     });
     res.json({ agents, days });
+  });
+
+  // Task #2485 — Lav-CSAT-widget i Helpdesk-innboks.
+  // Returnerer åpne tickets med CSAT-score ≤ 2 så agenten samlet ser
+  // hva som krever oppfølging selv om bell-notifikasjonen er lest bort.
+  // `scope=mine` (default) filtrerer på innlogget agent; `scope=team` gir
+  // alle saker (brukes av ledere). `includeDone=1` viser også saker som
+  // allerede er fulgt opp (siste N dager).
+  app.get("/api/admin/helpdesk/csat/low", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const days = Math.min(180, Math.max(1, parseInt(String(req.query.days ?? 60), 10) || 60));
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const scope = req.query.scope === "team" ? "team" : "mine";
+    const includeDone = req.query.includeDone === "1" || req.query.includeDone === "true";
+
+    // "Åpne" saker = ikke i resolved/closed/solved/spam-tilstand. Vi
+    // godtar saker uten assignee i team-view, men i mine-view krever
+    // vi at den innloggede er assignee.
+    const openConds = [
+      eq(helpdeskTicketCsat.tenantId, t),
+      gte(helpdeskTicketCsat.answeredAt, since),
+      sql`${helpdeskTicketCsat.score} IS NOT NULL`,
+      lte(helpdeskTicketCsat.score, 2),
+    ];
+    if (!includeDone) {
+      openConds.push(isNull(helpdeskTicketCsat.followUpAt));
+    }
+    if (scope === "mine") {
+      const me = req.session?.userId ?? null;
+      if (!me) {
+        // Ingen innlogget bruker — returner tom liste fremfor 401 så
+        // dashbordet kan rendre selv om sesjonen er nyutløpt.
+        return res.json({ rows: [], scope, days, includeDone });
+      }
+      openConds.push(eq(helpdeskTickets.assigneeUserId, me));
+    }
+
+    const followUpUsers = { id: users.id, username: users.username, displayName: users.displayName };
+    const rows = await db.select({
+      id: helpdeskTicketCsat.id,
+      ticketId: helpdeskTicketCsat.ticketId,
+      ticketNumber: helpdeskTickets.ticketNumber,
+      subject: helpdeskTickets.subject,
+      status: helpdeskTickets.status,
+      contactEmail: helpdeskTickets.contactEmail,
+      contactName: helpdeskTickets.contactName,
+      assigneeUserId: helpdeskTickets.assigneeUserId,
+      assigneeUsername: users.username,
+      assigneeDisplayName: users.displayName,
+      score: helpdeskTicketCsat.score,
+      comment: helpdeskTicketCsat.comment,
+      answeredAt: helpdeskTicketCsat.answeredAt,
+      followUpAt: helpdeskTicketCsat.followUpAt,
+      followUpBy: helpdeskTicketCsat.followUpBy,
+    })
+      .from(helpdeskTicketCsat)
+      .innerJoin(helpdeskTickets, eq(helpdeskTickets.id, helpdeskTicketCsat.ticketId))
+      .leftJoin(users, eq(users.id, helpdeskTickets.assigneeUserId))
+      .where(and(
+        ...openConds,
+        sql`${helpdeskTickets.status} NOT IN ('resolved','closed','solved','spam')`,
+      ))
+      .orderBy(desc(helpdeskTicketCsat.answeredAt))
+      .limit(200);
+
+    // Slå opp visningsnavn for follow-up-brukerne (kan være andre enn assignee).
+    const followUpIds = Array.from(new Set(rows.map((r) => r.followUpBy).filter((v): v is string => !!v)));
+    let nameById = new Map<string, string>();
+    if (followUpIds.length > 0) {
+      const u = await db.select(followUpUsers).from(users).where(inArray(users.id, followUpIds));
+      nameById = new Map(u.map((r) => [r.id, r.displayName || r.username || r.id]));
+    }
+
+    const out = rows.map((r) => ({
+      id: r.id,
+      ticketId: r.ticketId,
+      ticketNumber: r.ticketNumber,
+      subject: r.subject,
+      status: r.status,
+      contactName: r.contactName,
+      contactEmail: r.contactEmail,
+      assigneeUserId: r.assigneeUserId,
+      assigneeName: r.assigneeUserId
+        ? (r.assigneeDisplayName || r.assigneeUsername || "Ukjent agent")
+        : null,
+      score: r.score,
+      comment: r.comment,
+      answeredAt: r.answeredAt,
+      followUpAt: r.followUpAt,
+      followUpBy: r.followUpBy,
+      followUpByName: r.followUpBy ? (nameById.get(r.followUpBy) ?? null) : null,
+    }));
+
+    res.json({ rows: out, scope, days, includeDone });
+  });
+
+  // Task #2485 — manuell markering av at lav-CSAT-saken er fulgt opp
+  // (f.eks. agent har ringt kunden eller laget en intern oppgave).
+  // Re-trigging av endepunktet er idempotent: vi setter `followUpAt`
+  // og `followUpBy` til siste klikk.
+  app.post("/api/admin/helpdesk/tickets/:id/csat-followup", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const body = z.object({ done: z.boolean().optional() }).safeParse(req.body ?? {});
+    const done = body.success ? body.data.done !== false : true;
+    const update = done
+      ? { followUpAt: new Date(), followUpBy: req.session?.userId ?? null }
+      : { followUpAt: null, followUpBy: null };
+    const result = await db.update(helpdeskTicketCsat).set(update).where(and(
+      eq(helpdeskTicketCsat.tenantId, t),
+      eq(helpdeskTicketCsat.ticketId, req.params.id),
+    )).returning({ id: helpdeskTicketCsat.id, followUpAt: helpdeskTicketCsat.followUpAt });
+    if (result.length === 0) {
+      return res.status(404).json({ error: "ingen csat-rad for denne saken" });
+    }
+    await logAudit(req, "helpdesk_csat_followup", "helpdesk_ticket", req.params.id, { done });
+    res.json({ ok: true, followUpAt: result[0].followUpAt });
   });
 
   app.post("/api/admin/helpdesk/tickets/:id/csat-resend", requireAdmin, async (req, res) => {

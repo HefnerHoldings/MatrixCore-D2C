@@ -136,6 +136,27 @@ export async function appendMessage(input: AppendMessageInput): Promise<Helpdesk
       upd.status = "open";
     }
     await db.update(helpdeskTickets).set(upd).where(eq(helpdeskTickets.id, input.ticketId));
+
+    // Task #2485 — når agenten sender et ikke-internt svar på en sak
+    // som har en besvart CSAT uten oppfølging registrert, markeres
+    // oppfølgingen automatisk slik at lav-CSAT-widgeten ikke fortsetter
+    // å vise saken. Vi krever at CSAT faktisk er besvart (`answeredAt`)
+    // og ikke allerede flagget (`followUpAt IS NULL`).
+    if (input.authorKind === "agent" && !input.isInternalNote) {
+      try {
+        await db.update(helpdeskTicketCsat).set({
+          followUpAt: new Date(),
+          followUpBy: input.authorUserId ?? null,
+        }).where(and(
+          eq(helpdeskTicketCsat.tenantId, input.tenantId),
+          eq(helpdeskTicketCsat.ticketId, input.ticketId),
+          sql`${helpdeskTicketCsat.answeredAt} IS NOT NULL`,
+          sql`${helpdeskTicketCsat.followUpAt} IS NULL`,
+        ));
+      } catch (err) {
+        logger.warn("HelpdeskCsat", "auto follow-up mark failed", { ticketId: input.ticketId, error: String(err) });
+      }
+    }
   }
   helpdeskEventBus.publish({
     kind: "ticket.message",
