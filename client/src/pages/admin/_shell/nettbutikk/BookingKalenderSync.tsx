@@ -195,6 +195,13 @@ export default function BookingKalenderSync() {
           booke deg når du er opptatt.
         </p>
         <p style={{ margin: "8px 0 0 0", fontSize: 13, lineHeight: 1.5 }}>
+          Kalenderen din hentes automatisk i bakgrunnen ca. hvert 10. minutt
+          — du trenger ikke trykke "Synkroniser nå" for at nye eksterne
+          avtaler skal blokkere booking-slots. Hvis tokenet ditt utløper og
+          ikke kan fornyes settes status til <strong>error</strong>, og du
+          må koble til på nytt.
+        </p>
+        <p style={{ margin: "8px 0 0 0", fontSize: 13, lineHeight: 1.5 }}>
           Avkobling stopper sync, fjerner blokker fra ekstern-kalender og
           tømmer tokens. Historiske kalender-events i din kalender beholdes.
         </p>

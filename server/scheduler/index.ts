@@ -215,6 +215,10 @@ async function runQuickTasks(): Promise<void> {
     const { processQuizOfferReminders } = await import("../services/quiz-funnel");
     // Task #2298 — Booking-reminders + auto-cancel + no-show-deteksjon.
     const { processBookingTick } = await import("./booking-jobs");
+    // Task #2799 — Periodisk pull (default hver 10. min) av ansattes
+    // eksterne kalendere så de ikke trenger trykke "Synkroniser nå".
+    // Har egen intern guard, så å kalle hver quick-tikk er trygt.
+    const { processBookingCalendarPull } = await import("./booking-calendar-pull");
     // Daglig invitasjons-dispatcher for undersøkelser.
     const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
     // Reminder + utløp + drift-alert for åpne survey-tilbud.
@@ -278,6 +282,7 @@ async function runQuickTasks(): Promise<void> {
       runInboxSignalsTick(),
       processQuizOfferReminders(),
       processBookingTick(),
+      processBookingCalendarPull(),
       processSurveyInvitationDispatch(),
       processSurveyOfferReminders(),
       processSurveySentimentBucketing(),
@@ -297,7 +302,7 @@ async function runQuickTasks(): Promise<void> {
       processHelpdeskEscalations(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
