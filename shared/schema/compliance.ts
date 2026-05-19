@@ -51,10 +51,14 @@ export const wcagScanRuns = pgTable("wcag_scan_runs", {
   findings: jsonb("findings").notNull().default(sql`'[]'::jsonb`),
   errorMessage: text("error_message"),
   triggeredBy: text("triggered_by").notNull().default("scheduler"),
+  // Task #2781 — Settes når et nedslag-varsel er sendt på e-post til
+  // front-eier. Brukes til throttling (maks én e-post pr. front pr. uke).
+  alertEmailSentAt: timestamp("alert_email_sent_at"),
 }, (t) => [
   index("wcag_scan_runs_front_idx").on(t.frontId),
   index("wcag_scan_runs_tenant_idx").on(t.tenantId),
   index("wcag_scan_runs_started_idx").on(t.startedAt),
+  index("wcag_scan_runs_alert_email_idx").on(t.frontId, t.alertEmailSentAt),
 ]);
 
 export const insertWcagScanRunSchema = createInsertSchema(wcagScanRuns).omit({

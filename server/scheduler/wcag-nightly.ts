@@ -6,9 +6,10 @@
 // å begrense Puppeteer-CPU-bruk; resten kommer i neste runde.
 
 import { db } from "../db";
-import { fronts } from "@shared/schema";
+import { fronts, wcagScanRuns } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { runWcagScan } from "../services/compliance/wcag-scan";
+import { maybeSendWcagAlert } from "../services/compliance/wcag-alert-email";
 import { logger } from "../logger";
 
 const TAG = "WcagNightly";
@@ -31,6 +32,36 @@ export async function processWcagNightlyScan(): Promise<{ scanned: number; faile
       const r = await runWcagScan(f.id, url, "scheduler");
       if (r.status === "failed") failed++;
       else scanned++;
+
+      // Task #2781 — Trigge varslings-e-post hvis score eller kritiske
+      // avvik er over terskelen. Throttling håndteres inne i
+      // `maybeSendWcagAlert` (maks én e-post pr. front pr. uke).
+      if (r.status === "completed") {
+        try {
+          const [row] = await db
+            .select({
+              criticalCount: wcagScanRuns.criticalCount,
+              violationCount: wcagScanRuns.violationCount,
+              findings: wcagScanRuns.findings,
+            })
+            .from(wcagScanRuns)
+            .where(eq(wcagScanRuns.id, r.runId))
+            .limit(1);
+          if (row) {
+            await maybeSendWcagAlert({
+              runId: r.runId,
+              frontId: f.id,
+              url,
+              score: r.score,
+              criticalCount: row.criticalCount ?? 0,
+              violationCount: row.violationCount ?? r.violationCount,
+              findings: Array.isArray(row.findings) ? (row.findings as Array<Record<string, unknown>>) : [],
+            });
+          }
+        } catch (err) {
+          logger.warn(TAG, "Alert dispatch failed", { runId: r.runId, frontId: f.id, error: String(err) });
+        }
+      }
     }
     if (scanned > 0 || failed > 0) {
       logger.info(TAG, "Nightly WCAG scan", { scanned, failed });
