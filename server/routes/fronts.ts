@@ -23,6 +23,7 @@ import {
   insertEmailSenderProfileSchema, insertPaymentMethodSchema, insertTermsVersionSchema,
   FRONT_PROVISIONING_STEPS,
   frontAlertSettingsSchema, frontLowStockAlertSchema, DEFAULT_FRONT_LOW_STOCK_ALERT,
+  frontWcagAlertSchema, DEFAULT_FRONT_WCAG_ALERT,
 } from "@shared/schema";
 
 // Task #1274 — Send drifts-varsel når auto-DNS feiler eller peker feil ved
@@ -633,16 +634,32 @@ export function registerFrontsRoutes(app: Express): void {
     res.json({
       frontId: front.id,
       lowStock: parsed.lowStock ?? DEFAULT_FRONT_LOW_STOCK_ALERT,
+      // Task #2798 — Effektiv WCAG-varslings-config (default fylt inn).
+      wcag: parsed.wcag ?? DEFAULT_FRONT_WCAG_ALERT,
     });
   }));
 
   app.patch("/api/admin/fronts/:id/alert-settings", requireAdmin, asyncHandler(async (req, res) => {
-    const body = z.object({ lowStock: frontLowStockAlertSchema }).parse(req.body);
-    const front = await store.patchFrontAlertSettings(req.params.id, { lowStock: body.lowStock });
+    // Task #2798 — Aksepter partial body: enten lowStock, wcag, eller begge.
+    const body = z.object({
+      lowStock: frontLowStockAlertSchema.optional(),
+      wcag: frontWcagAlertSchema.optional(),
+    }).parse(req.body);
+    const patch: Record<string, unknown> = {};
+    if (body.lowStock !== undefined) patch.lowStock = body.lowStock;
+    if (body.wcag !== undefined) patch.wcag = body.wcag;
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ error: "no_fields", message: "Ingen felter å oppdatere." });
+    }
+    const front = await store.patchFrontAlertSettings(req.params.id, patch);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
     invalidateFrontCache(req.params.id);
     const parsed = frontAlertSettingsSchema.parse(front.alertSettings ?? {});
-    res.json({ frontId: front.id, lowStock: parsed.lowStock });
+    res.json({
+      frontId: front.id,
+      lowStock: parsed.lowStock ?? DEFAULT_FRONT_LOW_STOCK_ALERT,
+      wcag: parsed.wcag ?? DEFAULT_FRONT_WCAG_ALERT,
+    });
   }));
 
   // Task #1475 — Lister SKU-er knyttet til front-ens lager (via warehouses

@@ -15,6 +15,7 @@ import {
   startMembershipCheckout,
   type MembershipPspProvider,
 } from "../services/membership/psp-binding";
+import { startGiftCheckout } from "../services/membership/gifting";
 import { PaymentProviderError } from "../services/payments/payment-provider";
 import { logger } from "../logger";
 
@@ -89,6 +90,52 @@ export function registerCheckoutMembershipRoutes(app: Express): void {
         });
       }
       logger.error(TAG, "checkout/membership failed", {
+        tenantId, customerId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return res.status(500).json({ error: "internal_error" });
+    }
+  }));
+
+  // Task #2773 — Gave-checkout. Storefront kaller dette ETTER at
+  // `/storefront/v1/membership/gift` returnerte en gave med
+  // status='pending_payment'. Vi åpner en engangs-PaymentIntent
+  // (Stripe) eller ePayment (Vipps) for `gift.amountOre`, og lagrer
+  // metadata.giftId så webhook kan markere gaven betalt og frigi
+  // claim. Returnerer client-secret eller redirect-URL.
+  app.post("/api/checkout/membership/gift", asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = tenantOf(req);
+    if (!tenantId) return res.status(503).json({ error: "tenant_unresolved" });
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+
+    const giftSchema = z.object({
+      giftId: z.string().min(1),
+      provider: z.enum(["stripe", "vipps"]),
+      returnUrl: z.string().url().optional(),
+    });
+    const parsed = giftSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+
+    const customer = await loadCustomer(customerId);
+    try {
+      const result = await startGiftCheckout({
+        tenantId,
+        giftId: parsed.data.giftId,
+        provider: parsed.data.provider,
+        frontId: req.front?.front.id ?? null,
+        requestingCustomerId: customerId,
+        customer,
+        returnUrl: parsed.data.returnUrl,
+      });
+      return res.status(201).json(result);
+    } catch (err) {
+      if (err instanceof PaymentProviderError) {
+        return res.status(err.httpStatus).json({ error: err.code, message: err.message });
+      }
+      logger.error(TAG, "checkout/membership/gift failed", {
         tenantId, customerId,
         error: err instanceof Error ? err.message : String(err),
       });

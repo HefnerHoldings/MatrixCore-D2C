@@ -23,6 +23,8 @@ import {
   taxReceipts, type TaxReceipt,
   communityLinks, type CommunityLink, type InsertCommunityLink,
   communityBridges, type CommunityBridge, type InsertCommunityBridge,
+  membershipGifts, type MembershipGift, type InsertMembershipGift,
+  membershipTransfers, type MembershipTransfer, type InsertMembershipTransfer,
 } from "@shared/schema";
 
 // Insert-input som har `tenantId` påkrevd. Brukes av routes som har
@@ -621,4 +623,95 @@ export async function listDonorsWithConfirmedDonationsInYear(tenantId: string, y
     donorName: r.donor_name,
     donorEmail: r.donor_email,
   }));
+}
+
+// =====================================================================
+// Membership gifts — Task #2754.
+// =====================================================================
+
+export type CreateMembershipGiftInput = Omit<InsertMembershipGift, "tenantId"> & { tenantId: string };
+
+export async function createGift(input: CreateMembershipGiftInput): Promise<MembershipGift> {
+  const rows = await db.insert(membershipGifts).values(input).returning();
+  return rows[0];
+}
+
+export async function getGiftById(tenantId: string, id: string): Promise<MembershipGift | null> {
+  const rows = await db.select().from(membershipGifts)
+    .where(and(eq(membershipGifts.tenantId, tenantId), eq(membershipGifts.id, id)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getGiftByToken(token: string): Promise<MembershipGift | null> {
+  const rows = await db.select().from(membershipGifts)
+    .where(eq(membershipGifts.claimToken, token))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function listGifts(tenantId: string, opts: { fromCustomerId?: string; status?: string; limit?: number } = {}): Promise<MembershipGift[]> {
+  const conds: SQL[] = [eq(membershipGifts.tenantId, tenantId)];
+  if (opts.fromCustomerId) conds.push(eq(membershipGifts.fromCustomerId, opts.fromCustomerId));
+  if (opts.status) conds.push(eq(membershipGifts.status, opts.status));
+  return db.select().from(membershipGifts)
+    .where(and(...conds))
+    .orderBy(desc(membershipGifts.createdAt))
+    .limit(opts.limit ?? 200);
+}
+
+export async function updateGift(tenantId: string, id: string, patch: Partial<InsertMembershipGift>): Promise<MembershipGift | null> {
+  const rows = await db.update(membershipGifts)
+    .set({ ...patch, updatedAt: new Date() })
+    .where(and(eq(membershipGifts.tenantId, tenantId), eq(membershipGifts.id, id)))
+    .returning();
+  return rows[0] ?? null;
+}
+
+// =====================================================================
+// Membership transfers — Task #2754.
+// =====================================================================
+
+export type CreateMembershipTransferInput = Omit<InsertMembershipTransfer, "tenantId"> & { tenantId: string };
+
+export async function createTransfer(input: CreateMembershipTransferInput): Promise<MembershipTransfer> {
+  const rows = await db.insert(membershipTransfers).values(input).returning();
+  return rows[0];
+}
+
+export async function getTransferByToken(token: string): Promise<MembershipTransfer | null> {
+  const rows = await db.select().from(membershipTransfers)
+    .where(eq(membershipTransfers.claimToken, token))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getTransferById(tenantId: string, id: string): Promise<MembershipTransfer | null> {
+  const rows = await db.select().from(membershipTransfers)
+    .where(and(eq(membershipTransfers.tenantId, tenantId), eq(membershipTransfers.id, id)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function listTransfersForCustomer(tenantId: string, customerId: string): Promise<MembershipTransfer[]> {
+  return db.select().from(membershipTransfers)
+    .where(and(eq(membershipTransfers.tenantId, tenantId), eq(membershipTransfers.fromCustomerId, customerId)))
+    .orderBy(desc(membershipTransfers.createdAt))
+    .limit(100);
+}
+
+export async function updateTransfer(tenantId: string, id: string, patch: Partial<InsertMembershipTransfer>): Promise<MembershipTransfer | null> {
+  const rows = await db.update(membershipTransfers)
+    .set({ ...patch, updatedAt: new Date() })
+    .where(and(eq(membershipTransfers.tenantId, tenantId), eq(membershipTransfers.id, id)))
+    .returning();
+  return rows[0] ?? null;
+}
+
+export async function reassignMembershipCustomer(tenantId: string, membershipId: string, newCustomerId: string): Promise<Membership | null> {
+  const rows = await db.update(memberships)
+    .set({ customerId: newCustomerId, updatedAt: new Date() })
+    .where(and(eq(memberships.tenantId, tenantId), eq(memberships.id, membershipId)))
+    .returning();
+  return rows[0] ?? null;
 }

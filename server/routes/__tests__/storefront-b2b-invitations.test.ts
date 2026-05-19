@@ -277,6 +277,104 @@ describe("storefront-b2b invitations — guards og accept-flyt (Task #2700)", { 
   });
 
   // ----------------------------------------------------------------------
+  // 4b) Task #2709 — invite persisterer e-post-leveringsstatus
+  // ----------------------------------------------------------------------
+
+  it("invite skriver leveringsstatus + emailAttempts på raden", async () => {
+    asAdmin();
+    const email = `delivery-status-${tag}@example.com`;
+    const res = await call(app, "POST", "/api/storefront/b2b/members/invite", {
+      email, role: "purchaser",
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.ok, true);
+    assert.ok(res.body.email, "respons skal eksponere email-statusen");
+    assert.ok(
+      ["sent", "failed", "blocked_dev"].includes(res.body.email.status),
+      `email.status skal være sent/failed/blocked_dev, var ${res.body.email.status}`,
+    );
+
+    const [row] = await db.select().from(businessUserInvitations)
+      .where(eq(businessUserInvitations.id, res.body.invitation.id));
+    assert.ok(row, "invitasjon skal finnes");
+    assert.equal(row.emailAttempts, 1, "emailAttempts skal være inkrementert til 1");
+    assert.ok(row.lastEmailAttemptAt, "lastEmailAttemptAt skal være satt");
+    assert.ok(
+      ["sent", "failed", "blocked_dev"].includes(String(row.lastEmailStatus)),
+      `lastEmailStatus skal være sent/failed/blocked_dev, var ${row.lastEmailStatus}`,
+    );
+
+    // Cleanup invitasjon + (potensiell) opprettet kunde-rad.
+    await db.delete(businessUserInvitations).where(eq(businessUserInvitations.id, row.id));
+  });
+
+  // ----------------------------------------------------------------------
+  // 4c) Task #2709 — manuelt re-send-endepunkt for admin
+  // ----------------------------------------------------------------------
+
+  it("resend roterer token, forlenger utløp og inkrementerer emailAttempts", async () => {
+    asAdmin();
+    const email = `resend-${tag}@example.com`;
+    const create = await call(app, "POST", "/api/storefront/b2b/members/invite", {
+      email, role: "purchaser",
+    });
+    assert.equal(create.status, 201);
+    const invitationId = create.body.invitation.id as string;
+    const [before] = await db.select().from(businessUserInvitations)
+      .where(eq(businessUserInvitations.id, invitationId));
+    assert.ok(before);
+    const tokenBefore = before.tokenHash;
+    const expiresBefore = new Date(before.expiresAt).getTime();
+    const attemptsBefore = before.emailAttempts;
+
+    // Vent litt så ny `expiresAt` garantert er senere enn den første.
+    await new Promise((r) => setTimeout(r, 25));
+
+    const resend = await call(app, "POST",
+      `/api/storefront/b2b/invitations/${invitationId}/resend`);
+    assert.equal(resend.status, 200, `resend: ${resend.status} ${JSON.stringify(resend.body)}`);
+    assert.equal(resend.body.ok, true);
+    assert.ok(resend.body.email, "resend-respons skal eksponere email-statusen");
+
+    const [after] = await db.select().from(businessUserInvitations)
+      .where(eq(businessUserInvitations.id, invitationId));
+    assert.ok(after);
+    assert.notEqual(after.tokenHash, tokenBefore, "tokenHash skal være rotert ved resend");
+    assert.ok(
+      new Date(after.expiresAt).getTime() > expiresBefore,
+      "expiresAt skal være forlenget",
+    );
+    assert.equal(after.emailAttempts, attemptsBefore + 1,
+      "emailAttempts skal være inkrementert");
+
+    await db.delete(businessUserInvitations).where(eq(businessUserInvitations.id, invitationId));
+  });
+
+  it("resend krever admin-rolle (purchaser blir 403)", async () => {
+    asAdmin();
+    const email = `resend-guard-${tag}@example.com`;
+    const create = await call(app, "POST", "/api/storefront/b2b/members/invite", {
+      email, role: "purchaser",
+    });
+    assert.equal(create.status, 201);
+    const invitationId = create.body.invitation.id as string;
+
+    asPurchaser();
+    const res = await call(app, "POST",
+      `/api/storefront/b2b/invitations/${invitationId}/resend`);
+    assert.equal(res.status, 403);
+
+    await db.delete(businessUserInvitations).where(eq(businessUserInvitations.id, invitationId));
+  });
+
+  it("resend på ukjent id gir 404", async () => {
+    asAdmin();
+    const res = await call(app, "POST",
+      `/api/storefront/b2b/invitations/nonexistent-${tag}/resend`);
+    assert.equal(res.status, 404);
+  });
+
+  // ----------------------------------------------------------------------
   // 5) Accept med ugyldig / utløpt token
   // ----------------------------------------------------------------------
 
@@ -372,5 +470,119 @@ describe("storefront-b2b invitations — guards og accept-flyt (Task #2700)", { 
       .where(eq(businessUsers.id, memberIdFirst));
     assert.equal(memberRows.length, 1, "kun én business_users-rad skal eksistere");
     assert.equal(memberRows[0].customerId, createdCustomer.id);
+  });
+
+  // ----------------------------------------------------------------------
+  // 7) Task #2741 — POST /members/:id/role respekterer guards
+  //
+  // Dekker det nye rolle-endepunktet (Task #2720):
+  //   - Purchaser blir 403 (requireB2bAdmin).
+  //   - Admin kan ikke endre sin egen rolle → 409.
+  //   - Demotering av siste aktive admin → 409, rad uendret.
+  //   - Promotering av purchaser → 200, role oppdatert.
+  //   - Rolle-endring på inaktivt medlem → 409.
+  // ----------------------------------------------------------------------
+
+  async function resetMembersToBaseline(): Promise<void> {
+    await db.update(businessUsers).set({ isActive: true, role: "admin" })
+      .where(eq(businessUsers.id, adminBusinessUserId));
+    await db.update(businessUsers).set({ isActive: true, role: "admin" })
+      .where(eq(businessUsers.id, admin2BusinessUserId));
+    await db.update(businessUsers).set({ isActive: true, role: "purchaser" })
+      .where(eq(businessUsers.id, purchaserBusinessUserId));
+  }
+
+  it("rolle-bytte: purchaser får 403", async () => {
+    await resetMembersToBaseline();
+    asPurchaser();
+    const res = await call(app, "POST",
+      `/api/storefront/b2b/members/${admin2BusinessUserId}/role`, { role: "purchaser" });
+    assert.equal(res.status, 403);
+    assert.match(String(res.body.error), /admin/i);
+  });
+
+  it("rolle-bytte: admin kan ikke endre sin egen rolle (409)", async () => {
+    await resetMembersToBaseline();
+    asAdmin();
+    const res = await call(app, "POST",
+      `/api/storefront/b2b/members/${adminBusinessUserId}/role`, { role: "purchaser" });
+    assert.equal(res.status, 409);
+    assert.match(String(res.body.error), /egen rolle/i);
+
+    const [row] = await db.select().from(businessUsers)
+      .where(eq(businessUsers.id, adminBusinessUserId));
+    assert.equal(row.role, "admin", "admin sin rolle skal være uendret");
+  });
+
+  it("rolle-bytte: self-edit-guarden beskytter siste admin mot lockout (409, rad uendret)", async () => {
+    // Verifiserer at lockout-veien for rolle-endepunktet er stengt:
+    // kun én aktiv admin igjen, og den forsøker å demotere seg selv —
+    // self-edit-guarden treffer (409) og bevarer siste admin. Dette
+    // er den eneste lockout-veien som faktisk er nåbar via offentlig
+    // API på dette endepunktet. Den dedikerte siste-admin-grenen
+    // (target ≠ self) i koden er strukturelt utilgjengelig så lenge
+    // avsender selv teller med i count(admin, active); den verifiseres
+    // derfor ikke direkte her, kun via self-edit-veien.
+    await resetMembersToBaseline();
+    await db.update(businessUsers).set({ isActive: false })
+      .where(eq(businessUsers.id, admin2BusinessUserId));
+    await db.update(businessUsers).set({ isActive: false })
+      .where(eq(businessUsers.id, purchaserBusinessUserId));
+
+    asAdmin();
+    const res = await call(app, "POST",
+      `/api/storefront/b2b/members/${adminBusinessUserId}/role`, { role: "purchaser" });
+    assert.equal(res.status, 409);
+
+    const [row] = await db.select().from(businessUsers)
+      .where(eq(businessUsers.id, adminBusinessUserId));
+    assert.equal(row.role, "admin", "siste admin skal fortsatt være admin");
+    assert.equal(row.isActive, true);
+  });
+
+  it("rolle-bytte: demotering av admin når flere aktive admins finnes → 200", async () => {
+    await resetMembersToBaseline();
+    asAdmin();
+    const ok = await call(app, "POST",
+      `/api/storefront/b2b/members/${admin2BusinessUserId}/role`, { role: "purchaser" });
+    assert.equal(ok.status, 200, `respons: ${ok.status} ${JSON.stringify(ok.body)}`);
+    assert.equal(ok.body.member.role, "purchaser");
+
+    const [row] = await db.select().from(businessUsers)
+      .where(eq(businessUsers.id, admin2BusinessUserId));
+    assert.equal(row.role, "purchaser");
+  });
+
+  it("rolle-bytte: admin promoterer purchaser → 200, role oppdatert i DB", async () => {
+    await resetMembersToBaseline();
+    asAdmin();
+    const res = await call(app, "POST",
+      `/api/storefront/b2b/members/${purchaserBusinessUserId}/role`, { role: "admin" });
+    assert.equal(res.status, 200, `respons: ${res.status} ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.member.role, "admin");
+
+    const [row] = await db.select().from(businessUsers)
+      .where(eq(businessUsers.id, purchaserBusinessUserId));
+    assert.equal(row.role, "admin");
+  });
+
+  it("rolle-bytte: inaktivt medlem kan ikke endre rolle (409)", async () => {
+    await resetMembersToBaseline();
+    await db.update(businessUsers).set({ isActive: false })
+      .where(eq(businessUsers.id, purchaserBusinessUserId));
+
+    asAdmin();
+    const res = await call(app, "POST",
+      `/api/storefront/b2b/members/${purchaserBusinessUserId}/role`, { role: "admin" });
+    assert.equal(res.status, 409);
+    assert.match(String(res.body.error), /inaktiv/i);
+
+    const [row] = await db.select().from(businessUsers)
+      .where(eq(businessUsers.id, purchaserBusinessUserId));
+    assert.equal(row.role, "purchaser", "rolle skal være uendret");
+    assert.equal(row.isActive, false);
+
+    await resetMembersToBaseline();
   });
 });

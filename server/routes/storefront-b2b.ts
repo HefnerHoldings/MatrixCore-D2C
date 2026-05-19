@@ -26,6 +26,7 @@ import {
   businessAccounts,
   businessUsers,
   businessUserInvitations,
+  businessUserAuditLog,
   customers,
   organizations,
   orders,
@@ -33,9 +34,12 @@ import {
   invoices,
   purchaseApprovals,
   BUSINESS_USER_ROLES,
+  BUSINESS_INVITATION_STATUSES,
   type BusinessUserRole,
+  type BusinessAuditAction,
 } from "@shared/schema";
-import { enforceB2bGates } from "../services/b2b/checkout-hooks";
+import { enforceB2bGates, validateOneClickToken } from "../services/b2b/checkout-hooks";
+import { decideApproval } from "../services/b2b/purchase-approvals";
 import { evaluateCreditForOrder } from "../services/b2b/credit";
 import { createRfq } from "../services/b2b/rfq";
 import { logger } from "../logger";
@@ -115,6 +119,56 @@ async function loadActiveB2bSession(req: Request): Promise<B2bSessionContext | n
     tenantId,
     role,
   };
+}
+
+// Task #2728 — felles audit-helper for KollegerAdminPanel-handlinger.
+// Krasjer aldri request-flowen — feiler logging stille (med server-log)
+// så en transient DB-feil ikke ruller tilbake en allerede-fullført
+// admin-handling. Snapshot-feltene er JSON så vi kan diffe i UI-en.
+async function logBusinessAudit(input: {
+  businessAccountId: string;
+  tenantId: string;
+  action: BusinessAuditAction;
+  actorCustomerId?: string | null;
+  targetUserId?: string | null;
+  targetInvitationId?: string | null;
+  targetEmail?: string | null;
+  targetName?: string | null;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    let actorEmail: string | null = null;
+    let actorName: string | null = null;
+    if (input.actorCustomerId) {
+      const [c] = await db
+        .select({ email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
+        .from(customers)
+        .where(eq(customers.id, input.actorCustomerId))
+        .limit(1);
+      if (c) {
+        actorEmail = c.email ?? null;
+        const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim();
+        actorName = name || null;
+      }
+    }
+    await db.insert(businessUserAuditLog).values({
+      businessAccountId: input.businessAccountId,
+      tenantId: input.tenantId,
+      action: input.action,
+      actorCustomerId: input.actorCustomerId ?? null,
+      actorEmail,
+      actorName,
+      targetUserId: input.targetUserId ?? null,
+      targetInvitationId: input.targetInvitationId ?? null,
+      targetEmail: input.targetEmail ?? null,
+      targetName: input.targetName ?? null,
+      before: input.before ?? {},
+      after: input.after ?? {},
+    });
+  } catch (err) {
+    logger.error(TAG, "audit-logging feilet", { error: String(err), action: input.action });
+  }
 }
 
 async function requireB2bSession(req: Request, res: Response, next: NextFunction) {
@@ -254,6 +308,42 @@ function storefrontPublicBaseUrl(req: Request): string {
   return `${req.protocol}://${req.get("host")}`;
 }
 
+// Task #2709 / Task #2726 — felles helper for å sende B2B-invitasjons-
+// e-post og persistere leveringsstatus er flyttet til
+// `server/services/b2b/invitation-email.ts` slik at scheduler-retry-
+// jobben (#2726) kan kalle den uten å bygge en `req`-shim.
+// Rute-laget passerer fortsatt public-base-URL og frontId fra request-en.
+import {
+  sendB2bInvitationEmail,
+  type EmailDeliveryResult,
+} from "../services/b2b/invitation-email";
+
+async function sendInvitationEmail(input: {
+  invitationId: string;
+  to: string;
+  rawToken: string;
+  role: BusinessUserRole;
+  ctx: B2bSessionContext;
+  expiresAt: Date;
+  frontId: string | null;
+  req: Request;
+  attemptKind: "invite" | "resend";
+}): Promise<EmailDeliveryResult> {
+  return sendB2bInvitationEmail({
+    invitationId: input.invitationId,
+    to: input.to,
+    rawToken: input.rawToken,
+    role: input.role,
+    businessAccountId: input.ctx.businessAccountId,
+    tenantId: input.ctx.tenantId,
+    inviterCustomerId: input.ctx.customerId,
+    expiresAt: input.expiresAt,
+    frontId: input.frontId,
+    publicBaseUrl: storefrontPublicBaseUrl(input.req),
+    attemptKind: input.attemptKind,
+  });
+}
+
 async function inviterDisplayName(customerId: string): Promise<string> {
   const [row] = await db.select({
     firstName: customers.firstName,
@@ -348,6 +438,25 @@ const acceptInvitationSchema = z.object({
 
 const memberIdParamSchema = z.object({
   id: z.string().min(1),
+});
+
+const updateMemberSchema = z.object({
+  role: z.enum(BUSINESS_USER_ROLES).optional(),
+  canApproveAboveOre: z.number().int().nonnegative().max(1_000_000_000).nullable().optional(),
+}).refine((d) => d.role !== undefined || d.canApproveAboveOre !== undefined, {
+  message: "Minst ett felt må endres",
+});
+
+// Task #2727 — body for reaktivering. Begge felt er valgfrie; admin kan velge
+// å samtidig justere rolle/grense, eller bare snu `isActive` tilbake til true.
+const reactivateMemberSchema = z.object({
+  role: z.enum(BUSINESS_USER_ROLES).optional(),
+  canApproveAboveOre: z.number().int().nonnegative().max(1_000_000_000).nullable().optional(),
+});
+
+// Task #2720 — body for rolle-bytte via POST /members/:id/role.
+const memberRoleBodySchema = z.object({
+  role: z.enum(BUSINESS_USER_ROLES),
 });
 
 // =====================================================================
@@ -596,6 +705,12 @@ export function registerStorefrontB2BRoutes(app: Express) {
   // -------------------------------------------------------------------
 
   // GET /api/storefront/b2b/members
+  // Returnerer alle invitasjoner uavhengig av status — admin trenger å se
+  // hvilke som er aktive, brukt, trukket tilbake eller utløpt.
+  // `status`-felter i DB-en er rå (pending/accepted/revoked/expired), men
+  // vi deriverer også "expired" fra `expiresAt < now` for rader som
+  // fortsatt står som pending (scheduler-en som flytter dem til
+  // "expired" kjører periodisk og kan henge etter).
   app.get("/api/storefront/b2b/members", requireB2bSession, async (req: Request, res: Response) => {
     try {
       const ctx = req.b2bSession!;
@@ -618,7 +733,7 @@ export function registerStorefrontB2BRoutes(app: Express) {
         .leftJoin(customers, eq(customers.id, businessUsers.customerId))
         .where(eq(businessUsers.businessAccountId, ctx.businessAccountId));
 
-      const pending = await db
+      const rawInvitations = await db
         .select({
           id: businessUserInvitations.id,
           email: businessUserInvitations.email,
@@ -628,16 +743,91 @@ export function registerStorefrontB2BRoutes(app: Express) {
           status: businessUserInvitations.status,
           expiresAt: businessUserInvitations.expiresAt,
           createdAt: businessUserInvitations.createdAt,
+          acceptedAt: businessUserInvitations.acceptedAt,
+          // Task #2709 — leveringsstatus så admin-UI kan vise
+          // sent/failed/blocked_dev og evt feilmelding, og tilby resend.
+          lastEmailStatus: businessUserInvitations.lastEmailStatus,
+          lastEmailError: businessUserInvitations.lastEmailError,
+          lastEmailAttemptAt: businessUserInvitations.lastEmailAttemptAt,
+          emailAttempts: businessUserInvitations.emailAttempts,
+          // Task #2706 — rate-limit-metadata for "Send på nytt"-knappen.
+          lastResendAt: businessUserInvitations.lastResendAt,
+          resendCount: businessUserInvitations.resendCount,
         })
         .from(businessUserInvitations)
-        .where(and(
-          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
-          eq(businessUserInvitations.status, "pending"),
-        ));
+        .where(eq(businessUserInvitations.businessAccountId, ctx.businessAccountId));
 
-      res.json({ members, pendingInvitations: pending, viewerRole: ctx.role });
+      const now = Date.now();
+      const allInvitations = rawInvitations.map((inv) => {
+        const effectiveStatus =
+          inv.status === "pending" && inv.expiresAt.getTime() < now
+            ? "expired"
+            : inv.status;
+        return { ...inv, effectiveStatus };
+      });
+      // Nyeste først.
+      allInvitations.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+      const statusFilter = typeof req.query.status === "string" ? req.query.status : null;
+      const filtered = statusFilter && (BUSINESS_INVITATION_STATUSES as readonly string[]).includes(statusFilter)
+        ? allInvitations.filter((inv) => inv.effectiveStatus === statusFilter)
+        : allInvitations;
+
+      // Behold `pendingInvitations` for bakover-kompat med eksisterende
+      // kallere — kun pending som faktisk ikke er utløpt.
+      const pendingInvitations = allInvitations.filter((inv) => inv.effectiveStatus === "pending");
+
+      res.json({
+        members,
+        invitations: filtered,
+        pendingInvitations,
+        viewerRole: ctx.role,
+      });
     } catch (err) {
       logger.error(TAG, "list members feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // GET /api/storefront/b2b/members/audit (Task #2728)
+  // Paginert audit-historikk for KollegerAdminPanel. Returnerer kun
+  // rader for den aktive bedriftskontoen (sesjons-skopet) — alle roller
+  // kan lese den; vi viser samme "hvem gjorde hva"-historikk til både
+  // admin og purchaser/viewer for å gjøre kontoen transparent for alle
+  // medlemmer.
+  app.get("/api/storefront/b2b/members/audit", requireB2bSession, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.b2bSession!;
+      const { limit, offset } = clampPagination(req, 25, 100);
+      const { desc } = await import("drizzle-orm");
+      const where = eq(businessUserAuditLog.businessAccountId, ctx.businessAccountId);
+      const [rows, totals] = await Promise.all([
+        db.select().from(businessUserAuditLog).where(where)
+          .orderBy(desc(businessUserAuditLog.createdAt))
+          .limit(limit).offset(offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(businessUserAuditLog).where(where),
+      ]);
+      res.json({
+        total: totals[0]?.count ?? 0,
+        limit,
+        offset,
+        entries: rows.map((r) => ({
+          id: r.id,
+          action: r.action,
+          actorCustomerId: r.actorCustomerId,
+          actorEmail: r.actorEmail,
+          actorName: r.actorName,
+          targetUserId: r.targetUserId,
+          targetInvitationId: r.targetInvitationId,
+          targetEmail: r.targetEmail,
+          targetName: r.targetName,
+          before: r.before,
+          after: r.after,
+          createdAt: r.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "audit-list feilet", { error: String(err) });
       res.status(500).json({ error: "Internal error" });
     }
   });
@@ -702,26 +892,32 @@ export function registerStorefrontB2BRoutes(app: Express) {
         invitedByCustomerId: ctx.customerId,
       }).returning();
 
-      const [account] = await db.select({ name: businessAccounts.name })
-        .from(businessAccounts).where(eq(businessAccounts.id, ctx.businessAccountId)).limit(1);
-      const inviterName = await inviterDisplayName(ctx.customerId);
-      const acceptUrl = `${storefrontPublicBaseUrl(req)}/b2b/invitasjon?token=${encodeURIComponent(rawToken)}`;
-
-      sendCustomerPortalEmail({
+      // Task #2709 — utsendingen er bevisst synkron slik at vi kan
+      // returnere leveringsstatus til admin-UI med en gang. Selve
+      // invitasjonen er allerede lagret, så hvis Resend feiler får
+      // admin et tydelig signal + tilbud om å resende. Vi feiler ikke
+      // request-en på e-post-feil (raden eksisterer).
+      const delivery = await sendInvitationEmail({
+        invitationId: invitation.id,
         to: email,
-        templateType: "b2b_invitation",
-        variables: {
-          inviterName,
-          companyName: account?.name ?? "bedriftskontoen",
-          roleLabel: roleLabel(role),
-          acceptUrl,
-          expiresAt: expiresAt.toLocaleDateString("nb-NO", {
-            day: "2-digit", month: "long", year: "numeric",
-          }),
-        },
+        rawToken,
+        role,
+        ctx,
+        expiresAt,
         frontId: req.front?.front?.id ?? null,
-      }).catch((err) =>
-        logger.error(TAG, "Sending av invitasjons-e-post feilet", { error: String(err) }));
+        req,
+        attemptKind: "invite",
+      });
+
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "invitation_sent",
+        actorCustomerId: ctx.customerId,
+        targetInvitationId: invitation.id,
+        targetEmail: email,
+        after: { email, role, canApproveAboveOre, expiresAt: invitation.expiresAt },
+      });
 
       res.status(201).json({
         ok: true,
@@ -731,6 +927,14 @@ export function registerStorefrontB2BRoutes(app: Express) {
           role: invitation.role,
           expiresAt: invitation.expiresAt,
           status: invitation.status,
+          lastEmailStatus: delivery.status,
+          lastEmailError: delivery.error,
+          lastEmailAttemptAt: delivery.attemptedAt,
+        },
+        email: {
+          delivered: delivery.status === "sent" || delivery.status === "blocked_dev",
+          status: delivery.status,
+          error: delivery.error,
         },
       });
     } catch (err) {
@@ -781,9 +985,387 @@ export function registerStorefrontB2BRoutes(app: Express) {
         .set({ isActive: false })
         .where(eq(businessUsers.id, row.id))
         .returning();
+
+      const [targetCustomer] = await db
+        .select({ email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
+        .from(customers).where(eq(customers.id, row.customerId)).limit(1);
+      const targetName = targetCustomer
+        ? `${targetCustomer.firstName ?? ""} ${targetCustomer.lastName ?? ""}`.trim() || null
+        : null;
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "member_deactivated",
+        actorCustomerId: ctx.customerId,
+        targetUserId: row.id,
+        targetEmail: targetCustomer?.email ?? null,
+        targetName,
+        before: { isActive: row.isActive, role: row.role, canApproveAboveOre: row.canApproveAboveOre },
+        after: { isActive: false, role: row.role, canApproveAboveOre: row.canApproveAboveOre },
+      });
+
       res.json({ ok: true, member: { id: updated.id, isActive: updated.isActive } });
     } catch (err) {
       logger.error(TAG, "deactivate feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/:id/reactivate (Task #2727)
+  // Reaktiverer et tidligere deaktivert medlem. Admin kan eventuelt sende
+  // med ny rolle/godkjenningsgrense i samme operasjon. Krever admin-rolle og
+  // at medlemmet hører til samme bedriftskonto. Allerede aktive medlemmer
+  // returnerer 409 så UI-en kan vise tydelig feilmelding.
+  app.post("/api/storefront/b2b/members/:id/reactivate", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const parsed = reactivateMemberSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
+        return;
+      }
+      const ctx = req.b2bSession!;
+
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      if (row.isActive) {
+        res.status(409).json({ error: "Medlemmet er allerede aktivt" });
+        return;
+      }
+
+      const updates: { isActive: boolean; role?: BusinessUserRole; canApproveAboveOre?: number | null } = {
+        isActive: true,
+      };
+      if (parsed.data.role !== undefined) updates.role = parsed.data.role;
+      if (parsed.data.canApproveAboveOre !== undefined) updates.canApproveAboveOre = parsed.data.canApproveAboveOre;
+
+      const [updated] = await db.update(businessUsers)
+        .set(updates)
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+      res.json({
+        ok: true,
+        member: {
+          id: updated.id,
+          role: updated.role,
+          canApproveAboveOre: updated.canApproveAboveOre,
+          isActive: updated.isActive,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "reactivate feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/members/:id/role
+  // Task #2720 — bedrifts-admin kan promotere/demotere kolleger mellom
+  // admin / purchaser / viewer. Beskytter mot ut-lockout: hvis en admin
+  // demoteres slik at det ikke er flere aktive admins igjen, returneres
+  // 409. Admin kan ikke endre sin egen rolle (må delegere til en annen
+  // admin først). Inaktive medlemmer kan ikke få ny rolle — re-aktiver
+  // først.
+  //
+  // Merk: Task #2705 har en bredere PATCH /members/:id som også kan
+  // endre rolle (+ canApproveAboveOre, + audit-log). Dette endepunktet
+  // bevares for å holde kontrakten fra #2720, og fungerer som en
+  // enklere fokusert variant kun for rolle-bytte.
+  app.post("/api/storefront/b2b/members/:id/role", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const body = memberRoleBodySchema.safeParse(req.body);
+      if (!body.success) { res.status(400).json({ error: "Ugyldig rolle" }); return; }
+      const ctx = req.b2bSession!;
+      const newRole = body.data.role;
+
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      if (row.customerId === ctx.customerId) {
+        res.status(409).json({ error: "Du kan ikke endre din egen rolle. Be en annen admin gjøre det." });
+        return;
+      }
+
+      if (!row.isActive) {
+        res.status(409).json({ error: "Kan ikke endre rolle på et inaktivt medlem." });
+        return;
+      }
+
+      if (row.role === newRole) {
+        res.json({ ok: true, member: { id: row.id, role: row.role, isActive: row.isActive } });
+        return;
+      }
+
+      // Siste-admin-guard ved demotering fra admin.
+      if (row.role === "admin" && newRole !== "admin") {
+        const [{ count }] = await db.select({
+          count: sql<number>`count(*)::int`,
+        }).from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+          eq(businessUsers.role, "admin"),
+          eq(businessUsers.isActive, true),
+        ));
+        if (count <= 1) {
+          res.status(409).json({ error: "Kan ikke fjerne siste admin. Gi admin-rollen til en annen først." });
+          return;
+        }
+      }
+
+      const [updated] = await db.update(businessUsers)
+        .set({ role: newRole })
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+      res.json({ ok: true, member: { id: updated.id, role: updated.role, isActive: updated.isActive } });
+    } catch (err) {
+      logger.error(TAG, "endring av rolle feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/invitations/:id/resend
+  // Task #2709 — manuelt re-send-endepunkt. Genererer nytt token (gammelt
+  // blir ugyldig fordi vi overskriver `tokenHash`), forlenger utløp, og
+  // sender e-posten på nytt med samme `sendInvitationEmail`-helper som
+  // invite-ruta. Bare admins på samme bedriftskonto kan resende.
+  //
+  // Task #2710 — utvidet til også å akseptere utløpte (`status='pending'`
+  // men `expiresAt < now`) og tilbaketrukne invitasjoner: admin må kunne
+  // gjenopplive dem fra UI-en uten å måtte slette og lage ny. Accepted-
+  // rader avvises fortsatt (409). Når status ikke er pending (revoked/
+  // expired-i-DB) settes den tilbake til 'pending' og `invitedByCustomerId`
+  // oppdateres så audit-trail viser hvem som re-sendte.
+  //
+  // Task #2706 — rate-limit per invitasjon (60s cooldown + maks 5 resends
+  // totalt) for å hindre spam. `lastResendAt`/`resendCount` oppdateres
+  // synkront, og `reminderSentAt` nullstilles slik at reminder-jobben
+  // kan sende én ny påminnelse etter resend.
+  app.post("/api/storefront/b2b/invitations/:id/resend", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const ctx = req.b2bSession!;
+      const [inv] = await db.select().from(businessUserInvitations)
+        .where(and(
+          eq(businessUserInvitations.id, params.data.id),
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!inv) { res.status(404).json({ error: "Invitasjon ikke funnet" }); return; }
+      if (inv.status === "accepted") {
+        res.status(409).json({ error: "Invitasjonen er allerede akseptert" });
+        return;
+      }
+
+      // Task #2706 — rate-limit.
+      const nowMs = Date.now();
+      const RESEND_COOLDOWN_MS = 60 * 1000;
+      const MAX_RESENDS = 5;
+      if (inv.lastResendAt) {
+        const elapsed = nowMs - inv.lastResendAt.getTime();
+        if (elapsed < RESEND_COOLDOWN_MS) {
+          const retryInSec = Math.ceil((RESEND_COOLDOWN_MS - elapsed) / 1000);
+          res.status(429).json({
+            error: `Vent ${retryInSec} sekunder før du sender på nytt`,
+            retryInSec,
+          });
+          return;
+        }
+      }
+      if ((inv.resendCount ?? 0) >= MAX_RESENDS) {
+        res.status(429).json({
+          error: `Du har nådd maks antall resends (${MAX_RESENDS}). Trekk tilbake og send en ny invitasjon.`,
+        });
+        return;
+      }
+
+      // Hvis e-posten i mellomtiden er blitt aktivt medlem: avvis.
+      const lookup = await findCustomerByEmail(inv.email);
+      if (lookup.row && !lookup.ambiguous) {
+        const already = await memberBelongsToAccount(lookup.row.id, ctx.businessAccountId);
+        if (already) {
+          res.status(409).json({ error: "Denne personen er allerede medlem av bedriftskontoen" });
+          return;
+        }
+      }
+
+      const rawToken = generateInvitationToken();
+      const tokenHash = hashInvitationToken(rawToken);
+      const expiresAt = new Date(nowMs + INVITATION_TTL_MS);
+      await db.update(businessUserInvitations)
+        .set({
+          tokenHash,
+          expiresAt,
+          status: "pending",
+          invitedByCustomerId: ctx.customerId,
+          lastResendAt: new Date(nowMs),
+          resendCount: (inv.resendCount ?? 0) + 1,
+          reminderSentAt: null,
+        })
+        .where(eq(businessUserInvitations.id, inv.id));
+
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "invitation_resent",
+        actorCustomerId: ctx.customerId,
+        targetInvitationId: inv.id,
+        targetEmail: inv.email,
+        before: { status: inv.status, expiresAt: inv.expiresAt },
+        after: { status: "pending", expiresAt, role: inv.role, canApproveAboveOre: inv.canApproveAboveOre },
+      });
+
+      const role = (BUSINESS_USER_ROLES as readonly string[]).includes(inv.role)
+        ? (inv.role as BusinessUserRole)
+        : ("purchaser" as BusinessUserRole);
+      const delivery = await sendInvitationEmail({
+        invitationId: inv.id,
+        to: inv.email,
+        rawToken,
+        role,
+        ctx,
+        expiresAt,
+        frontId: req.front?.front?.id ?? null,
+        req,
+        attemptKind: "resend",
+      });
+
+      res.json({
+        ok: true,
+        invitation: {
+          id: inv.id,
+          email: inv.email,
+          role: inv.role,
+          expiresAt,
+          status: "pending" as const,
+          lastEmailStatus: delivery.status,
+          lastEmailError: delivery.error,
+          lastEmailAttemptAt: delivery.attemptedAt,
+          lastResendAt: new Date(nowMs),
+          resendCount: (inv.resendCount ?? 0) + 1,
+        },
+        email: {
+          delivered: delivery.status === "sent" || delivery.status === "blocked_dev",
+          status: delivery.status,
+          error: delivery.error,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "resend invitasjon feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke resende invitasjon" });
+    }
+  });
+
+  // PATCH /api/storefront/b2b/members/:id (Task #2705)
+  // Endre rolle og/eller godkjenningsgrense på et eksisterende medlem.
+  // Krever admin-rolle, og hvis dette nedgraderer den siste admin-en
+  // (eller deaktiverer admin-statusen til seg selv som siste admin)
+  // avvises endringen.
+  app.patch("/api/storefront/b2b/members/:id", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const parsed = updateMemberSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
+        return;
+      }
+      const ctx = req.b2bSession!;
+
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      if (!row.isActive) {
+        res.status(409).json({ error: "Kan ikke endre et deaktivert medlem. Re-aktiver først." });
+        return;
+      }
+
+      const newRole = (parsed.data.role ?? row.role) as BusinessUserRole;
+      const willDowngradeFromAdmin = row.role === "admin" && newRole !== "admin";
+
+      if (willDowngradeFromAdmin) {
+        const [{ count }] = await db.select({
+          count: sql<number>`count(*)::int`,
+        }).from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+          eq(businessUsers.role, "admin"),
+          eq(businessUsers.isActive, true),
+        ));
+        if (count <= 1) {
+          res.status(409).json({ error: "Kan ikke nedgradere siste admin. Tildel admin-rolle til en annen først." });
+          return;
+        }
+      }
+
+      const updates: { role?: BusinessUserRole; canApproveAboveOre?: number | null } = {};
+      if (parsed.data.role !== undefined) updates.role = parsed.data.role;
+      if (parsed.data.canApproveAboveOre !== undefined) updates.canApproveAboveOre = parsed.data.canApproveAboveOre;
+
+      const [updated] = await db.update(businessUsers)
+        .set(updates)
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+
+      const [targetCustomer] = await db
+        .select({ email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
+        .from(customers).where(eq(customers.id, row.customerId)).limit(1);
+      const targetName = targetCustomer
+        ? `${targetCustomer.firstName ?? ""} ${targetCustomer.lastName ?? ""}`.trim() || null
+        : null;
+      const roleChanged = updates.role !== undefined && updates.role !== row.role;
+      const limitChanged = updates.canApproveAboveOre !== undefined
+        && updates.canApproveAboveOre !== row.canApproveAboveOre;
+      if (roleChanged) {
+        await logBusinessAudit({
+          businessAccountId: ctx.businessAccountId,
+          tenantId: ctx.tenantId,
+          action: "member_role_changed",
+          actorCustomerId: ctx.customerId,
+          targetUserId: row.id,
+          targetEmail: targetCustomer?.email ?? null,
+          targetName,
+          before: { role: row.role },
+          after: { role: updated.role },
+        });
+      }
+      if (limitChanged) {
+        await logBusinessAudit({
+          businessAccountId: ctx.businessAccountId,
+          tenantId: ctx.tenantId,
+          action: "member_limit_changed",
+          actorCustomerId: ctx.customerId,
+          targetUserId: row.id,
+          targetEmail: targetCustomer?.email ?? null,
+          targetName,
+          before: { canApproveAboveOre: row.canApproveAboveOre },
+          after: { canApproveAboveOre: updated.canApproveAboveOre },
+        });
+      }
+
+      res.json({
+        ok: true,
+        member: {
+          id: updated.id,
+          role: updated.role,
+          canApproveAboveOre: updated.canApproveAboveOre,
+          isActive: updated.isActive,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "update member feilet", { error: String(err) });
       res.status(500).json({ error: "Internal error" });
     }
   });
@@ -794,6 +1376,9 @@ export function registerStorefrontB2BRoutes(app: Express) {
       const params = memberIdParamSchema.safeParse(req.params);
       if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
       const ctx = req.b2bSession!;
+      // Tillat revoke både av pending OG utløpte rader (utløpte står
+      // fortsatt som "pending" i DB hvis scheduler-en ikke har ryddet
+      // ennå — admin skal kunne fjerne dem fra listen).
       const [row] = await db.update(businessUserInvitations)
         .set({ status: "revoked" })
         .where(and(
@@ -803,6 +1388,16 @@ export function registerStorefrontB2BRoutes(app: Express) {
         ))
         .returning();
       if (!row) { res.status(404).json({ error: "Invitasjon ikke funnet eller allerede behandlet" }); return; }
+      await logBusinessAudit({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        action: "invitation_revoked",
+        actorCustomerId: ctx.customerId,
+        targetInvitationId: row.id,
+        targetEmail: row.email,
+        before: { status: "pending", role: row.role, canApproveAboveOre: row.canApproveAboveOre },
+        after: { status: "revoked" },
+      });
       res.json({ ok: true });
     } catch (err) {
       logger.error(TAG, "revoke feilet", { error: String(err) });
@@ -942,6 +1537,18 @@ export function registerStorefrontB2BRoutes(app: Express) {
           acceptedAt: new Date(),
         })
         .where(eq(businessUserInvitations.id, inv.id));
+
+      await logBusinessAudit({
+        businessAccountId: inv.businessAccountId,
+        tenantId: inv.tenantId,
+        action: "invitation_accepted",
+        actorCustomerId: customer.id,
+        targetUserId: memberRow.id,
+        targetInvitationId: inv.id,
+        targetEmail: customer.email ?? inv.email,
+        before: { status: "pending" },
+        after: { status: "accepted", role: inv.role, canApproveAboveOre: inv.canApproveAboveOre },
+      });
 
       res.json({
         ok: true,
@@ -1335,6 +1942,52 @@ export function registerStorefrontB2BRoutes(app: Express) {
     } catch (err) {
       logger.error(TAG, "Approvals feilet", { err: err instanceof Error ? err.message : String(err) });
       res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // Task #2752 — Ett-klikks-godkjenning fra e-post. Godkjenneren klikker
+  // på lenken i mailen og blir tatt direkte til en bekreftelses-side uten
+  // å måtte logge inn i admin. Tokenet er en engangs-nøkkel som ble
+  // generert da godkjenningen ble opprettet (sha256-hash i DB). GET er
+  // OK her fordi tokenet kun fungerer én gang og rate-limites av at
+  // godkjenningen flipper status etter første treff.
+  app.get("/api/storefront/b2b/approvals/:id/one-click", async (req: Request, res: Response) => {
+    const action = String(req.query.action ?? "");
+    const token = String(req.query.token ?? "");
+    const renderResult = (ok: boolean, title: string, body: string) => {
+      res.status(ok ? 200 : 400).type("html").send(`<!doctype html>
+<html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>
+<style>body{font-family:-apple-system,system-ui,sans-serif;max-width:520px;margin:64px auto;padding:0 16px;color:#111}
+h1{font-size:24px;margin:0 0 8px}.box{padding:20px;border-radius:8px;margin-top:16px}
+.ok{background:#dcfce7;color:#14532d}.err{background:#fee2e2;color:#7f1d1d}
+.muted{color:#666;font-size:13px;margin-top:24px}</style>
+</head><body><h1>${title}</h1><div class="box ${ok ? "ok" : "err"}">${body}</div>
+<p class="muted">MatrixCORE B2B</p></body></html>`);
+    };
+    if (action !== "approve" && action !== "reject") {
+      return renderResult(false, "Ugyldig handling", "Lenken må inneholde action=approve eller action=reject.");
+    }
+    const validation = await validateOneClickToken({ approvalId: req.params.id, token });
+    if (!validation.ok) {
+      return renderResult(false, "Lenken kan ikke brukes", validation.reason);
+    }
+    try {
+      const row = await decideApproval({
+        approvalId: req.params.id,
+        tenantId: validation.tenantId,
+        decidedByCustomerId: "email-one-click",
+        approve: action === "approve",
+      });
+      if (!row) {
+        return renderResult(false, "Allerede behandlet", "Denne godkjenningen er allerede avgjort.");
+      }
+      const verb = action === "approve" ? "godkjent" : "avvist";
+      return renderResult(true, `Kjøpet er ${verb}`,
+        `Takk! Godkjenningen er nå <strong>${verb}</strong>. Innkjøperen får en bekreftelses-e-post.`);
+    } catch (err) {
+      logger.error(TAG, "One-click feilet", { err: err instanceof Error ? err.message : String(err) });
+      return renderResult(false, "Noe gikk galt", "Vi fikk ikke fullført handlingen. Prøv igjen eller åpne admin.");
     }
   });
 

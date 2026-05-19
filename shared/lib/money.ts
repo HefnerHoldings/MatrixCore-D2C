@@ -144,4 +144,37 @@ export function buildRatesTable(rows: RateRow[]): RatesTable {
   return table;
 }
 
+// Task #2757 — Storefront-rundings-regler for konvertert pris. Etter
+// kurs-konvertering ser tall ofte rart ut (89.42 €) — admin kan velge
+// en rundings-strategi per valuta så lokale priser ser "naturlige" ut
+// uten å re-prise hver SKU manuelt.
+export type RoundingRule = "none" | "nearest_1" | "nearest_10" | "psychological_99";
+
+/**
+ * Runder et minor-unit-beløp etter en gitt regel. Returnerer alltid
+ * heltall (minor units). `psychological_99` rundes til nærmeste hele
+ * major-unit nedover og setter desimalene til 99 (89.42 → 89.99,
+ * 91.10 → 90.99). `nearest_1` runder til nærmeste hele major-unit;
+ * `nearest_10` til nærmeste 10. `none` bevarer rå verdi.
+ */
+export function applyRoundingRule(amountMinor: number, rule: RoundingRule, currency: string): number {
+  if (!Number.isFinite(amountMinor)) return amountMinor;
+  if (rule === "none") return Math.round(amountMinor);
+  const zeroDecimal = ZERO_DECIMAL_DEFAULT.has(currency.toUpperCase());
+  const minorPerMajor = zeroDecimal ? 1 : 100;
+  if (rule === "psychological_99") {
+    const wholeMajor = Math.max(0, Math.floor(amountMinor / minorPerMajor));
+    if (wholeMajor <= 0) return amountMinor;
+    if (zeroDecimal) return wholeMajor; // .99 gir ikke mening for NOK/SEK/DKK
+    return wholeMajor * 100 - 1; // X.99
+  }
+  if (rule === "nearest_1") {
+    return Math.round(amountMinor / minorPerMajor) * minorPerMajor;
+  }
+  if (rule === "nearest_10") {
+    return Math.round(amountMinor / (minorPerMajor * 10)) * (minorPerMajor * 10);
+  }
+  return Math.round(amountMinor);
+}
+
 export type { SupportedCurrency, SupportedLocale };

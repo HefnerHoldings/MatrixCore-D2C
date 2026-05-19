@@ -215,6 +215,10 @@ async function runQuickTasks(): Promise<void> {
     const { processQuizOfferReminders } = await import("../services/quiz-funnel");
     // Task #2298 — Booking-reminders + auto-cancel + no-show-deteksjon.
     const { processBookingTick } = await import("./booking-jobs");
+    // Task #2799 — Periodisk pull (default hver 10. min) av ansattes
+    // eksterne kalendere så de ikke trenger trykke "Synkroniser nå".
+    // Har egen intern guard, så å kalle hver quick-tikk er trygt.
+    const { processBookingCalendarPull } = await import("./booking-calendar-pull");
     // Daglig invitasjons-dispatcher for undersøkelser.
     const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
     // Reminder + utløp + drift-alert for åpne survey-tilbud.
@@ -278,6 +282,7 @@ async function runQuickTasks(): Promise<void> {
       runInboxSignalsTick(),
       processQuizOfferReminders(),
       processBookingTick(),
+      processBookingCalendarPull(),
       processSurveyInvitationDispatch(),
       processSurveyOfferReminders(),
       processSurveySentimentBucketing(),
@@ -297,7 +302,7 @@ async function runQuickTasks(): Promise<void> {
       processHelpdeskEscalations(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -476,6 +481,10 @@ async function runHourlyTasks(): Promise<void> {
     // fange avvisninger som skjer etter at feeden er pollet (brutt
     // landingsside, policy-brudd, prismismatch, …).
     const { processGoogleMerchantStatusPoll } = await import("./google-merchant-status-poll");
+    // Task #2672 — daglig sammendrag av avviste produkter på tvers av
+    // kanaler. Jobben gates internt til Oslo-time === 7 og lager én rad
+    // pr. (tenant, Oslo-dato) i automation_runs, så hourly cadence er trygt.
+    const { processChannelRejectionsDailySummary } = await import("./channel-rejections-daily-summary");
     // Task #2501 — Ukentlig kundeservice-rapport. Ligger i hourly slik
     // at vi treffer mandag-07-vinduet uavhengig av når runDailyTasks
     // (UTC-basert) faktisk fyrer. Funksjonen no-op'er utenfor vinduet.
@@ -484,6 +493,11 @@ async function runHourlyTasks(): Promise<void> {
     // forespørsler som ikke har fått ack innen 72 t (GDPR art. 12) og
     // varsler admin om saker som nærmer seg 30-dagers deadline.
     const { processDsrSlaReminders } = await import("./dsr-sla-reminder");
+    // Task #2726 — bakgrunns-retry av B2B-invitasjons-e-poster der
+    // Resend feilet transient. Plukker pending+failed-rader med
+    // `email_attempts < 5` og eksponentiell backoff fra siste forsøk.
+    // Dismisser åpne platform-admin-varsler hvis et senere forsøk lykkes.
+    const { processB2bInvitationEmailRetries } = await import("./b2b-invitation-email-retry");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -519,6 +533,7 @@ async function runHourlyTasks(): Promise<void> {
       (await import("../services/cdp/reverse-etl")).runAllScheduledSyncs("hourly"),
       processChannelHourlySync(),
       processGoogleMerchantStatusPoll(),
+      processChannelRejectionsDailySummary(),
       // Task #2496 — DAM rights-management: 30-dagers varsel + auto-hide.
       (await import("./dam-license-expiry")).processDamLicenseExpiryJob(),
       runHelpdeskWeeklyReport({ trigger: "scheduler" }),
@@ -527,9 +542,14 @@ async function runHourlyTasks(): Promise<void> {
       processVideoReviewUploadsCleanupStaleWatch(),
       processStudioLegacyVideosCleanupStaleWatch(),
       runDwhParquetUpload(),
+      processB2bInvitationEmailRetries(),
+      // Task #2800 — forny Google/Graph push-kanaler før de utløper
+      // (Google maks 30d, Graph maks ~3d for /me/events). Egen modul
+      // henter selv ut hvilke rader som ligger innenfor renew-vinduet.
+      (await import("../services/booking/calendar-sync")).renewExpiringWebhooks(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload", "B2bInvitationEmailRetry", "CalendarWebhookRenew"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -870,6 +890,11 @@ async function runDailyTasks(): Promise<void> {
       }),
       processB2bDunningTick(),
       processB2bInvitationReminders(),
+      // Task #2755 — Modul J: nattlig WCAG 2.2-skann av aktive fronter.
+      (async () => {
+        const { processWcagNightlyScan } = await import("./wcag-nightly");
+        return processWcagNightlyScan();
+      })(),
     ]);
 
     const tasks = [
@@ -933,6 +958,7 @@ async function runDailyTasks(): Promise<void> {
       "B2bContractVolumes",
       "B2bDunningTick",
       "B2bInvitationReminders",
+      "WcagNightlyScan",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -1100,6 +1126,11 @@ let isCommunityBridgeRetryRunning = false;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
 let emailOutboxInterval: NodeJS.Timeout | null = null;
 let isEmailOutboxRunning = false;
+// Task #2844 — Auto-retry av helpdesk e-post-svar. Egen tick hver
+// 5. min slik at 5-min backoff faktisk respekteres (hourly ville gitt
+// minst 60 min ventetid før første retry).
+let helpdeskEmailReplyRetryInterval: NodeJS.Timeout | null = null;
+let isHelpdeskEmailReplyRetryRunning = false;
 // Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
 // fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
 // trigger fra admin-knapp.
@@ -1204,6 +1235,26 @@ export function startScheduler(intervalMinutes: number = 180): void {
     }
   }, 60 * 1000);
 
+  // Task #2844 — Auto-retry av helpdesk e-post-svar når Resend kommer
+  // tilbake. Egen 5-min tick slik at backoff-trappa (5/10/20/40/80/120
+  // min) faktisk respekteres — hvis dette lå i hourly ville første
+  // retry alltid ventet minst 60 min uansett hva backoffForAttempts sa.
+  helpdeskEmailReplyRetryInterval = setInterval(async () => {
+    if (isHelpdeskEmailReplyRetryRunning) return;
+    isHelpdeskEmailReplyRetryRunning = true;
+    try {
+      const { processHelpdeskEmailReplyRetries } = await import("./helpdesk-email-reply-retry");
+      const res = await processHelpdeskEmailReplyRetries();
+      if (res.attempted > 0 || res.exhausted > 0) {
+        logger.info("Scheduler", "HelpdeskEmailReplyRetry", res);
+      }
+    } catch (err) {
+      logger.warn("Scheduler", "HelpdeskEmailReplyRetry feilet", { error: String(err) });
+    } finally {
+      isHelpdeskEmailReplyRetryRunning = false;
+    }
+  }, 5 * 60 * 1000);
+
   // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
   // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
   // som approved (auto via fraud-engine eller manuelt av admin).
@@ -1281,6 +1332,10 @@ export function stopScheduler(): void {
   if (emailOutboxInterval) {
     clearInterval(emailOutboxInterval);
     emailOutboxInterval = null;
+  }
+  if (helpdeskEmailReplyRetryInterval) {
+    clearInterval(helpdeskEmailReplyRetryInterval);
+    helpdeskEmailReplyRetryInterval = null;
   }
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);

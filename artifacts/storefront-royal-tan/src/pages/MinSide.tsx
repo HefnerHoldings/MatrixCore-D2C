@@ -14,7 +14,14 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
-import { FeatureDisabledError, type FrontCapabilities } from "@matrixcore/storefront-sdk";
+import {
+  FeatureDisabledError,
+  type FrontCapabilities,
+  createMembershipGiftsClient,
+  createMembershipTransfersClient,
+  type MembershipGiftView,
+  type MembershipTransferView,
+} from "@matrixcore/storefront-sdk";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/TrackingTimeline";
 
 interface PortalOrderSummary {
@@ -130,6 +137,7 @@ export default function MinSide() {
   return (
     <section data-testid="page-min-side">
       <h1>Min side</h1>
+      <KollegerSeksjon />
       <PortalContent caps={caps} />
       <p className="rt-muted" style={{ marginTop: 24 }}>
         Aktive funksjoner: {Object.entries(caps?.features ?? {}).filter(([, v]) => v).map(([k]) => k).join(", ") || "ingen"}
@@ -258,6 +266,7 @@ function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
       )}
       <MineTilbud />
       <MittMedlemskap />
+      <MineMedlemskapsGaver />
       {caps?.features?.min_side_gift_cards && <MineGavekort />}
       <MineAutoRefusjoner />
       <h2 style={{ marginTop: 24 }}>Mine ordrer</h2>
@@ -700,8 +709,292 @@ function MittMedlemskap() {
             <Link href="/medlemskap" data-testid="link-min-side-membership-manage">
               <a className="rt-button">Bytt eller kanseller</a>
             </Link>
+            <Link href="/min-side/gave" data-testid="link-min-side-membership-gift">
+              <a className="rt-button">Send som gave</a>
+            </Link>
+            <OverforMedlemskapKnapp membershipId={me.membership.id} />
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+// Task #2774 — CTA + skjema for å overføre eget medlemskap til en
+// annen e-post. Eier av et aktivt medlemskap kan starte overføringen
+// her; mottakeren får en lenke til `/min-side/medlemskap/overforing/:token`.
+function OverforMedlemskapKnapp({ membershipId: _membershipId }: { membershipId: string }) {
+  const [open, setOpen] = useState(false);
+  const [toEmail, setToEmail] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<MembershipTransferView | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const client = createMembershipTransfersClient(portalFetch);
+      const r = await client.create({
+        toEmail: toEmail.trim(),
+        reason: reason.trim() || undefined,
+      });
+      if (!r) {
+        setError("Du må være innlogget for å overføre medlemskapet.");
+      } else {
+        setDone(r.transfer);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    const url = `${typeof window !== "undefined" ? window.location.origin : ""}/min-side/medlemskap/overforing/${encodeURIComponent(done.claimToken)}`;
+    return (
+      <div data-testid="card-transfer-created" style={{ flexBasis: "100%", marginTop: 8 }} className="rt-card">
+        <p>Overføring opprettet. Del denne lenken med mottakeren:</p>
+        <div
+          data-testid="text-transfer-claim-url"
+          style={{ fontFamily: "monospace", background: "#f6f1e6", padding: 10, borderRadius: 6, wordBreak: "break-all", fontSize: "0.85rem" }}
+        >
+          {url}
+        </div>
+        <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            className="rt-button"
+            data-testid="button-copy-transfer-url"
+            onClick={() => { void navigator.clipboard?.writeText(url); }}
+          >
+            Kopiér lenke
+          </button>
+          <button
+            type="button"
+            data-testid="button-close-transfer"
+            onClick={() => { setDone(null); setOpen(false); setToEmail(""); setReason(""); }}
+            style={{ background: "none", border: "1px solid #ccc", padding: "8px 14px", borderRadius: 4, cursor: "pointer" }}
+          >
+            Lukk
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="rt-button"
+        data-testid="button-open-transfer"
+        onClick={() => setOpen(true)}
+      >
+        Overfør medlemskapet mitt
+      </button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      data-testid="form-transfer-membership"
+      style={{ flexBasis: "100%", marginTop: 8, display: "grid", gap: 8 }}
+      className="rt-card"
+    >
+      <p className="rt-muted" style={{ marginTop: 0, fontSize: "0.85rem" }}>
+        Vi sender en innløsnings-lenke. Mottakeren må logge inn med e-posten du fyller inn for å ta over.
+      </p>
+      <label>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>Mottakerens e-post</div>
+        <input
+          type="email"
+          required
+          data-testid="input-transfer-to-email"
+          value={toEmail}
+          onChange={(e) => setToEmail(e.target.value)}
+          style={{ padding: "8px 10px", width: "100%", maxWidth: 360 }}
+        />
+      </label>
+      <label>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>Begrunnelse (valgfritt)</div>
+        <input
+          type="text"
+          maxLength={500}
+          data-testid="input-transfer-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          style={{ padding: "8px 10px", width: "100%", maxWidth: 360 }}
+        />
+      </label>
+      {error && <div className="rt-error" data-testid="text-transfer-error">{error}</div>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button
+          type="submit"
+          className="rt-button"
+          data-testid="button-submit-transfer"
+          disabled={busy || !toEmail}
+        >
+          {busy ? "Sender …" : "Send overføring"}
+        </button>
+        <button
+          type="button"
+          data-testid="button-cancel-transfer-form"
+          onClick={() => { setOpen(false); setError(null); setToEmail(""); setReason(""); }}
+          style={{ background: "none", border: "1px solid #ccc", padding: "8px 14px", borderRadius: 4, cursor: "pointer" }}
+        >
+          Avbryt
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Task #2774 — Liste over sendte gaver/overføringer. Lar giveren se
+// status (pending/claimed/cancelled/expired) og kansellere ventende
+// gaver. Mottakeren har sin egen flyt (claim-sidene) — denne seksjonen
+// er kun for giveren.
+function MineMedlemskapsGaver() {
+  const [gifts, setGifts] = useState<MembershipGiftView[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+
+  const reload = async () => {
+    try {
+      const client = createMembershipGiftsClient(portalFetch);
+      const r = await client.listMine();
+      setGifts(r?.gifts ?? []);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const client = createMembershipGiftsClient(portalFetch);
+        const r = await client.listMine();
+        if (cancelled) return;
+        setGifts(r?.gifts ?? []);
+      } catch (e) {
+        if (!cancelled) setError(String(e));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  async function cancelGift(id: string) {
+    setCancelling(id);
+    try {
+      const client = createMembershipGiftsClient(portalFetch);
+      await client.cancel(id);
+      await reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setCancelling(null);
+    }
+  }
+
+  if (error) return <div className="rt-error" data-testid="text-mine-gaver-error">{error}</div>;
+  if (gifts === null) return null;
+
+  return (
+    <div style={{ marginTop: 24 }} data-testid="section-mine-medlemskaps-gaver">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0 }}>Mine sendte gaver</h2>
+        <Link href="/min-side/gave" data-testid="link-send-new-gift">
+          <a className="rt-button">Send ny gave</a>
+        </Link>
+      </div>
+
+      {gifts.length === 0 ? (
+        <p className="rt-muted" data-testid="text-no-gifts" style={{ marginTop: 8 }}>
+          Du har ikke sendt noen medlemskaps-gaver ennå.
+        </p>
+      ) : (
+        <ul className="rt-card-list" style={{ listStyle: "none", padding: 0, marginTop: 12 }}>
+          {gifts.map((g) => {
+            const url = `${typeof window !== "undefined" ? window.location.origin : ""}/min-side/medlemskap/gave/${encodeURIComponent(g.claimToken)}`;
+            return (
+              <li key={g.id} style={{ marginBottom: 12 }}>
+                <div className="rt-card" data-testid={`card-gift-${g.id}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <strong data-testid={`text-gift-recipient-${g.id}`}>
+                      {g.recipientName ? `${g.recipientName} — ` : ""}{g.recipientEmail}
+                    </strong>
+                    <span
+                      data-testid={`badge-gift-status-${g.id}`}
+                      style={{
+                        fontSize: "0.72rem",
+                        textTransform: "uppercase",
+                        letterSpacing: 1,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                        background:
+                          g.status === "claimed" ? "#2f7a3d"
+                          : g.status === "pending" ? "#b48a4a"
+                          : g.status === "cancelled" ? "#888"
+                          : "#b91c1c",
+                        color: "#fff",
+                      }}
+                    >
+                      {g.status === "pending" ? "Venter"
+                        : g.status === "claimed" ? "Løst inn"
+                        : g.status === "cancelled" ? "Kansellert"
+                        : "Utløpt"}
+                    </span>
+                  </div>
+                  <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 4 }} data-testid={`text-gift-meta-${g.id}`}>
+                    {g.periodsGranted} periode{g.periodsGranted === 1 ? "" : "r"}
+                    {g.amountOre > 0 && <> · {oreToKr(g.amountOre)} {g.currency !== "NOK" ? g.currency : ""}</>}
+                    {" · "}Sendt {formatNoDate(g.createdAt)}
+                    {g.expiresAt && <> · Utløper {formatNoDate(g.expiresAt)}</>}
+                  </div>
+                  {g.message && (
+                    <div style={{ marginTop: 6, fontSize: "0.85rem", fontStyle: "italic" }} data-testid={`text-gift-message-${g.id}`}>
+                      «{g.message}»
+                    </div>
+                  )}
+                  {g.status === "pending" && (
+                    <>
+                      <div
+                        data-testid={`text-gift-url-${g.id}`}
+                        style={{ fontFamily: "monospace", background: "#f6f1e6", padding: 8, borderRadius: 4, wordBreak: "break-all", fontSize: "0.78rem", marginTop: 8 }}
+                      >
+                        {url}
+                      </div>
+                      <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          data-testid={`button-copy-gift-url-${g.id}`}
+                          onClick={() => { void navigator.clipboard?.writeText(url); }}
+                          style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", borderRadius: 4, cursor: "pointer", fontSize: "0.82rem" }}
+                        >
+                          Kopiér lenke
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`button-cancel-gift-${g.id}`}
+                          onClick={() => cancelGift(g.id)}
+                          disabled={cancelling === g.id}
+                          style={{ background: "none", border: "1px solid #b91c1c", color: "#b91c1c", padding: "4px 10px", borderRadius: 4, cursor: "pointer", fontSize: "0.82rem" }}
+                        >
+                          {cancelling === g.id ? "Kansellerer …" : "Kanseller gave"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
@@ -1635,6 +1928,911 @@ function PortalAuthForm() {
         {busy ? "Sender …" : "Send kode"}
       </button>
       {msg && <p className="rt-muted" style={{ marginTop: 12 }}>{msg}</p>}
+    </form>
+  );
+}
+
+// Task #2698 — "Kolleger"-seksjon på Min side for B2B-admin.
+//
+// Backend-API (Task #2461) eksponerer self-service-endepunktene under
+// /api/storefront/b2b/members og /invitations, men før denne tasken
+// måtte admin kalle dem manuelt med curl. Vi henter B2B-sesjonen via
+// /auth/me — den er separat fra B2C-portal-sesjonen — og rendrer
+// seksjonen kun når den innloggede brukeren har rollen "admin" på den
+// aktive bedriftskontoen. For viewer/purchaser (eller B2C-only) viser
+// vi ingenting, slik at vanlige kunder ikke ser et tomt admin-skall.
+
+type B2bRole = "admin" | "purchaser" | "viewer";
+
+interface B2bMember {
+  id: string;
+  customerId: string;
+  role: B2bRole;
+  isActive: boolean;
+  canApproveAboveOre: number | null;
+  invitedAt: string | null;
+  acceptedAt: string | null;
+  createdAt: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+interface B2bPendingInvitation {
+  id: string;
+  email: string;
+  phone: string | null;
+  role: B2bRole;
+  canApproveAboveOre: number | null;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+  lastResendAt: string | null;
+  resendCount: number;
+  // Task #2725 — leveringsstatus fra siste e-postforsøk så admin ser
+  // når en invitasjon ikke nådde mottakeren og kan resende.
+  lastEmailStatus: string | null;
+  lastEmailError: string | null;
+  lastEmailAttemptAt: string | null;
+  emailAttempts: number | null;
+}
+
+interface B2bMembersResponse {
+  members: B2bMember[];
+  pendingInvitations: B2bPendingInvitation[];
+  viewerRole: B2bRole;
+}
+
+// Task #2728 — audit-historikk for KollegerAdminPanel.
+type B2bAuditAction =
+  | "invitation_sent"
+  | "invitation_resent"
+  | "invitation_revoked"
+  | "invitation_accepted"
+  | "member_role_changed"
+  | "member_limit_changed"
+  | "member_deactivated";
+
+interface B2bAuditEntry {
+  id: string;
+  action: B2bAuditAction | string;
+  actorCustomerId: string | null;
+  actorEmail: string | null;
+  actorName: string | null;
+  targetUserId: string | null;
+  targetInvitationId: string | null;
+  targetEmail: string | null;
+  targetName: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+interface B2bAuditResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  entries: B2bAuditEntry[];
+}
+
+interface B2bAuthMembership {
+  businessAccountId: string;
+  name: string;
+  orgNumber: string | null;
+  role: B2bRole;
+}
+
+interface B2bAuthMeResponse {
+  authenticated: boolean;
+  customer?: { id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null };
+  memberships?: B2bAuthMembership[];
+  activeBusinessAccount?: B2bAuthMembership | null;
+  requiresAccountSelection?: boolean;
+}
+
+const B2B_ROLE_LABEL: Record<B2bRole, string> = {
+  admin: "Admin",
+  purchaser: "Innkjøper",
+  viewer: "Lesetilgang",
+};
+
+function memberDisplayName(m: B2bMember): string {
+  const name = `${m.firstName ?? ""} ${m.lastName ?? ""}`.trim();
+  if (name) return name;
+  return m.email ?? "Ukjent bruker";
+}
+
+function approvalLimitLabel(ore: number | null | undefined): string {
+  if (ore == null || ore <= 0) return "Ingen egen godkjenningsgrense";
+  return `Kan godkjenne opptil ${oreToKr(ore)}`;
+}
+
+// Task #2725 — visuell representasjon av leveringsstatus.
+// Backend skriver statusene `sent`, `failed` og `blocked_dev`
+// (sistnevnte når Resend ikke er konfigurert i dev). Vi farger badge-en
+// så admin raskt ser når noe må følges opp manuelt.
+function invitationEmailStatusBadge(status: string | null): { label: string; bg: string; fg: string } | null {
+  switch (status) {
+    case "sent":
+      return { label: "Sendt", bg: "#e6f4ea", fg: "#1e6b3a" };
+    case "failed":
+      return { label: "Feilet", bg: "#fde8e8", fg: "#9b1c1c" };
+    case "blocked_dev":
+      return { label: "Blokkert (dev)", bg: "#fef3c7", fg: "#92400e" };
+    case null:
+    case undefined:
+      return null;
+    default:
+      return { label: status, bg: "#eee", fg: "#444" };
+  }
+}
+
+function formatNoDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return String(iso);
+  }
+}
+
+function KollegerSeksjon() {
+  const [me, setMe] = useState<B2bAuthMeResponse | null>(null);
+  const [meLoading, setMeLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    portalFetch<B2bAuthMeResponse>("/api/storefront/b2b/auth/me")
+      .then((r) => { if (!cancelled) setMe(r ?? { authenticated: false }); })
+      .catch(() => { if (!cancelled) setMe({ authenticated: false }); })
+      .finally(() => { if (!cancelled) setMeLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (meLoading) return null;
+  if (!me || !me.authenticated) return null;
+  const active = me.activeBusinessAccount ?? null;
+  if (!active || active.role !== "admin") return null;
+
+  return <KollegerAdminPanel account={active} viewerCustomerId={me.customer?.id ?? null} />;
+}
+
+function KollegerAdminPanel({
+  account,
+  viewerCustomerId,
+}: {
+  account: B2bAuthMembership;
+  viewerCustomerId: string | null;
+}) {
+  const [data, setData] = useState<B2bMembersResponse | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // Task #2725 — separat resend-busy så "Send på nytt"-knappen ikke
+  // viser "Trekker tilbake…" når admin revokerer en annen rad samtidig.
+  const [resendBusyId, setResendBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const reload = async () => {
+    try {
+      const r = await portalFetch<B2bMembersResponse>("/api/storefront/b2b/members");
+      if (!r) {
+        setErr("Sesjonen din er utløpt. Logg inn på nytt.");
+        setData(null);
+        return;
+      }
+      setData(r);
+      setErr(null);
+    } catch (e) {
+      setErr(String((e as Error).message || e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Task #2728 — Aktivitets-historikk reloades sammen med medlemmer slik
+  // at panelet er konsistent etter en handling.
+  const [audit, setAudit] = useState<B2bAuditResponse | null>(null);
+  const [auditErr, setAuditErr] = useState<string | null>(null);
+  const reloadAudit = async () => {
+    try {
+      const r = await portalFetch<B2bAuditResponse>("/api/storefront/b2b/members/audit?limit=25");
+      if (r) {
+        setAudit(r);
+        setAuditErr(null);
+      }
+    } catch (e) {
+      setAuditErr(String((e as Error).message || e));
+    }
+  };
+  const reloadAll = async () => { await reload(); await reloadAudit(); };
+  useEffect(() => { void reloadAll(); }, []);
+
+  async function deactivateMember(m: B2bMember) {
+    if (!window.confirm(`Deaktivere ${memberDisplayName(m)}? Personen mister tilgang umiddelbart.`)) return;
+    setBusyId(m.id);
+    setActionError(null);
+    try {
+      const res = await portalFetchRaw(`/api/storefront/b2b/members/${encodeURIComponent(m.id)}/deactivate`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(body?.error || `Deaktivering feilet (HTTP ${res.status}).`);
+        return;
+      }
+      await reloadAll();
+    } catch (e) {
+      setActionError(String((e as Error).message || e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resendInvitation(inv: B2bPendingInvitation) {
+    setResendBusyId(inv.id);
+    setActionError(null);
+    try {
+      const res = await portalFetchRaw(`/api/storefront/b2b/invitations/${encodeURIComponent(inv.id)}/resend`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(body?.error || `Kunne ikke sende invitasjon på nytt (HTTP ${res.status}).`);
+        return;
+      }
+      await reload();
+    } catch (e) {
+      setActionError(String((e as Error).message || e));
+    } finally {
+      setResendBusyId(null);
+    }
+  }
+
+  async function reactivateMember(m: B2bMember) {
+    if (!window.confirm(`Reaktivere ${memberDisplayName(m)}? Personen får tilgang umiddelbart.`)) return;
+    setBusyId(m.id);
+    setActionError(null);
+    try {
+      const res = await portalFetchRaw(`/api/storefront/b2b/members/${encodeURIComponent(m.id)}/reactivate`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(body?.error || `Reaktivering feilet (HTTP ${res.status}).`);
+        return;
+      }
+      await reload();
+    } catch (e) {
+      setActionError(String((e as Error).message || e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function revokeInvitation(inv: B2bPendingInvitation) {
+    if (!window.confirm(`Trekke tilbake invitasjonen til ${inv.email}?`)) return;
+    setBusyId(inv.id);
+    setActionError(null);
+    try {
+      const res = await portalFetchRaw(`/api/storefront/b2b/invitations/${encodeURIComponent(inv.id)}/revoke`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(body?.error || `Kunne ikke trekke tilbake invitasjon (HTTP ${res.status}).`);
+        return;
+      }
+      await reloadAll();
+    } catch (e) {
+      setActionError(String((e as Error).message || e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const activeMembers = (data?.members ?? []).filter((m) => m.isActive);
+  const inactiveMembers = (data?.members ?? []).filter((m) => !m.isActive);
+
+  return (
+    <div style={{ marginTop: 24 }} data-testid="section-kolleger">
+      <h2>Kolleger</h2>
+      <p className="rt-muted" style={{ marginTop: -4, marginBottom: 12 }}>
+        Administrer brukere på bedriftskontoen <strong data-testid="text-kolleger-account-name">{account.name}</strong>
+        {account.orgNumber ? <> (org.nr {account.orgNumber})</> : null}.
+      </p>
+
+      {err && <div className="rt-error" data-testid="text-kolleger-error">{err}</div>}
+      {actionError && <div className="rt-error" style={{ marginBottom: 12 }} data-testid="text-kolleger-action-error">{actionError}</div>}
+
+      {loading && !data && <div className="rt-card" data-testid="state-kolleger-loading">Laster medlemmer…</div>}
+
+      {data && (
+        <>
+          <KollegerInviteForm
+            onInvited={() => { void reloadAll(); }}
+            onError={(msg) => setActionError(msg)}
+          />
+
+          <div className="rt-card" style={{ marginTop: 16 }} data-testid="card-kolleger-aktive">
+            <h3 style={{ marginTop: 0 }}>Aktive medlemmer ({activeMembers.length})</h3>
+            {activeMembers.length === 0 ? (
+              <p className="rt-muted" data-testid="text-ingen-aktive-medlemmer">Ingen aktive medlemmer.</p>
+            ) : (
+              <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                {activeMembers.map((m) => {
+                  const isSelf = viewerCustomerId !== null && m.customerId === viewerCustomerId;
+                  const isEditing = editingId === m.id;
+                  return (
+                    <li
+                      key={m.id}
+                      data-testid={`row-medlem-${m.id}`}
+                      style={{ padding: "10px 0", borderBottom: "1px solid #eadfce", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 600 }} data-testid={`text-medlem-navn-${m.id}`}>
+                          {memberDisplayName(m)}
+                          {isSelf && <span className="rt-muted" style={{ fontWeight: 400, marginLeft: 6 }}>(deg)</span>}
+                        </div>
+                        <div className="rt-muted" style={{ fontSize: "0.85rem" }} data-testid={`text-medlem-epost-${m.id}`}>{m.email ?? "—"}</div>
+                        {!isEditing && (
+                          <div className="rt-muted" style={{ fontSize: "0.82rem" }}>
+                            <span data-testid={`text-medlem-rolle-${m.id}`}>{B2B_ROLE_LABEL[m.role]}</span>
+                            {" · "}
+                            <span data-testid={`text-medlem-grense-${m.id}`}>{approvalLimitLabel(m.canApproveAboveOre)}</span>
+                          </div>
+                        )}
+                        {isEditing && (
+                          <KollegerEditForm
+                            member={m}
+                            busy={busyId === m.id}
+                            onCancel={() => setEditingId(null)}
+                            onSave={async (patch) => {
+                              setBusyId(m.id);
+                              setActionError(null);
+                              try {
+                                const res = await portalFetchRaw(`/api/storefront/b2b/members/${encodeURIComponent(m.id)}`, {
+                                  method: "PATCH",
+                                  body: JSON.stringify(patch),
+                                });
+                                const body = await res.json().catch(() => ({}));
+                                if (!res.ok) {
+                                  setActionError(body?.error || `Endring feilet (HTTP ${res.status}).`);
+                                  return false;
+                                }
+                                setEditingId(null);
+                                await reloadAll();
+                                return true;
+                              } catch (e) {
+                                setActionError(String((e as Error).message || e));
+                                return false;
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                          />
+                        )}
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            className="rt-button"
+                            onClick={() => { setActionError(null); setEditingId(m.id); }}
+                            disabled={busyId === m.id}
+                            data-testid={`button-endre-medlem-${m.id}`}
+                          >
+                            Endre
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="rt-button"
+                          onClick={() => deactivateMember(m)}
+                          disabled={isSelf || busyId === m.id || isEditing}
+                          data-testid={`button-deaktiver-medlem-${m.id}`}
+                          title={isSelf ? "Du kan ikke deaktivere deg selv" : ""}
+                        >
+                          {busyId === m.id && !isEditing ? "Deaktiverer…" : "Deaktiver"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div className="rt-card" style={{ marginTop: 16 }} data-testid="card-kolleger-pending">
+            <h3 style={{ marginTop: 0 }}>Pending invitasjoner ({data.pendingInvitations.length})</h3>
+            {data.pendingInvitations.length === 0 ? (
+              <p className="rt-muted" data-testid="text-ingen-pending-invitasjoner">Ingen utestående invitasjoner.</p>
+            ) : (
+              <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                {data.pendingInvitations.map((inv) => {
+                  const badge = invitationEmailStatusBadge(inv.lastEmailStatus);
+                  const attempts = inv.emailAttempts ?? 0;
+                  const tooltip = inv.lastEmailAttemptAt
+                    ? `Sist forsøkt ${formatNoDateTime(inv.lastEmailAttemptAt)} · ${attempts} ${attempts === 1 ? "forsøk" : "forsøk"}`
+                    : `Ingen leveringsforsøk registrert ennå`;
+                  const canResend = inv.lastEmailStatus === "failed" || inv.lastEmailStatus === "blocked_dev";
+                  return (
+                    <li
+                      key={inv.id}
+                      data-testid={`row-invitasjon-${inv.id}`}
+                      style={{ padding: "10px 0", borderBottom: "1px solid #eadfce", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}
+                    >
+                      <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+                        <div style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <span data-testid={`text-invitasjon-epost-${inv.id}`}>{inv.email}</span>
+                          {badge && (
+                            <span
+                              title={tooltip}
+                              data-testid={`badge-invitasjon-status-${inv.id}`}
+                              style={{
+                                display: "inline-block",
+                                fontSize: "0.72rem",
+                                fontWeight: 600,
+                                padding: "2px 8px",
+                                borderRadius: 999,
+                                background: badge.bg,
+                                color: badge.fg,
+                              }}
+                            >
+                              {badge.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="rt-muted" style={{ fontSize: "0.82rem" }}>
+                          <span data-testid={`text-invitasjon-rolle-${inv.id}`}>{B2B_ROLE_LABEL[inv.role]}</span>
+                          {" · "}
+                          <span data-testid={`text-invitasjon-grense-${inv.id}`}>{approvalLimitLabel(inv.canApproveAboveOre)}</span>
+                          {" · "}
+                          <span data-testid={`text-invitasjon-utlop-${inv.id}`}>Utløper {formatNoDate(inv.expiresAt)}</span>
+                          {inv.lastResendAt && (
+                            <>
+                              {" · "}
+                              <span data-testid={`text-invitasjon-sist-sendt-${inv.id}`}>
+                                Sist sendt på nytt {formatNoDate(inv.lastResendAt)}
+                                {inv.resendCount > 0 ? ` (${inv.resendCount})` : ""}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {inv.lastEmailAttemptAt && (
+                          <div
+                            className="rt-muted"
+                            style={{ fontSize: "0.78rem", marginTop: 2 }}
+                            data-testid={`text-invitasjon-leveringstidspunkt-${inv.id}`}
+                            title={tooltip}
+                          >
+                            Sist forsøkt {formatNoDateTime(inv.lastEmailAttemptAt)} · {attempts} {attempts === 1 ? "forsøk" : "forsøk"}
+                          </div>
+                        )}
+                        {inv.lastEmailStatus === "failed" && inv.lastEmailError && (
+                          <div
+                            style={{ fontSize: "0.78rem", marginTop: 4, color: "#9b1c1c" }}
+                            data-testid={`text-invitasjon-feilmelding-${inv.id}`}
+                          >
+                            {inv.lastEmailError}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="rt-button"
+                          onClick={() => resendInvitation(inv)}
+                          disabled={resendBusyId === inv.id || busyId === inv.id}
+                          data-testid={`button-resend-invitasjon-${inv.id}`}
+                          title={canResend ? "Send invitasjonen på nytt" : "Send invitasjonen på nytt (forrige forsøk var vellykket)"}
+                        >
+                          {resendBusyId === inv.id ? "Sender…" : "Send på nytt"}
+                        </button>
+                        <button
+                          type="button"
+                          className="rt-button"
+                          onClick={() => revokeInvitation(inv)}
+                          disabled={busyId === inv.id || resendBusyId === inv.id}
+                          data-testid={`button-revoker-invitasjon-${inv.id}`}
+                        >
+                          {busyId === inv.id ? "Trekker tilbake…" : "Trekk tilbake"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {inactiveMembers.length > 0 && (
+            <details className="rt-card" style={{ marginTop: 16 }} data-testid="card-kolleger-deaktiverte">
+              <summary>Deaktiverte medlemmer ({inactiveMembers.length})</summary>
+              <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
+                {inactiveMembers.map((m) => (
+                  <li
+                    key={m.id}
+                    style={{ padding: "6px 0", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}
+                    data-testid={`row-medlem-deaktivert-${m.id}`}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <span style={{ fontWeight: 600 }}>{memberDisplayName(m)}</span>
+                      <span className="rt-muted" style={{ marginLeft: 8, fontSize: "0.85rem" }}>{m.email ?? "—"} · {B2B_ROLE_LABEL[m.role]}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="rt-button"
+                      onClick={() => reactivateMember(m)}
+                      disabled={busyId === m.id}
+                      data-testid={`button-reaktiver-medlem-${m.id}`}
+                    >
+                      {busyId === m.id ? "Reaktiverer…" : "Reaktiver"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          <div className="rt-card" style={{ marginTop: 16 }} data-testid="card-kolleger-aktivitet">
+            <h3 style={{ marginTop: 0 }}>Aktivitet</h3>
+            <p className="rt-muted" style={{ marginTop: -4, marginBottom: 12, fontSize: "0.85rem" }}>
+              Siste handlinger på kolleger og invitasjoner. Brukes for å se hvem som har endret rolle, godkjenningsgrense eller deaktivert noen.
+            </p>
+            {auditErr && <div className="rt-error" data-testid="text-kolleger-aktivitet-error">{auditErr}</div>}
+            {!audit && !auditErr && <div className="rt-muted" data-testid="state-kolleger-aktivitet-loading">Laster aktivitet…</div>}
+            {audit && audit.entries.length === 0 && (
+              <p className="rt-muted" data-testid="text-kolleger-aktivitet-tom">Ingen registrert aktivitet enda.</p>
+            )}
+            {audit && audit.entries.length > 0 && (
+              <ul style={{ listStyle: "none", padding: 0, margin: 0 }} data-testid="list-kolleger-aktivitet">
+                {audit.entries.map((entry) => (
+                  <li
+                    key={entry.id}
+                    data-testid={`row-aktivitet-${entry.id}`}
+                    style={{ padding: "8px 0", borderBottom: "1px solid #eadfce", fontSize: "0.88rem" }}
+                  >
+                    <div>
+                      <strong data-testid={`text-aktivitet-handling-${entry.id}`}>{auditActionLabel(entry.action)}</strong>
+                      {" — "}
+                      <span data-testid={`text-aktivitet-mal-${entry.id}`}>{auditTargetLabel(entry)}</span>
+                    </div>
+                    <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 2 }}>
+                      <span data-testid={`text-aktivitet-aktor-${entry.id}`}>{auditActorLabel(entry)}</span>
+                      {" · "}
+                      <span data-testid={`text-aktivitet-tid-${entry.id}`}>{formatNoDateTime(entry.createdAt)}</span>
+                    </div>
+                    {auditChangeSummary(entry) && (
+                      <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 2 }} data-testid={`text-aktivitet-endring-${entry.id}`}>
+                        {auditChangeSummary(entry)}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {audit && audit.total > audit.entries.length && (
+              <p className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 8 }} data-testid="text-aktivitet-mer">
+                Viser {audit.entries.length} av {audit.total} hendelser.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const B2B_AUDIT_ACTION_LABEL: Record<string, string> = {
+  invitation_sent: "Invitasjon sendt",
+  invitation_resent: "Invitasjon re-sendt",
+  invitation_revoked: "Invitasjon trukket tilbake",
+  invitation_accepted: "Invitasjon akseptert",
+  member_role_changed: "Rolle endret",
+  member_limit_changed: "Godkjenningsgrense endret",
+  member_deactivated: "Medlem deaktivert",
+};
+
+function auditActionLabel(action: string): string {
+  return B2B_AUDIT_ACTION_LABEL[action] ?? action;
+}
+
+function auditActorLabel(entry: B2bAuditEntry): string {
+  if (entry.actorName) return `Av ${entry.actorName}`;
+  if (entry.actorEmail) return `Av ${entry.actorEmail}`;
+  return "Av ukjent bruker";
+}
+
+function auditTargetLabel(entry: B2bAuditEntry): string {
+  if (entry.targetName) return entry.targetName;
+  if (entry.targetEmail) return entry.targetEmail;
+  return "—";
+}
+
+function formatChangeValue(key: string, value: unknown): string {
+  if (value == null) return "—";
+  if (key === "canApproveAboveOre" && typeof value === "number") {
+    return value > 0 ? oreToKr(value) : "ingen";
+  }
+  if (key === "role" && typeof value === "string") {
+    return B2B_ROLE_LABEL[value as B2bRole] ?? value;
+  }
+  if (key === "isActive" && typeof value === "boolean") {
+    return value ? "aktiv" : "deaktivert";
+  }
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  if (typeof value === "boolean") return value ? "ja" : "nei";
+  try { return JSON.stringify(value); } catch { return String(value); }
+}
+
+const CHANGE_KEY_LABEL: Record<string, string> = {
+  role: "Rolle",
+  canApproveAboveOre: "Grense",
+  isActive: "Status",
+  status: "Status",
+};
+
+function auditChangeSummary(entry: B2bAuditEntry): string | null {
+  const before = (entry.before ?? {}) as Record<string, unknown>;
+  const after = (entry.after ?? {}) as Record<string, unknown>;
+  const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
+  const parts: string[] = [];
+  for (const k of keys) {
+    if (!(k in CHANGE_KEY_LABEL)) continue;
+    const b = before[k];
+    const a = after[k];
+    if (b === a) continue;
+    if (b === undefined) {
+      parts.push(`${CHANGE_KEY_LABEL[k]}: ${formatChangeValue(k, a)}`);
+    } else if (a === undefined) {
+      parts.push(`${CHANGE_KEY_LABEL[k]}: var ${formatChangeValue(k, b)}`);
+    } else {
+      parts.push(`${CHANGE_KEY_LABEL[k]}: ${formatChangeValue(k, b)} → ${formatChangeValue(k, a)}`);
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function formatNoDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+}
+
+function KollegerInviteForm({
+  onInvited,
+  onError,
+}: {
+  onInvited: () => void;
+  onError: (msg: string) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [role, setRole] = useState<B2bRole>("purchaser");
+  const [limitKr, setLimitKr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setSuccess(null);
+    onError("");
+    try {
+      const body: Record<string, unknown> = { email: email.trim(), role };
+      if (phone.trim()) body.phone = phone.trim();
+      const limitParsed = limitKr.trim() === "" ? 0 : Number(limitKr.replace(/\s+/g, "").replace(",", "."));
+      if (!Number.isFinite(limitParsed) || limitParsed < 0) {
+        onError("Godkjenningsgrense må være et positivt tall i kroner.");
+        setBusy(false);
+        return;
+      }
+      body.canApproveAboveOre = Math.round(limitParsed * 100);
+
+      const res = await portalFetchRaw("/api/storefront/b2b/members/invite", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onError(json?.error || `Invitasjon feilet (HTTP ${res.status}).`);
+        return;
+      }
+      setSuccess(`Invitasjon sendt til ${email.trim()}.`);
+      setEmail("");
+      setPhone("");
+      setRole("purchaser");
+      setLimitKr("");
+      onInvited();
+    } catch (e) {
+      onError(String((e as Error).message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="rt-card" data-testid="form-inviter-kollega" style={{ marginTop: 16 }}>
+      <h3 style={{ marginTop: 0 }}>Inviter ny kollega</h3>
+      <div className="rt-form-row">
+        <label htmlFor="kolleger-email">E-post</label>
+        <input
+          id="kolleger-email"
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="rt-input"
+          data-testid="input-inviter-epost"
+        />
+      </div>
+      <div className="rt-form-row">
+        <label htmlFor="kolleger-phone">Telefon (valgfritt)</label>
+        <input
+          id="kolleger-phone"
+          type="tel"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          className="rt-input"
+          data-testid="input-inviter-telefon"
+        />
+      </div>
+      <div className="rt-form-row">
+        <label htmlFor="kolleger-role">Rolle</label>
+        <select
+          id="kolleger-role"
+          value={role}
+          onChange={(e) => setRole(e.target.value as B2bRole)}
+          className="rt-input"
+          data-testid="select-inviter-rolle"
+        >
+          <option value="admin">Admin — kan invitere og fjerne kolleger</option>
+          <option value="purchaser">Innkjøper — kan legge inn ordrer</option>
+          <option value="viewer">Lesetilgang — kan kun se</option>
+        </select>
+      </div>
+      <div className="rt-form-row">
+        <label htmlFor="kolleger-limit">Godkjenningsgrense (kr, valgfritt)</label>
+        <input
+          id="kolleger-limit"
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          value={limitKr}
+          onChange={(e) => setLimitKr(e.target.value)}
+          className="rt-input"
+          data-testid="input-inviter-grense"
+          placeholder="0"
+        />
+      </div>
+      <button
+        type="submit"
+        className="rt-button"
+        disabled={busy || email.trim().length < 3}
+        data-testid="button-send-invitasjon"
+      >
+        {busy ? "Sender invitasjon…" : "Send invitasjon"}
+      </button>
+      {success && <p className="rt-muted" style={{ marginTop: 12 }} data-testid="text-invitasjon-suksess">{success}</p>}
+    </form>
+  );
+}
+
+function KollegerEditForm({
+  member,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  member: B2bMember;
+  busy: boolean;
+  onSave: (patch: { role?: B2bRole; canApproveAboveOre?: number | null }) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const initialLimitKr = member.canApproveAboveOre && member.canApproveAboveOre > 0
+    ? String(Math.round(member.canApproveAboveOre / 100))
+    : "";
+  const [role, setRole] = useState<B2bRole>(member.role);
+  const [limitKr, setLimitKr] = useState<string>(initialLimitKr);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setLocalError(null);
+    const trimmed = limitKr.trim();
+    let nextLimit: number | null;
+    if (trimmed === "") {
+      nextLimit = null;
+    } else {
+      const parsed = Number(trimmed.replace(/\s+/g, "").replace(",", "."));
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setLocalError("Godkjenningsgrense må være et positivt tall i kroner.");
+        return;
+      }
+      nextLimit = Math.round(parsed * 100);
+    }
+
+    const patch: { role?: B2bRole; canApproveAboveOre?: number | null } = {};
+    if (role !== member.role) patch.role = role;
+    if (nextLimit !== (member.canApproveAboveOre ?? null)) patch.canApproveAboveOre = nextLimit;
+    if (patch.role === undefined && patch.canApproveAboveOre === undefined) {
+      onCancel();
+      return;
+    }
+    await onSave(patch);
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      data-testid={`form-endre-medlem-${member.id}`}
+      style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8, padding: "8px 0" }}
+    >
+      <div className="rt-form-row">
+        <label htmlFor={`endre-rolle-${member.id}`}>Rolle</label>
+        <select
+          id={`endre-rolle-${member.id}`}
+          value={role}
+          onChange={(e) => setRole(e.target.value as B2bRole)}
+          className="rt-input"
+          data-testid={`select-endre-rolle-${member.id}`}
+          disabled={busy}
+        >
+          <option value="admin">Admin — kan invitere og fjerne kolleger</option>
+          <option value="purchaser">Innkjøper — kan legge inn ordrer</option>
+          <option value="viewer">Lesetilgang — kan kun se</option>
+        </select>
+      </div>
+      <div className="rt-form-row">
+        <label htmlFor={`endre-grense-${member.id}`}>Godkjenningsgrense (kr, tom = ingen)</label>
+        <input
+          id={`endre-grense-${member.id}`}
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          value={limitKr}
+          onChange={(e) => setLimitKr(e.target.value)}
+          className="rt-input"
+          data-testid={`input-endre-grense-${member.id}`}
+          placeholder="0"
+          disabled={busy}
+        />
+      </div>
+      {localError && (
+        <div className="rt-error" data-testid={`text-endre-feil-${member.id}`}>{localError}</div>
+      )}
+      <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="submit"
+          className="rt-button"
+          disabled={busy}
+          data-testid={`button-lagre-medlem-${member.id}`}
+        >
+          {busy ? "Lagrer…" : "Lagre"}
+        </button>
+        <button
+          type="button"
+          className="rt-button"
+          onClick={onCancel}
+          disabled={busy}
+          data-testid={`button-avbryt-endre-medlem-${member.id}`}
+        >
+          Avbryt
+        </button>
+      </div>
     </form>
   );
 }

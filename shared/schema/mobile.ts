@@ -181,3 +181,67 @@ export type IapReceipt = typeof iapReceipts.$inferSelect;
 
 export const IAP_PROVIDERS = ["apple", "google"] as const;
 export type IapProvider = typeof IAP_PROVIDERS[number];
+
+// =====================================================================
+// app_store_metadata — Lokalisert metadata pr. front + plattform som
+// pushes til App Store Connect / Google Play via deres respektive
+// management-API-er. Én rad pr (tenant, front, platform, locale).
+// =====================================================================
+// Felter:
+//   - `name`           : Synlig app-navn i butikken
+//   - `subtitle`       : Apple-spesifikk korttekst (max 30 tegn)
+//   - `shortDescription`: Google-spesifikk (max 80 tegn) / Apple promo
+//   - `description`    : Lang beskrivelse (Apple 4000 / Google 4000)
+//   - `keywords`       : Komma-separert (Apple), tags-array (Google)
+//   - `whatsNew`       : Release notes for siste versjon
+//   - `screenshots`    : Liste av URL-er server-side henter
+//   - `privacyUrl` / `supportUrl` / `marketingUrl`
+//
+// Sync-felter:
+//   - `lastSyncedAt` / `syncStatus` ('pending'|'syncing'|'synced'|'failed')
+//   - `syncError`    : siste feilmelding (debugg / vises i admin)
+//   - `lastSyncedVersion`: app-versjon som ble synket (Apple og Google
+//     krever versjons-spesifikk metadata)
+export const appStoreMetadata = pgTable("app_store_metadata", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  frontId: varchar("front_id").notNull(),
+  // 'apple' | 'google'.
+  platform: text("platform").notNull(),
+  // BCP-47-locale. Apple: nb / en-US / sv. Google: nb / en-US / sv-SE.
+  // Mapping mellom Apple/Google sine locale-koder håndteres i adapteren.
+  locale: text("locale").notNull(),
+  name: text("name").notNull(),
+  subtitle: text("subtitle"),
+  shortDescription: text("short_description"),
+  description: text("description"),
+  // Apple: 100 tegn komma-separert. Google: liste av tags.
+  keywords: text("keywords"),
+  whatsNew: text("whats_new"),
+  // URL-liste — adapteren laster og laster opp som binær.
+  screenshots: jsonb("screenshots").default(sql`'[]'::jsonb`),
+  privacyUrl: text("privacy_url"),
+  supportUrl: text("support_url"),
+  marketingUrl: text("marketing_url"),
+  // 'pending' | 'syncing' | 'synced' | 'failed'.
+  syncStatus: text("sync_status").notNull().default("pending"),
+  syncError: text("sync_error"),
+  lastSyncedAt: timestamp("last_synced_at"),
+  lastSyncedVersion: text("last_synced_version"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("app_store_metadata_unq").on(t.tenantId, t.frontId, t.platform, t.locale),
+  index("app_store_metadata_tenant_idx").on(t.tenantId),
+  index("app_store_metadata_front_idx").on(t.tenantId, t.frontId),
+]);
+
+export const insertAppStoreMetadataSchema = createInsertSchema(appStoreMetadata).omit({
+  id: true, createdAt: true, updatedAt: true, lastSyncedAt: true,
+  syncStatus: true, syncError: true, lastSyncedVersion: true,
+});
+export type InsertAppStoreMetadata = z.infer<typeof insertAppStoreMetadataSchema>;
+export type AppStoreMetadata = typeof appStoreMetadata.$inferSelect;
+
+export const APP_STORE_PLATFORMS = ["apple", "google"] as const;
+export type AppStorePlatform = typeof APP_STORE_PLATFORMS[number];

@@ -162,6 +162,45 @@ export class VippsAdapter implements PaymentProvider {
     return this.vippsFetch(path, { method: "GET" });
   }
 
+  /**
+   * Task #2773 — Engangs ePayment for membership-gaver. Skiller seg fra
+   * `createPaymentIntent` ved at den ikke er bundet til en ordre — vi
+   * sender vilkårlig metadata (inkl. giftId) videre slik at webhook-
+   * handleren kan slå opp gaven, og persistering av `payments`-raden
+   * gjøres av kalleren (gifting.startGiftCheckout).
+   */
+  async createGiftOneOffPayment(args: {
+    reference: string;
+    amountOre: number;
+    currency: string;
+    description?: string;
+    returnUrl: string;
+    metadata: Record<string, string>;
+    customerPhone?: string | null;
+  }): Promise<{ reference: string; redirectUrl: string | null }> {
+    if (args.amountOre <= 0) {
+      throw new PaymentProviderError("amount must be > 0", "invalid_amount", 400);
+    }
+    const reference = args.reference.replace(/[^A-Za-z0-9-]/g, "").slice(0, 50);
+    const created = await this.vippsFetch("/epayment/v1/payments", {
+      method: "POST",
+      idempotencyKey: reference,
+      body: {
+        reference,
+        amount: { value: args.amountOre, currency: args.currency.toUpperCase() },
+        paymentMethod: { type: "WALLET" },
+        customer: args.customerPhone
+          ? { phoneNumber: args.customerPhone.replace(/^\+/, "") }
+          : undefined,
+        userFlow: "WEB_REDIRECT",
+        returnUrl: args.returnUrl,
+        paymentDescription: args.description ?? `Gave ${reference}`,
+        metadata: args.metadata,
+      },
+    }) as { redirectUrl?: string };
+    return { reference, redirectUrl: created.redirectUrl ?? null };
+  }
+
   private async vippsFetch(path: string, init: { method?: string; body?: unknown; idempotencyKey?: string }): Promise<unknown> {
     const token = await this.getAccessToken();
     const headers: Record<string, string> = {

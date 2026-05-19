@@ -17,7 +17,7 @@
 // override-endring, schedule-endring eller service-endring.
 
 import { db } from "../../db";
-import { and, eq, gte, lt, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, lt, ne, inArray, sql } from "drizzle-orm";
 import {
   services,
   serviceResourceRequirements,
@@ -25,8 +25,13 @@ import {
   resourceSchedules,
   resourceOverrides,
   bookingResourceAllocations,
+  bookings,
+  diningTables,
 } from "@shared/schema";
 import { logger } from "../../logger";
+// Task #2765 — kalender-sync. Ekstern-kalender busy-blocks fra
+// ansattes Google/Outlook teller som "opptatt" i slot-utregningen.
+import { loadBusyBlocksForResources } from "./calendar-sync";
 
 const TAG = "BookingAvailability";
 
@@ -308,6 +313,14 @@ async function computeForDate(ctx: DayCtx): Promise<AvailableSlot[]> {
     allocsByResource.set(a.resourceId, arr);
   }
 
+  // Task #2765 — Trekk inn ekstern-kalender busy-blocks for staff-
+  // ressurser. Disse behandles som "fullt belagt" (overstyrer capacity).
+  const busyByResource = await loadBusyBlocksForResources(
+    resourceIds,
+    dayStartMs - 3600 * 1000,
+    dayEndMs + 3600 * 1000,
+  );
+
   // For hver kandidat slot-start (step minutter), sjekk om vi får
   // allokert N ressurser pr type i hele tjenestens varighet (+ buffere).
   const durationMs = service.durationMinutes * 60 * 1000;
@@ -347,6 +360,14 @@ async function computeForDate(ctx: DayCtx): Promise<AvailableSlot[]> {
             a.allocatedTo.getTime() > occupyFrom,
         ).length;
         if (concurrent >= (r.capacity ?? 1)) continue;
+        // Task #2765 — ekstern-kalender (Google/Outlook) opptatt-blokk
+        // overstyrer capacity for staff-ressurser. Selv kapasitet > 1
+        // hjelper ikke når den ansatte er på et eksternt møte.
+        const busy = busyByResource.get(r.id) ?? [];
+        const conflictExt = busy.some(
+          (b) => b.from < occupyTo && b.to > occupyFrom,
+        );
+        if (conflictExt) continue;
         picked.push(r.id);
         found++;
       }
@@ -403,4 +424,101 @@ export async function pickResourcesForSlot(
     return null;
   }
   return { resourceIds: match.resourceIds, endsAt: new Date(match.endsAt) };
+}
+
+// =====================================================================
+// Task #2788 — Bord-spesifikk tilgjengelighet for restaurant-bookinger.
+//
+// I motsetning til ressurs-kapasiteten (som tillater N parallelle
+// bookinger pr ressurs), kan et fysisk bord kun ha én aktiv booking
+// i et gitt tidsrom. Overlapps-sjekken er klassisk:
+//   eksisterende.start < ny.slutt  AND  eksisterende.slutt > ny.start
+// Vi ignorerer bookinger med status `cancelled` eller `no_show` — de
+// frigjør bordet.
+// =====================================================================
+const ACTIVE_BOOKING_STATUSES_FOR_TABLE = ["pending", "confirmed", "completed"];
+
+export interface TableAvailabilityInput {
+  diningTableId: string;
+  startsAt: Date;
+  endsAt: Date;
+  excludeBookingId?: string;
+}
+
+export async function isDiningTableAvailable(
+  input: TableAvailabilityInput,
+): Promise<boolean> {
+  const conds = [
+    eq(bookings.diningTableId, input.diningTableId),
+    inArray(bookings.status, ACTIVE_BOOKING_STATUSES_FOR_TABLE),
+    lt(bookings.scheduledFor, input.endsAt),
+    gte(bookings.endAt, input.startsAt),
+  ];
+  if (input.excludeBookingId) {
+    conds.push(ne(bookings.id, input.excludeBookingId));
+  }
+  const overlaps = await db
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(and(...conds))
+    .limit(1);
+  return overlaps.length === 0;
+}
+
+export interface FindFreeTablesInput {
+  tenantId: string;
+  layoutId?: string;
+  startsAt: Date;
+  endsAt: Date;
+  minSeats?: number;
+}
+
+export interface FreeTable {
+  id: string;
+  name: string;
+  seats: number;
+  shape: string;
+  layoutId: string;
+}
+
+// Returnerer alle aktive bord som har plass til `minSeats` og som ikke
+// har overlappende aktive bookinger i intervallet. Brukes av storefront
+// for å vise hvilke bord en gjest kan velge for en sittetid.
+export async function findFreeDiningTables(
+  input: FindFreeTablesInput,
+): Promise<FreeTable[]> {
+  const tableConds = [
+    eq(diningTables.tenantId, input.tenantId),
+    eq(diningTables.isActive, true),
+  ];
+  if (input.layoutId) tableConds.push(eq(diningTables.layoutId, input.layoutId));
+  if (input.minSeats && input.minSeats > 0) {
+    tableConds.push(gte(diningTables.seats, input.minSeats));
+  }
+  const allTables = await db
+    .select({
+      id: diningTables.id,
+      name: diningTables.name,
+      seats: diningTables.seats,
+      shape: diningTables.shape,
+      layoutId: diningTables.layoutId,
+    })
+    .from(diningTables)
+    .where(and(...tableConds));
+  if (allTables.length === 0) return [];
+
+  const tableIds = allTables.map((t) => t.id);
+  const overlapping = await db
+    .select({ tableId: bookings.diningTableId })
+    .from(bookings)
+    .where(
+      and(
+        inArray(bookings.diningTableId, tableIds),
+        inArray(bookings.status, ACTIVE_BOOKING_STATUSES_FOR_TABLE),
+        lt(bookings.scheduledFor, input.endsAt),
+        gte(bookings.endAt, input.startsAt),
+      ),
+    );
+  const taken = new Set(overlapping.map((o) => o.tableId).filter(Boolean) as string[]);
+  return allTables.filter((t) => !taken.has(t.id));
 }

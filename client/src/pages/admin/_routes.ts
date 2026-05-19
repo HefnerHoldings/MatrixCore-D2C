@@ -122,6 +122,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "kost-forbruk":      "KostOgForbruk",
       "tenant-feil":       "TenantFeil",
       "perf-budsjett":     "PerformanceBudsjett",
+      // Task #2758 — Admin-intern visning av status-page (uptime + hendelser).
+      "status-side":       "StatusSide",
       // Task #590 — Siste skrivefeil fra storefront-v1 (checkout/submit,
       // consent, reviews) for on-call uten log-aggregator.
       "storefront-v1-failures": "StorefrontV1Failures",
@@ -129,6 +131,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kunnskapsbase:       "Kunnskapsbase",
       // Task #449 — GDPR-saker (DSAR) kø
       gdpr: "GdprSaker",
+      // Task #2755 — Modul J: Compliance-hub (WCAG + DPA + residency).
+      compliance: "Compliance",
       // Task #607 — Brandbook synlig som nav-item under MatrixCore.
       // Task #609 — Flyttet til ny "MERKEVARE"-seksjon, sammen med to
       // søsken-flater (AI-stemme og Annonse-DNA) som samles i én kontekst-
@@ -140,6 +144,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2299 — Medlemskap & paid community (tiers, gated content,
       // sertifikater, community-bro, donor-modul med skattefradrag).
       medlemskap: "MembershipHub",
+      // Task #2764 — Modul N: App marketplace + extensions. Gated bak
+      // APP_MARKETPLACE_ENABLED per docs/architecture/22-app-marketplace-policy.md.
+      "app-marketplace": "AppMarketplace",
     },
   },
   nettbutikk: {
@@ -258,6 +265,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "booking-kalender": "BookingKalender",
       "booking-tjenester": "BookingTjenester",
       "booking-no-show": "BookingNoShow",
+      // Task #2765 — Ansatte kobler egen Google/Outlook-kalender.
+      "booking-kalender-sync": "BookingKalenderSync",
+      // Task #2790 — Kjøkken-skjerm med forhåndsbestilte retter pr ankomst-tid.
+      "restaurant-kjokken": "RestaurantKjokken",
       events: "Events",
       "event-scan": "EventScan",
       // Task #2491 — Mobile-app-backend MVP-1.
@@ -329,6 +340,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "blokk-galleri": "BlokkGalleri",
       prod: "Artikler",
       media: "Mediebibliotek",
+      // Task #2751 — DAM rights-administrasjon (lisens-type, innehaver,
+      // utløp, 30d-varsel, auto-skjult ved utløp). Backend i
+      // server/services/dam/asset-license.ts + scheduler.
+      "dam-lisens": "DamLisens",
       ko: "Artikler",
       review: "Artikler",
       auto: "InnholdsAutomatikk",

@@ -31,6 +31,7 @@ import {
   buildSsoReturn,
 } from "../services/membership/discourse-sso";
 import { syncMembershipRoles, revokeProviderLink } from "../services/membership/community-bridge";
+import * as gifting from "../services/membership/gifting";
 import crypto from "crypto";
 
 // Returnerer tenantId hvis fronten har en tenant-binding, ellers null.
@@ -867,6 +868,175 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
       })),
       available,
     });
+  }));
+
+  // ===== Task #2754 — Gifting + transfer av medlemskap =====
+  //
+  // Gaveflyt:
+  //   POST /gift           — kunde oppretter gave (foreløpig gratis;
+  //                          paid-gift gjøres via /checkout/membership
+  //                          med giftId i metadata i en oppfølger).
+  //   GET  /me/gifts       — gaver giveren har sendt.
+  //   POST /gift/:id/cancel — kansellerer egen ventende gave.
+  //   POST /gift/claim/:token — mottakeren løser inn (krever login +
+  //                          e-post-match).
+  //
+  // Overføring av eksisterende medlemskap:
+  //   POST /me/transfer    — eier starter overføring til e-post.
+  //   POST /me/transfer/:id/cancel — kansellerer ventende overføring.
+  //   POST /transfer/claim/:token — mottakeren tar over medlemskapet.
+  app.post(`${base}/gift`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const schema = z.object({
+      recipientEmail: z.string().email(),
+      recipientName: z.string().max(200).optional(),
+      tierId: z.string().min(1),
+      periodsGranted: z.number().int().min(1).max(60).optional(),
+      message: z.string().max(1000).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    try {
+      const gift = await gifting.createGift({
+        tenantId,
+        fromCustomerId: customerId,
+        brandId: req.front?.front.primaryBrandId ?? null,
+        frontId: req.front?.front.id ?? null,
+        recipientEmail: parsed.data.recipientEmail,
+        recipientName: parsed.data.recipientName,
+        tierId: parsed.data.tierId,
+        periodsGranted: parsed.data.periodsGranted,
+        message: parsed.data.message,
+      });
+      // NB: For paid gifts skal frontend deretter starte PSP-checkout
+      // (Stripe/Vipps) for `gift.amountOre` med `metadata.giftId=gift.id`.
+      // Webhook setter providerPaymentRef. Frikjøps-gifter (priceOre=0)
+      // kan claim'es umiddelbart.
+      res.status(201).json({ gift });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "tier_not_in_tenant") return res.status(404).json({ error: code });
+      throw err;
+    }
+  }));
+
+  app.get(`${base}/me/gifts`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const gifts = await membershipStore.listGifts(tenantId, { fromCustomerId: customerId });
+    res.json({ gifts });
+  }));
+
+  app.post(`${base}/gift/:id/cancel`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    try {
+      const gift = await gifting.cancelGift(tenantId, req.params.id, customerId);
+      if (!gift) return res.status(404).json({ error: "not_found" });
+      res.json({ gift });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "not_gift_owner") return res.status(403).json({ error: code });
+      return res.status(409).json({ error: code });
+    }
+  }));
+
+  app.post(`${base}/gift/claim/:token`, asyncHandler(async (req: Request, res: Response) => {
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    try {
+      const result = await gifting.claimGift({
+        token: req.params.token,
+        claimingCustomerId: customerId,
+      });
+      res.status(201).json({
+        gift: { id: result.gift.id, status: result.gift.status },
+        membership: result.membership,
+      });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "gift_not_found") return res.status(404).json({ error: code });
+      if (code === "recipient_email_mismatch") return res.status(403).json({ error: code });
+      // Task #2773 — paid gift uten bekreftet PSP-betaling. 402 lar
+      // klienten skille fra vanlig 409-konflikt og kan tilby å fullføre
+      // betaling først (POST /api/checkout/membership/gift).
+      if (code === "gift_pending_payment") return res.status(402).json({ error: code });
+      return res.status(409).json({ error: code });
+    }
+  }));
+
+  app.post(`${base}/me/transfer`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const schema = z.object({
+      toEmail: z.string().email(),
+      reason: z.string().max(500).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    try {
+      const transfer = await gifting.createTransfer({
+        tenantId,
+        fromCustomerId: customerId,
+        toEmail: parsed.data.toEmail,
+        reason: parsed.data.reason,
+      });
+      res.status(201).json({ transfer });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "no_active_membership") return res.status(404).json({ error: code });
+      return res.status(409).json({ error: code });
+    }
+  }));
+
+  app.post(`${base}/me/transfer/:id/cancel`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    try {
+      const transfer = await membershipStore.getTransferById(tenantId, req.params.id);
+      if (!transfer) return res.status(404).json({ error: "not_found" });
+      if (transfer.fromCustomerId !== customerId) return res.status(403).json({ error: "not_transfer_owner" });
+      if (transfer.status !== "pending") return res.status(409).json({ error: `transfer_${transfer.status}` });
+      const updated = await membershipStore.updateTransfer(tenantId, transfer.id, { status: "cancelled" });
+      res.json({ transfer: updated });
+    } catch (err) {
+      throw err;
+    }
+  }));
+
+  app.post(`${base}/transfer/claim/:token`, asyncHandler(async (req: Request, res: Response) => {
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    try {
+      const result = await gifting.claimTransfer({
+        token: req.params.token,
+        claimingCustomerId: customerId,
+      });
+      res.status(200).json({
+        transfer: { id: result.transfer.id, status: result.transfer.status },
+        membership: result.membership,
+      });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "transfer_not_found") return res.status(404).json({ error: code });
+      if (code === "recipient_email_mismatch") return res.status(403).json({ error: code });
+      return res.status(409).json({ error: code });
+    }
   }));
 
   // ===== Task #2498 — Discourse SSO =====

@@ -64,6 +64,11 @@ export const helpdeskTicketMessages = pgTable("helpdesk_ticket_messages", {
   channelMessageId: text("channel_message_id"),
   isInternalNote: boolean("is_internal_note").notNull().default(false),
   orbMeta: jsonb("orb_meta"),
+  // Task #2828 — Resultat fra outbound dispatch (DM/email): { ok, dryRun,
+  // externalMessageId, error }. Settes for agent-meldinger som sendes
+  // gjennom en ekstern kanal. `dryRun: true` betyr at credentialen står i
+  // test-modus og payloaden ikke ble levert til kunden.
+  dispatchMeta: jsonb("dispatch_meta"),
   sentAt: timestamp("sent_at").defaultNow().notNull(),
 }, (t) => [
   index("helpdesk_ticket_messages_ticket_idx").on(t.ticketId, t.sentAt),
@@ -246,7 +251,7 @@ export type HelpdeskChatSession = typeof helpdeskChatSessions.$inferSelect;
 
 export const HELPDESK_TICKET_STATUSES = ["new","open","pending","awaiting_agent","solved","closed","spam"] as const;
 export const HELPDESK_TICKET_PRIORITIES = ["low","normal","high","urgent"] as const;
-export const HELPDESK_TICKET_CHANNELS = ["email","sms","web_chat","instagram_dm","tiktok_dm"] as const;
+export const HELPDESK_TICKET_CHANNELS = ["email","sms","web_chat","instagram_dm","facebook_dm","tiktok_dm"] as const;
 export const HELPDESK_HANDOFF_REASONS = ["low_confidence","frustration","explicit","manual"] as const;
 
 // Task #2501 — eskalerings-regler. Trigger-typene matcher hva
@@ -316,7 +321,7 @@ export const helpdeskChatWidgetConfigs = pgTable("helpdesk_chat_widget_configs",
 // tokens lagres her. På sikt bør hemmelighetene flyttes til
 // `connector_secrets`; for første iterasjon holder vi tabellen lokal
 // og enkel slik at onboardings-flyten er én enhet.
-export const HELPDESK_SOCIAL_PROVIDERS = ["instagram_dm","tiktok_dm"] as const;
+export const HELPDESK_SOCIAL_PROVIDERS = ["instagram_dm","facebook_dm","tiktok_dm"] as const;
 
 export const helpdeskChannelCredentials = pgTable("helpdesk_channel_credentials", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -330,6 +335,10 @@ export const helpdeskChannelCredentials = pgTable("helpdesk_channel_credentials"
   webhookVerifyToken: text("webhook_verify_token"),
   config: jsonb("config").default(sql`'{}'::jsonb`),
   isActive: boolean("is_active").notNull().default(true),
+  // Task #2805 — `test_mode` lar agenter trene/QA-teste DM-svar uten å
+  // ramme ekte kunder: outbound dispatch hopper over Graph/TikTok-kallet
+  // og logger payload + svar-objekt i stedet.
+  testMode: boolean("test_mode").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [

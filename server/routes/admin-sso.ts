@@ -30,6 +30,7 @@ import { logAudit } from "../audit";
 import { logger } from "../logger";
 import { tenantScopeMiddleware, type TenantContext } from "../middleware/tenant-scope";
 import { organizations } from "@shared/schema/multi-tenant";
+import { buildSpMetadataXml, getOrCreateSpKey } from "../services/sso-sp-keys";
 
 const TAG = "AdminSso";
 
@@ -291,6 +292,66 @@ export function registerAdminSsoRoutes(app: Express): void {
     } catch (err) {
       logger.error(TAG, "Kunne ikke slette SSO-konfig", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke slette" });
+    }
+  });
+
+  // Task #2697 — SP-metadata for nedlasting til IdP-konfig. Returnerer
+  // tenant-spesifikk metadata (genererer SP-nøkkel lazily ved første kall).
+  app.get("/api/admin/sso/sp-metadata", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.tenantContext;
+      if (!ctx) return res.status(403).json({ error: "Mangler tenant-kontekst" });
+      const spKey = await getOrCreateSpKey(ctx.tenantId);
+      const proto =
+        (req.headers["x-forwarded-proto"] as string)?.split(",")[0] || req.protocol;
+      const host = req.headers["x-forwarded-host"] || req.headers.host;
+      const root =
+        (process.env.STOREFRONT_ADMIN_BASE_URL ||
+          process.env.ADMIN_BASE_URL ||
+          process.env.PUBLIC_URL ||
+          `${proto}://${host}`).replace(/\/+$/, "");
+      const spEntityId = process.env.SAML_SP_ENTITY_ID || `${root}/api/auth/sso`;
+      const acsUrl = `${root}/api/auth/sso/callback`;
+      const xml = buildSpMetadataXml({ entityId: spEntityId, acsUrl, certPem: spKey.certificatePem });
+      res.setHeader("Content-Type", "application/samlmetadata+xml; charset=utf-8");
+      if (req.query.download) {
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="matrixcore-sp-metadata.xml"`,
+        );
+      }
+      res.send(xml);
+    } catch (err) {
+      logger.error(TAG, "Kunne ikke bygge SP-metadata", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke bygge metadata" });
+    }
+  });
+
+  // Task #2697 — JSON-variant av SP-metadata for admin-UIet (viser felter
+  // uten å måtte parse XML i klienten).
+  app.get("/api/admin/sso/sp-metadata.json", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const ctx = req.tenantContext;
+      if (!ctx) return res.status(403).json({ error: "Mangler tenant-kontekst" });
+      const spKey = await getOrCreateSpKey(ctx.tenantId);
+      const proto =
+        (req.headers["x-forwarded-proto"] as string)?.split(",")[0] || req.protocol;
+      const host = req.headers["x-forwarded-host"] || req.headers.host;
+      const root =
+        (process.env.STOREFRONT_ADMIN_BASE_URL ||
+          process.env.ADMIN_BASE_URL ||
+          process.env.PUBLIC_URL ||
+          `${proto}://${host}`).replace(/\/+$/, "");
+      res.json({
+        entityId: process.env.SAML_SP_ENTITY_ID || `${root}/api/auth/sso`,
+        acsUrl: `${root}/api/auth/sso/callback`,
+        metadataUrl: `${root}/api/admin/sso/sp-metadata?download=1`,
+        certificatePem: spKey.certificatePem,
+        createdAt: spKey.createdAt,
+      });
+    } catch (err) {
+      logger.error(TAG, "Kunne ikke hente SP-metadata-json", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente metadata" });
     }
   });
 

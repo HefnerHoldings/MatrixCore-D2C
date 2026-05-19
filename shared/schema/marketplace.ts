@@ -251,3 +251,64 @@ export const insertVendorPayoutLineSchema = createInsertSchema(vendorPayoutLines
 });
 export type InsertVendorPayoutLine = z.infer<typeof insertVendorPayoutLineSchema>;
 export type VendorPayoutLine = typeof vendorPayoutLines.$inferSelect;
+
+// =====================================================================
+// vendor_fulfillment_orders — Task #2763 (Modul M full leveranse).
+// Når en ordre har varer fra flere vendors lager vi én fulfillment-ordre
+// pr. vendor slik at hver vendor kan pakke og sende uavhengig. En ordre
+// med kun én vendor får én fulfillment-rad; en ordre med tre vendors får
+// tre rader som peker tilbake på samme parent_order_id. Linjene
+// (vendor_fulfillment_items) speiler order_items 1-til-1 men tilhører
+// vendor-fulfillment-orden, slik at vendor-portalen kan vise "mine ordrer
+// å pakke" uten å lekke andre vendors linjer fra samme felles handlekurv.
+// =====================================================================
+export const VENDOR_FULFILLMENT_STATUSES = [
+  "pending", "picking", "shipped", "delivered", "cancelled",
+] as const;
+export type VendorFulfillmentStatus = (typeof VENDOR_FULFILLMENT_STATUSES)[number];
+
+export const vendorFulfillmentOrders = pgTable("vendor_fulfillment_orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  vendorId: varchar("vendor_id").notNull().references(() => vendors.id, { onDelete: "cascade" }),
+  parentOrderId: varchar("parent_order_id").notNull(),
+  status: text("status").notNull().default("pending"),
+  lineCount: integer("line_count").notNull().default(0),
+  vendorTotalOre: integer("vendor_total_ore").notNull().default(0),
+  platformCommissionOre: integer("platform_commission_ore").notNull().default(0),
+  carrier: text("carrier"),
+  trackingNumber: text("tracking_number"),
+  shippedAt: timestamp("shipped_at"),
+  deliveredAt: timestamp("delivered_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("vendor_fulfillment_orders_tenant_idx").on(t.tenantId),
+  index("vendor_fulfillment_orders_vendor_idx").on(t.vendorId),
+  index("vendor_fulfillment_orders_parent_idx").on(t.parentOrderId),
+  index("vendor_fulfillment_orders_status_idx").on(t.status),
+  uniqueIndex("vendor_fulfillment_orders_vendor_order_uq").on(t.vendorId, t.parentOrderId),
+]);
+
+export const insertVendorFulfillmentOrderSchema = createInsertSchema(vendorFulfillmentOrders).omit({
+  id: true, createdAt: true, updatedAt: true, shippedAt: true, deliveredAt: true,
+});
+export type InsertVendorFulfillmentOrder = z.infer<typeof insertVendorFulfillmentOrderSchema>;
+export type VendorFulfillmentOrder = typeof vendorFulfillmentOrders.$inferSelect;
+
+export const vendorFulfillmentItems = pgTable("vendor_fulfillment_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  fulfillmentOrderId: varchar("fulfillment_order_id").notNull().references(() => vendorFulfillmentOrders.id, { onDelete: "cascade" }),
+  orderItemId: varchar("order_item_id").notNull(),
+  productName: text("product_name").notNull(),
+  sku: text("sku"),
+  quantity: integer("quantity").notNull().default(1),
+  vendorAmountOre: integer("vendor_amount_ore").notNull().default(0),
+  platformCommissionOre: integer("platform_commission_ore").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("vendor_fulfillment_items_order_idx").on(t.fulfillmentOrderId),
+  uniqueIndex("vendor_fulfillment_items_orderitem_uq").on(t.orderItemId),
+]);
+
+export type VendorFulfillmentItem = typeof vendorFulfillmentItems.$inferSelect;

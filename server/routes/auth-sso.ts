@@ -21,8 +21,9 @@ import { eq, sql } from "drizzle-orm";
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { deflateRawSync } from "zlib";
 import bcrypt from "bcryptjs";
-import { DOMParser } from "@xmldom/xmldom";
+import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { SignedXml } from "xml-crypto";
+import { decrypt as xmlEncDecrypt } from "xml-encryption";
 
 import { db } from "../db";
 import { users } from "@shared/schema";
@@ -36,6 +37,11 @@ import {
   generateBase32Secret,
   verifyTotp,
 } from "../lib/totp";
+import {
+  buildSpMetadataXml,
+  getOrCreateSpKey,
+  getSpKeyForTenantWithFallback,
+} from "../services/sso-sp-keys";
 
 const TAG = "AuthSso";
 
@@ -300,6 +306,56 @@ interface VerifyResult {
   assertion?: ExtractedAssertion;
 }
 
+// Dekrypterer en `<saml:EncryptedAssertion>`-node med SP-privatnøkkelen og
+// returnerer plaintext-assertion-XMLen. Bruker xml-encryption (auth0).
+async function decryptEncryptedAssertion(
+  encryptedAssertionNode: any,
+  privateKeyPem: string,
+): Promise<string> {
+  const encryptedDataNode = findFirst(encryptedAssertionNode, "EncryptedData", "http://www.w3.org/2001/04/xmlenc#");
+  if (!encryptedDataNode) throw new Error("encrypted_data_missing");
+  const serialized = new XMLSerializer().serializeToString(encryptedDataNode);
+  return await new Promise<string>((resolve, reject) => {
+    xmlEncDecrypt(
+      serialized,
+      { key: privateKeyPem, disallowDecryptionWithInsecureAlgorithm: false },
+      (err: Error | null, result: string) => {
+        if (err) return reject(err);
+        resolve(result);
+      },
+    );
+  });
+}
+
+// Erstatter alle `<saml:EncryptedAssertion>`-noder i `xml` med dekryptert
+// plaintext-assertion. Returnerer ny XML-streng. Hvis ingen krypterte
+// assertions finnes, returneres `xml` uendret.
+async function maybeDecryptAssertions(xml: string, privateKeyPem: string): Promise<string> {
+  let doc: Document;
+  try {
+    doc = new DOMParser().parseFromString(xml, "text/xml") as unknown as Document;
+  } catch {
+    return xml;
+  }
+  const encNodes: any[] = [];
+  const all = (doc as any).getElementsByTagNameNS?.(NS.saml, "EncryptedAssertion");
+  if (all) for (let i = 0; i < all.length; i++) encNodes.push(all[i]);
+  if (encNodes.length === 0) return xml;
+
+  for (const enc of encNodes) {
+    const plaintext = await decryptEncryptedAssertion(enc, privateKeyPem);
+    // Parse plaintexten og importer noden inn i target-dokumentet før vi
+    // erstatter; ellers blander vi document-owners og xml-crypto kan
+    // klage på namespacing.
+    const plainDoc = new DOMParser().parseFromString(plaintext, "text/xml") as unknown as Document;
+    const root = (plainDoc as any).documentElement;
+    if (!root) throw new Error("decrypted_assertion_empty");
+    const imported = (doc as any).importNode(root, true);
+    enc.parentNode.replaceChild(imported, enc);
+  }
+  return new XMLSerializer().serializeToString(doc as any);
+}
+
 function verifySamlResponse(xml: string, certPem: string): VerifyResult {
   let doc: Document;
   try {
@@ -344,8 +400,11 @@ function verifySamlResponse(xml: string, certPem: string): VerifyResult {
     }
     assertion = findFirst(root, "Assertion", NS.saml);
     if (!assertion) {
+      // EncryptedAssertion skal være håndtert i `maybeDecryptAssertions`
+      // før vi når hit. Hvis vi fortsatt ser en, har dekryptering feilet
+      // eller blitt hoppet over — fail-closed.
       const encr = findFirst(root, "EncryptedAssertion", NS.saml);
-      if (encr) return { ok: false, reason: "encrypted_assertion_unsupported" };
+      if (encr) return { ok: false, reason: "encrypted_assertion_decrypt_failed" };
       return { ok: false, reason: "no_assertion" };
     }
   } else if (root?.localName === "Assertion" && root.namespaceURI === NS.saml) {
@@ -424,6 +483,30 @@ function normalizeRole(role: string | null): string {
 const emailSchema = z.string().email().max(254);
 
 export function registerAuthSsoRoutes(app: Express): void {
+  // SP-metadata-XML for IdP-konfigurasjon. Eksponerer offentlig X.509
+  // (signing+encryption), EntityID og ACS-URL. Returneres alltid med
+  // application/samlmetadata+xml. Public — inneholder kun offentlig info.
+  // Brukes både av IdP-er som henter metadata via URL, og av admin-UIet
+  // for nedlasting (med ?download=1 → Content-Disposition).
+  app.get("/api/auth/sso/metadata", async (req: Request, res: Response) => {
+    try {
+      const { spEntityId, acsUrl } = entityIds(req);
+      // Global default-nøkkel (tenantId = null). Per-tenant-overstyringer
+      // serveres av admin-endepunktet (krever auth) der vi kjenner ctx.
+      const spKey = await getOrCreateSpKey(null);
+      const xml = buildSpMetadataXml({ entityId: spEntityId, acsUrl, certPem: spKey.certificatePem });
+      res.setHeader("Content-Type", "application/samlmetadata+xml; charset=utf-8");
+      if (req.query.download) {
+        res.setHeader("Content-Disposition", `attachment; filename="matrixcore-sp-metadata.xml"`);
+      }
+      res.send(xml);
+    } catch (err) {
+      logger.error(TAG, "metadata feilet", { error: String(err) });
+      res.status(500).send("metadata_failed");
+    }
+  });
+
+
   // Lookup: brukes av login-skjermen for å sjekke om e-posten har SSO før
   // bruker trykker «Logg inn med SSO». Returnerer minimalt metadata for å
   // unngå at vi lekker hele konfig-rekken.
@@ -507,6 +590,28 @@ export function registerAuthSsoRoutes(app: Express): void {
       } catch {
         return res.redirect("/admin/innlogging?sso_error=invalid_response");
       }
+      // Hvis IdP sendte EncryptedAssertion: dekrypter med SP-privatnøkkel
+      // FØR vi verifiserer signaturen, slik at signaturen treffer den
+      // plaintext-assertion-noden som faktisk skal valideres.
+      try {
+        const spKey = await getSpKeyForTenantWithFallback(cfg.tenantId);
+        xml = await maybeDecryptAssertions(xml, spKey.privateKeyPem);
+      } catch (err) {
+        logger.warn(TAG, "EncryptedAssertion-dekryptering feilet", {
+          configId: cfg.id,
+          error: String(err),
+        });
+        await logAuditSystemMaybe({
+          action: "auth.sso.rejected",
+          configId: cfg.id,
+          reason: "encrypted_assertion_decrypt_failed",
+          ip: clientIp(req),
+        });
+        return res.redirect(
+          "/admin/innlogging?sso_error=encrypted_assertion_decrypt_failed",
+        );
+      }
+
       const verify = verifySamlResponse(xml, cfg.certificatePem);
       if (!verify.ok || !verify.assertion) {
         logger.warn(TAG, "Avvist SAMLResponse", { reason: verify.reason, configId: cfg.id });

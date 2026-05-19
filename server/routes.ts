@@ -187,7 +187,11 @@ import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminBookingRoutes } from "./routes/admin-booking";
+import { registerAdminRestaurantKitchenRoutes } from "./routes/admin-restaurant-kitchen";
+import { registerAdminBookingDiningRoutes } from "./routes/admin-booking-dining";
 import { registerAdminBookingAutoRefundsRoutes } from "./routes/admin-booking-auto-refunds";
+import { registerAdminCalendarSyncRoutes } from "./routes/admin-calendar-sync";
+import { registerCalendarSyncWebhookRoutes } from "./routes/calendar-sync-webhook";
 import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
 import { registerWellKnownAppLinksRoutes } from "./routes/well-known-app-links";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
@@ -554,6 +558,17 @@ export async function registerRoutes(
     logger.error("StoreImport", "ensureStoreImportColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2734 — Engangs-backfill av
+  // `product_channel_assignments.rejected_first_seen_at` for eksisterende
+  // avviste oppføringer som var rejected før kolonnen ble innført (#2724).
+  // Idempotent: oppdaterer kun rader hvor kolonnen er NULL.
+  try {
+    const { ensureRejectedFirstSeenBackfill } = await import("./services/channels/rejected-first-seen-backfill");
+    await ensureRejectedFirstSeenBackfill();
+  } catch (err: unknown) {
+    logger.error("RejectedFirstSeenBackfill", "ensureRejectedFirstSeenBackfill failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #1106 — sørg for at orders.reorder_invitation_id finnes (FK til
   // reorder_invitations) før noen kjører select() mot orders-tabellen via
   // schemaet, ellers feiler scheduler-jobber som spør på alle ordre-felt.
@@ -599,6 +614,15 @@ export async function registerRoutes(
     await ensureFrontCapabilitiesTable();
     const { ensureCheckoutSessionTables } = await import("./services/post-checkout-upsell/service");
     await ensureCheckoutSessionTables();
+    // Task #2697 — sørg for at SP-nøkkel-tabellen finnes før første ACS-callback
+    // forsøker å hente/generere en SP-nøkkel for å dekryptere EncryptedAssertion.
+    const { ensureSsoSpKeysTable } = await import("./services/sso-sp-keys");
+    await ensureSsoSpKeysTable();
+    // Task #2755 — Modul J: compliance-tabeller + tenants.data_residency_region.
+    const { ensureComplianceTables } = await import("./services/compliance/ensure-columns");
+    await ensureComplianceTables();
+    const { seedDpaTemplates } = await import("./services/compliance/dpa");
+    await seedDpaTemplates();
     logger.info("FrontCapabilities", "Capability tables verified");
   } catch (err: unknown) {
     logger.error("MultiTenant", "ensureMultiTenantColumns failed", { error: err instanceof Error ? err.message : String(err) });
@@ -1322,6 +1346,13 @@ export async function registerRoutes(
   registerMarketplaceStripeWebhookRoutes(app);
   const { ensureMarketplaceTables } = await import("./services/marketplace/ensure-tables");
   ensureMarketplaceTables().catch((err) => logger.warn("marketplace/ensure", "" + (err as Error).message));
+  // Task #2764 — Modul N: App marketplace + extensions (datalag + admin-API).
+  // Sandbox-runtime og Stripe Connect-payouts er gated bak
+  // APP_MARKETPLACE_ENABLED per docs/architecture/22-app-marketplace-policy.md.
+  const { registerAdminAppMarketplaceRoutes } = await import("./routes/admin-app-marketplace");
+  registerAdminAppMarketplaceRoutes(app);
+  const { ensureAppMarketplaceTables } = await import("./services/app-marketplace/ensure-tables");
+  ensureAppMarketplaceTables().catch((err) => logger.warn("app-marketplace/ensure", "" + (err as Error).message));
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);
@@ -1346,7 +1377,13 @@ export async function registerRoutes(
   registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
   registerAdminBookingRoutes(app);
+  registerAdminRestaurantKitchenRoutes(app);
+  registerAdminBookingDiningRoutes(app);
   registerAdminBookingAutoRefundsRoutes(app);
+  // Task #2765 — Ansatte kobler egen Google/Outlook-kalender til booking.
+  registerAdminCalendarSyncRoutes(app);
+  // Task #2800 — Live-push fra Google/Graph i stedet for polling.
+  registerCalendarSyncWebhookRoutes(app);
   // Task #2491 — Mobile-app-backend MVP-1.
   registerAdminMobileAppRoutes(app);
   registerWellKnownAppLinksRoutes(app);
@@ -1545,6 +1582,9 @@ export async function registerRoutes(
   registerDsarAdminRoutes(app);
   const { registerCookieBannerRoutes } = await import("./routes/cookie-banner");
   registerCookieBannerRoutes(app);
+  // Task #2755 — Modul J: Compliance (WCAG-skann, DPA, residency).
+  const { registerAdminComplianceRoutes } = await import("./routes/admin-compliance");
+  registerAdminComplianceRoutes(app);
   const { registerShippingWebhookRoutes } = await import("./routes/shipping-webhooks");
   registerShippingWebhookRoutes(app);
   registerResendWebhookRoutes(app);

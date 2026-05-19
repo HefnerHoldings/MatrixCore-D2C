@@ -46,6 +46,11 @@ export const resources = pgTable(
     capacity: integer("capacity").notNull().default(1),
     timezone: text("timezone").notNull().default("Europe/Oslo"),
     isActive: boolean("is_active").notNull().default(true),
+    // Task #2765 — Når `type='staff'` kan ressursen kobles til en admin-
+    // bruker. Det er denne brukeren som kan koble sin Google/Outlook-
+    // kalender og dytte bookinger inn der + få ekstern-events som
+    // blokker tilbake i tilgjengelighets-motoren.
+    userId: varchar("user_id"),
     settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -54,6 +59,7 @@ export const resources = pgTable(
     index("resources_tenant_idx").on(t.tenantId),
     index("resources_front_idx").on(t.frontId),
     index("resources_type_idx").on(t.type),
+    index("resources_user_idx").on(t.userId),
   ],
 );
 export const insertResourceSchema = createInsertSchema(resources).omit({
@@ -201,6 +207,11 @@ export const bookings = pgTable(
     serviceId: varchar("service_id")
       .notNull()
       .references(() => services.id),
+    // Task #2788 — Restaurant-bookinger kan reservere et spesifikt bord.
+    // Når satt: tilgjengelighets-motoren håndhever at ingen andre
+    // bookinger overlapper på samme bord-id (uavhengig av ressurs-
+    // kapasitet på tjeneste-nivå).
+    diningTableId: varchar("dining_table_id"),
     scheduledFor: timestamp("scheduled_for").notNull(),
     endAt: timestamp("end_at").notNull(),
     status: text("status").notNull().default("pending"),
@@ -221,6 +232,12 @@ export const bookings = pgTable(
     noShowChargedAt: timestamp("no_show_charged_at"),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     stripePaymentMethodId: text("stripe_payment_method_id"),
+    // Task #2789 — Restaurant-booking: hvilket bord gjesten valgte,
+    // antall gjester og ønsket sittetid (minutter). Alle nullable så
+    // ikke-restaurant-bookinger (klipp/massasje/kurs) er uendret.
+    tableId: varchar("table_id"),
+    partySize: integer("party_size"),
+    seatingMinutes: integer("seating_minutes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -232,6 +249,7 @@ export const bookings = pgTable(
     index("bookings_scheduled_idx").on(t.scheduledFor),
     index("bookings_confirm_token_idx").on(t.confirmToken),
     index("bookings_cancel_token_idx").on(t.cancelToken),
+    index("bookings_table_scheduled_idx").on(t.tableId, t.scheduledFor),
   ],
 );
 export const insertBookingSchema = createInsertSchema(bookings).omit({
@@ -412,3 +430,211 @@ export const insertBookingAutoRefundSchema = createInsertSchema(bookingAutoRefun
 });
 export type InsertBookingAutoRefund = z.infer<typeof insertBookingAutoRefundSchema>;
 export type BookingAutoRefund = typeof bookingAutoRefunds.$inferSelect;
+
+// =====================================================================
+// Task #2765 — staff_calendar_connections: én rad per (userId, provider).
+// Lagrer OAuth-tokens for ansatte som har koblet sin Google Calendar
+// eller Outlook (Microsoft Graph). `accessToken`/`refreshToken` lagres
+// her direkte (ikke i `connector_secrets` siden disse er pr admin-bruker,
+// ikke pr tenant-connector). Token-rotering oppdaterer raden i stedet
+// for å sette inn ny.
+//
+// `status`:
+//   - 'connected'    — gyldig kobling, sync aktiv
+//   - 'disconnected' — bruker har koblet fra; vi beholder raden så
+//                       historiske pushed-events ikke slettes utilsiktet
+//   - 'error'        — token er ugyldig / revoked; sync er paused
+// =====================================================================
+export const staffCalendarConnections = pgTable(
+  "staff_calendar_connections",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    userId: varchar("user_id").notNull(),
+    provider: text("provider").notNull(), // 'google' | 'outlook'
+    status: text("status").notNull().default("connected"),
+    accountEmail: text("account_email"),
+    calendarId: text("calendar_id"), // ekstern id (Google: 'primary' eller calendar-id; Outlook: id)
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    tokenExpiresAt: timestamp("token_expires_at"),
+    scope: text("scope"),
+    lastSyncAt: timestamp("last_sync_at"),
+    lastSyncError: text("last_sync_error"),
+    // Task #2800 — live-webhook (push) i stedet for polling.
+    // Google: webhookChannelId = channel id (UUID vi velger),
+    //         webhookResourceId = id Google returnerer (kreves for stop)
+    // Outlook/Graph: webhookChannelId = subscription-id, resource-id ubrukt
+    // webhookClientToken = delt secret vi sjekker på innkommende notifikasjoner.
+    webhookChannelId: text("webhook_channel_id"),
+    webhookResourceId: text("webhook_resource_id"),
+    webhookClientToken: text("webhook_client_token"),
+    webhookExpiresAt: timestamp("webhook_expires_at"),
+    webhookError: text("webhook_error"),
+    connectedAt: timestamp("connected_at").defaultNow().notNull(),
+    disconnectedAt: timestamp("disconnected_at"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("staff_cal_conn_user_provider_uq").on(t.userId, t.provider),
+    index("staff_cal_conn_status_idx").on(t.status),
+    index("staff_cal_conn_webhook_channel_idx").on(t.webhookChannelId),
+    index("staff_cal_conn_webhook_expires_idx").on(t.webhookExpiresAt),
+  ],
+);
+export const insertStaffCalendarConnectionSchema = createInsertSchema(
+  staffCalendarConnections,
+).omit({ id: true, connectedAt: true, updatedAt: true });
+export type InsertStaffCalendarConnection = z.infer<typeof insertStaffCalendarConnectionSchema>;
+export type StaffCalendarConnection = typeof staffCalendarConnections.$inferSelect;
+
+// =====================================================================
+// Task #2765 — booking_calendar_events: idempotens-tabell for events vi
+// har pushet ut til en ekstern kalender. Brukes for å unngå duplikater
+// ved re-sync og for å kunne slette/oppdatere riktig event ved
+// cancel/reschedule. Avkobling fjerner IKKE historiske rader (per
+// task-krav: "Avkobling fjerner sync uten å slette historiske events").
+// =====================================================================
+export const bookingCalendarEvents = pgTable(
+  "booking_calendar_events",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    bookingId: varchar("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    connectionId: varchar("connection_id").notNull(), // -> staff_calendar_connections.id
+    provider: text("provider").notNull(), // 'google' | 'outlook'
+    externalEventId: text("external_event_id").notNull(),
+    status: text("status").notNull().default("active"), // 'active' | 'cancelled' | 'failed'
+    lastPushedAt: timestamp("last_pushed_at").defaultNow().notNull(),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    uniqueIndex("booking_cal_event_booking_connection_uq").on(t.bookingId, t.connectionId),
+    index("booking_cal_event_connection_idx").on(t.connectionId),
+  ],
+);
+export const insertBookingCalendarEventSchema = createInsertSchema(bookingCalendarEvents).omit({
+  id: true,
+  lastPushedAt: true,
+});
+export type InsertBookingCalendarEvent = z.infer<typeof insertBookingCalendarEventSchema>;
+export type BookingCalendarEvent = typeof bookingCalendarEvents.$inferSelect;
+
+// =====================================================================
+// Task #2765 — external_calendar_busy_blocks: pull-resultat fra ansattes
+// eksterne kalendere (Google/Outlook). Hver rad er ett "opptatt"-vindu
+// som tilgjengelighets-motoren behandler som blokkering for resursen
+// som hører til brukeren. Vi pull-er ved manuell sync + bakgrunnsjobb.
+//
+// Vi sletter ALLE rader for en (connectionId) ved hvert pull og setter
+// inn nye — det er enklere enn å diffe per externalEventId og er
+// trygt fordi tabellen kun brukes til read-only blokk-sjekk.
+// =====================================================================
+export const externalCalendarBusyBlocks = pgTable(
+  "external_calendar_busy_blocks",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    connectionId: varchar("connection_id").notNull(),
+    resourceId: varchar("resource_id")
+      .notNull()
+      .references(() => resources.id, { onDelete: "cascade" }),
+    externalEventId: text("external_event_id").notNull(),
+    summary: text("summary"),
+    busyFrom: timestamp("busy_from").notNull(),
+    busyTo: timestamp("busy_to").notNull(),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("ext_cal_busy_resource_window_idx").on(t.resourceId, t.busyFrom, t.busyTo),
+    index("ext_cal_busy_connection_idx").on(t.connectionId),
+  ],
+);
+export const insertExternalCalendarBusyBlockSchema = createInsertSchema(
+  externalCalendarBusyBlocks,
+).omit({ id: true, fetchedAt: true });
+export type InsertExternalCalendarBusyBlock = z.infer<
+  typeof insertExternalCalendarBusyBlockSchema
+>;
+export type ExternalCalendarBusyBlock = typeof externalCalendarBusyBlocks.$inferSelect;
+
+// =====================================================================
+// Task #2788 — Restaurant sal-plan.
+//
+// `dining_layouts` lagrer en sal/etasje pr restaurant-front. En layout
+// kan være knyttet til en location-ressurs (rom/lokasjon) men trenger
+// det ikke. `dining_tables` lagrer fysiske bord med form, plass-antall
+// og x/y-koordinater (prosent 0..100 av canvas). Status er rent
+// visuell-default — faktisk reservasjon kommer fra overlappende
+// bookinger med `bookings.dining_table_id` satt.
+//
+// Tilgjengelighet pr bord: availability-motoren ser etter overlappende
+// intervaller (scheduled_for .. end_at) for bookinger som peker på
+// samme `dining_table_id` og status ikke er cancelled/no_show.
+// =====================================================================
+export const diningLayouts = pgTable(
+  "dining_layouts",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id").notNull(),
+    frontId: varchar("front_id"),
+    // Frivillig: knyttet til en location-ressurs (room) for å arve
+    // åpningstider og overrides.
+    locationResourceId: varchar("location_resource_id").references(() => resources.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    description: text("description"),
+    isPublished: boolean("is_published").notNull().default(false),
+    settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("dining_layouts_tenant_idx").on(t.tenantId),
+    index("dining_layouts_front_idx").on(t.frontId),
+    index("dining_layouts_location_idx").on(t.locationResourceId),
+  ],
+);
+export const insertDiningLayoutSchema = createInsertSchema(diningLayouts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertDiningLayout = z.infer<typeof insertDiningLayoutSchema>;
+export type DiningLayout = typeof diningLayouts.$inferSelect;
+
+// `shape` håndheves som "round" | "rectangle" | "square" på applikasjonslaget.
+export const diningTables = pgTable(
+  "dining_tables",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id").notNull(),
+    layoutId: varchar("layout_id")
+      .notNull()
+      .references(() => diningLayouts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    shape: text("shape").notNull().default("round"),
+    seats: integer("seats").notNull().default(2),
+    // Prosent (0..100) — canvas-uavhengige koordinater.
+    posX: integer("pos_x").notNull().default(0),
+    posY: integer("pos_y").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("dining_tables_tenant_idx").on(t.tenantId),
+    index("dining_tables_layout_idx").on(t.layoutId),
+    uniqueIndex("dining_tables_layout_name_uq").on(t.layoutId, t.name),
+  ],
+);
+export const insertDiningTableSchema = createInsertSchema(diningTables)
+  .omit({ id: true, createdAt: true, updatedAt: true })
+  .extend({
+    shape: z.enum(["round", "rectangle", "square"]).default("round"),
+    seats: z.number().int().min(1).max(50),
+    posX: z.number().int().min(0).max(100),
+    posY: z.number().int().min(0).max(100),
+  });
+export type InsertDiningTable = z.infer<typeof insertDiningTableSchema>;
+export type DiningTable = typeof diningTables.$inferSelect;

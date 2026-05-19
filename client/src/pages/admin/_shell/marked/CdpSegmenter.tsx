@@ -1,7 +1,24 @@
 // Task #2300 — CDP segmenter (liste + opprett/rediger).
+// Task #2761 — Drag-drop reordering av filtre + prediction-filter
+// (churn/clv/next_purchase/best_channel/best_send_time som segment-vilkår).
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  arrayMove,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 interface CdpSegment {
   id: string;
@@ -14,10 +31,13 @@ interface CdpSegment {
   updatedAt: string;
 }
 
+type PredictionModel = "churn" | "clv" | "next_purchase" | "best_channel" | "best_send_time";
+
 type LeafFilter =
   | { kind: "trait"; key: string; op: "exists" | "missing" | "eq" | "neq" | "contains"; value?: string | number | boolean }
   | { kind: "computed"; key: string; op: "eq" | "neq" | "gte" | "lte" | "exists"; value?: string | number | boolean }
-  | { kind: "event"; eventName: string; op: "performed" | "not_performed" | "count_gte" | "count_lte"; value?: number; withinDays?: number };
+  | { kind: "event"; eventName: string; op: "performed" | "not_performed" | "count_gte" | "count_lte"; value?: number; withinDays?: number }
+  | { kind: "prediction"; model: PredictionModel; op: "gte" | "lte" | "eq" | "neq" | "exists"; value?: string | number };
 
 interface SegmentDefinition {
   op: "and" | "or";
@@ -338,16 +358,50 @@ function SegmentEditor({ initial, onClose, onSaved }: { initial: CdpSegment | nu
   );
 }
 
+// Stabil drag-handle pr. rad. `useState`-genererte ID-er overlever
+// reorder uten å trigge React-rekonsiliering på feil rad.
+let __filterRowSeq = 0;
+function nextRowId(): string {
+  __filterRowSeq += 1;
+  return `frow-${__filterRowSeq}`;
+}
+
 function FilterTreeEditor({ node, onChange }: { node: SegmentDefinition; onChange: (n: SegmentDefinition) => void }) {
-  const update = (i: number, f: LeafFilter | SegmentDefinition) => {
-    const filters = [...node.filters];
-    filters[i] = f;
-    onChange({ ...node, filters });
+  // Pakker hvert filter i { id, value } slik at @dnd-kit kan reordere stabilt
+  // selv om innholdet endrer seg under redigering.
+  const [rows, setRows] = useState<Array<{ id: string; value: LeafFilter | SegmentDefinition }>>(
+    () => node.filters.map((f) => ({ id: nextRowId(), value: f })),
+  );
+
+  // Sync inn dersom parent erstatter hele node (f.eks. ny segment-redigering).
+  if (rows.length !== node.filters.length) {
+    // Tilbakestill når antall endrer seg utenfra (sjeldent — kun ved load).
+    setRows(node.filters.map((f) => ({ id: nextRowId(), value: f })));
+  }
+
+  const commit = (next: Array<{ id: string; value: LeafFilter | SegmentDefinition }>) => {
+    setRows(next);
+    onChange({ ...node, filters: next.map((r) => r.value) });
   };
-  const remove = (i: number) => onChange({ ...node, filters: node.filters.filter((_, idx) => idx !== i) });
-  const addLeaf = () => onChange({ ...node, filters: [...node.filters, { kind: "trait", key: "primaryEmail", op: "exists" }] });
-  const addEvent = () => onChange({ ...node, filters: [...node.filters, { kind: "event", eventName: "order_placed", op: "performed" }] });
-  const addComputed = () => onChange({ ...node, filters: [...node.filters, { kind: "computed", key: "rfmSegment", op: "eq", value: "champions" }] });
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIdx = rows.findIndex((r) => r.id === active.id);
+    const newIdx = rows.findIndex((r) => r.id === over.id);
+    if (oldIdx === -1 || newIdx === -1) return;
+    commit(arrayMove(rows, oldIdx, newIdx));
+  };
+
+  const update = (id: string, value: LeafFilter | SegmentDefinition) =>
+    commit(rows.map((r) => (r.id === id ? { ...r, value } : r)));
+  const remove = (id: string) => commit(rows.filter((r) => r.id !== id));
+  const addLeaf = () => commit([...rows, { id: nextRowId(), value: { kind: "trait", key: "primaryEmail", op: "exists" } }]);
+  const addEvent = () => commit([...rows, { id: nextRowId(), value: { kind: "event", eventName: "order_placed", op: "performed" } }]);
+  const addComputed = () => commit([...rows, { id: nextRowId(), value: { kind: "computed", key: "rfmSegment", op: "eq", value: "champions" } }]);
+  const addPrediction = () => commit([...rows, { id: nextRowId(), value: { kind: "prediction", model: "churn", op: "gte", value: 7000 } }]);
 
   return (
     <div style={{ padding: 10, background: "#0e0e0e", border: "1px solid #2a2a2a", borderRadius: 6 }}>
@@ -357,20 +411,70 @@ function FilterTreeEditor({ node, onChange }: { node: SegmentDefinition; onChang
           <option value="and">OG (alle må stemme)</option>
           <option value="or">ELLER (én må stemme)</option>
         </select>
+        <span style={{ marginLeft: 12, fontSize: 11, color: "#666" }}>Dra håndtaket (⋮⋮) for å endre rekkefølge.</span>
       </div>
-      {node.filters.map((f, i) => (
-        <div key={i} style={{ marginBottom: 6, padding: 8, background: "#161616", borderRadius: 4, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-          {"kind" in f ? <LeafEditor leaf={f} onChange={(x) => update(i, x)} /> : <div style={{ width: "100%" }}><FilterTreeEditor node={f} onChange={(x) => update(i, x)} /></div>}
-          <button onClick={() => remove(i)} style={{ marginLeft: "auto", padding: "2px 8px", background: "#222", color: "#f88", border: "1px solid #444", borderRadius: 4, cursor: "pointer" }}>
-            ×
-          </button>
-        </div>
-      ))}
-      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-        <button onClick={addLeaf} style={btnStyle}>+ Trait-filter</button>
-        <button onClick={addEvent} style={btnStyle}>+ Event-filter</button>
-        <button onClick={addComputed} style={btnStyle}>+ Beregnet attributt</button>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
+          {rows.map((r) => (
+            <SortableFilterRow
+              key={r.id}
+              id={r.id}
+              row={r.value}
+              onChange={(v) => update(r.id, v)}
+              onRemove={() => remove(r.id)}
+            />
+          ))}
+        </SortableContext>
+      </DndContext>
+      <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+        <button data-testid="button-add-trait" onClick={addLeaf} style={btnStyle}>+ Trait-filter</button>
+        <button data-testid="button-add-event" onClick={addEvent} style={btnStyle}>+ Event-filter</button>
+        <button data-testid="button-add-computed" onClick={addComputed} style={btnStyle}>+ Beregnet attributt</button>
+        <button data-testid="button-add-prediction" onClick={addPrediction} style={btnStyle}>+ Prediksjon</button>
       </div>
+    </div>
+  );
+}
+
+function SortableFilterRow({
+  id, row, onChange, onRemove,
+}: {
+  id: string;
+  row: LeafFilter | SegmentDefinition;
+  onChange: (v: LeafFilter | SegmentDefinition) => void;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    marginBottom: 6,
+    padding: 8,
+    background: isDragging ? "#1f1f1f" : "#161616",
+    borderRadius: 4,
+    border: isDragging ? "1px solid #d4af37" : "1px solid transparent",
+    display: "flex",
+    gap: 6,
+    alignItems: "center",
+    flexWrap: "wrap",
+  };
+  return (
+    <div ref={setNodeRef} style={style} data-testid={`row-filter-${id}`}>
+      <span
+        {...attributes}
+        {...listeners}
+        data-testid={`drag-handle-${id}`}
+        style={{ cursor: "grab", color: "#666", padding: "0 6px", fontSize: 16, userSelect: "none" }}
+        title="Dra for å endre rekkefølge"
+      >
+        ⋮⋮
+      </span>
+      {"kind" in row
+        ? <LeafEditor leaf={row} onChange={(x) => onChange(x)} />
+        : <div style={{ width: "100%" }}><FilterTreeEditor node={row} onChange={(x) => onChange(x)} /></div>}
+      <button onClick={onRemove} style={{ marginLeft: "auto", padding: "2px 8px", background: "#222", color: "#f88", border: "1px solid #444", borderRadius: 4, cursor: "pointer" }}>
+        ×
+      </button>
     </div>
   );
 }
@@ -393,6 +497,54 @@ function LeafEditor({ leaf, onChange }: { leaf: LeafFilter; onChange: (l: LeafFi
         {(leaf.op === "eq" || leaf.op === "neq" || leaf.op === "contains") && (
           <input value={String(leaf.value ?? "")} onChange={(e) => onChange({ ...leaf, value: e.target.value })} placeholder="verdi" style={inputStyle} />
         )}
+      </>
+    );
+  }
+  if (leaf.kind === "prediction") {
+    const isCategorical = leaf.model === "best_channel" || leaf.model === "best_send_time";
+    const label =
+      leaf.model === "churn" ? "Churn-score (0–10000)" :
+      leaf.model === "clv" ? "Forventet CLV (kr)" :
+      leaf.model === "next_purchase" ? "Sannsyn neste kjøp (0–10000)" :
+      leaf.model === "best_channel" ? "Beste kanal" :
+      "Beste send-tidspunkt (time 0–23)";
+    return (
+      <>
+        <span style={{ color: "#aaa" }}>Prediksjon</span>
+        <select
+          data-testid="select-prediction-model"
+          value={leaf.model}
+          onChange={(e) => onChange({ ...leaf, model: e.target.value as PredictionModel })}
+          style={selectStyle}
+        >
+          <option value="churn">Churn-risiko</option>
+          <option value="clv">CLV (livstidsverdi)</option>
+          <option value="next_purchase">Neste kjøp (30 d)</option>
+          <option value="best_channel">Beste kanal</option>
+          <option value="best_send_time">Beste send-tidspunkt</option>
+        </select>
+        <select
+          data-testid="select-prediction-op"
+          value={leaf.op}
+          onChange={(e) => onChange({ ...leaf, op: e.target.value as typeof leaf.op })}
+          style={selectStyle}
+        >
+          <option value="exists">finnes</option>
+          {!isCategorical && <option value="gte">≥</option>}
+          {!isCategorical && <option value="lte">≤</option>}
+          <option value="eq">=</option>
+          <option value="neq">≠</option>
+        </select>
+        {leaf.op !== "exists" && (
+          <input
+            data-testid="input-prediction-value"
+            value={String(leaf.value ?? "")}
+            placeholder={isCategorical ? "verdi (f.eks. email)" : "tall"}
+            onChange={(e) => onChange({ ...leaf, value: isCategorical ? e.target.value : Number(e.target.value) })}
+            style={inputStyle}
+          />
+        )}
+        <span style={{ color: "#666", fontSize: 11 }}>{label}</span>
       </>
     );
   }

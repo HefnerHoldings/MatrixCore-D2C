@@ -1343,23 +1343,72 @@ export function registerStorefrontV1Routes(app: Express): void {
   });
 
   // GET /cookie-banner — CMP-konfig for fronten. Gated på cookie_banner.
+  //
+  // Task #2779 — leser nå fra `cookie_banner_config` slik at scriptTags
+  // pr. kategori som admin har satt i CMP-editoren faktisk når
+  // storefronten. Faller tilbake til hardkodede default-kategorier hvis
+  // ingen config er lagret ennå. Vi filtrerer scriptTags til kun https://
+  // (samme regel som admin-validatoren) for å hindre mixed-content / XSS.
   app.get(
     `${base}/cookie-banner`,
     requireFrontFeature("cookie_banner"),
-    async (_req, res) => {
-      const data = {
-        enabled: true,
-        position: "bottom" as const,
-        acceptAllLabel: "Godta alle",
-        rejectAllLabel: "Avvis",
-        customizeLabel: "Tilpass",
-        categories: [
-          { key: "necessary",   label: "Nødvendige",   description: "Påkrevd for at siden skal fungere.", required: true },
-          { key: "functional",  label: "Funksjonelle", description: "Husker dine valg og preferanser.",   required: false },
-          { key: "analytics",   label: "Statistikk",   description: "Hjelper oss forstå bruksmønstre.",    required: false },
-          { key: "marketing",   label: "Markedsføring",description: "Personalisert annonsering.",          required: false },
-        ],
+    async (req, res) => {
+      const frontId = frontIdOf(req);
+      const { cookieBannerConfig: cookieBannerConfigTable } = await import("@shared/schema");
+      const { and, desc, eq, isNull } = await import("drizzle-orm");
+
+      let row: typeof cookieBannerConfigTable.$inferSelect | undefined;
+      if (frontId) {
+        [row] = await db.select().from(cookieBannerConfigTable)
+          .where(and(eq(cookieBannerConfigTable.frontId, frontId), eq(cookieBannerConfigTable.isActive, true)))
+          .orderBy(desc(cookieBannerConfigTable.updatedAt)).limit(1);
+      }
+      if (!row) {
+        [row] = await db.select().from(cookieBannerConfigTable)
+          .where(and(isNull(cookieBannerConfigTable.frontId), eq(cookieBannerConfigTable.isActive, true)))
+          .orderBy(desc(cookieBannerConfigTable.updatedAt)).limit(1);
+      }
+
+      const isHttpsUrl = (s: unknown): s is string => {
+        if (typeof s !== "string") return false;
+        try { return new URL(s).protocol === "https:"; } catch { return false; }
       };
+
+      const placementToPosition = (p: string | null | undefined): "bottom" | "top" | "modal" => {
+        if (p === "modal") return "modal";
+        // `corner` finnes ikke i kontrakten — mapper til bottom som er
+        // nærmest visuelt.
+        return "bottom";
+      };
+
+      const data = row
+        ? {
+            enabled: row.isActive,
+            position: placementToPosition(row.placement as string | null),
+            acceptAllLabel: row.acceptAllLabel,
+            rejectAllLabel: row.rejectAllLabel,
+            customizeLabel: row.preferencesLabel,
+            categories: (Array.isArray(row.purposes) ? row.purposes : []).map((p: any) => ({
+              key: String(p.key),
+              label: String(p.name ?? p.key),
+              description: String(p.description ?? ""),
+              required: Boolean(p.required),
+              scriptTags: Array.isArray(p.scriptTags) ? p.scriptTags.filter(isHttpsUrl) : [],
+            })),
+          }
+        : {
+            enabled: true,
+            position: "bottom" as const,
+            acceptAllLabel: "Godta alle",
+            rejectAllLabel: "Avvis",
+            customizeLabel: "Tilpass",
+            categories: [
+              { key: "necessary",   label: "Nødvendige",   description: "Påkrevd for at siden skal fungere.", required: true,  scriptTags: [] },
+              { key: "functional",  label: "Funksjonelle", description: "Husker dine valg og preferanser.",   required: false, scriptTags: [] },
+              { key: "analytics",   label: "Statistikk",   description: "Hjelper oss forstå bruksmønstre.",    required: false, scriptTags: [] },
+              { key: "marketing",   label: "Markedsføring",description: "Personalisert annonsering.",          required: false, scriptTags: [] },
+            ],
+          };
       ok(res, cookieBannerConfig, data);
     },
   );

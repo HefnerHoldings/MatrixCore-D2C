@@ -2,6 +2,10 @@
 // fyller ut kontakt-info → (ev. PSP-prepayment) → bestiller. Bruker
 // /api/v1/services + /api/v1/bookings + Stripe-prepayment for tjenester
 // med paymentMode 'deposit'/'full'.
+//
+// Task #2789 — Restaurant-modus: når tjenesten har bord registrert
+// (returneres av /api/v1/services/:id/restaurant-options) viser vi
+// bord-velger + meny-forhåndsbestilling. Ellers er flyten uendret.
 
 import { useEffect, useMemo, useState } from "react";
 import { StripePay, fetchStripeConfig } from "./StripePay";
@@ -20,6 +24,27 @@ interface Service {
 interface Slot {
   startsAt: string;
   endsAt: string;
+}
+
+interface RestaurantTable {
+  id: string;
+  name: string;
+  seats: number;
+  shape: "rund" | "rektangel" | "kvadrat";
+  posX: number;
+  posY: number;
+  status: "available" | "reserved";
+}
+
+interface RestaurantMenuItem {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  priceOre: number;
+  category: string;
+  allergens: string[];
+  sortOrder: number;
 }
 
 function frontIdParam(): string {
@@ -46,6 +71,13 @@ export default function BookingPage() {
   const [pubKey, setPubKey] = useState<string>("");
   const [paidOre, setPaidOre] = useState<number | null>(null);
 
+  // Restaurant-state (Task #2789). `tables.length > 0` = restaurant-modus.
+  const [tables, setTables] = useState<RestaurantTable[]>([]);
+  const [menu, setMenu] = useState<RestaurantMenuItem[]>([]);
+  const [tableId, setTableId] = useState<string>("");
+  const [partySize, setPartySize] = useState<number>(2);
+  const [preorders, setPreorders] = useState<Record<string, { qty: number; note: string }>>({});
+
   const frontId = frontIdParam();
   const selected = useMemo(() => services.find((s) => s.id === serviceId), [services, serviceId]);
   const requiresPrepay = selected?.paymentMode === "deposit" || selected?.paymentMode === "full";
@@ -56,6 +88,16 @@ export default function BookingPage() {
         ? (selected.depositOre ?? selected.priceOre)
         : 0
     : 0;
+  const isRestaurant = tables.length > 0;
+  const selectedTable = tables.find((t) => t.id === tableId);
+  const preorderTotalOre = useMemo(
+    () =>
+      Object.entries(preorders).reduce((acc, [id, line]) => {
+        const item = menu.find((m) => m.id === id);
+        return item && line.qty > 0 ? acc + item.priceOre * line.qty : acc;
+      }, 0),
+    [preorders, menu],
+  );
 
   useEffect(() => {
     if (!frontId) return;
@@ -79,13 +121,53 @@ export default function BookingPage() {
       .catch(() => setSlots([]));
   }, [serviceId, date, frontId]);
 
+  // Hent restaurant-options når service er valgt. Re-fetch når slot
+  // endres slik at vi får oppdatert reservert-status pr tidsvindu.
+  useEffect(() => {
+    if (!serviceId || !frontId) {
+      setTables([]);
+      setMenu([]);
+      return;
+    }
+    const qs = new URLSearchParams({ frontId });
+    if (slot) qs.set("startsAt", slot);
+    fetch(`/api/v1/services/${encodeURIComponent(serviceId)}/restaurant-options?${qs.toString()}`)
+      .then((r) => r.json())
+      .then((d) => {
+        setTables(d.tables || []);
+        setMenu(d.menu || []);
+      })
+      .catch(() => {
+        setTables([]);
+        setMenu([]);
+      });
+  }, [serviceId, slot, frontId]);
+
+  function buildRestaurantPayload() {
+    if (!isRestaurant || !tableId) return undefined;
+    const lines = Object.entries(preorders)
+      .filter(([, l]) => l.qty > 0)
+      .map(([menuItemId, l]) => ({
+        menuItemId,
+        qty: l.qty,
+        note: l.note.trim() ? l.note.trim() : null,
+      }));
+    return {
+      tableId,
+      partySize,
+      menuPreorders: lines,
+    };
+  }
+
   async function startPrepay() {
-    // Hard gate: må ha alt på plass FØR vi lager payment intent — ellers
-    // kan kunden bli belastet uten at vi får opprettet bookingen
-    // etterpå (submit() bailer ut hvis name/email mangler).
     if (!serviceId || !slot || !name.trim() || !email.trim()) {
       setStatus("error");
       setMessage("Fyll inn navn, e-post og velg tid før du betaler.");
+      return;
+    }
+    if (isRestaurant && !tableId) {
+      setStatus("error");
+      setMessage("Velg et bord før du betaler.");
       return;
     }
     setMessage("");
@@ -106,15 +188,20 @@ export default function BookingPage() {
 
   async function submit(stripePaymentIntentId: string | null) {
     if (!serviceId || !slot || !name || !email) {
-      // Skal ikke skje pga gate i startPrepay/onFreeSubmit, men hvis
-      // det skjer EFTER vellykket Stripe-confirm må kunden ikke
-      // sitte igjen uten booking — vis hard feil med intent-id slik
-      // at support kan refundere/opprette manuelt.
       setStatus("error");
       setMessage(
         stripePaymentIntentId
           ? `Mangler navn/e-post — kontakt oss med ref ${stripePaymentIntentId} for å fullføre eller refundere.`
           : "Fyll inn navn og e-post.",
+      );
+      return;
+    }
+    if (isRestaurant && !tableId) {
+      setStatus("error");
+      setMessage(
+        stripePaymentIntentId
+          ? `Mangler bord-valg — kontakt oss med ref ${stripePaymentIntentId} for å fullføre eller refundere.`
+          : "Velg et bord.",
       );
       return;
     }
@@ -131,13 +218,11 @@ export default function BookingPage() {
           contactEmail: email,
           contactPhone: phone || null,
           stripePaymentIntentId,
+          restaurant: buildRestaurantPayload(),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        // Task #2544 — serveren auto-refunderer hvis betalingen lyktes
-        // men bookingen feilet. Vis tydelig melding i stedet for
-        // support-ref.
         if (data && typeof data === "object" && "refunded" in data) {
           setStatus("error");
           setMessage(
@@ -173,7 +258,24 @@ export default function BookingPage() {
     void submit(null);
   }
 
+  function updatePreorder(itemId: string, patch: Partial<{ qty: number; note: string }>) {
+    setPreorders((prev) => {
+      const cur = prev[itemId] ?? { qty: 0, note: "" };
+      const next = { ...cur, ...patch };
+      const copy = { ...prev };
+      if (next.qty <= 0 && !next.note) {
+        delete copy[itemId];
+      } else {
+        copy[itemId] = next;
+      }
+      return copy;
+    });
+  }
+
   if (!frontId) return <p data-testid="text-no-front">Mangler ?frontId i URL.</p>;
+
+  const canSubmitBase = !!slot && !!name.trim() && !!email.trim();
+  const canSubmit = isRestaurant ? canSubmitBase && !!tableId : canSubmitBase;
 
   return (
     <section style={{ display: "grid", gap: 16 }}>
@@ -183,7 +285,13 @@ export default function BookingPage() {
         <select
           data-testid="select-service"
           value={serviceId}
-          onChange={(e) => { setServiceId(e.target.value); setSlot(""); setClientSecret(""); }}
+          onChange={(e) => {
+            setServiceId(e.target.value);
+            setSlot("");
+            setTableId("");
+            setPreorders({});
+            setClientSecret("");
+          }}
         >
           <option value="">— velg —</option>
           {services.map((s) => (
@@ -221,7 +329,7 @@ export default function BookingPage() {
                 key={s.startsAt}
                 type="button"
                 data-testid={`button-slot-${s.startsAt}`}
-                onClick={() => setSlot(s.startsAt)}
+                onClick={() => { setSlot(s.startsAt); setTableId(""); }}
                 style={{
                   padding: "6px 10px",
                   borderRadius: 6,
@@ -235,7 +343,165 @@ export default function BookingPage() {
           </div>
         </div>
       )}
-      {slot && (
+
+      {/* Restaurant-modus: bord + meny */}
+      {isRestaurant && slot && (
+        <div data-testid="section-restaurant" style={{ display: "grid", gap: 12 }}>
+          <label>
+            Antall gjester
+            <input
+              data-testid="input-party-size"
+              type="number"
+              min={1}
+              max={40}
+              value={partySize}
+              onChange={(e) => setPartySize(Math.max(1, Number(e.target.value) || 1))}
+              style={{ marginLeft: 8, width: 80 }}
+            />
+          </label>
+          <div>
+            <p>Velg bord:</p>
+            <div
+              data-testid="grid-tables"
+              style={{
+                position: "relative",
+                width: "100%",
+                aspectRatio: "2 / 1",
+                background: "#fafafa",
+                border: "1px solid #ddd",
+                borderRadius: 8,
+              }}
+            >
+              {tables.map((t) => {
+                const tooSmall = t.seats < partySize;
+                const reserved = t.status === "reserved";
+                const disabled = reserved || tooSmall;
+                const isSelected = tableId === t.id;
+                const bg = isSelected
+                  ? "#cfe8ff"
+                  : reserved
+                    ? "#f1d4d4"
+                    : tooSmall
+                      ? "#eee"
+                      : "#e7f5e7";
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    data-testid={`button-table-${t.id}`}
+                    disabled={disabled}
+                    onClick={() => setTableId(t.id)}
+                    title={
+                      reserved
+                        ? "Reservert"
+                        : tooSmall
+                          ? `Maks ${t.seats} gjester`
+                          : `${t.name} (${t.seats} seter)`
+                    }
+                    style={{
+                      position: "absolute",
+                      left: `${t.posX}%`,
+                      top: `${t.posY}%`,
+                      width: 64,
+                      height: 48,
+                      borderRadius: t.shape === "rund" ? "50%" : t.shape === "kvadrat" ? 8 : 4,
+                      border: isSelected ? "2px solid #333" : "1px solid #999",
+                      background: bg,
+                      cursor: disabled ? "not-allowed" : "pointer",
+                      opacity: disabled ? 0.6 : 1,
+                      fontSize: 12,
+                      padding: 0,
+                    }}
+                  >
+                    {t.name}
+                    <br />
+                    {t.seats}p
+                  </button>
+                );
+              })}
+            </div>
+            {selectedTable && (
+              <p data-testid="text-selected-table">
+                Valgt bord: {selectedTable.name} ({selectedTable.seats} seter)
+              </p>
+            )}
+          </div>
+          {menu.length > 0 && (
+            <div>
+              <p>Forhåndsbestill mat (valgfritt):</p>
+              <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 8 }}>
+                {menu.map((m) => {
+                  const line = preorders[m.id] ?? { qty: 0, note: "" };
+                  return (
+                    <li
+                      key={m.id}
+                      data-testid={`row-menu-${m.id}`}
+                      style={{
+                        border: "1px solid #eee",
+                        padding: 8,
+                        borderRadius: 6,
+                        display: "grid",
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                        <div>
+                          <strong>{m.name}</strong>{" "}
+                          <span style={{ color: "#666", fontSize: 12 }}>· {m.category}</span>
+                          {m.description && (
+                            <div style={{ fontSize: 13, color: "#555" }}>{m.description}</div>
+                          )}
+                          {m.allergens.length > 0 && (
+                            <div style={{ fontSize: 12, color: "#888" }}>
+                              Allergener: {m.allergens.join(", ")}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span>{(m.priceOre / 100).toFixed(0)} kr</span>
+                          <button
+                            type="button"
+                            data-testid={`button-menu-dec-${m.id}`}
+                            onClick={() => updatePreorder(m.id, { qty: Math.max(0, line.qty - 1) })}
+                          >
+                            −
+                          </button>
+                          <span data-testid={`text-menu-qty-${m.id}`} style={{ minWidth: 20, textAlign: "center" }}>
+                            {line.qty}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid={`button-menu-inc-${m.id}`}
+                            onClick={() => updatePreorder(m.id, { qty: Math.min(50, line.qty + 1) })}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                      {line.qty > 0 && (
+                        <input
+                          data-testid={`input-menu-note-${m.id}`}
+                          placeholder="Notat (allergi, tilberedning…)"
+                          value={line.note}
+                          maxLength={500}
+                          onChange={(e) => updatePreorder(m.id, { note: e.target.value })}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {preorderTotalOre > 0 && (
+                <p data-testid="text-preorder-total">
+                  Sum forhåndsbestilling: {(preorderTotalOre / 100).toFixed(2)} kr
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {slot && (!isRestaurant || tableId) && (
         <form onSubmit={requiresPrepay ? (e) => { e.preventDefault(); void startPrepay(); } : onFreeSubmit} style={{ display: "grid", gap: 8 }}>
           <input data-testid="input-name" placeholder="Navn" value={name} onChange={(e) => setName(e.target.value)} />
           <input data-testid="input-email" type="email" placeholder="E-post" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -244,7 +510,7 @@ export default function BookingPage() {
             <button
               type="submit"
               data-testid="button-prepay-start"
-              disabled={!name.trim() || !email.trim()}
+              disabled={!canSubmit}
             >
               Gå til betaling
             </button>
@@ -253,7 +519,7 @@ export default function BookingPage() {
             <button
               type="submit"
               data-testid="button-submit-booking"
-              disabled={status === "saving" || !name.trim() || !email.trim()}
+              disabled={status === "saving" || !canSubmit}
             >
               {status === "saving" ? "Bestiller…" : "Bestill time"}
             </button>

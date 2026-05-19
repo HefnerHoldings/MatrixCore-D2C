@@ -275,6 +275,10 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "booking-kalender", label: "Booking-kalender", icon: <span>▤</span>, active: isActive("booking-kalender") },
         { id: "booking-tjenester", label: "Tjenester", icon: <span>◇</span>, active: isActive("booking-tjenester") },
         { id: "booking-no-show", label: "No-show-policy", icon: <span>◔</span>, active: isActive("booking-no-show") },
+        // Task #2765 — Hver ansatt kobler sin Google/Outlook hit.
+        { id: "booking-kalender-sync", label: "Kalender-sync", icon: <span>↻</span>, active: isActive("booking-kalender-sync") },
+        // Task #2790 — Kjøkken-skjerm for restaurant-fronter.
+        { id: "restaurant-kjokken", label: "Kjøkken-skjerm", icon: <span>♨</span>, active: isActive("restaurant-kjokken") },
         { id: "events", label: "Events", icon: <span>♪</span>, active: isActive("events") },
         { id: "event-scan", label: "Billett-scan", icon: <span>⌖</span>, active: isActive("event-scan") },
       ],
@@ -345,6 +349,8 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "blokker",  label: "nav.items.blocks",       icon: <span>◫</span>, active: isActive("blokker") || isActive("blokk-galleri") },
         { id: "prod",     label: "nav.items.productCopy",  icon: <span>▣</span>, active: isActive("prod") },
         { id: "media",    label: "nav.items.mediaLibrary", icon: <span>◧</span>, active: isActive("media") },
+        // Task #2751 — DAM rights-administrasjon (lisens-type, utløp, varsel).
+        { id: "dam-lisens", label: "DAM-lisenser", icon: <span>©</span>, active: isActive("dam-lisens") },
       ],
     },
     {
@@ -684,7 +690,7 @@ function DevModeBanner() {
 const AUTOMATISERING_IDS = new Set(["auto", "autobygger", "workflows", "workflows-bygger", "workflows-kjoringer"]);
 const AI_SENTER_IDS = new Set(["ai", "ai-stemme", "ai-pol", "ai-prompts", "mcp-klienter", "annonse-dna"]);
 const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose", "skatte-rapporter"]);
-const ORG_IDS = new Set(["org-profil", "dom-lok", "domene-providere", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr"]);
+const ORG_IDS = new Set(["org-profil", "dom-lok", "domene-providere", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr", "compliance"]);
 // Task #2493 — Skatt-konfig grupperes under "Innstillinger" (innst).
 const INNST_IDS = new Set(["innst", "skatt-konfig"]);
 const FUNKSJONER_IDS = new Set(["funksjoner", "funksjoner-per-front"]);
@@ -724,6 +730,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "brandbook", label: "nav.items.brandbook", icon: <span>◈</span>, active: isActive("brandbook") },
         // Task #2299 — Medlemskap & paid community.
         { id: "medlemskap", label: "Medlemskap", icon: <span>♛</span>, active: isActive("medlemskap") },
+        // Task #2764 — App marketplace + extensions (kategori N).
+        { id: "app-marketplace", label: "App marketplace", icon: <span>◎</span>, active: isActive("app-marketplace") },
       ],
     },
     {

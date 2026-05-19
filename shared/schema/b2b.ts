@@ -80,6 +80,13 @@ export const businessUsers = pgTable("business_users", {
   // Personlig godkjennings-fullmakt: 0 = ingen, ellers = maks-beløp i øre
   // som denne brukeren selv kan bestille uten admin-godkjenning.
   canApproveAboveOre: integer("can_approve_above_ore").notNull().default(0),
+  // Task #2752 — Daglig/månedlig kjøps-grense pr innkjøper.
+  // 0 = ingen grense. Brukes av `enforceB2bGates`: hvis sum av godkjente
+  // B2B-ordrer for denne kunden mot denne bedriftskontoen innenfor
+  // perioden + ny ordre overstiger grensen, routes ordren til
+  // admin-godkjenning uavhengig av `approvalThresholdOre`.
+  dailyLimitOre: integer("daily_limit_ore").notNull().default(0),
+  monthlyLimitOre: integer("monthly_limit_ore").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
   invitedAt: timestamp("invited_at"),
   acceptedAt: timestamp("accepted_at"),
@@ -117,6 +124,13 @@ export const purchaseApprovals = pgTable("purchase_approvals", {
   decidedByCustomerId: varchar("decided_by_customer_id"),
   status: text("status").notNull().default("pending"),
   comment: text("comment"),
+  // Task #2752 — Ett-klikks godkjenning fra e-post. `decisionTokenHash`
+  // er sha256-hash av engangs-token som ligger i godkjenner-mailen.
+  // Vi lagrer aldri rå-tokenet. Validering: status='pending' OG token
+  // matcher OG nå < expiresAt. Token er felles for alle godkjennere på
+  // bedriften — først-til-mølla vinner.
+  decisionTokenHash: text("decision_token_hash"),
+  decisionTokenExpiresAt: timestamp("decision_token_expires_at"),
   requestedAt: timestamp("requested_at").defaultNow().notNull(),
   decidedAt: timestamp("decided_at"),
   expiresAt: timestamp("expires_at"),
@@ -161,6 +175,21 @@ export const businessUserInvitations = pgTable("business_user_invitations", {
   // når reminder-mail er sendt vellykket, så vi ikke spammer samme
   // mottaker. NULL = ingen påminnelse sendt enda.
   reminderSentAt: timestamp("reminder_sent_at"),
+  // Task #2709 — e-post-leveringsstatus. Settes synkront av invite/resend-
+  // ruta etter at sendCustomerPortalEmail har returnert. `sent`/`failed`/
+  // `blocked_dev`. `lastEmailError` holder feilmeldingen ved failed slik
+  // at admin-UI kan vise hvorfor utsendingen ikke nådde mottakeren, og
+  // platform-monitorering kan plukke det opp via tagged logger.
+  lastEmailStatus: text("last_email_status"),
+  lastEmailError: text("last_email_error"),
+  lastEmailAttemptAt: timestamp("last_email_attempt_at"),
+  lastEmailMessageId: text("last_email_message_id"),
+  emailAttempts: integer("email_attempts").notNull().default(0),
+  // Task #2706 — siste tidspunkt admin trykket "Send på nytt". Brukes
+  // til rate-limit (kan ikke sendes oftere enn én gang per minutt) og
+  // til å vise "Sist sendt"-info i admin-UI.
+  lastResendAt: timestamp("last_resend_at"),
+  resendCount: integer("resend_count").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("business_user_invitations_token_uq").on(t.tokenHash),
@@ -175,6 +204,54 @@ export const insertBusinessUserInvitationSchema = createInsertSchema(businessUse
 });
 export type InsertBusinessUserInvitation = z.infer<typeof insertBusinessUserInvitationSchema>;
 export type BusinessUserInvitation = typeof businessUserInvitations.$inferSelect;
+
+// =====================================================================
+// business_user_audit_log — Task #2728.
+// Sporbar logg over admin-handlinger på kolleger (invite/resend/revoke,
+// rolle-/grense-endringer, deaktivering, aksept). Lagrer actor (kunden
+// som utførte handlingen) og target (medlem eller invitasjon), pluss
+// før/etter-snapshot som JSON for å rekonstruere endringene i ettertid.
+// Actor er nullable fordi aksept-flyten autentiseres via token (ikke
+// sesjon) — vi setter actor til den aksepterende kunden så snart vi har
+// `customer.id`.
+// =====================================================================
+export const BUSINESS_AUDIT_ACTIONS = [
+  "invitation_sent",
+  "invitation_resent",
+  "invitation_revoked",
+  "invitation_accepted",
+  "member_role_changed",
+  "member_limit_changed",
+  "member_deactivated",
+] as const;
+export type BusinessAuditAction = (typeof BUSINESS_AUDIT_ACTIONS)[number];
+
+export const businessUserAuditLog = pgTable("business_user_audit_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  businessAccountId: varchar("business_account_id").notNull().references(() => businessAccounts.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull(),
+  action: text("action").notNull(),
+  actorCustomerId: varchar("actor_customer_id"),
+  actorEmail: text("actor_email"),
+  actorName: text("actor_name"),
+  targetUserId: varchar("target_user_id"),
+  targetInvitationId: varchar("target_invitation_id"),
+  targetEmail: text("target_email"),
+  targetName: text("target_name"),
+  before: jsonb("before").default(sql`'{}'::jsonb`),
+  after: jsonb("after").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("business_user_audit_account_created_idx").on(t.businessAccountId, t.createdAt),
+  index("business_user_audit_tenant_idx").on(t.tenantId),
+  index("business_user_audit_action_idx").on(t.action),
+]);
+
+export const insertBusinessUserAuditLogSchema = createInsertSchema(businessUserAuditLog).omit({
+  id: true, createdAt: true,
+});
+export type InsertBusinessUserAuditLog = z.infer<typeof insertBusinessUserAuditLogSchema>;
+export type BusinessUserAuditLog = typeof businessUserAuditLog.$inferSelect;
 
 // Task #2412 — `b2bPriceLists`, `b2bPriceListItems`,
 // `customerPriceListAssignments` er fjernet. Bruk `unified_price_lists`-

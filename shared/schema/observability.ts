@@ -90,6 +90,10 @@ export const tenantErrors = pgTable("tenant_errors", {
   // Acked: når en operatør har trykket "håndtert".
   acknowledgedAt: timestamp("acknowledged_at"),
   acknowledgedBy: varchar("acknowledged_by"),
+  // Task #2758 — Stabil hash av (errorName + path + status + første
+  // stack-frame). Brukes til å dedupe feil til grupper (Sentry-stil) og
+  // til å oppdage NYE feil-grupper for varsel-utløsning.
+  fingerprint: varchar("fingerprint"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [
   index("tenant_errors_tenant_created_idx").on(t.tenantId, t.createdAt.desc()),
@@ -97,10 +101,46 @@ export const tenantErrors = pgTable("tenant_errors", {
   index("tenant_errors_status_idx").on(t.statusCode),
   index("tenant_errors_request_idx").on(t.requestId),
   index("tenant_errors_created_idx").on(t.createdAt.desc()),
+  index("tenant_errors_fingerprint_idx").on(t.tenantId, t.fingerprint, t.createdAt.desc()),
 ]);
 
 export type TenantError = typeof tenantErrors.$inferSelect;
 export type InsertTenantError = typeof tenantErrors.$inferInsert;
+
+// =====================================================================
+// tenant_error_groups — Sentry-stil dedup per (tenant, fingerprint).
+// Brukes til å vise grupperte feil i admin og til å trigge varsel KUN
+// første gang vi ser en ny fingerprint i tenanten (eller etter at en
+// tidligere "resolved" gruppe har vært stille en stund — i praksis
+// håndteres det av at adminen kvitterer/resolver i UI-en).
+// =====================================================================
+export const tenantErrorGroups = pgTable("tenant_error_groups", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  fingerprint: varchar("fingerprint").notNull(),
+  // Eksempel-felter (siste sett) for å vise i grupper-lista.
+  errorName: text("error_name"),
+  errorMessage: text("error_message"),
+  path: text("path"),
+  statusCode: integer("status_code"),
+  // Tellere.
+  occurrences: integer("occurrences").notNull().default(1),
+  firstSeenAt: timestamp("first_seen_at").defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  // "open" | "acknowledged" | "resolved"
+  status: text("status").notNull().default("open"),
+  // Bokført varsel-sendingstid — vi varsler kun én gang per ny gruppe.
+  notifiedAt: timestamp("notified_at"),
+  resolvedAt: timestamp("resolved_at"),
+  resolvedBy: varchar("resolved_by"),
+}, (t) => [
+  uniqueIndex("tenant_error_groups_tenant_fp_uq").on(t.tenantId, t.fingerprint),
+  index("tenant_error_groups_tenant_last_seen_idx").on(t.tenantId, t.lastSeenAt.desc()),
+  index("tenant_error_groups_status_idx").on(t.tenantId, t.status, t.lastSeenAt.desc()),
+]);
+
+export type TenantErrorGroup = typeof tenantErrorGroups.$inferSelect;
+export type InsertTenantErrorGroup = typeof tenantErrorGroups.$inferInsert;
 
 // =====================================================================
 // tenant_uptime_incidents — manuelt opprettede eller automatisk-detekterte

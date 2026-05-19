@@ -661,6 +661,46 @@ export const frontLowStockAlertSchema = z.object({
 });
 export type FrontLowStockAlert = z.infer<typeof frontLowStockAlertSchema>;
 
+// Task #2798 — Per-front WCAG-varslings-konfig.
+//
+// Default-policy (når feltet er null/manglende): varsel utløses ved score < 70
+// ELLER kritiske avvik > 0, og sendes til alle eier-brukere (`front_users.role
+// = "owner"`). Større fronter vil ofte heve terskelen eller dirigere varselet
+// til et delt team-postkasse i stedet for personlige eier-adresser. Disse
+// feltene lar front-eier styre begge deler uten kode-endring.
+//
+// `enabled = false` slår varselet helt av for fronten.
+// `scoreThreshold` (0..100, default 70) — varsel utløses når score < terskel.
+// `criticalAlwaysTriggers` — når true (default) utløser ≥1 kritisk avvik
+//   varsel uansett score; admin kan slå det av hvis bare score teller.
+// `extraRecipients` — ekstra e-poster (team@, support@, ...) som mottar
+//   varselet i tillegg til front-eierne. Dedupert mot eier-listen.
+// `replaceOwnerRecipients` — når true sendes varselet KUN til
+//   `extraRecipients` (eier-listen droppes). Brukes når delt postkasse
+//   skal eie WCAG-oppfølging.
+export const frontWcagAlertSchema = z.object({
+  enabled: z.boolean().default(true),
+  scoreThreshold: z.number().int().min(0).max(100).default(70),
+  criticalAlwaysTriggers: z.boolean().default(true),
+  extraRecipients: z
+    .array(z.string().trim().email().max(200))
+    .max(20)
+    .default([])
+    .transform((emails) =>
+      Array.from(new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))),
+    ),
+  replaceOwnerRecipients: z.boolean().default(false),
+});
+export type FrontWcagAlert = z.infer<typeof frontWcagAlertSchema>;
+
+export const DEFAULT_FRONT_WCAG_ALERT: FrontWcagAlert = {
+  enabled: true,
+  scoreThreshold: 70,
+  criticalAlwaysTriggers: true,
+  extraRecipients: [],
+  replaceOwnerRecipients: false,
+};
+
 export const frontAlertSettingsSchema = z.object({
   lowStock: frontLowStockAlertSchema.optional().default({
     frequency: "daily",
@@ -668,6 +708,13 @@ export const frontAlertSettingsSchema = z.object({
     weeklyDay: 1,
     minThresholdOverride: null,
     excludedSkus: [],
+  }),
+  wcag: frontWcagAlertSchema.optional().default({
+    enabled: true,
+    scoreThreshold: 70,
+    criticalAlwaysTriggers: true,
+    extraRecipients: [],
+    replaceOwnerRecipients: false,
   }),
 });
 export type FrontAlertSettings = z.infer<typeof frontAlertSettingsSchema>;

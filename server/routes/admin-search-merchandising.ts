@@ -154,15 +154,17 @@ export function registerAdminSearchMerchandisingRoutes(app: Express): void {
   app.post("/api/admin/search/synonym-packs/install", requireAdmin, async (req: Request, res: Response) => {
     const schema = z.object({
       packKey: z.string().min(1),
-      tenantId: z.string().min(1),
+      tenantId: z.string().min(1).optional(),
       locale: z.string().min(2).max(10).optional(),
       frontId: z.string().nullable().optional(),
     });
     try {
-      const parsed = schema.parse(req.body);
+      const parsed = schema.parse(req.body ?? {});
       const userId = (req.session as { userId?: string } | undefined)?.userId ?? null;
+      const tenantId = parsed.tenantId ?? req.tenantContext?.tenantId ?? null;
+      if (!tenantId) { res.status(400).json({ error: "tenant_required" }); return; }
       const result = await installStarterPack({
-        tenantId: parsed.tenantId,
+        tenantId,
         packKey: parsed.packKey,
         locale: parsed.locale,
         frontId: parsed.frontId ?? null,
@@ -180,8 +182,10 @@ export function registerAdminSearchMerchandisingRoutes(app: Express): void {
   });
 
   app.get("/api/admin/search/synonym-packs/installed", requireAdmin, async (req: Request, res: Response) => {
-    const tenantId = typeof req.query.tenantId === "string" ? req.query.tenantId : "";
-    if (!tenantId) { res.status(400).json({ error: "tenantId_required" }); return; }
+    const tenantId = (typeof req.query.tenantId === "string" && req.query.tenantId)
+      || req.tenantContext?.tenantId
+      || "";
+    if (!tenantId) { res.status(400).json({ error: "tenant_required" }); return; }
     res.json({ installed: await listInstalledPacks(tenantId) });
   });
 

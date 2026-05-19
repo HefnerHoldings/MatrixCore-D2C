@@ -106,6 +106,12 @@ export const productChannelAssignments = pgTable("product_channel_assignments", 
   // varsel på nytt.
   rejectionReason: text("rejection_reason"),
   rejectionNotifiedAt: timestamp("rejection_notified_at"),
+  // Task #2724 — Tidsstempelet for når en avvisning FØRSTE gang ble
+  // observert (uavhengig av om varsel er sendt). Brukes av det daglige
+  // sammendraget for å skille "nye siste 24t" fra "fortsatt avvist fra
+  // før". Nullstilles sammen med rejectionReason når oppføringen kommer
+  // tilbake til active.
+  rejectedFirstSeenAt: timestamp("rejected_first_seen_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

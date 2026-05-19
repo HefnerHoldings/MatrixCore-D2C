@@ -55,7 +55,7 @@ function requireTenant(req: Request, res: Response): string | null {
 
 const createTicketSchema = z.object({
   subject: z.string().min(1).max(500),
-  channel: z.enum(["email","sms","web_chat","instagram_dm","tiktok_dm"]).default("email"),
+  channel: z.enum(["email","sms","web_chat","instagram_dm","facebook_dm","tiktok_dm"]).default("email"),
   contactEmail: z.string().email().optional().nullable(),
   contactName: z.string().optional().nullable(),
   contactPhone: z.string().optional().nullable(),
@@ -155,10 +155,31 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
         eq(helpdeskTicketCsat.ticketId, data.ticket.id),
       ))
       .limit(1);
+    // Task #2842 — Eksponer test-modus-status for DM-kanal-credentials slik
+    // at reply-boksen kan varsle agenten FØR de trykker "Send svar" at
+    // svaret blir logget som dry-run i stedet for å nå kunden.
+    let channelTestMode: { hasCredential: boolean; testMode: boolean } | null = null;
+    const ch = data.ticket.channel;
+    if (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm") {
+      const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
+      const externalAccountId = meta.externalAccountId;
+      if (externalAccountId) {
+        try {
+          const { getChannelTestModeStatus } = await import("../services/helpdesk/social-dm-adapter");
+          channelTestMode = await getChannelTestModeStatus(t, ch, externalAccountId);
+        } catch (err) {
+          logger.warn(TAG, "hent channel test-modus feilet", { ticketId: data.ticket.id, error: String(err) });
+          channelTestMode = null;
+        }
+      } else {
+        channelTestMode = { hasCredential: false, testMode: false };
+      }
+    }
     res.json({
       ticket: { ...data.ticket, sla: evaluateSlaState(data.ticket) },
       messages: data.messages,
       csat: csatRow ?? null,
+      channelTestMode,
     });
   });
 
@@ -194,19 +215,29 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
     const data = await getTicketWithMessages(t, req.params.id);
     if (!data) return res.status(404).json({ error: "ikke funnet" });
-    const msg = await appendMessage({
-      tenantId: t,
-      ticketId: data.ticket.id,
-      authorKind: "agent",
-      authorUserId: req.session?.userId ?? null,
-      bodyText: parsed.data.bodyText,
-      isInternalNote: parsed.data.isInternalNote ?? false,
-    });
+    const isInternal = parsed.data.isInternalNote ?? false;
 
-    // Outbound dispatch for sosiale DM-kanaler (task #2501).
-    let dispatch: { ok: boolean; error?: string; externalMessageId?: string } | null = null;
+    // Outbound dispatch for sosiale DM-kanaler (task #2501). Vi gjør dette
+    // FØR vi persisterer meldingen slik at dispatch-resultatet (inkl.
+    // dryRun-flagget fra test-modus, task #2828) kan lagres på selve
+    // ticket-meldingen og vises i ticket-tråden. Task #2841 — samme
+    // mønster for e-post-svar: dispatch først, så appendMessage med
+    // dispatchMeta så agenten ser dry-run / send-feil-badge.
+    let dispatch: {
+      ok: boolean;
+      error?: string;
+      externalMessageId?: string;
+      dryRun?: boolean;
+      // Task #2843 — fra-/til-adresse fra e-post-adapteren, som vises i
+      // ticket-tråden så agenten ser hvor svaret faktisk gikk.
+      from?: string;
+      to?: string;
+      // Task #2844 — dry-run/feil-grunn, brukt både av UI-label og av
+      // retry-scheduleren.
+      reason?: string;
+    } | null = null;
     const ch = data.ticket.channel;
-    if (!msg.isInternalNote && (ch === "instagram_dm" || ch === "tiktok_dm")) {
+    if (!isInternal && (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm")) {
       const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
       const externalAccountId = meta.externalAccountId;
       const conversationId = data.ticket.channelExternalId;
@@ -225,12 +256,68 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       if (!dispatch?.ok) {
         logger.warn(TAG, "DM-dispatch feilet", { ticketId: data.ticket.id, channel: ch, error: dispatch?.error });
       }
+    } else if (!isInternal && ch === "email") {
+      if (!data.ticket.contactEmail) {
+        dispatch = { ok: false, error: "missing_routing_metadata" };
+      } else {
+        const { sendEmailReply } = await import("../services/helpdesk/email-adapter");
+        // Tråd-headers: forrige innkommende kunde-melding sin
+        // channelMessageId (provider Message-Id) brukes som In-Reply-To,
+        // og alle tidligere channelMessageId-er bygger References-kjeden.
+        const inboundIds = data.messages
+          .filter((m) => m.channelMessageId)
+          .map((m) => m.channelMessageId as string);
+        const lastInbound = [...data.messages]
+          .reverse()
+          .find((m) => m.authorKind === "customer" && m.channelMessageId)?.channelMessageId
+          ?? data.ticket.channelExternalId
+          ?? null;
+        dispatch = await sendEmailReply({
+          tenantId: t,
+          ticketId: data.ticket.id,
+          toEmail: data.ticket.contactEmail,
+          toName: data.ticket.contactName ?? null,
+          subject: data.ticket.subject,
+          bodyText: parsed.data.bodyText,
+          inReplyTo: lastInbound,
+          references: inboundIds,
+        });
+      }
+      if (!dispatch?.ok) {
+        logger.warn(TAG, "E-post-dispatch feilet", { ticketId: data.ticket.id, error: dispatch?.error });
+      }
     }
+
+    const msg = await appendMessage({
+      tenantId: t,
+      ticketId: data.ticket.id,
+      authorKind: "agent",
+      authorUserId: req.session?.userId ?? null,
+      bodyText: parsed.data.bodyText,
+      isInternalNote: isInternal,
+      channelMessageId: dispatch?.externalMessageId ?? null,
+      dispatchMeta: dispatch
+        ? {
+            ok: dispatch.ok,
+            dryRun: dispatch.dryRun ?? false,
+            externalMessageId: dispatch.externalMessageId ?? null,
+            error: dispatch.error ?? null,
+            // Task #2843 — fra-/til-adresse slik at ticket-tråden viser
+            // hvor svaret faktisk gikk.
+            from: dispatch.from ?? null,
+            to: dispatch.to ?? (ch === "email" ? data.ticket.contactEmail ?? null : null),
+            // Task #2844 — lagre årsak slik at retry-scheduleren kan
+            // skille mellom "Resend nede" (skal prøves på nytt) og
+            // "outbound blokkert i dev" (skal ikke prøves på nytt).
+            reason: dispatch.reason ?? null,
+          }
+        : null,
+    });
 
     await logAudit(req, "helpdesk_ticket_reply", "helpdesk_ticket", data.ticket.id, {
       internal: msg.isInternalNote,
       channel: ch,
-      dispatch: dispatch ? { ok: dispatch.ok, error: dispatch.error ?? null } : null,
+      dispatch: dispatch ? { ok: dispatch.ok, error: dispatch.error ?? null, dryRun: dispatch.dryRun ?? false } : null,
     });
     res.json({ message: msg, dispatch });
   });

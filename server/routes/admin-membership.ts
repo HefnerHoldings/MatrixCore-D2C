@@ -23,6 +23,7 @@ import {
   NORWAY_TAX_DEDUCTION_MIN_ORE,
 } from "../services/membership/donor";
 import { syncMembershipRoles } from "../services/membership/community-bridge";
+import * as gifting from "../services/membership/gifting";
 import { insertCommunityBridgeSchema } from "@shared/schema";
 import * as tierEngine from "../services/membership/tier-engine";
 import { logAudit } from "../audit";
@@ -616,4 +617,58 @@ export function registerAdminMembershipRoutes(app: Express): void {
   app.get("/api/admin/membership/community/bridges", requireAdmin, asyncHandler(listBridgesHandler));
   app.post("/api/admin/membership/community/bridges", requireAdmin, asyncHandler(upsertBridgeHandler));
   app.delete("/api/admin/membership/community/bridges/:provider", requireAdmin, asyncHandler(deleteBridgeHandler));
+
+  // Task #2754 — Gifting: admin kan tildele/komp medlemskaps-gave til
+  // en e-post (fromCustomerId=null), eller kansellere ventende gaver.
+  app.get("/api/admin/membership/gifts", requireAdmin, asyncHandler(async (req, res) => {
+    const tenantId = tenantOf(req);
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
+    const gifts = await membershipStore.listGifts(tenantId, { status });
+    res.json({ gifts });
+  }));
+
+  app.post("/api/admin/membership/gifts", requireAdmin, asyncHandler(async (req, res) => {
+    const tenantId = tenantOf(req);
+    const schema = z.object({
+      recipientEmail: z.string().email(),
+      recipientName: z.string().max(200).optional(),
+      tierId: z.string().min(1),
+      periodsGranted: z.number().int().min(1).max(60).optional(),
+      message: z.string().max(1000).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    try {
+      const gift = await gifting.createGift({
+        tenantId,
+        fromCustomerId: null, // admin
+        recipientEmail: parsed.data.recipientEmail,
+        recipientName: parsed.data.recipientName,
+        tierId: parsed.data.tierId,
+        periodsGranted: parsed.data.periodsGranted,
+        message: parsed.data.message,
+        // Task #2773 — admin-tildelte gaver er comp og krever ikke PSP-betaling.
+        skipPayment: true,
+      });
+      await logAudit(req, "membership.gift.create", { giftId: gift.id, tierId: gift.tierId, recipientEmail: gift.recipientEmail });
+      res.status(201).json({ gift });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "tier_not_in_tenant") return res.status(404).json({ error: code });
+      throw err;
+    }
+  }));
+
+  app.post("/api/admin/membership/gifts/:id/cancel", requireAdmin, asyncHandler(async (req, res) => {
+    const tenantId = tenantOf(req);
+    try {
+      const gift = await gifting.cancelGift(tenantId, req.params.id, null);
+      if (!gift) return res.status(404).json({ error: "not_found" });
+      await logAudit(req, "membership.gift.cancel", { giftId: gift.id });
+      res.json({ gift });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      return res.status(409).json({ error: code });
+    }
+  }));
 }

@@ -9,6 +9,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { Facebook, Instagram, Mail, MessageSquare, Music2, Phone } from "lucide-react";
 
 const accent = ACCENTS.amber;
 
@@ -32,12 +33,34 @@ interface HelpdeskTicket {
   sla?: { breached: boolean; minutesRemaining: number | null };
 }
 
+interface DispatchMeta {
+  ok: boolean;
+  dryRun?: boolean;
+  externalMessageId?: string | null;
+  error?: string | null;
+  // Task #2843 — for e-post-svar viser vi hvilken adresse svaret faktisk
+  // gikk til/fra og hvorfor dry-run ble trigget.
+  from?: string | null;
+  to?: string | null;
+  reason?: "outbound_blocked" | "resend_unavailable" | "missing_recipient" | string | null;
+}
+
+const DISPATCH_REASON_LABEL: Record<string, string> = {
+  outbound_blocked: "Outbound blokkert (test-modus)",
+  resend_unavailable: "Resend ikke konfigurert",
+  missing_recipient: "Mangler mottaker-adresse",
+};
+
 interface TicketMessage {
   id: string;
   authorKind: "customer" | "agent" | "orb" | "system";
   bodyText: string;
   isInternalNote: boolean;
   sentAt: string;
+  // Task #2828 — outbound dispatch-resultat for agent-svar via DM-kanaler.
+  // `dryRun: true` betyr at credentialen sto i test-modus og payloaden
+  // ikke ble levert til kunden.
+  dispatchMeta?: DispatchMeta | null;
 }
 
 interface Macro { id: string; name: string; bodyTemplate: string }
@@ -56,7 +79,28 @@ const STATUS_LABEL: Record<string,string> = {
   awaiting_customer: "Venter kunde", resolved: "Løst", closed: "Lukket",
 };
 const PRIORITY_OPTIONS = ["low","normal","high","urgent"];
-const CHANNEL_LABEL: Record<string,string> = { email: "E-post", web_chat: "Chat", sms: "SMS" };
+const CHANNEL_LABEL: Record<string,string> = {
+  email: "E-post",
+  web_chat: "Chat",
+  sms: "SMS",
+  facebook_dm: "Facebook Messenger",
+  instagram_dm: "Instagram DM",
+  tiktok_dm: "TikTok DM",
+};
+const CHANNEL_FILTER_OPTIONS = ["email","web_chat","sms","facebook_dm","instagram_dm","tiktok_dm"];
+
+function ChannelIcon({ channel, className }: { channel: string; className?: string }) {
+  const cls = className ?? "h-3.5 w-3.5";
+  switch (channel) {
+    case "email": return <Mail className={cls} aria-hidden />;
+    case "web_chat": return <MessageSquare className={cls} aria-hidden />;
+    case "sms": return <Phone className={cls} aria-hidden />;
+    case "facebook_dm": return <Facebook className={cls} aria-hidden />;
+    case "instagram_dm": return <Instagram className={cls} aria-hidden />;
+    case "tiktok_dm": return <Music2 className={cls} aria-hidden />;
+    default: return null;
+  }
+}
 
 function fmtTime(iso: string): string {
   const d = new Date(iso);
@@ -71,6 +115,7 @@ export default function HelpdeskInnboks() {
   const { user: me } = useAdminMe();
   const [tab, setTab] = useState<Tab>("queue");
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [channelFilter, setChannelFilter] = useState<string>("");
   const [search, setSearch] = useState("");
   // Task #2483 — togler i kø-headeren: "Mine saker med CSAT" og "Mine lave (≤2)".
   // `lowOnly` impliserer at vi også viser kun besvarte saker (score ≤ 2).
@@ -97,10 +142,11 @@ export default function HelpdeskInnboks() {
   selectedIdRef.current = selectedId;
 
   const ticketsQ = useQuery({
-    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, search, myCsatOnly, myLowCsatOnly],
+    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, channelFilter, search, myCsatOnly, myLowCsatOnly],
     queryFn: () => fetchJson<{ tickets: HelpdeskTicket[]; total: number }>(
       `/api/admin/helpdesk/tickets?${new URLSearchParams({
         ...(statusFilter ? { status: statusFilter } : {}),
+        ...(channelFilter ? { channel: channelFilter } : {}),
         ...(search ? { search } : {}),
         ...((myCsatOnly || myLowCsatOnly) ? { assignee: "me", csatAnsweredOnly: "1" } : {}),
         ...(myLowCsatOnly ? { csatScoreMax: "2" } : {}),
@@ -112,7 +158,13 @@ export default function HelpdeskInnboks() {
 
   const detailQ = useQuery({
     queryKey: ["/api/admin/helpdesk/tickets", selectedId],
-    queryFn: () => fetchJson<{ ticket: HelpdeskTicket; messages: TicketMessage[]; csat: TicketCsat | null }>(
+    queryFn: () => fetchJson<{
+      ticket: HelpdeskTicket;
+      messages: TicketMessage[];
+      csat: TicketCsat | null;
+      // Task #2842 — null for ikke-DM-kanaler.
+      channelTestMode: { hasCredential: boolean; testMode: boolean } | null;
+    }>(
       `/api/admin/helpdesk/tickets/${selectedId}`,
     ),
     enabled: !!selectedId,
@@ -288,6 +340,16 @@ export default function HelpdeskInnboks() {
                 <option value="">Alle</option>
                 {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
               </select>
+              <select
+                data-testid="filter-channel"
+                value={channelFilter}
+                onChange={(e) => setChannelFilter(e.target.value)}
+                className="text-sm rounded border border-amber-700/30 bg-black/20 px-2 py-1"
+                title="Filtrer på kanal"
+              >
+                <option value="">Alle kanaler</option>
+                {CHANNEL_FILTER_OPTIONS.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c] ?? c}</option>)}
+              </select>
               <input
                 data-testid="input-search"
                 placeholder="Søk emne/avsender"
@@ -353,7 +415,14 @@ export default function HelpdeskInnboks() {
                   onClick={() => setSelectedId(t.id)}
                 >
                   <div className="flex items-center justify-between text-xs text-amber-200/60">
-                    <span>#{t.ticketNumber} · {CHANNEL_LABEL[t.channel] ?? t.channel}</span>
+                    <span
+                      className="inline-flex items-center gap-1"
+                      data-testid={`ticket-channel-${t.id}`}
+                      title={CHANNEL_LABEL[t.channel] ?? t.channel}
+                    >
+                      <ChannelIcon channel={t.channel} />
+                      #{t.ticketNumber} · {CHANNEL_LABEL[t.channel] ?? t.channel}
+                    </span>
                     <span>{STATUS_LABEL[t.status] ?? t.status}</span>
                   </div>
                   <div className="text-sm font-medium truncate">{t.subject}</div>
@@ -801,15 +870,44 @@ function LowCsatWidget({
 function TicketDetail({
   data, macros, onChange, onError,
 }: {
-  data: { ticket: HelpdeskTicket; messages: TicketMessage[]; csat: TicketCsat | null };
+  data: {
+    ticket: HelpdeskTicket;
+    messages: TicketMessage[];
+    csat: TicketCsat | null;
+    // Task #2842 — DM-kanaler får testMode-flagg her; null for andre kanaler.
+    channelTestMode?: { hasCredential: boolean; testMode: boolean } | null;
+  };
   macros: Macro[];
   onChange: () => void;
   onError: (msg: string) => void;
 }) {
   const { ticket, messages, csat } = data;
+  // Task #2842 — Når credentialen står i test-modus blir agentens svar
+  // logget som dry-run i stedet for å sendes til kunden. Vis varsel og
+  // styling-endring på Send-knappen FØR agenten trykker.
+  const isTestModeActive = data.channelTestMode?.testMode === true;
   const qc = useQueryClient();
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
+  // Task #2828 — la agenten skille reelle svar fra dry-run-loggede svar.
+  // "all": alle, "real": skjul dry-run, "dryRun": kun dry-run.
+  const [dispatchFilter, setDispatchFilter] = useState<"all" | "real" | "dryRun">("all");
+
+  const visibleMessages = useMemo(() => {
+    if (dispatchFilter === "all") return messages;
+    return messages.filter((m) => {
+      const isDryRun = m.dispatchMeta?.dryRun === true;
+      // Meldinger uten dispatch (kunde-meldinger, internt notat, orb,
+      // e-post-svar uten DM-dispatch) regnes som "reelle" — de er ikke
+      // logget som dry-run.
+      if (dispatchFilter === "dryRun") return isDryRun;
+      return !isDryRun;
+    });
+  }, [messages, dispatchFilter]);
+  const dryRunCount = useMemo(
+    () => messages.filter((m) => m.dispatchMeta?.dryRun === true).length,
+    [messages],
+  );
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/tickets", ticket.id] });
@@ -875,6 +973,13 @@ function TicketDetail({
       title={`#${ticket.ticketNumber} · ${ticket.subject}`}
       subtitle={`${CHANNEL_LABEL[ticket.channel] ?? ticket.channel} · ${ticket.contactName ?? ticket.contactEmail ?? "anonym"} · ${fmtTime(ticket.createdAt)}`}
     >
+      <div
+        className="inline-flex items-center gap-1.5 mb-3 px-2 py-1 rounded border border-amber-700/30 bg-black/20 text-xs text-amber-100"
+        data-testid="ticket-detail-channel"
+      >
+        <ChannelIcon channel={ticket.channel} />
+        <span>{CHANNEL_LABEL[ticket.channel] ?? ticket.channel}</span>
+      </div>
       <div className="flex flex-wrap gap-2 mb-3 text-xs">
         <select
           data-testid="select-status"
@@ -934,26 +1039,144 @@ function TicketDetail({
           <div className="whitespace-pre-wrap">{csat.comment}</div>
         </div>
       )}
+      {dryRunCount > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-2 mb-2 text-xs"
+          data-testid="ticket-dispatch-filter"
+        >
+          <span className="text-amber-200/60">Dispatch:</span>
+          {(["all", "real", "dryRun"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              data-testid={`button-dispatch-filter-${f}`}
+              onClick={() => setDispatchFilter(f)}
+              className={`px-2 py-0.5 rounded border ${
+                dispatchFilter === f
+                  ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                  : "border-amber-700/30 bg-black/20 text-amber-200/70 hover:bg-black/30"
+              }`}
+            >
+              {f === "all" ? `Alle (${messages.length})`
+                : f === "real" ? `Kun reelle (${messages.length - dryRunCount})`
+                : `Kun dry-run (${dryRunCount})`}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="space-y-2 max-h-[40vh] overflow-y-auto mb-3 pr-1">
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            data-testid={`message-${m.id}`}
-            className={`rounded p-2 text-sm ${
-              m.authorKind === "customer" ? "bg-black/30" :
-              m.authorKind === "orb" ? "bg-amber-500/10 border-l-2 border-amber-500/60" :
-              m.isInternalNote ? "bg-yellow-900/30 border-l-2 border-yellow-500/60" :
-              "bg-amber-500/5 border-l-2 border-amber-300/40"
-            }`}
-          >
-            <div className="text-xs text-amber-200/60 mb-1">
-              {m.authorKind === "customer" ? "Kunde" : m.authorKind === "orb" ? "Orb" : m.isInternalNote ? "Internt notat" : "Agent"} · {fmtTime(m.sentAt)}
+        {visibleMessages.map((m) => {
+          const isDryRun = m.dispatchMeta?.dryRun === true;
+          const dispatchFailed = m.dispatchMeta && m.dispatchMeta.ok === false;
+          const meta = m.dispatchMeta;
+          // Task #2843 — vis kun dispatch-detaljer for agent-svar med meta
+          // (e-post / DM). Customer/orb-meldinger har ingen dispatch.
+          const showDispatchDetails = !!meta && (meta.from || meta.to || meta.externalMessageId);
+          const reasonLabel = meta?.reason
+            ? (DISPATCH_REASON_LABEL[meta.reason] ?? meta.reason)
+            : null;
+          return (
+            <div
+              key={m.id}
+              data-testid={`message-${m.id}`}
+              data-dry-run={isDryRun ? "true" : undefined}
+              className={`rounded p-2 text-sm ${
+                m.authorKind === "customer" ? "bg-black/30" :
+                m.authorKind === "orb" ? "bg-amber-500/10 border-l-2 border-amber-500/60" :
+                m.isInternalNote ? "bg-yellow-900/30 border-l-2 border-yellow-500/60" :
+                isDryRun ? "bg-sky-500/5 border-l-2 border-sky-400/60" :
+                "bg-amber-500/5 border-l-2 border-amber-300/40"
+              }`}
+            >
+              <div className="text-xs text-amber-200/60 mb-1 flex flex-wrap items-center gap-1.5">
+                <span>
+                  {m.authorKind === "customer" ? "Kunde" : m.authorKind === "orb" ? "Orb" : m.isInternalNote ? "Internt notat" : "Agent"} · {fmtTime(m.sentAt)}
+                </span>
+                {isDryRun && (
+                  <span
+                    data-testid={`badge-dry-run-${m.id}`}
+                    title={
+                      reasonLabel
+                        ? `Dry-run-grunn: ${reasonLabel}. Meldingen ble logget, ikke sendt til kunden.`
+                        : "Credentialen står i test-modus — meldingen ble logget, ikke sendt til kunden."
+                    }
+                    className="px-1.5 py-0.5 rounded border border-sky-400/60 bg-sky-500/15 text-sky-100 text-[10px] uppercase tracking-wide font-semibold"
+                  >
+                    Dry-run — ikke sendt{reasonLabel ? ` · ${reasonLabel}` : ""}
+                  </span>
+                )}
+                {dispatchFailed && !isDryRun && (
+                  <span
+                    data-testid={`badge-dispatch-failed-${m.id}`}
+                    title={m.dispatchMeta?.error ?? "Dispatch feilet"}
+                    className="px-1.5 py-0.5 rounded border border-rose-500/60 bg-rose-500/15 text-rose-100 text-[10px] uppercase tracking-wide font-semibold"
+                  >
+                    Send-feil
+                  </span>
+                )}
+              </div>
+              <div className="whitespace-pre-wrap">{m.bodyText}</div>
+              {showDispatchDetails && (
+                <details
+                  data-testid={`dispatch-details-${m.id}`}
+                  className="mt-2 text-[11px] text-amber-200/60"
+                >
+                  <summary className="cursor-pointer select-none hover:text-amber-100">
+                    Leverings-detaljer
+                  </summary>
+                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+                    {meta?.from && (
+                      <>
+                        <dt className="text-amber-200/40">Fra</dt>
+                        <dd data-testid={`dispatch-from-${m.id}`} className="font-mono break-all">{meta.from}</dd>
+                      </>
+                    )}
+                    {meta?.to && (
+                      <>
+                        <dt className="text-amber-200/40">Til</dt>
+                        <dd data-testid={`dispatch-to-${m.id}`} className="font-mono break-all">{meta.to}</dd>
+                      </>
+                    )}
+                    {meta?.externalMessageId && (
+                      <>
+                        <dt className="text-amber-200/40">Message-id</dt>
+                        <dd data-testid={`dispatch-message-id-${m.id}`} className="font-mono break-all">{meta.externalMessageId}</dd>
+                      </>
+                    )}
+                    {reasonLabel && (
+                      <>
+                        <dt className="text-amber-200/40">Dry-run-grunn</dt>
+                        <dd data-testid={`dispatch-reason-${m.id}`}>{reasonLabel}</dd>
+                      </>
+                    )}
+                    {meta?.error && (
+                      <>
+                        <dt className="text-amber-200/40">Feil</dt>
+                        <dd className="text-rose-300 break-all">{meta.error}</dd>
+                      </>
+                    )}
+                  </dl>
+                </details>
+              )}
             </div>
-            <div className="whitespace-pre-wrap">{m.bodyText}</div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <div className="border-t border-amber-700/20 pt-3">
+        {isTestModeActive && !internal && (
+          <div
+            data-testid="banner-channel-test-mode"
+            role="status"
+            className="mb-2 rounded border border-sky-400/60 bg-sky-500/15 px-3 py-2 text-xs text-sky-100"
+          >
+            <div className="font-semibold uppercase tracking-wide text-[10px] text-sky-200">
+              Test-modus aktiv
+            </div>
+            <div className="mt-0.5">
+              Svaret blir <span className="font-semibold">ikke sendt til kunden</span> — det logges som dry-run fordi kanal-credentialen står i test-modus.
+            </div>
+          </div>
+        )}
         <textarea
           data-testid="input-reply"
           value={reply}
@@ -998,11 +1221,25 @@ function TicketDetail({
           </div>
           <button
             data-testid="button-send-reply"
+            data-dry-run={isTestModeActive && !internal ? "true" : undefined}
             disabled={!reply.trim() || replyM.isPending}
             onClick={() => replyM.mutate()}
-            className="rounded bg-amber-500/80 text-black px-3 py-1 text-sm disabled:opacity-40"
+            title={isTestModeActive && !internal
+              ? "Test-modus aktiv — svaret logges som dry-run og når ikke kunden."
+              : undefined}
+            className={`rounded px-3 py-1 text-sm disabled:opacity-40 ${
+              isTestModeActive && !internal
+                ? "border border-sky-400/70 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30"
+                : "bg-amber-500/80 text-black"
+            }`}
           >
-            {replyM.isPending ? "Sender…" : internal ? "Lagre notat" : "Send svar"}
+            {replyM.isPending
+              ? "Sender…"
+              : internal
+                ? "Lagre notat"
+                : isTestModeActive
+                  ? "Send (dry-run)"
+                  : "Send svar"}
           </button>
         </div>
       </div>

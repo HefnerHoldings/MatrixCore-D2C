@@ -197,6 +197,7 @@ export const BAAS_EVENT_TYPES = [
   "inventory.low",
   "subscription.renewed",
   "fraud.flagged",
+  "webhook.test",
 ] as const;
 export type BaasEventType = typeof BAAS_EVENT_TYPES[number];
 

@@ -19,7 +19,7 @@
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db } from "../db";
 import { asyncHandler, publicLimiter } from "./shared";
 import {
@@ -28,7 +28,12 @@ import {
   ticketTypes,
   tickets,
   bookingAutoRefunds,
+  restaurantTables,
+  restaurantMenuItems,
+  bookings,
 } from "@shared/schema";
+import { lt, gt, inArray } from "drizzle-orm";
+import { restaurantBookingInput } from "@shared/contracts/storefront-v1";
 import { computeAvailableSlots } from "../services/booking/availability";
 import { createBooking, confirmBooking, cancelBooking } from "../services/booking/bookings";
 import { createBookingPaymentIntent, refundPaymentIntentIfCharged } from "../services/booking/payments";
@@ -244,6 +249,90 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
     }),
   );
 
+  // Task #2789 — Restaurant-options: bord-status + meny pr service.
+  // Klienten sender ?startsAt&partySize&seatingMinutes for å få markert
+  // hvilke bord som er reservert i det aktuelle tidsvinduet. Hvis
+  // servicen ikke har bord registrert returnerer vi `tables: []` slik
+  // at storefronten faller tilbake til standard (ikke-restaurant)-flyt.
+  app.get(
+    "/api/v1/services/:id/restaurant-options",
+    publicLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : "";
+      if (!frontId) return res.status(400).json({ error: "frontId_required" });
+      const [svc] = await db
+        .select()
+        .from(services)
+        .where(eq(services.id, req.params.id))
+        .limit(1);
+      if (!svc || !svc.isActive) return res.status(404).json({ error: "not_found" });
+      if (svc.frontId !== frontId) return res.status(404).json({ error: "not_found" });
+
+      const startsAtRaw = typeof req.query.startsAt === "string" ? req.query.startsAt : "";
+      const startsAt = startsAtRaw ? new Date(startsAtRaw) : null;
+      const seatingMinutes = Number(req.query.seatingMinutes) || svc.durationMinutes;
+
+      const allTables = await db
+        .select()
+        .from(restaurantTables)
+        .where(
+          and(eq(restaurantTables.serviceId, svc.id), eq(restaurantTables.isActive, true)),
+        )
+        .orderBy(asc(restaurantTables.name));
+
+      let reservedIds = new Set<string>();
+      if (startsAt && !Number.isNaN(startsAt.getTime()) && allTables.length > 0) {
+        const endAt = new Date(startsAt.getTime() + seatingMinutes * 60 * 1000);
+        const ids = allTables.map((t) => t.id);
+        const conflicts = await db
+          .select({ tableId: bookings.tableId })
+          .from(bookings)
+          .where(
+            and(
+              inArray(bookings.tableId, ids),
+              sql`${bookings.status} IN ('pending', 'confirmed')`,
+              lt(bookings.scheduledFor, endAt),
+              gt(bookings.endAt, startsAt),
+            ),
+          );
+        reservedIds = new Set(conflicts.map((c) => c.tableId).filter((x): x is string => !!x));
+      }
+
+      const menu = await db
+        .select()
+        .from(restaurantMenuItems)
+        .where(
+          and(
+            eq(restaurantMenuItems.serviceId, svc.id),
+            eq(restaurantMenuItems.isActive, true),
+          ),
+        )
+        .orderBy(asc(restaurantMenuItems.sortOrder), asc(restaurantMenuItems.name));
+
+      res.json({
+        tables: allTables.map((t) => ({
+          id: t.id,
+          name: t.name,
+          seats: t.seats,
+          shape: t.shape,
+          posX: t.posX,
+          posY: t.posY,
+          status: reservedIds.has(t.id) ? "reserved" : "available",
+        })),
+        menu: menu.map((m) => ({
+          id: m.id,
+          slug: m.slug,
+          name: m.name,
+          description: m.description,
+          priceOre: m.priceOre,
+          category: m.category,
+          allergens: Array.isArray(m.allergens) ? m.allergens : [],
+          sortOrder: m.sortOrder,
+        })),
+      });
+    }),
+  );
+
   // ----- Stripe-config for storefront (publishable key) -----
   // Storefront-pagene laster Stripe.js via CDN og trenger publishable
   // key. Public/anon-data, så ingen auth.
@@ -295,6 +384,10 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
     contactPhone: z.string().max(40).optional().nullable(),
     notes: z.string().max(2000).optional().nullable(),
     stripePaymentIntentId: z.string().optional().nullable(),
+    // Task #2789 — Restaurant-tillegg (valgfritt). Når satt validerer
+    // backend at bordet finnes, ikke er reservert og tilhører servicen,
+    // og lagrer menyforhåndsbestillingen atomisk med bookingen.
+    restaurant: restaurantBookingInput.optional(),
   });
 
   app.post(
@@ -317,6 +410,14 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
             contactPhone: body.contactPhone,
             notes: body.notes,
             stripePaymentIntentId: body.stripePaymentIntentId,
+            restaurant: body.restaurant
+              ? {
+                  tableId: body.restaurant.tableId,
+                  partySize: body.restaurant.partySize,
+                  seatingMinutes: body.restaurant.seatingMinutes,
+                  menuPreorders: body.restaurant.menuPreorders,
+                }
+              : undefined,
           });
           res.json({
             booking: {

@@ -5,16 +5,21 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "../db";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, inArray } from "drizzle-orm";
 import {
   vendors,
   vendorUsers,
   vendorKycDocs,
   vendorPayouts,
   vendorPayoutLines,
+  vendorFulfillmentOrders,
   orderItems,
   orders,
   products,
+  stockPerWarehouse,
+  warehouses,
+  VENDOR_FULFILLMENT_STATUSES,
+  type VendorFulfillmentStatus,
 } from "@shared/schema";
 import {
   authenticateVendorUser,
@@ -22,6 +27,11 @@ import {
   listKycDocs,
   uploadKycDoc,
 } from "../services/marketplace/vendors";
+import {
+  listFulfillmentForVendor,
+  getFulfillmentWithItems,
+  updateFulfillmentStatus,
+} from "../services/marketplace/fulfillment";
 import { ensureMarketplaceTables } from "../services/marketplace/ensure-tables";
 import { logger } from "../logger";
 
@@ -246,5 +256,91 @@ export function registerVendorPortalRoutes(app: Express) {
     const lines = await db.select().from(vendorPayoutLines)
       .where(eq(vendorPayoutLines.payoutId, req.params.id));
     res.json({ payout: rows[0], lines });
+  });
+
+  // -----------------------------------------------------------------
+  // LAGER — Task #2763. Join vendorens produkter mot stock_per_warehouse
+  // pr. SKU og aggreger fri/reservert kvantitet pr. SKU + pr. warehouse.
+  // -----------------------------------------------------------------
+  app.get("/api/vendor/inventory", requireVendor, async (req, res) => {
+    const vendorId = req.session.vendorId!;
+    const productRows = await db.select({
+      id: products.id,
+      name: products.name,
+      sku: products.sku,
+    }).from(products).where(eq(products.vendorId, vendorId));
+
+    const skus = productRows.map((p) => p.sku).filter(Boolean) as string[];
+    const stockRows = skus.length > 0
+      ? await db.select({
+          sku: stockPerWarehouse.sku,
+          warehouseId: stockPerWarehouse.warehouseId,
+          warehouseName: warehouses.name,
+          quantity: stockPerWarehouse.quantity,
+          reserved: stockPerWarehouse.reserved,
+        }).from(stockPerWarehouse)
+          .leftJoin(warehouses, eq(warehouses.id, stockPerWarehouse.warehouseId))
+          .where(inArray(stockPerWarehouse.sku, skus))
+      : [];
+
+    const bySku = new Map<string, { totalQty: number; totalReserved: number; perWarehouse: Array<{ warehouseId: string; warehouseName: string | null; quantity: number; reserved: number }> }>();
+    for (const r of stockRows) {
+      const cur = bySku.get(r.sku) ?? { totalQty: 0, totalReserved: 0, perWarehouse: [] };
+      cur.totalQty += r.quantity ?? 0;
+      cur.totalReserved += r.reserved ?? 0;
+      cur.perWarehouse.push({
+        warehouseId: r.warehouseId,
+        warehouseName: r.warehouseName,
+        quantity: r.quantity ?? 0,
+        reserved: r.reserved ?? 0,
+      });
+      bySku.set(r.sku, cur);
+    }
+
+    const items = productRows.map((p) => {
+      const s = p.sku ? bySku.get(p.sku) : undefined;
+      return {
+        productId: p.id,
+        name: p.name,
+        sku: p.sku,
+        totalQuantity: s?.totalQty ?? 0,
+        totalReserved: s?.totalReserved ?? 0,
+        available: (s?.totalQty ?? 0) - (s?.totalReserved ?? 0),
+        warehouses: s?.perWarehouse ?? [],
+      };
+    });
+    res.json({ items });
+  });
+
+  // -----------------------------------------------------------------
+  // FULFILLMENT — Task #2763. Vendoren ser sine egne pakke-ordrer
+  // splittet ut fra felles handlekurv. Kan oppdatere status / tracking.
+  // -----------------------------------------------------------------
+  app.get("/api/vendor/fulfillment", requireVendor, async (req, res) => {
+    const vendorId = req.session.vendorId!;
+    const statusParam = typeof req.query.status === "string" ? req.query.status : undefined;
+    const status = statusParam && (VENDOR_FULFILLMENT_STATUSES as readonly string[]).includes(statusParam)
+      ? (statusParam as VendorFulfillmentStatus)
+      : undefined;
+    const items = await listFulfillmentForVendor(vendorId, { status, limit: 200 });
+    res.json({ items });
+  });
+
+  app.get("/api/vendor/fulfillment/:id", requireVendor, async (req, res) => {
+    const out = await getFulfillmentWithItems(req.params.id, req.session.vendorId!);
+    if (!out) return bad(res, 404, "Ikke funnet");
+    res.json(out);
+  });
+
+  app.patch("/api/vendor/fulfillment/:id", requireVendor, async (req, res) => {
+    const parsed = z.object({
+      status: z.enum(VENDOR_FULFILLMENT_STATUSES).optional(),
+      carrier: z.string().max(64).nullable().optional(),
+      trackingNumber: z.string().max(128).nullable().optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig input", parsed.error.flatten());
+    const row = await updateFulfillmentStatus(req.params.id, req.session.vendorId!, parsed.data);
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
   });
 }

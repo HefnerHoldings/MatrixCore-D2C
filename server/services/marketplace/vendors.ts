@@ -19,6 +19,29 @@ import {
   type VendorCommissionRule,
   type InsertVendorCommissionRule,
 } from "@shared/schema";
+import { validateIban, validateBic } from "./iban";
+
+// Task #2763 — bank-sjekk: valider IBAN/BIC før insert/update.
+function validateBankFields(patch: { iban?: string | null; bic?: string | null }):
+  { ok: true; iban: string | null; bic: string | null } | { ok: false; reason: string } {
+  let iban: string | null = patch.iban ?? null;
+  let bic: string | null = patch.bic ?? null;
+  if (iban) {
+    const r = validateIban(iban);
+    if (!r.ok) return { ok: false, reason: r.reason ?? "Ugyldig IBAN" };
+    iban = r.normalized ?? iban;
+  }
+  if (bic) {
+    const r = validateBic(bic);
+    if (!r.ok) return { ok: false, reason: r.reason ?? "Ugyldig BIC" };
+    bic = r.normalized ?? bic;
+  }
+  return { ok: true, iban, bic };
+}
+
+export class VendorValidationError extends Error {
+  constructor(message: string) { super(message); this.name = "VendorValidationError"; }
+}
 
 export async function listVendors(tenantId: string): Promise<Vendor[]> {
   return db.select().from(vendors)
@@ -39,7 +62,9 @@ export async function getVendorBySlug(slug: string, tenantId: string): Promise<V
 }
 
 export async function createVendor(input: InsertVendor): Promise<Vendor> {
-  const [row] = await db.insert(vendors).values(input).returning();
+  const bank = validateBankFields({ iban: input.iban ?? null, bic: input.bic ?? null });
+  if (!bank.ok) throw new VendorValidationError(bank.reason);
+  const [row] = await db.insert(vendors).values({ ...input, iban: bank.iban, bic: bank.bic }).returning();
   return row;
 }
 
@@ -48,8 +73,18 @@ export async function updateVendor(
   tenantId: string,
   patch: Partial<InsertVendor>,
 ): Promise<Vendor | null> {
+  const next: Partial<InsertVendor> = { ...patch };
+  if (patch.iban !== undefined || patch.bic !== undefined) {
+    const bank = validateBankFields({
+      iban: patch.iban ?? null,
+      bic: patch.bic ?? null,
+    });
+    if (!bank.ok) throw new VendorValidationError(bank.reason);
+    if (patch.iban !== undefined) next.iban = bank.iban;
+    if (patch.bic !== undefined) next.bic = bank.bic;
+  }
   const [row] = await db.update(vendors)
-    .set({ ...patch, updatedAt: new Date() })
+    .set({ ...next, updatedAt: new Date() })
     .where(and(eq(vendors.id, id), eq(vendors.tenantId, tenantId)))
     .returning();
   return row ?? null;

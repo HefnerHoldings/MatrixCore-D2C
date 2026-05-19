@@ -108,6 +108,10 @@ export interface AppendMessageInput {
   isInternalNote?: boolean;
   orbMeta?: Record<string, unknown> | null;
   attachments?: unknown[];
+  // Task #2828 — outbound dispatch-resultat (DM/email). Settes for agent-
+  // svar som har blitt forsøkt sendt via ekstern kanal slik at UI-et
+  // kan vise dry-run / feilet-status direkte i tråden.
+  dispatchMeta?: Record<string, unknown> | null;
 }
 
 export async function appendMessage(input: AppendMessageInput): Promise<HelpdeskTicketMessage> {
@@ -121,6 +125,7 @@ export async function appendMessage(input: AppendMessageInput): Promise<Helpdesk
     channelMessageId: input.channelMessageId ?? null,
     isInternalNote: input.isInternalNote ?? false,
     orbMeta: input.orbMeta ?? null,
+    dispatchMeta: input.dispatchMeta ?? null,
     attachments: input.attachments ?? [],
   }).returning();
 

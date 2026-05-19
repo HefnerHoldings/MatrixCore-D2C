@@ -485,11 +485,14 @@ export type MembershipPspSyncLog = typeof membershipPspSyncLog.$inferSelect;
 export const membershipLifecycleEvents = pgTable("membership_lifecycle_events", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tenantId: varchar("tenant_id").notNull(),
-  membershipId: varchar("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+  // Task #2772 — Nullable fordi gave-flyten logger 'gift_email_sent'
+  // FØR mottakeren har claim'et og fått eget medlemskap.
+  membershipId: varchar("membership_id").references(() => memberships.id, { onDelete: "cascade" }),
   customerId: varchar("customer_id").notNull(),
   // 'created' | 'tier_changed' | 'paused' | 'resumed' | 'cancelled'
   // | 'expired' | 'reactivated' | 'renewed' | 'payment_failed'
   // | 'grace_started' | 'downgraded_to_free'
+  // | 'gift_email_sent' | 'transfer_email_sent'  (Task #2772)
   eventType: text("event_type").notNull(),
   fromTierId: varchar("from_tier_id"),
   toTierId: varchar("to_tier_id"),
@@ -548,6 +551,104 @@ export const insertCommunityBridgeSchema = createInsertSchema(communityBridges).
 });
 export type InsertCommunityBridge = z.infer<typeof insertCommunityBridgeSchema>;
 export type CommunityBridge = typeof communityBridges.$inferSelect;
+
+// =====================================================================
+// membership_gifts — Task #2754. Kunde (eller admin) kjøper et
+// medlemskap som gave til en e-post-adresse. Gaven har en claim-token
+// som mottakeren bruker for å løse den inn (etter login/registrering).
+// =====================================================================
+export const membershipGifts = pgTable("membership_gifts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
+  brandId: varchar("brand_id"),
+  frontId: varchar("front_id"),
+  // Hvem ga gaven. NULL = admin-tildelt (kampanje, support-comp).
+  fromCustomerId: varchar("from_customer_id"),
+  // Mottaker — match på e-post ved innløsning. Vi normaliserer til lower-case.
+  recipientEmail: text("recipient_email").notNull(),
+  recipientName: text("recipient_name"),
+  // Hvilket tier mottakeren får. Periode = én billing-periode (samme
+  // intervall som tier — month/year/lifetime). Lifetime gir tier uten utløp.
+  tierId: varchar("tier_id").notNull().references(() => membershipTiers.id),
+  // Antall ekstra perioder (default 1) — gjør at giveren kan kjøpe
+  // f.eks. 3 måneder. Lifetime ignorerer dette feltet.
+  periodsGranted: integer("periods_granted").notNull().default(1),
+  // Beløp betalt for gaven i ØRE (suffix _ore = ØRE per replit.md-konvensjon).
+  amountOre: integer("amount_ore").notNull().default(0),
+  currency: text("currency").notNull().default("NOK"),
+  // PSP-ref når gaven er betalt via Stripe/Vipps. NULL for admin-tildelte.
+  providerPaymentRef: text("provider_payment_ref"),
+  // Personlig hilsen som vises i innløsings-UI/e-post.
+  message: text("message"),
+  // Engangs-token kun gyldig så lenge status='pending'. Vises i lenken
+  // som sendes til mottakeren. 32 byte url-safe random.
+  claimToken: text("claim_token").notNull(),
+  // 'pending_payment' | 'pending' | 'claimed' | 'cancelled' | 'expired'.
+  // Task #2773 — paid gifts (tier.priceOre > 0) opprettes som
+  // 'pending_payment' og blir 'pending' (innløsbar) først når PSP-
+  // webhook bekrefter at gift-PaymentIntent har lykkes.
+  status: text("status").notNull().default("pending"),
+  expiresAt: timestamp("expires_at"),
+  claimedAt: timestamp("claimed_at"),
+  claimedByCustomerId: varchar("claimed_by_customer_id"),
+  // Medlemskap som ble opprettet ved innløsning — for opprydding og audit.
+  membershipId: varchar("membership_id"),
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("membership_gifts_claim_token_unq").on(t.claimToken),
+  index("membership_gifts_tenant_idx").on(t.tenantId),
+  index("membership_gifts_recipient_email_idx").on(t.recipientEmail),
+  index("membership_gifts_status_idx").on(t.status),
+  index("membership_gifts_from_customer_idx").on(t.fromCustomerId),
+]);
+
+export const insertMembershipGiftSchema = createInsertSchema(membershipGifts).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertMembershipGift = z.infer<typeof insertMembershipGiftSchema>;
+export type MembershipGift = typeof membershipGifts.$inferSelect;
+
+// =====================================================================
+// membership_transfers — Task #2754. Eier av et aktivt medlemskap kan
+// overføre det til en annen kunde (ved e-post). Vi flytter customer_id
+// på medlemskapet ved innløsning, og logger lifecycle 'transferred'.
+// PSP-binding beholdes på rad (eier av agreement bytter også).
+// =====================================================================
+export const membershipTransfers = pgTable("membership_transfers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
+  membershipId: varchar("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+  // Avgivende kunde — sannhets-kilde for "kan jeg overføre?".
+  fromCustomerId: varchar("from_customer_id").notNull(),
+  toEmail: text("to_email").notNull(),
+  // Settes ved claim — kan være null inntil mottaker logger inn og
+  // matcher e-posten.
+  toCustomerId: varchar("to_customer_id"),
+  claimToken: text("claim_token").notNull(),
+  // 'pending' | 'claimed' | 'cancelled' | 'expired'.
+  status: text("status").notNull().default("pending"),
+  reason: text("reason"),
+  expiresAt: timestamp("expires_at"),
+  claimedAt: timestamp("claimed_at"),
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("membership_transfers_claim_token_unq").on(t.claimToken),
+  index("membership_transfers_tenant_idx").on(t.tenantId),
+  index("membership_transfers_membership_idx").on(t.membershipId),
+  index("membership_transfers_from_customer_idx").on(t.fromCustomerId),
+  index("membership_transfers_to_email_idx").on(t.toEmail),
+  index("membership_transfers_status_idx").on(t.status),
+]);
+
+export const insertMembershipTransferSchema = createInsertSchema(membershipTransfers).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertMembershipTransfer = z.infer<typeof insertMembershipTransferSchema>;
+export type MembershipTransfer = typeof membershipTransfers.$inferSelect;
 
 // =====================================================================
 // Public-facing types — entitlement-resolver returverdi.

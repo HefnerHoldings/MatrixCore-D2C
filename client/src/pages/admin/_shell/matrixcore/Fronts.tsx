@@ -397,6 +397,7 @@ export default function Fronts() {
           form={form}
           setForm={setForm}
           isNew={editingId === "new"}
+          frontId={editingId && editingId !== "new" ? editingId : null}
           companies={companies.data ?? []}
           trackings={trackings.data ?? []}
           senders={senders.data ?? []}
@@ -586,6 +587,9 @@ interface EditorProps {
   form: FrontFormState;
   setForm: React.Dispatch<React.SetStateAction<FrontFormState>>;
   isNew: boolean;
+  // Task #2797 — Front-id sendes inn så vi kan hente tilgjengelighets-
+  // historikk for eksisterende fronter. Null for nye fronter.
+  frontId: string | null;
   companies: ProfileLite[];
   trackings: ProfileLite[];
   senders: ProfileLite[];
@@ -597,7 +601,7 @@ interface EditorProps {
 }
 
 function FrontEditorModal(props: EditorProps) {
-  const { form, setForm, isNew, companies, trackings, senders, paymentMethods, saving, error, onCancel, onSubmit } = props;
+  const { form, setForm, isNew, frontId, companies, trackings, senders, paymentMethods, saving, error, onCancel, onSubmit } = props;
 
   const togglePm = (code: string) => {
     setForm((f) => ({
@@ -885,6 +889,12 @@ function FrontEditorModal(props: EditorProps) {
             </label>
           </section>
 
+          {/* Task #2797 — Tilgjengelighet (WCAG-skann + varslings-historikk).
+               Vises kun for eksisterende fronter (etter at de er opprettet). */}
+          {!isNew && frontId && (
+            <WcagAccessibilityPanel frontId={frontId} />
+          )}
+
           {/* ----- Aktiv/inaktiv + catch-all ----- */}
           <section className="space-y-2">
             <label className="text-[12px] text-slate-600 flex items-center gap-2">
@@ -921,6 +931,201 @@ function FrontEditorModal(props: EditorProps) {
         </form>
       </div>
     </div>
+  );
+}
+
+// Task #2797 — Liten "Tilgjengelighet"-blokk inne i front-redigeringen.
+// Viser siste WCAG-score, sist sendte varsel, og hvem som ville fått det.
+// "Send varsel på nytt" overstyrer ukentlig throttling for én utsendelse.
+interface WcagRunSummary {
+  id: string;
+  status: string;
+  score: number;
+  violationCount: number;
+  criticalCount: number;
+  startedAt: string;
+  completedAt: string | null;
+  alertEmailSentAt: string | null;
+}
+interface WcagFrontSummary {
+  latest: WcagRunSummary | null;
+  lastAlerted: WcagRunSummary | null;
+  recipients: string[];
+}
+type WcagResendResult =
+  | { status: "sent"; recipients: string[] }
+  | { status: "skipped"; reason: string };
+
+function formatScanTime(iso: string | null): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("nb-NO", {
+      day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function scoreTone(score: number): { color: string; label: string } {
+  if (score >= 90) return { color: "text-emerald-700 bg-emerald-50 border-emerald-200", label: "God" };
+  if (score >= 70) return { color: "text-amber-700 bg-amber-50 border-amber-200", label: "Middels" };
+  return { color: "text-red-700 bg-red-50 border-red-200", label: "Lav" };
+}
+
+function describeResendReason(reason: string): string {
+  switch (reason) {
+    case "no_recipients": return "Ingen aktive eiere er knyttet til fronten.";
+    case "no_resend": return "Resend-tjenesten er ikke konfigurert.";
+    case "send_failed": return "Resend rapporterte feil ved utsending.";
+    case "above_threshold": return "Skannet ligger over varslings-terskelen.";
+    case "throttled": return "Et varsel ble nylig sendt (ukentlig grense).";
+    default: return reason;
+  }
+}
+
+function WcagAccessibilityPanel(props: { frontId: string }) {
+  const qc = useQueryClient();
+  const summary = useQuery<WcagFrontSummary>({
+    queryKey: ["/api/admin/compliance/wcag-front-summary", props.frontId],
+    queryFn: () => fetchJson<WcagFrontSummary>(
+      `/api/admin/compliance/wcag-front-summary?frontId=${encodeURIComponent(props.frontId)}`,
+    ),
+  });
+
+  const resendMut = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/compliance/wcag-alert/resend", {
+        frontId: props.frontId,
+      });
+      return res.json() as Promise<WcagResendResult>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/compliance/wcag-front-summary", props.frontId] });
+    },
+  });
+
+  const latest = summary.data?.latest ?? null;
+  const lastAlerted = summary.data?.lastAlerted ?? null;
+  const recipients = summary.data?.recipients ?? [];
+  const tone = latest ? scoreTone(latest.score) : null;
+
+  return (
+    <section className="space-y-2" data-testid="section-wcag-accessibility">
+      <h3 className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Tilgjengelighet (WCAG)</h3>
+
+      {summary.isLoading && (
+        <div className="text-[12px] text-slate-500">Laster historikk …</div>
+      )}
+      {summary.error && (
+        <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-2" data-testid="text-wcag-error">
+          Kunne ikke hente WCAG-historikk. {describeError(summary.error as Error)}
+        </div>
+      )}
+
+      {!summary.isLoading && !summary.error && (
+        <div className="rounded border border-slate-200 bg-slate-50/50 p-3 space-y-3">
+          <div className="grid grid-cols-2 gap-3 text-[12px]">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">Siste score</div>
+              {latest && tone ? (
+                <div className="mt-1 flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center rounded px-2 py-0.5 text-[12px] font-semibold border ${tone.color}`}
+                    data-testid="text-wcag-score"
+                  >
+                    {latest.score}/100
+                  </span>
+                  <span className="text-slate-500">
+                    {tone.label} · {latest.violationCount} avvik
+                    {latest.criticalCount > 0 ? ` (${latest.criticalCount} kritisk)` : ""}
+                  </span>
+                </div>
+              ) : (
+                <div className="mt-1 text-slate-400" data-testid="text-wcag-no-scan">Ingen skann registrert ennå.</div>
+              )}
+              {latest && (
+                <div className="text-[10px] text-slate-400 mt-1" data-testid="text-wcag-scan-time">
+                  Skannet {formatScanTime(latest.completedAt ?? latest.startedAt)}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">Sist sendt varsel</div>
+              {lastAlerted ? (
+                <div className="mt-1 text-slate-700" data-testid="text-wcag-last-alert">
+                  {formatScanTime(lastAlerted.alertEmailSentAt)}
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    Score {lastAlerted.score}/100 · throttling: maks én pr. uke
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-1 text-slate-400" data-testid="text-wcag-no-alert">
+                  Ingen varsel sendt ennå.
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+              Mottakere ({recipients.length})
+            </div>
+            {recipients.length === 0 ? (
+              <div className="mt-1 text-[12px] text-amber-700" data-testid="text-wcag-no-recipients">
+                Ingen aktive eiere på fronten. Legg til en eier under «Medlemmer» for å motta varsler.
+              </div>
+            ) : (
+              <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="list-wcag-recipients">
+                {recipients.map((email) => (
+                  <li
+                    key={email}
+                    className="text-[11px] font-mono bg-white border border-slate-200 rounded px-2 py-0.5 text-slate-700"
+                    data-testid={`text-wcag-recipient-${email}`}
+                  >
+                    {email}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 pt-1 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => resendMut.mutate()}
+              disabled={resendMut.isPending || !latest || recipients.length === 0}
+              className="text-[12px] border border-slate-300 text-slate-700 rounded px-2.5 py-1 hover:bg-white disabled:opacity-50"
+              data-testid="btn-wcag-resend-alert"
+              title={
+                !latest ? "Ingen skann å sende varsel for"
+                : recipients.length === 0 ? "Ingen mottakere registrert"
+                : "Sender varsel basert på siste fullførte skann — overstyrer ukentlig throttling"
+              }
+            >
+              {resendMut.isPending ? "Sender …" : "Send varsel på nytt"}
+            </button>
+            {resendMut.data && resendMut.data.status === "sent" && (
+              <span className="text-[11px] text-emerald-700" data-testid="text-wcag-resend-ok">
+                Sendt til {resendMut.data.recipients.length} mottaker(e).
+              </span>
+            )}
+            {resendMut.data && resendMut.data.status === "skipped" && (
+              <span className="text-[11px] text-amber-700" data-testid="text-wcag-resend-skipped">
+                Ikke sendt: {describeResendReason(resendMut.data.reason)}
+              </span>
+            )}
+            {resendMut.error && (
+              <span className="text-[11px] text-red-600" data-testid="text-wcag-resend-error">
+                {describeError(resendMut.error as Error)}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

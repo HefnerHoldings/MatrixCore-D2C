@@ -94,7 +94,13 @@ export function registerProfilesV1(app: Express): void {
           model_version: string; computed_at: Date;
         }> }).rows ?? [];
 
-        // Recent events (siste 10).
+        // Recent events. Task #2761 — pagineres via events_limit + events_offset
+        // slik at tredjeparts-apper kan hente full historikk uten å treffe
+        // egne event-endepunkter. Default 10, maks 200 pr. kall.
+        const rawLimit = Number(req.query.events_limit ?? 10);
+        const rawOffset = Number(req.query.events_offset ?? 0);
+        const eventsLimit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 10;
+        const eventsOffset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
         const eventsResult = await db.execute<{
           id: string; type: string; event_name: string;
           properties: Record<string, unknown> | null;
@@ -105,13 +111,20 @@ export function registerProfilesV1(app: Express): void {
           WHERE profile_id = ${profile.id}
             AND tenant_id = ${ctx.tenantId}
           ORDER BY occurred_at DESC
-          LIMIT 10
+          LIMIT ${eventsLimit} OFFSET ${eventsOffset}
         `);
         const events = (eventsResult as unknown as { rows: Array<{
           id: string; type: string; event_name: string;
           properties: Record<string, unknown> | null;
           occurred_at: Date;
         }> }).rows ?? [];
+        const eventCountResult = await db.execute<{ count: string }>(sql`
+          SELECT COUNT(*)::text AS count FROM cdp_events
+          WHERE profile_id = ${profile.id} AND tenant_id = ${ctx.tenantId}
+        `);
+        const eventTotal = Number(
+          ((eventCountResult as unknown as { rows: Array<{ count: string }> }).rows?.[0]?.count) ?? 0,
+        );
 
         // Segment-medlemskap.
         const segResult = await db.execute<{ id: string; name: string }>(sql`
@@ -176,6 +189,12 @@ export function registerProfilesV1(app: Express): void {
               id: e.id, type: e.type, event_name: e.event_name,
               properties: e.properties ?? {}, occurred_at: e.occurred_at,
             })),
+            events_pagination: {
+              limit: eventsLimit,
+              offset: eventsOffset,
+              total: eventTotal,
+              has_more: eventsOffset + events.length < eventTotal,
+            },
           },
         });
       } catch (err) {

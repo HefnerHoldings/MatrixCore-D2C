@@ -68,6 +68,9 @@ const channelCredentialSchema = z.object({
   webhookVerifyToken: z.string().optional().nullable(),
   config: z.record(z.unknown()).optional(),
   isActive: z.boolean().default(true),
+  // Task #2805 — test-modus per credential. Når på: outbound DM-dispatch
+  // logger payload uten å kalle Graph/TikTok.
+  testMode: z.boolean().default(false),
 });
 
 const reportSubscriptionSchema = z.object({
@@ -205,6 +208,7 @@ export function registerHelpdeskExtensionRoutes(app: Express): void {
       webhookVerifyToken: parsed.data.webhookVerifyToken ?? null,
       config: parsed.data.config ?? {},
       isActive: parsed.data.isActive,
+      testMode: parsed.data.testMode,
     }).onConflictDoUpdate({
       target: [helpdeskChannelCredentials.tenantId, helpdeskChannelCredentials.provider, helpdeskChannelCredentials.externalAccountId],
       set: {
@@ -215,6 +219,7 @@ export function registerHelpdeskExtensionRoutes(app: Express): void {
         webhookVerifyToken: parsed.data.webhookVerifyToken ?? null,
         config: parsed.data.config ?? {},
         isActive: parsed.data.isActive,
+        testMode: parsed.data.testMode,
         updatedAt: new Date(),
       },
     }).returning();

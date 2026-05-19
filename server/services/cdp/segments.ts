@@ -65,7 +65,18 @@ const eventFilter = z.object({
   properties: z.array(eventPropertyPredicate).max(8).optional(),
 });
 
-const filter = z.union([traitFilter, computedFilter, eventFilter]);
+// Task #2761 — Prediction-filter. Filtrer profiler basert på en
+// CDP-prediksjon (churn, clv, next_purchase, ...). `value` er den rå
+// score-en lagret i `cdp_predictions.score` (probability-modeller bruker
+// 0..10000 = 0..100 %; clv/next_purchase bruker kroner/dager direkte).
+const predictionFilter = z.object({
+  kind: z.literal("prediction"),
+  model: z.enum(["churn", "clv", "next_purchase", "best_channel", "best_send_time"]),
+  op: z.enum(["gte", "lte", "eq", "neq", "exists"]),
+  value: z.union([z.string(), z.number()]).optional(),
+});
+
+const filter = z.union([traitFilter, computedFilter, eventFilter, predictionFilter]);
 
 export const segmentDefinitionSchema: z.ZodType<SegmentDefinition> = z.lazy(() =>
   z.object({
@@ -77,7 +88,8 @@ export const segmentDefinitionSchema: z.ZodType<SegmentDefinition> = z.lazy(() =
 export type TraitFilter = z.infer<typeof traitFilter>;
 export type ComputedFilter = z.infer<typeof computedFilter>;
 export type EventFilter = z.infer<typeof eventFilter>;
-export type LeafFilter = TraitFilter | ComputedFilter | EventFilter;
+export type PredictionFilter = z.infer<typeof predictionFilter>;
+export type LeafFilter = TraitFilter | ComputedFilter | EventFilter | PredictionFilter;
 export interface SegmentDefinition {
   op: "and" | "or";
   filters: (LeafFilter | SegmentDefinition)[];
@@ -99,6 +111,28 @@ function buildLeaf(node: LeafFilter): SQL {
       case "eq": return sql`(${unifiedProfiles.traits} ->> ${node.key}) = ${String(node.value ?? "")}`;
       case "neq": return sql`(${unifiedProfiles.traits} ->> ${node.key}) IS DISTINCT FROM ${String(node.value ?? "")}`;
       case "contains": return sql`(${unifiedProfiles.traits} ->> ${node.key}) ILIKE ${`%${String(node.value ?? "")}%`}`;
+    }
+  }
+  if (node.kind === "prediction") {
+    const exists = sql`EXISTS (SELECT 1 FROM cdp_predictions cp WHERE cp.profile_id = ${unifiedProfiles.id} AND cp.model = ${node.model})`;
+    if (node.op === "exists") return exists;
+    const num = Number(node.value ?? 0);
+    const str = String(node.value ?? "");
+    switch (node.op) {
+      case "gte": return sql`EXISTS (SELECT 1 FROM cdp_predictions cp WHERE cp.profile_id = ${unifiedProfiles.id} AND cp.model = ${node.model} AND cp.score >= ${num})`;
+      case "lte": return sql`EXISTS (SELECT 1 FROM cdp_predictions cp WHERE cp.profile_id = ${unifiedProfiles.id} AND cp.model = ${node.model} AND cp.score <= ${num})`;
+      case "eq": {
+        if (node.model === "best_channel" || node.model === "best_send_time") {
+          return sql`EXISTS (SELECT 1 FROM cdp_predictions cp WHERE cp.profile_id = ${unifiedProfiles.id} AND cp.model = ${node.model} AND (cp.outcome ->> 'value') = ${str})`;
+        }
+        return sql`EXISTS (SELECT 1 FROM cdp_predictions cp WHERE cp.profile_id = ${unifiedProfiles.id} AND cp.model = ${node.model} AND cp.score = ${num})`;
+      }
+      case "neq": {
+        if (node.model === "best_channel" || node.model === "best_send_time") {
+          return sql`EXISTS (SELECT 1 FROM cdp_predictions cp WHERE cp.profile_id = ${unifiedProfiles.id} AND cp.model = ${node.model} AND (cp.outcome ->> 'value') IS DISTINCT FROM ${str})`;
+        }
+        return sql`EXISTS (SELECT 1 FROM cdp_predictions cp WHERE cp.profile_id = ${unifiedProfiles.id} AND cp.model = ${node.model} AND cp.score <> ${num})`;
+      }
     }
   }
   if (node.kind === "computed") {

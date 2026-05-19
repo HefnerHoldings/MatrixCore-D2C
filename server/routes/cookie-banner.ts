@@ -206,7 +206,26 @@ export function registerCookieBannerRoutes(app: Express): void {
       description: z.string().max(2000),
       required: z.boolean(),
       defaultOn: z.boolean(),
-      scriptTags: z.array(z.string().max(2000)).default([]),
+      // Task #2779 — script-URL-er pr. kategori er nå redigerbare i CMP-
+      // editoren. Vi krever https:// for å hindre at en redaktør laster
+      // tredjeparts-tags over plaintext (mixed-content blokkeres av
+      // moderne nettlesere uansett, men vi feiler fail-fast så feilen
+      // ses i admin-UI-en, ikke i fronten).
+      scriptTags: z.array(
+        z.string()
+          .trim()
+          .max(2000)
+          .refine(
+            (s) => {
+              try {
+                return new URL(s).protocol === "https:";
+              } catch {
+                return false;
+              }
+            },
+            { message: "Skript-URL må starte med https://" },
+          ),
+      ).default([]),
     })).min(1),
     updatedBy: z.string().max(100).optional(),
   });
@@ -395,14 +414,14 @@ export function registerCookieBannerRoutes(app: Express): void {
         });
       }
       // Eksponér script-URLs slik at storefront-loaderen kan injisere dem
-      // når kategori er aktivert. Vi tillater kun http(s)-URLs (ingen
-      // inline-JS / data-URI / javascript: scheme) for å begrense XSS-risk.
-      // Loaderen i fronten skal selv plukke fra denne whitelisten.
+      // når kategori er aktivert. Task #2779 — vi tillater nå KUN https://
+      // (samme regel som admin-validatoren) for å hindre mixed-content og
+      // plaintext-tredjeparts-tags. Loaderen i fronten skal selv plukke
+      // fra denne whitelisten.
       const isSafeScriptUrl = (s: unknown): s is string => {
         if (typeof s !== "string") return false;
         try {
-          const u = new URL(s);
-          return u.protocol === "https:" || u.protocol === "http:";
+          return new URL(s).protocol === "https:";
         } catch { return false; }
       };
       const purposes = (row.purposes as Array<Record<string, unknown>> | null ?? DEFAULT_PURPOSES).map((p) => ({

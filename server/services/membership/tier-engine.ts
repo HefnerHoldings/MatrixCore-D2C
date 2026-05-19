@@ -83,11 +83,14 @@ export type LifecycleEventType =
   | "renewed"
   | "payment_failed"
   | "grace_started"
-  | "downgraded_to_free";
+  | "downgraded_to_free"
+  | "gift_email_sent"
+  | "transfer_email_sent";
 
 export async function recordLifecycleEvent(input: {
   tenantId: string;
-  membershipId: string;
+  // Task #2772 — Kan være null for gave-flyten (ingen membership ennå).
+  membershipId: string | null;
   customerId: string;
   eventType: LifecycleEventType;
   fromTierId?: string | null;

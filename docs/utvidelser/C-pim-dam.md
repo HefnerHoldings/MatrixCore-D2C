@@ -2,12 +2,15 @@
 
 ## Status pr. mai 2026
 
-**Levert:**
-- `products.brand_id` + `products.tenant_id` lagt til og backfilled av multi-tenant-bootstrap (#2294). Gir et minimums-PIM-fundament for at brand eier produktet.
-- Eksisterende variant-data, asset-håndtering (Sharp + remove-image-background) og objekt-storage er urørt og fungerer.
-- AI-tagging finnes ikke som dedikert PIM-feature, men `human-pass`-pipelinen (#2414, #2430, #2431) viser at vi har audit/rollback-mønsteret for AI-genererte felt på plass.
+**Levert (Modul C ferdig — #2751):**
+- Sentralt produkt-master med versjonering, diff, rollback og approval-workflow (#2439).
+- Variantmatrise-editor med bulk-redigering av SKU/EAN/pris/lager. Pre-validering mot lokale duplikater, kryss-produkt-konflikter og EAN-kollisjon. Atomisk save via `/api/admin/products/:productId/variants/bulk-by-ids` med swap-safe transaksjon og audit pr. variant (#2496/#2751).
+- AI-oversettelse av produkttekst per locale via `gpt-4o-mini` (`/translations/ai`). Manuelle/post-edit-oversettelser bevares — AI overskriver kun rader uten `source='manual'` (#2496).
+- DAM-bibliotek med AI-tagging, smart-crop, kanal-mapping (Google/Meta), feed-generator (XML/CSV), approval-flyt (#2439).
+- **DAM rights-administrasjon (#2751)**: per-asset lisens-type (`owned|cc|stockphoto|licensed|unknown`), innehaver, lisens-bevis-URL, utløpsdato. Scheduler `dam-license-expiry` varsler 30 dager før utløp (én gang, idempotent via `license_expiry_warning_sent_at`) og setter `approvalStatus='rejected'` + `licenseHiddenAt` ved utløp — publisering blokkeres til ny utløp settes. Full historikk i `dam_license_history`. Admin-flate: `/admin/innhold/dam-lisens`.
+- `products.brand_id` + `products.tenant_id` lagt til og backfilled av multi-tenant-bootstrap (#2294).
 
-**Gjenstår:** Hele C1–C6 — sentralt produkt-master med versjonering, variant-matrise-editor, ekte DAM (asset-bibliotek/AI-tagging/smart-cropping), channel-mapping mot Amazon/Meta/Google, product feeds (XML/CSV), approval-workflow draft→review→published.
+**Gjenstår:** Ingen kritiske mangler. Videre arbeid kan vurderes (egne tasks): per-attributt AI-oversetting (i dag dekker oversettelses-flyten produkttekstene; attributter kan utvides), feeds-validator mot license-status (auto-ekskluder skjulte assets fra Google Shopping XML).
 
 ## Mål + verdi
 

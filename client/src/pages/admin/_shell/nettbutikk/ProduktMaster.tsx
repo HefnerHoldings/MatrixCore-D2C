@@ -323,59 +323,286 @@ function VariantsTab({ productId, toast }: { productId: string; toast: ReturnTyp
         </div>
         <button className="px-3 py-1.5 text-sm rounded bg-amber-600 text-white hover:bg-amber-700" onClick={() => applyM.mutate()} disabled={applyM.isPending} data-testid="button-apply-matrix">Generer matrise</button>
       </div>
-      <div>
-        <div className="text-xs uppercase tracking-wider text-stone-500 mb-2">Eksisterende varianter ({variants.length})</div>
-        <div className="max-h-[40vh] overflow-y-auto">
-          <table className="w-full text-xs">
-            <thead className="text-stone-500"><tr><th className="text-left py-1">SKU</th><th className="text-left">EAN</th><th className="text-left">Akser</th><th className="text-right">Pris (kr)</th><th className="text-right">Lager</th><th>Status</th></tr></thead>
-            <tbody>
-              {variants.map((v) => (
-                <VariantEditRow key={v.id} variant={v} productId={productId} toast={toast} qc={qc} />
-              ))}
-            </tbody>
-          </table>
+      <VariantBulkEditor variants={variants} productId={productId} toast={toast} qc={qc} />
+    </div>
+  );
+}
+
+// Task #2751 — Bulk-redigerings-grid for variant-matrisen.
+// Bruker /variants/validate-sku før save og /variants/bulk-by-ids for
+// atomisk lagring. Konflikter (lokal duplikat, kryss-produkt, EAN)
+// vises inline pr. rad og blokkerer save til de er løst.
+interface DraftRow {
+  variantId: string;
+  sku: string;
+  ean: string;
+  price: string;
+  stock: string;
+}
+interface SkuConflict {
+  rowKey?: string;
+  sku: string;
+  ean?: string | null;
+  kind: "sku" | "sku_local" | "ean";
+  conflictWith: { productId: string | null; sku: string };
+}
+
+function VariantBulkEditor({ variants, productId, toast, qc }: {
+  variants: VariantRow[]; productId: string;
+  toast: ReturnType<typeof useToast>["toast"];
+  qc: ReturnType<typeof useQueryClient>;
+}) {
+  const [drafts, setDrafts] = useState<Map<string, DraftRow>>(new Map());
+  const [conflicts, setConflicts] = useState<Map<string, SkuConflict[]>>(new Map());
+
+  // Re-init drafts når server-listen endrer seg (nye varianter / etter save).
+  const variantsKey = variants.map((v) => `${v.id}:${v.sku}:${v.ean ?? ""}:${v.priceOre ?? ""}:${v.inventoryQty ?? ""}`).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useMemoInit(variantsKey, () => {
+    const m = new Map<string, DraftRow>();
+    for (const v of variants) {
+      m.set(v.id, {
+        variantId: v.id,
+        sku: v.sku ?? "",
+        ean: v.ean ?? "",
+        price: v.priceOre != null ? (v.priceOre / 100).toFixed(2) : "",
+        stock: v.inventoryQty != null ? String(v.inventoryQty) : "",
+      });
+    }
+    setDrafts(m);
+    setConflicts(new Map());
+  });
+
+  const update = (id: string, patch: Partial<DraftRow>) => {
+    setDrafts((prev) => {
+      const next = new Map(prev);
+      const cur = next.get(id);
+      if (!cur) return prev;
+      next.set(id, { ...cur, ...patch });
+      return next;
+    });
+    setConflicts((prev) => {
+      if (!prev.has(id)) return prev;
+      const n = new Map(prev); n.delete(id); return n;
+    });
+  };
+
+  const dirtyIds = (): string[] => {
+    const out: string[] = [];
+    for (const v of variants) {
+      const d = drafts.get(v.id); if (!d) continue;
+      const newPriceOre = d.price === "" ? null : Math.round(parseFloat(d.price) * 100);
+      const newStock = d.stock === "" ? null : parseInt(d.stock, 10);
+      if (
+        d.sku !== (v.sku ?? "") ||
+        d.ean !== (v.ean ?? "") ||
+        newPriceOre !== v.priceOre ||
+        newStock !== v.inventoryQty
+      ) out.push(v.id);
+    }
+    return out;
+  };
+  const dirty = dirtyIds();
+
+  const buildPayload = () => {
+    const rows: Array<{ variantId: string; sku?: string; ean?: string | null; priceOre?: number | null; inventoryQty?: number | null }> = [];
+    for (const id of dirty) {
+      const d = drafts.get(id)!; const v = variants.find((x) => x.id === id)!;
+      const row: typeof rows[number] = { variantId: id };
+      if (d.sku !== (v.sku ?? "")) row.sku = d.sku.trim();
+      if (d.ean !== (v.ean ?? "")) row.ean = d.ean.trim() === "" ? null : d.ean.trim();
+      const newPriceOre = d.price === "" ? null : Math.round(parseFloat(d.price) * 100);
+      if (newPriceOre !== v.priceOre) row.priceOre = newPriceOre;
+      const newStock = d.stock === "" ? null : parseInt(d.stock, 10);
+      if (newStock !== v.inventoryQty) row.inventoryQty = newStock;
+      rows.push(row);
+    }
+    return rows;
+  };
+
+  const validateM = useMutation({
+    mutationFn: async () => {
+      const candidates = dirty
+        .map((id) => drafts.get(id)!)
+        .filter((d) => d.sku.trim())
+        .map((d) => ({ rowKey: d.variantId, sku: d.sku.trim(), ean: d.ean.trim() || null }));
+      if (candidates.length === 0) return { ok: true, conflicts: [] as SkuConflict[] };
+      const r = await apiRequest("POST", `/api/admin/products/${productId}/variants/validate-sku`, { candidates });
+      return r.json() as Promise<{ ok: boolean; conflicts: SkuConflict[] }>;
+    },
+    onSuccess: (d) => {
+      applyConflicts(d.conflicts);
+      if (d.ok) toast({ title: "Ingen SKU-/EAN-konflikt" });
+      else toast({ title: `${d.conflicts.length} konflikt(er)`, variant: "destructive" });
+    },
+    onError: (e: Error) => toast({ title: "Validering feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const saveM = useMutation({
+    mutationFn: async () => {
+      const rows = buildPayload();
+      if (rows.length === 0) throw new Error("Ingen endringer å lagre");
+      const r = await apiRequest("POST", `/api/admin/products/${productId}/variants/bulk-by-ids`, { rows });
+      if (r.status === 409) {
+        const body = await r.json();
+        const err = new Error("Konflikt") as Error & { conflicts?: SkuConflict[] };
+        err.conflicts = body.conflicts ?? [];
+        throw err;
+      }
+      return r.json() as Promise<{ updated: number; skipped: number; conflicts: SkuConflict[] }>;
+    },
+    onSuccess: (d) => {
+      setConflicts(new Map());
+      toast({ title: "Bulk-lagret", description: `Oppdatert ${d.updated}, hoppet over ${d.skipped}` });
+      qc.invalidateQueries({ queryKey: [`/api/admin/products/${productId}/variants`] });
+    },
+    onError: (e: Error & { conflicts?: SkuConflict[] }) => {
+      if (e.conflicts) {
+        applyConflicts(e.conflicts);
+        toast({ title: `${e.conflicts.length} konflikt(er) blokkerte lagring`, variant: "destructive" });
+      } else {
+        toast({ title: "Lagring feilet", description: e.message, variant: "destructive" });
+      }
+    },
+  });
+
+  function applyConflicts(list: SkuConflict[]) {
+    const m = new Map<string, SkuConflict[]>();
+    for (const c of list) {
+      const k = c.rowKey ?? "_";
+      const arr = m.get(k) ?? [];
+      arr.push(c);
+      m.set(k, arr);
+    }
+    setConflicts(m);
+  }
+
+  const resetAll = () => {
+    const m = new Map<string, DraftRow>();
+    for (const v of variants) {
+      m.set(v.id, {
+        variantId: v.id, sku: v.sku ?? "", ean: v.ean ?? "",
+        price: v.priceOre != null ? (v.priceOre / 100).toFixed(2) : "",
+        stock: v.inventoryQty != null ? String(v.inventoryQty) : "",
+      });
+    }
+    setDrafts(m);
+    setConflicts(new Map());
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-xs uppercase tracking-wider text-stone-500">
+          Bulk-rediger varianter ({variants.length}) · <span className="text-amber-700" data-testid="text-bulk-dirty-count">{dirty.length} endring(er)</span>
         </div>
+        <div className="flex gap-1">
+          <button
+            className="px-2 py-1 text-xs rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-50"
+            disabled={dirty.length === 0 || validateM.isPending}
+            onClick={() => validateM.mutate()}
+            data-testid="button-bulk-validate"
+          >Sjekk SKU/EAN</button>
+          <button
+            className="px-2 py-1 text-xs rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-50"
+            disabled={dirty.length === 0}
+            onClick={resetAll}
+            data-testid="button-bulk-reset"
+          >Tilbakestill</button>
+          <button
+            className="px-3 py-1 text-xs rounded bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+            disabled={dirty.length === 0 || saveM.isPending}
+            onClick={() => saveM.mutate()}
+            data-testid="button-bulk-save"
+          >Lagre alle endringer</button>
+        </div>
+      </div>
+      <div className="max-h-[45vh] overflow-y-auto border border-stone-200 rounded">
+        <table className="w-full text-xs">
+          <thead className="text-stone-500 bg-stone-50 sticky top-0">
+            <tr>
+              <th className="text-left py-1 px-2">SKU</th>
+              <th className="text-left px-2">EAN</th>
+              <th className="text-left px-2">Akser</th>
+              <th className="text-right px-2">Pris (kr)</th>
+              <th className="text-right px-2">Lager</th>
+              <th className="text-center px-2">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {variants.map((v) => {
+              const d = drafts.get(v.id);
+              if (!d) return null;
+              const rowConflicts = conflicts.get(v.id) ?? [];
+              const isDirty = dirty.includes(v.id);
+              return (
+                <tr
+                  key={v.id}
+                  className={`border-t border-stone-100 ${rowConflicts.length > 0 ? "bg-rose-50" : isDirty ? "bg-amber-50" : ""}`}
+                  data-testid={`row-variant-${v.id}`}
+                >
+                  <td className="py-1 px-2">
+                    <input
+                      className={`border rounded px-1 py-0.5 text-xs font-mono w-32 ${rowConflicts.some((c) => c.kind !== "ean") ? "border-rose-400" : "border-stone-300"}`}
+                      value={d.sku}
+                      onChange={(e) => update(v.id, { sku: e.target.value })}
+                      data-testid={`input-variant-sku-${v.id}`}
+                    />
+                    {rowConflicts.length > 0 && (
+                      <div className="text-[10px] text-rose-700 mt-0.5 max-w-[200px]" data-testid={`text-variant-conflict-${v.id}`}>
+                        {rowConflicts.map((c, i) => (
+                          <div key={i}>
+                            {c.kind === "sku_local" && "Duplikat-SKU i batch"}
+                            {c.kind === "sku" && `SKU finnes alt på produkt ${c.conflictWith.productId?.slice(0, 8) ?? "?"}`}
+                            {c.kind === "ean" && `EAN-konflikt mot SKU ${c.conflictWith.sku}`}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-2">
+                    <input
+                      className={`border rounded px-1 py-0.5 text-xs font-mono w-28 ${rowConflicts.some((c) => c.kind === "ean") ? "border-rose-400" : "border-stone-300"}`}
+                      value={d.ean}
+                      onChange={(e) => update(v.id, { ean: e.target.value })}
+                      placeholder="EAN"
+                      data-testid={`input-variant-ean-${v.id}`}
+                    />
+                  </td>
+                  <td className="text-stone-600 px-2">{v.axisValues ? Object.entries(v.axisValues).map(([k, x]) => `${k}=${x}`).join(", ") : "—"}</td>
+                  <td className="text-right px-2">
+                    <input className="border border-stone-300 rounded px-1 py-0.5 text-xs w-20 text-right" value={d.price} onChange={(e) => update(v.id, { price: e.target.value })} data-testid={`input-variant-price-${v.id}`} />
+                  </td>
+                  <td className="text-right px-2">
+                    <input className="border border-stone-300 rounded px-1 py-0.5 text-xs w-16 text-right" value={d.stock} onChange={(e) => update(v.id, { stock: e.target.value })} data-testid={`input-variant-stock-${v.id}`} />
+                  </td>
+                  <td className="text-center px-2">
+                    <StatusPill tone={statusTone(v.variantStatus)}>{v.variantStatus ?? "—"}</StatusPill>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );
 }
 
-function VariantEditRow({ variant, productId, toast, qc }: {
-  variant: VariantRow; productId: string;
-  toast: ReturnType<typeof useToast>["toast"];
-  qc: ReturnType<typeof useQueryClient>;
-}) {
-  const [sku, setSku] = useState(variant.sku ?? "");
-  const [ean, setEan] = useState(variant.ean ?? "");
-  const [price, setPrice] = useState(variant.priceOre != null ? (variant.priceOre / 100).toFixed(2) : "");
-  const [stock, setStock] = useState(variant.inventoryQty != null ? String(variant.inventoryQty) : "");
-  const patchM = useMutation({
-    mutationFn: async () => {
-      const body: Record<string, unknown> = {};
-      if (sku !== variant.sku) body.sku = sku;
-      if (ean !== (variant.ean ?? "")) body.ean = ean === "" ? null : ean;
-      const newPriceOre = price === "" ? null : Math.round(parseFloat(price) * 100);
-      if (newPriceOre !== variant.priceOre) body.priceOre = newPriceOre;
-      const newStock = stock === "" ? null : parseInt(stock, 10);
-      if (newStock !== variant.inventoryQty) body.inventoryQty = newStock;
-      if (Object.keys(body).length === 0) throw new Error("Ingen endringer");
-      return (await apiRequest("PATCH", `/api/admin/variants/${variant.id}`, body)).json();
-    },
-    onSuccess: () => { toast({ title: "Variant lagret" }); qc.invalidateQueries({ queryKey: [`/api/admin/products/${productId}/variants`] }); },
-    onError: (e: Error) => toast({ title: "Feil", description: e.message, variant: "destructive" }),
-  });
-  return (
-    <tr className="border-t border-stone-100" data-testid={`row-variant-${variant.id}`}>
-      <td className="py-1"><input className="border border-stone-300 rounded px-1 py-0.5 text-xs font-mono w-32" value={sku} onChange={(e) => setSku(e.target.value)} data-testid={`input-variant-sku-${variant.id}`} /></td>
-      <td><input className="border border-stone-300 rounded px-1 py-0.5 text-xs font-mono w-28" value={ean} onChange={(e) => setEan(e.target.value)} placeholder="EAN" data-testid={`input-variant-ean-${variant.id}`} /></td>
-      <td className="text-stone-600">{variant.axisValues ? Object.entries(variant.axisValues).map(([k, x]) => `${k}=${x}`).join(", ") : "—"}</td>
-      <td className="text-right"><input className="border border-stone-300 rounded px-1 py-0.5 text-xs w-20 text-right" value={price} onChange={(e) => setPrice(e.target.value)} data-testid={`input-variant-price-${variant.id}`} /></td>
-      <td className="text-right"><input className="border border-stone-300 rounded px-1 py-0.5 text-xs w-16 text-right" value={stock} onChange={(e) => setStock(e.target.value)} data-testid={`input-variant-stock-${variant.id}`} /></td>
-      <td className="text-center">
-        <button className="px-2 py-0.5 text-xs rounded bg-stone-200 hover:bg-stone-300" onClick={() => patchM.mutate()} disabled={patchM.isPending} data-testid={`button-save-variant-${variant.id}`}>Lagre</button>
-      </td>
-    </tr>
-  );
+// Liten hjelper: kjør init-callback hver gang nøkkelen endrer seg (ligner
+// useEffect men uten lint-støy for setState i samme render).
+function useMemoInit(key: string, init: () => void) {
+  const ref = useRefStable<string | null>(null);
+  if (ref.current !== key) { ref.current = key; init(); }
+}
+function useRefStable<T>(initial: T): { current: T } {
+  const r = useStateRef<T>(initial);
+  return r;
+}
+function useStateRef<T>(initial: T): { current: T } {
+  // Vi vil ha noe React-stable men muterbart. useState beholder identiteten.
+  const [box] = useState<{ current: T }>(() => ({ current: initial }));
+  return box;
 }
 
 // ----- Oversettelser-tab ----------------------------------------------------

@@ -329,6 +329,41 @@ export async function discardDeadLetterForEndpoint(
   return { discarded: count };
 }
 
+// Send a synthetic `webhook.test` payload to a single endpoint, bypassing
+// the event_types filter. Used by the tenant-facing
+// `POST /api/v1/webhooks/:id/test` route so utviklere kan verifisere
+// signering og mottak uten å vente på en ekte forretnings-event.
+export async function dispatchTestWebhookToEndpoint(
+  endpointId: string,
+  tenantId: string,
+): Promise<{ deliveryId: string } | null> {
+  const found = await db.execute(sql`
+    SELECT id, url, secret FROM baas_webhook_endpoints
+    WHERE id = ${endpointId} AND tenant_id = ${tenantId} AND enabled = true
+    LIMIT 1
+  `);
+  const ep = ((found as unknown as { rows?: Array<{ id: string; url: string; secret: string }> }).rows ?? [])[0];
+  if (!ep) return null;
+  const eventId = randomUUID();
+  const payload = {
+    id: eventId,
+    type: "webhook.test",
+    created_at: new Date().toISOString(),
+    data: { message: "MatrixCORE webhook test", endpoint_id: endpointId },
+  };
+  const inserted = await db.execute(sql`
+    INSERT INTO baas_webhook_deliveries
+      (endpoint_id, tenant_id, event_id, event_type, payload, status, attempt, next_retry_at)
+    VALUES (${ep.id}, ${tenantId}, ${eventId}, 'webhook.test',
+            ${JSON.stringify(payload)}::jsonb, 'pending', 0, NOW())
+    RETURNING id
+  `);
+  const insRows = (inserted as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
+  if (!insRows.length) return null;
+  void attemptDelivery(insRows[0].id, ep.url, ep.secret, payload).catch(() => {});
+  return { deliveryId: insRows[0].id };
+}
+
 // Replay a previous delivery (admin-trigger). Re-uses the same payload
 // but bumps attempts and resets status to pending so dispatcher will
 // try once more right away.

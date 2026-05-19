@@ -37,6 +37,31 @@ interface SuggestResponse {
   noResultsCount: number;
   days: number;
 }
+interface SynonymPack {
+  key: string;
+  label: string;
+  description: string;
+  groupCount: number;
+}
+interface InstalledPack {
+  packKey: string;
+  locale: string;
+  installedRules: number;
+  installedAt: string;
+}
+interface InstallPackResult {
+  installed: number;
+  skipped: number;
+  packKey: string;
+}
+
+const PACK_LOCALES: Array<{ value: string; label: string }> = [
+  { value: "nb", label: "Norsk bokmål" },
+  { value: "nn", label: "Norsk nynorsk" },
+  { value: "en", label: "Engelsk" },
+  { value: "sv", label: "Svensk" },
+  { value: "da", label: "Dansk" },
+];
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -173,6 +198,36 @@ export default function SynonymsRedirectsTab() {
     onSuccess: invalidate,
   });
 
+  // --- Bransje-startpakker (industri + språk) ---
+  const packsQ = useQuery<{ packs: SynonymPack[] }>({
+    queryKey: ["/api/admin/search/synonym-packs"],
+    queryFn: () => fetchJson<{ packs: SynonymPack[] }>("/api/admin/search/synonym-packs"),
+    staleTime: 5 * 60_000,
+  });
+  const installedQ = useQuery<{ installed: InstalledPack[] }>({
+    queryKey: ["/api/admin/search/synonym-packs/installed"],
+    queryFn: () => fetchJson<{ installed: InstalledPack[] }>("/api/admin/search/synonym-packs/installed"),
+  });
+  const [packKey, setPackKey] = useState("");
+  const [packLocale, setPackLocale] = useState("nb");
+  const [packMessage, setPackMessage] = useState<string | null>(null);
+  const installPack = useMutation({
+    mutationFn: (input: { packKey: string; locale: string }) =>
+      postJson<InstallPackResult>("/api/admin/search/synonym-packs/install", {
+        packKey: input.packKey,
+        locale: input.locale,
+        frontId: effectiveFrontId,
+      }),
+    onSuccess: (result) => {
+      setPackMessage(`Installerte ${result.installed} grupper (hoppet over ${result.skipped} duplikater).`);
+      qc.invalidateQueries({ queryKey: ["/api/admin/search/synonym-packs/installed"] });
+      invalidate();
+    },
+    onError: (err: unknown) => {
+      setPackMessage(`Feilet: ${(err as Error).message}`);
+    },
+  });
+
   const allSynonymRows = synQ.data ?? [];
   const allRedirectRows = redQ.data ?? [];
   const filteredSyn = synFilter.trim()
@@ -194,8 +249,95 @@ export default function SynonymsRedirectsTab() {
   const synonymRows = filteredSyn.slice(synPageSafe * PAGE_SIZE, (synPageSafe + 1) * PAGE_SIZE);
   const redirectRows = filteredRed.slice(redPageSafe * PAGE_SIZE, (redPageSafe + 1) * PAGE_SIZE);
 
+  const packs = packsQ.data?.packs ?? [];
+  const installedPacks = installedQ.data?.installed ?? [];
+
   return (
     <div className="space-y-4" data-testid="tab-search-content">
+      <Card
+        title="Bransje-startpakker"
+        subtitle="Installer ferdige synonym-sett pr. bransje og språk. Idempotent — duplikater hoppes over."
+      >
+        <form
+          className="flex flex-wrap items-end gap-2 mb-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!packKey) return;
+            setPackMessage(null);
+            installPack.mutate({ packKey, locale: packLocale });
+          }}
+        >
+          <div className="min-w-[220px]">
+            <label className="block text-[11px] text-slate-500 mb-1">Bransje</label>
+            <select
+              className="w-full border border-slate-200 rounded px-2 py-1 text-[13px]"
+              value={packKey}
+              onChange={(e) => setPackKey(e.target.value)}
+              data-testid="select-pack-key"
+            >
+              <option value="">— velg bransje —</option>
+              {packs.map((p) => (
+                <option key={p.key} value={p.key}>{p.label} ({p.groupCount} grupper)</option>
+              ))}
+            </select>
+          </div>
+          <div className="min-w-[160px]">
+            <label className="block text-[11px] text-slate-500 mb-1">Språk</label>
+            <select
+              className="w-full border border-slate-200 rounded px-2 py-1 text-[13px]"
+              value={packLocale}
+              onChange={(e) => setPackLocale(e.target.value)}
+              data-testid="select-pack-locale"
+            >
+              {PACK_LOCALES.map((l) => (
+                <option key={l.value} value={l.value}>{l.label}</option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="submit"
+            disabled={!packKey || installPack.isPending}
+            className="px-3 py-1.5 text-[13px] font-medium rounded bg-slate-800 text-white disabled:opacity-50"
+            data-testid="button-install-pack"
+          >
+            {installPack.isPending ? "Installerer…" : "Installer pakke"}
+          </button>
+        </form>
+        {packKey && (() => {
+          const selected = packs.find((p) => p.key === packKey);
+          return selected ? (
+            <div className="text-[12px] text-slate-500 mb-2" data-testid="text-pack-description">
+              {selected.description}
+            </div>
+          ) : null;
+        })()}
+        {packMessage && (
+          <div className="text-[12px] text-slate-700 mb-2" data-testid="text-pack-message">
+            {packMessage}
+          </div>
+        )}
+        {installedPacks.length > 0 && (
+          <div className="mt-2">
+            <div className="text-[11px] text-slate-500 mb-1">Installerte pakker</div>
+            <ul className="space-y-1" data-testid="list-installed-packs">
+              {installedPacks.map((p) => (
+                <li
+                  key={`${p.packKey}:${p.locale}`}
+                  className="text-[12px] text-slate-700 flex items-center justify-between border border-slate-100 rounded px-2 py-1 bg-white"
+                  data-testid={`row-installed-pack-${p.packKey}-${p.locale}`}
+                >
+                  <span>
+                    <span className="font-medium">{packs.find((x) => x.key === p.packKey)?.label ?? p.packKey}</span>
+                    <span className="text-slate-400"> · {p.locale} · {p.installedRules} grupper</span>
+                  </span>
+                  <span className="text-[11px] text-slate-400">{new Date(p.installedAt).toLocaleDateString("nb-NO")}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Card>
+
       <Card
         title="Synonymer"
         subtitle={i18n.t("adminI18n.sokeanalyseSynonymsRedirects.synonymerSubtitle", "Grupper som ekspanderes inn i søke-spørringen. F.eks. «brun», «bronze», «tan» → ett treff.")}

@@ -3,7 +3,7 @@
 // transaksjons-trygt og oppdaterer kunde-no-show-stats ved no-show.
 
 import { db } from "../../db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import {
   bookings,
@@ -11,6 +11,9 @@ import {
   services,
   customerNoShowStats,
   bookingNoShowPolicy,
+  restaurantTables,
+  restaurantMenuItems,
+  bookingMenuPreorders,
   type Booking,
   type Service,
 } from "@shared/schema";
@@ -20,6 +23,9 @@ import {
   pickResourcesForSlot,
 } from "./availability";
 import { verifyPaymentIntent } from "./payments";
+// Task #2765 — Push/cancel mot ansattes Google/Outlook-kalendere.
+// Fire-and-forget — feiler ikke selve booking-flyten ved kalender-feil.
+import { pushBookingToCalendars, removeBookingFromCalendars } from "./calendar-sync";
 
 const TAG = "Bookings";
 
@@ -44,6 +50,13 @@ export interface CreateBookingInput {
   // og evt. tar betalt på stedet ("walk-in").
   enforceTenantId?: string;
   bypassPaymentRequirement?: boolean;
+  // Task #2789 — Restaurant-modus: bord-valg + forhåndsbestilt meny.
+  restaurant?: {
+    tableId: string;
+    partySize: number;
+    seatingMinutes?: number;
+    menuPreorders?: Array<{ menuItemId: string; qty: number; note?: string | null }>;
+  };
 }
 
 export async function createBooking(input: CreateBookingInput): Promise<Booking> {
@@ -60,6 +73,72 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
 
   const slot = await pickResourcesForSlot(input.serviceId, input.startsAt);
   if (!slot) throw new Error("slot_unavailable");
+
+  // Task #2789 — Valider restaurant-input (bord + meny) FØR vi går videre
+  // i flyten slik at vi feiler raskt om bordet er reservert eller en
+  // forhåndsbestilt rett ikke finnes / er av/aktivert.
+  let restaurantPlan:
+    | { tableId: string; partySize: number; seatingMinutes: number | null; items: Array<{ menuItemId: string; qty: number; note: string | null; unitPriceOre: number; snapshotName: string }> }
+    | null = null;
+  if (input.restaurant) {
+    const r = input.restaurant;
+    const [table] = await db
+      .select()
+      .from(restaurantTables)
+      .where(eq(restaurantTables.id, r.tableId))
+      .limit(1);
+    if (!table || !table.isActive || table.serviceId !== svc.id) {
+      throw new Error("table_not_found");
+    }
+    if (table.tenantId !== svc.tenantId) throw new Error("table_not_found");
+    if (r.partySize > table.seats) throw new Error("table_too_small");
+
+    const seatingMinutes = r.seatingMinutes ?? svc.durationMinutes;
+    const endAt = new Date(input.startsAt.getTime() + seatingMinutes * 60 * 1000);
+    const conflicts = await db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(
+        and(
+          eq(bookings.tableId, r.tableId),
+          sql`${bookings.status} IN ('pending', 'confirmed')`,
+          lt(bookings.scheduledFor, endAt),
+          gt(bookings.endAt, input.startsAt),
+        ),
+      )
+      .limit(1);
+    if (conflicts.length > 0) throw new Error("table_reserved");
+
+    const items: Array<{ menuItemId: string; qty: number; note: string | null; unitPriceOre: number; snapshotName: string }> = [];
+    const preorders = r.menuPreorders ?? [];
+    if (preorders.length > 0) {
+      const ids = [...new Set(preorders.map((p) => p.menuItemId))];
+      const rows = await db
+        .select()
+        .from(restaurantMenuItems)
+        .where(inArray(restaurantMenuItems.id, ids));
+      const byId = new Map(rows.map((m) => [m.id, m]));
+      for (const p of preorders) {
+        const m = byId.get(p.menuItemId);
+        if (!m || !m.isActive || m.serviceId !== svc.id) {
+          throw new Error("menu_item_not_found");
+        }
+        items.push({
+          menuItemId: m.id,
+          qty: p.qty,
+          note: p.note ?? null,
+          unitPriceOre: m.priceOre,
+          snapshotName: m.name,
+        });
+      }
+    }
+    restaurantPlan = {
+      tableId: r.tableId,
+      partySize: r.partySize,
+      seatingMinutes: r.seatingMinutes ?? null,
+      items,
+    };
+  }
 
   // Sjekk om kunden krever deposit grunnet no-show-historikk.
   if (input.customerId) {
@@ -122,6 +201,9 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
         cancelToken: cancelTok,
         stripePaymentIntentId: stripeIntentId,
         stripePaymentMethodId,
+        tableId: restaurantPlan?.tableId ?? null,
+        partySize: restaurantPlan?.partySize ?? null,
+        seatingMinutes: restaurantPlan?.seatingMinutes ?? null,
       })
       .returning();
 
@@ -137,13 +219,49 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
         })),
       );
     }
+    if (restaurantPlan && restaurantPlan.items.length > 0) {
+      await tx.insert(bookingMenuPreorders).values(
+        restaurantPlan.items.map((it) => ({
+          bookingId: row.id,
+          menuItemId: it.menuItemId,
+          qty: it.qty,
+          note: it.note,
+          unitPriceOre: it.unitPriceOre,
+          snapshotName: it.snapshotName,
+        })),
+      );
+    }
     return row;
   });
+
+  // Task #2789 — Send enkel bekreftelses-e-post (best-effort) som viser
+  // valgt bord + forhåndsbestilte retter. Feiler stille så booking-flyten
+  // ikke ryker hvis e-post-tjenesten er nede.
+  try {
+    const { sendBookingConfirmationEmail } = await import("./confirmation-email");
+    await sendBookingConfirmationEmail({
+      booking: created,
+      service: svc,
+      tableName: restaurantPlan
+        ? (await db.select({ name: restaurantTables.name }).from(restaurantTables).where(eq(restaurantTables.id, restaurantPlan.tableId)).limit(1))[0]?.name ?? null
+        : null,
+      preorderLines: restaurantPlan?.items ?? [],
+    });
+  } catch (err) {
+    logger.warn(TAG, "Bekreftelses-e-post feilet", { bookingId: created.id, err: String(err) });
+  }
 
   invalidateAvailabilityCache({ serviceId: input.serviceId });
   logger.info(TAG, `Booking opprettet: ${created.id}`, {
     serviceId: input.serviceId,
     startsAt: input.startsAt.toISOString(),
+  });
+  // Task #2765 — Fire-and-forget push til ansattes eksterne kalendere.
+  void pushBookingToCalendars(created.id).catch((err) => {
+    logger.warn(TAG, "pushBookingToCalendars feilet", {
+      bookingId: created.id,
+      err: err instanceof Error ? err.message : String(err),
+    });
   });
   return created;
 }
@@ -178,6 +296,15 @@ export async function cancelBooking(
     })
     .where(eq(bookings.id, bookingId))
     .returning();
+  // Task #2765 — Slett pushede kalender-events FØR vi dropper
+  // allokeringene, slik at vi fortsatt vet hvilke ressurser/ansatte
+  // som hadde bookingen.
+  void removeBookingFromCalendars(bookingId).catch((err) => {
+    logger.warn(TAG, "removeBookingFromCalendars feilet", {
+      bookingId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  });
   // Frigjør allokering så slot blir bookbart igjen.
   await db.delete(bookingResourceAllocations).where(eq(bookingResourceAllocations.bookingId, bookingId));
   invalidateAvailabilityCache({ serviceId: existing.serviceId });

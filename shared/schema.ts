@@ -31,6 +31,7 @@ export * from "./schema/store-import";
 export * from "./schema/tracking-test-results";
 export * from "./schema/search-recommendations";
 export * from "./schema/booking";
+export * from "./schema/restaurant";
 export * from "./schema/auto-refunds";
 export * from "./schema/events";
 export * from "./schema/membership";
@@ -59,6 +60,11 @@ export * from "./schema/profit-engine";
 export * from "./schema/unified-pricing";
 export * from "./schema/sso";
 export * from "./schema/marketplace";
+export * from "./schema/app-marketplace";
 export * from "./schema/observability";
 export * from "./schema/mobile";
 export * from "./schema/tax";
+export * from "./schema/compliance";
+
+export * from "./schema/restaurant-kitchen";
+
