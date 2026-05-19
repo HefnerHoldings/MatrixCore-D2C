@@ -745,10 +745,6 @@ export function registerStorefrontB2BRoutes(app: Express) {
       const params = memberIdParamSchema.safeParse(req.params);
       if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
       const ctx = req.b2bSession!;
-      if (params.data.id === ctx.customerId) {
-        res.status(400).json({ error: "Du kan ikke deaktivere deg selv" });
-        return;
-      }
 
       // Finn raden, sikre at den hører til admin-ens egen konto.
       const [row] = await db.select().from(businessUsers)
@@ -757,6 +753,14 @@ export function registerStorefrontB2BRoutes(app: Express) {
           eq(businessUsers.businessAccountId, ctx.businessAccountId),
         )).limit(1);
       if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      // Self-deactivate-guard: sammenligner customerId-er (memberId er
+      // businessUsers.id, ikke customerId — fix i forhold til opprinnelig
+      // implementasjon der sammenligningen aldri kunne matche).
+      if (row.customerId === ctx.customerId) {
+        res.status(409).json({ error: "Du kan ikke deaktivere deg selv" });
+        return;
+      }
 
       // Krever minst én aktiv admin igjen for å unngå å låse seg ute.
       if (row.role === "admin" && row.isActive) {
@@ -768,7 +772,7 @@ export function registerStorefrontB2BRoutes(app: Express) {
           eq(businessUsers.isActive, true),
         ));
         if (count <= 1) {
-          res.status(400).json({ error: "Kan ikke deaktivere siste admin. Tildel admin-rolle til en annen først." });
+          res.status(409).json({ error: "Kan ikke deaktivere siste admin. Tildel admin-rolle til en annen først." });
           return;
         }
       }
@@ -860,6 +864,25 @@ export function registerStorefrontB2BRoutes(app: Express) {
       const [inv] = await db.select().from(businessUserInvitations)
         .where(eq(businessUserInvitations.tokenHash, tokenHash)).limit(1);
       if (!inv) { res.status(404).json({ error: "Ugyldig invitasjon" }); return; }
+      // Idempotens: hvis invitasjonen allerede er akseptert, returner samme
+      // payload som ved første kall — ingen ny business_users-rad opprettes
+      // (ON CONFLICT-en under ville uansett dedupe på (account, customer)).
+      if (inv.status === "accepted" && inv.acceptedCustomerId) {
+        const [existingMember] = await db.select().from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, inv.businessAccountId),
+          eq(businessUsers.customerId, inv.acceptedCustomerId),
+        )).limit(1);
+        const [existingCustomer] = await db.select().from(customers)
+          .where(eq(customers.id, inv.acceptedCustomerId)).limit(1);
+        res.json({
+          ok: true,
+          businessAccountId: inv.businessAccountId,
+          memberId: existingMember?.id ?? null,
+          loginEmail: existingCustomer?.email ?? inv.email,
+          alreadyAccepted: true,
+        });
+        return;
+      }
       if (inv.status !== "pending") {
         res.status(410).json({ error: "Invitasjonen er allerede behandlet" });
         return;
