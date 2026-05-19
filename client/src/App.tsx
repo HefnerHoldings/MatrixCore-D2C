@@ -145,8 +145,11 @@ function MovedToStorefront() {
 }
 
 function Router() {
+  // Den ytre Suspensen fanger lazy-importer for public/vendor/pos/kiosk-
+  // ruter. Disse skal IKKE vise MatrixCore-loaderen (den er admin-brandet).
+  // Admin-ruter har egen indre Suspense med <MatrixCoreLoader />.
   return (
-    <Suspense fallback={<MatrixCoreLoader />}>
+    <Suspense fallback={null}>
       <Switch>
         {/* Eksplisitt login-side. Brukes både som direkte URL og som
             redirect-target når en intern admin-hook (f.eks. useAdminMe)
