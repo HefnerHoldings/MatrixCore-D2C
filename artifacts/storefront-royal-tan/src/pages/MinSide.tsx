@@ -1749,6 +1749,7 @@ function KollegerAdminPanel({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const reload = async () => {
     try {
@@ -1844,34 +1845,78 @@ function KollegerAdminPanel({
               <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
                 {activeMembers.map((m) => {
                   const isSelf = viewerCustomerId !== null && m.customerId === viewerCustomerId;
+                  const isEditing = editingId === m.id;
                   return (
                     <li
                       key={m.id}
                       data-testid={`row-medlem-${m.id}`}
                       style={{ padding: "10px 0", borderBottom: "1px solid #eadfce", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}
                     >
-                      <div style={{ minWidth: 0 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 600 }} data-testid={`text-medlem-navn-${m.id}`}>
                           {memberDisplayName(m)}
                           {isSelf && <span className="rt-muted" style={{ fontWeight: 400, marginLeft: 6 }}>(deg)</span>}
                         </div>
                         <div className="rt-muted" style={{ fontSize: "0.85rem" }} data-testid={`text-medlem-epost-${m.id}`}>{m.email ?? "—"}</div>
-                        <div className="rt-muted" style={{ fontSize: "0.82rem" }}>
-                          <span data-testid={`text-medlem-rolle-${m.id}`}>{B2B_ROLE_LABEL[m.role]}</span>
-                          {" · "}
-                          <span data-testid={`text-medlem-grense-${m.id}`}>{approvalLimitLabel(m.canApproveAboveOre)}</span>
-                        </div>
+                        {!isEditing && (
+                          <div className="rt-muted" style={{ fontSize: "0.82rem" }}>
+                            <span data-testid={`text-medlem-rolle-${m.id}`}>{B2B_ROLE_LABEL[m.role]}</span>
+                            {" · "}
+                            <span data-testid={`text-medlem-grense-${m.id}`}>{approvalLimitLabel(m.canApproveAboveOre)}</span>
+                          </div>
+                        )}
+                        {isEditing && (
+                          <KollegerEditForm
+                            member={m}
+                            busy={busyId === m.id}
+                            onCancel={() => setEditingId(null)}
+                            onSave={async (patch) => {
+                              setBusyId(m.id);
+                              setActionError(null);
+                              try {
+                                const res = await portalFetchRaw(`/api/storefront/b2b/members/${encodeURIComponent(m.id)}`, {
+                                  method: "PATCH",
+                                  body: JSON.stringify(patch),
+                                });
+                                const body = await res.json().catch(() => ({}));
+                                if (!res.ok) {
+                                  setActionError(body?.error || `Endring feilet (HTTP ${res.status}).`);
+                                  return false;
+                                }
+                                setEditingId(null);
+                                await reload();
+                                return true;
+                              } catch (e) {
+                                setActionError(String((e as Error).message || e));
+                                return false;
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                          />
+                        )}
                       </div>
-                      <div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            className="rt-button"
+                            onClick={() => { setActionError(null); setEditingId(m.id); }}
+                            disabled={busyId === m.id}
+                            data-testid={`button-endre-medlem-${m.id}`}
+                          >
+                            Endre
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="rt-button"
                           onClick={() => deactivateMember(m)}
-                          disabled={isSelf || busyId === m.id}
+                          disabled={isSelf || busyId === m.id || isEditing}
                           data-testid={`button-deaktiver-medlem-${m.id}`}
                           title={isSelf ? "Du kan ikke deaktivere deg selv" : ""}
                         >
-                          {busyId === m.id ? "Deaktiverer…" : "Deaktiver"}
+                          {busyId === m.id && !isEditing ? "Deaktiverer…" : "Deaktiver"}
                         </button>
                       </div>
                     </li>
@@ -2056,6 +2101,114 @@ function KollegerInviteForm({
         {busy ? "Sender invitasjon…" : "Send invitasjon"}
       </button>
       {success && <p className="rt-muted" style={{ marginTop: 12 }} data-testid="text-invitasjon-suksess">{success}</p>}
+    </form>
+  );
+}
+
+function KollegerEditForm({
+  member,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  member: B2bMember;
+  busy: boolean;
+  onSave: (patch: { role?: B2bRole; canApproveAboveOre?: number | null }) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const initialLimitKr = member.canApproveAboveOre && member.canApproveAboveOre > 0
+    ? String(Math.round(member.canApproveAboveOre / 100))
+    : "";
+  const [role, setRole] = useState<B2bRole>(member.role);
+  const [limitKr, setLimitKr] = useState<string>(initialLimitKr);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setLocalError(null);
+    const trimmed = limitKr.trim();
+    let nextLimit: number | null;
+    if (trimmed === "") {
+      nextLimit = null;
+    } else {
+      const parsed = Number(trimmed.replace(/\s+/g, "").replace(",", "."));
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setLocalError("Godkjenningsgrense må være et positivt tall i kroner.");
+        return;
+      }
+      nextLimit = Math.round(parsed * 100);
+    }
+
+    const patch: { role?: B2bRole; canApproveAboveOre?: number | null } = {};
+    if (role !== member.role) patch.role = role;
+    if (nextLimit !== (member.canApproveAboveOre ?? null)) patch.canApproveAboveOre = nextLimit;
+    if (patch.role === undefined && patch.canApproveAboveOre === undefined) {
+      onCancel();
+      return;
+    }
+    await onSave(patch);
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      data-testid={`form-endre-medlem-${member.id}`}
+      style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8, padding: "8px 0" }}
+    >
+      <div className="rt-form-row">
+        <label htmlFor={`endre-rolle-${member.id}`}>Rolle</label>
+        <select
+          id={`endre-rolle-${member.id}`}
+          value={role}
+          onChange={(e) => setRole(e.target.value as B2bRole)}
+          className="rt-input"
+          data-testid={`select-endre-rolle-${member.id}`}
+          disabled={busy}
+        >
+          <option value="admin">Admin — kan invitere og fjerne kolleger</option>
+          <option value="purchaser">Innkjøper — kan legge inn ordrer</option>
+          <option value="viewer">Lesetilgang — kan kun se</option>
+        </select>
+      </div>
+      <div className="rt-form-row">
+        <label htmlFor={`endre-grense-${member.id}`}>Godkjenningsgrense (kr, tom = ingen)</label>
+        <input
+          id={`endre-grense-${member.id}`}
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          value={limitKr}
+          onChange={(e) => setLimitKr(e.target.value)}
+          className="rt-input"
+          data-testid={`input-endre-grense-${member.id}`}
+          placeholder="0"
+          disabled={busy}
+        />
+      </div>
+      {localError && (
+        <div className="rt-error" data-testid={`text-endre-feil-${member.id}`}>{localError}</div>
+      )}
+      <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="submit"
+          className="rt-button"
+          disabled={busy}
+          data-testid={`button-lagre-medlem-${member.id}`}
+        >
+          {busy ? "Lagrer…" : "Lagre"}
+        </button>
+        <button
+          type="button"
+          className="rt-button"
+          onClick={onCancel}
+          disabled={busy}
+          data-testid={`button-avbryt-endre-medlem-${member.id}`}
+        >
+          Avbryt
+        </button>
+      </div>
     </form>
   );
 }

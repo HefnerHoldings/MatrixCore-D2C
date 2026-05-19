@@ -507,6 +507,13 @@ const memberIdParamSchema = z.object({
   id: z.string().min(1),
 });
 
+const updateMemberSchema = z.object({
+  role: z.enum(BUSINESS_USER_ROLES).optional(),
+  canApproveAboveOre: z.number().int().nonnegative().max(1_000_000_000).nullable().optional(),
+}).refine((d) => d.role !== undefined || d.canApproveAboveOre !== undefined, {
+  message: "Minst ett felt må endres",
+});
+
 // =====================================================================
 // Routes
 // =====================================================================
@@ -1070,6 +1077,74 @@ export function registerStorefrontB2BRoutes(app: Express) {
     } catch (err) {
       logger.error(TAG, "resend invitasjon feilet", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke resende invitasjon" });
+    }
+  });
+
+  // PATCH /api/storefront/b2b/members/:id (Task #2705)
+  // Endre rolle og/eller godkjenningsgrense på et eksisterende medlem.
+  // Krever admin-rolle, og hvis dette nedgraderer den siste admin-en
+  // (eller deaktiverer admin-statusen til seg selv som siste admin)
+  // avvises endringen.
+  app.patch("/api/storefront/b2b/members/:id", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const parsed = updateMemberSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
+        return;
+      }
+      const ctx = req.b2bSession!;
+
+      const [row] = await db.select().from(businessUsers)
+        .where(and(
+          eq(businessUsers.id, params.data.id),
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!row) { res.status(404).json({ error: "Medlem ikke funnet" }); return; }
+
+      if (!row.isActive) {
+        res.status(409).json({ error: "Kan ikke endre et deaktivert medlem. Re-aktiver først." });
+        return;
+      }
+
+      const newRole = (parsed.data.role ?? row.role) as BusinessUserRole;
+      const willDowngradeFromAdmin = row.role === "admin" && newRole !== "admin";
+
+      if (willDowngradeFromAdmin) {
+        const [{ count }] = await db.select({
+          count: sql<number>`count(*)::int`,
+        }).from(businessUsers).where(and(
+          eq(businessUsers.businessAccountId, ctx.businessAccountId),
+          eq(businessUsers.role, "admin"),
+          eq(businessUsers.isActive, true),
+        ));
+        if (count <= 1) {
+          res.status(409).json({ error: "Kan ikke nedgradere siste admin. Tildel admin-rolle til en annen først." });
+          return;
+        }
+      }
+
+      const updates: { role?: BusinessUserRole; canApproveAboveOre?: number | null } = {};
+      if (parsed.data.role !== undefined) updates.role = parsed.data.role;
+      if (parsed.data.canApproveAboveOre !== undefined) updates.canApproveAboveOre = parsed.data.canApproveAboveOre;
+
+      const [updated] = await db.update(businessUsers)
+        .set(updates)
+        .where(eq(businessUsers.id, row.id))
+        .returning();
+      res.json({
+        ok: true,
+        member: {
+          id: updated.id,
+          role: updated.role,
+          canApproveAboveOre: updated.canApproveAboveOre,
+          isActive: updated.isActive,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "update member feilet", { error: String(err) });
+      res.status(500).json({ error: "Internal error" });
     }
   });
 
