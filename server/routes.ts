@@ -193,6 +193,7 @@ import { registerAdminBookingAutoRefundsRoutes } from "./routes/admin-booking-au
 import { registerAdminCalendarSyncRoutes } from "./routes/admin-calendar-sync";
 import { registerCalendarSyncWebhookRoutes } from "./routes/calendar-sync-webhook";
 import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
+import { registerAdminMobileVersionRoutes } from "./routes/admin-mobile-version";
 import { registerWellKnownAppLinksRoutes } from "./routes/well-known-app-links";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
 import { registerStorefrontBookingEventsRoutes } from "./routes/storefront-booking-events";
@@ -1391,6 +1392,7 @@ export async function registerRoutes(
   registerCalendarSyncWebhookRoutes(app);
   // Task #2491 — Mobile-app-backend MVP-1.
   registerAdminMobileAppRoutes(app);
+  registerAdminMobileVersionRoutes(app);
   registerWellKnownAppLinksRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);

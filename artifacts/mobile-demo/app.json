@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "MatrixCORE Demo",
+    "slug": "matrixcore-demo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "matrixcore",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.matrixcore.demo",
+      "associatedDomains": ["applinks:demo.matrixcore.app"]
+    },
+    "android": {
+      "package": "com.matrixcore.demo",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [{ "scheme": "https", "host": "demo.matrixcore.app" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": ["expo-notifications"],
+    "extra": {
+      "apiBaseUrl": "https://demo.matrixcore.app",
+      "apiKey": "REPLACE_ME_WITH_BAAS_KEY",
+      "appBundleId": "com.matrixcore.demo"
+    }
+  }
+}
