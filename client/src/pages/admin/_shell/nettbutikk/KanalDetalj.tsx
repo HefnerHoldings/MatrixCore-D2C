@@ -44,8 +44,19 @@ interface AssignmentRow {
   channelStatus: string;
   rejectionReason: string | null;
   rejectionNotifiedAt: string | null;
+  rejectedFirstSeenAt: string | null;
   lastError: string | null;
   updatedAt: string | null;
+}
+
+// Task #2735 — Samme 24t-vindu som den daglige summary-e-posten i
+// task #2724, slik at "NY"-merket i UI og e-posten stemmer overens.
+const NEW_REJECTION_WINDOW_MS = 24 * 60 * 60 * 1000;
+function isNewRejection(firstSeenAt: string | null): boolean {
+  if (!firstSeenAt) return false;
+  const ts = new Date(firstSeenAt).getTime();
+  if (!Number.isFinite(ts)) return false;
+  return Date.now() - ts < NEW_REJECTION_WINDOW_MS;
 }
 
 const SYNC_TYPES = ["products", "inventory", "prices", "orders", "feed_rebuild"] as const;
@@ -390,6 +401,12 @@ export default function KanalDetalj() {
     () => (assignmentsQ.data?.assignments ?? []).filter((a) => a.channelStatus === "rejected"),
     [assignmentsQ.data],
   );
+  // Task #2735 — Tell hvor mange av de avviste oppføringene som er nye
+  // siste 24t (samme vindu som den daglige summary-e-posten i #2724).
+  const newRejectedCount = useMemo(
+    () => rejectedAssignments.filter((a) => isNewRejection(a.rejectedFirstSeenAt)).length,
+    [rejectedAssignments],
+  );
   const supportsRejection = channel ? (channel.type === "amazon" || channel.type === "google_shopping") : false;
 
   // Task #2468 — scroll til hash-anker (f.eks. #card-channel-rejections)
@@ -541,9 +558,20 @@ export default function KanalDetalj() {
                 Avviste oppføringer ({channel.type === "amazon" ? "Amazon SP-API" : "Google Merchant Center"})
               </div>
               {rejectedAssignments.length > 0 && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-medium" data-testid="badge-rejection-count">
-                  {rejectedAssignments.length} avvist
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-medium" data-testid="badge-rejection-count">
+                    {rejectedAssignments.length} avvist
+                  </span>
+                  {newRejectedCount > 0 && (
+                    <span
+                      className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium"
+                      data-testid="badge-rejection-new-count"
+                      title="Nye avvisninger siste 24 timer"
+                    >
+                      +{newRejectedCount} nye siste 24t
+                    </span>
+                  )}
+                </div>
               )}
             </div>
             {assignmentsQ.isLoading && <div className="text-sm text-stone-500">Laster…</div>}
@@ -556,30 +584,44 @@ export default function KanalDetalj() {
             )}
             {rejectedAssignments.length > 0 && (
               <ul className="divide-y divide-stone-200" data-testid="list-channel-rejections">
-                {rejectedAssignments.map((a) => (
+                {rejectedAssignments.map((a) => {
+                  const isNew = isNewRejection(a.rejectedFirstSeenAt);
+                  return (
                   <li key={a.id} className="py-3 text-xs" data-testid={`row-rejection-${a.id}`}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex-1 min-w-0">
-                        <div className="font-medium text-sm text-stone-900 truncate" data-testid={`text-rejection-product-${a.id}`}>
-                          {a.productName ?? "(ukjent produkt)"}
+                        <div className="font-medium text-sm text-stone-900 truncate flex items-center gap-2" data-testid={`text-rejection-product-${a.id}`}>
+                          <span className="truncate">{a.productName ?? "(ukjent produkt)"}</span>
                           {a.channelSku && (
-                            <span className="ml-2 font-mono text-stone-500 text-xs">{a.channelSku}</span>
+                            <span className="font-mono text-stone-500 text-xs">{a.channelSku}</span>
+                          )}
+                          {isNew && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold uppercase tracking-wider"
+                              data-testid={`badge-rejection-new-${a.id}`}
+                              title="Først avvist innen siste 24 timer"
+                            >
+                              NY
+                            </span>
                           )}
                         </div>
                         <div className="text-rose-700 mt-1" data-testid={`text-rejection-reason-${a.id}`}>
                           {a.rejectionReason ?? a.lastError ?? "Ukjent årsak"}
                         </div>
                         <div className="text-stone-500 mt-1">
-                          {a.rejectionNotifiedAt
-                            ? `Varsel sendt ${new Date(a.rejectionNotifiedAt).toLocaleString("nb-NO")}`
-                            : "Varsel sendes ved neste sync"}
+                          {a.rejectedFirstSeenAt
+                            ? `Først avvist ${new Date(a.rejectedFirstSeenAt).toLocaleString("nb-NO")}`
+                            : (a.rejectionNotifiedAt
+                                ? `Varsel sendt ${new Date(a.rejectionNotifiedAt).toLocaleString("nb-NO")}`
+                                : "Varsel sendes ved neste sync")}
                           {a.updatedAt && ` · oppdatert ${new Date(a.updatedAt).toLocaleString("nb-NO")}`}
                         </div>
                       </div>
                       <StatusPill tone="crit">avvist</StatusPill>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </Card>

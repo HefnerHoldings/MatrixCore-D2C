@@ -188,6 +188,7 @@ async function listAssignments(req: Request, res: Response) {
     lastError: productChannelAssignments.lastError,
     rejectionReason: productChannelAssignments.rejectionReason,
     rejectionNotifiedAt: productChannelAssignments.rejectionNotifiedAt,
+    rejectedFirstSeenAt: productChannelAssignments.rejectedFirstSeenAt,
     updatedAt: productChannelAssignments.updatedAt,
   })
     .from(productChannelAssignments)
@@ -293,9 +294,14 @@ async function summary(req: Request, res: Response) {
   // Task #2468 — antall avviste oppføringer pr. kanal slik at
   // SalgskanalerHub kan vise et lite rødt merke pr. rad uten å åpne
   // hver kanal-detalj.
+  // Task #2735 — Returnerer også `rejectedNewByChannel` med antall avviste
+  // oppføringer der `rejected_first_seen_at` er innen siste 24t. Da kan
+  // SalgskanalerHub vise et lite "+N" på rad-merket og admin ser samme
+  // skille som i den daglige e-posten fra task #2724.
   const rejectedRows = await db.select({
     channelId: productChannelAssignments.channelId,
     count: sql<number>`count(*)::int`,
+    newCount: sql<number>`count(*) filter (where ${productChannelAssignments.rejectedFirstSeenAt} >= now() - interval '24 hours')::int`,
   })
     .from(productChannelAssignments)
     .innerJoin(channels, eq(channels.id, productChannelAssignments.channelId))
@@ -305,10 +311,14 @@ async function summary(req: Request, res: Response) {
     ))
     .groupBy(productChannelAssignments.channelId);
   const rejectedByChannel: Record<string, number> = {};
+  const rejectedNewByChannel: Record<string, number> = {};
   for (const r of rejectedRows) {
-    if (r.channelId) rejectedByChannel[r.channelId] = r.count;
+    if (r.channelId) {
+      rejectedByChannel[r.channelId] = r.count;
+      if (r.newCount > 0) rejectedNewByChannel[r.channelId] = r.newCount;
+    }
   }
-  res.json({ summary: rows, rejectedByChannel });
+  res.json({ summary: rows, rejectedByChannel, rejectedNewByChannel });
 }
 
 // Public signed feed: /feeds/channels/:slug.xml?d=YYYY-MM-DD&sig=...

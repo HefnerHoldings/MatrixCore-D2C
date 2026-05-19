@@ -53,10 +53,14 @@ export default function SalgskanalerHub() {
 
   // Task #2468 — hent rejected-count pr. kanal slik at vi kan vise et
   // lite rødt merke pr. kanal-rad uten å åpne hver kanal-detalj.
-  const summaryQ = useQuery<{ rejectedByChannel: Record<string, number> }>({
+  // Task #2735 — Henter også `rejectedNewByChannel` (nye avvisninger
+  // siste 24t) slik at radmerket kan vise et lite "+N nye" som speiler
+  // den daglige summary-e-posten i #2724.
+  const summaryQ = useQuery<{ rejectedByChannel: Record<string, number>; rejectedNewByChannel?: Record<string, number> }>({
     queryKey: ["/api/admin/channels/summary"],
   });
   const rejectedByChannel = summaryQ.data?.rejectedByChannel ?? {};
+  const rejectedNewByChannel = summaryQ.data?.rejectedNewByChannel ?? {};
 
   const createM = useMutation({
     mutationFn: async () => {
@@ -234,6 +238,7 @@ export default function SalgskanalerHub() {
           <ul className="divide-y divide-stone-200">
             {channels.map((c) => {
               const rejectedCount = rejectedByChannel[c.id] ?? 0;
+              const rejectedNewCount = rejectedNewByChannel[c.id] ?? 0;
               return (
                 <li key={c.id} className="py-3 flex items-center justify-between gap-3" data-testid={`row-channel-${c.id}`}>
                   <div className="min-w-0 flex-1">
@@ -244,11 +249,21 @@ export default function SalgskanalerHub() {
                       {rejectedCount > 0 && (
                         <Link
                           href={`/admin/nettbutikk/kanal/${c.id}#card-channel-rejections`}
-                          className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-medium hover:bg-rose-200"
+                          className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-medium hover:bg-rose-200 inline-flex items-center gap-1"
                           data-testid={`badge-channel-rejected-${c.id}`}
-                          title="Hopp til avviste oppføringer"
+                          title={rejectedNewCount > 0
+                            ? `${rejectedCount} avvist totalt, ${rejectedNewCount} nye siste 24t`
+                            : "Hopp til avviste oppføringer"}
                         >
-                          {rejectedCount} avvist
+                          <span>{rejectedCount} avvist</span>
+                          {rejectedNewCount > 0 && (
+                            <span
+                              className="text-[10px] px-1 rounded bg-amber-200 text-amber-900 font-semibold"
+                              data-testid={`badge-channel-rejected-new-${c.id}`}
+                            >
+                              +{rejectedNewCount} nye
+                            </span>
+                          )}
                         </Link>
                       )}
                     </div>
