@@ -276,7 +276,7 @@ router.post("/api/admin/email-templates/:type/preview", async (req: Request, res
       return res.status(404).json({ error: "Template type not found" });
     }
 
-    const { subject, htmlContent, displayCurrency, locale } = req.body;
+    const { subject, htmlContent, displayCurrency, locale, customerId } = req.body;
     const subjectToRender = subject || def.subject;
     const htmlToRender = htmlContent || def.htmlContent;
 
@@ -286,9 +286,49 @@ router.post("/api/admin/email-templates/:type/preview", async (req: Request, res
     const baseVars = SAMPLE_DATA[type] || {};
     const sampleVars = await applyCurrencyToSampleVars(type, baseVars, ccy, loc);
 
+    // Task #2646 — Hvis malen rendrer `{{recommendedProducts}}`, bygg
+    // blokken via samme motor som produksjons-utsendelsene. Bruker
+    // valgt test-kunde for personlig anbefaling; faller tilbake til
+    // trending hvis ingen kunde valgt. Tomt streng-fallback hvis admin
+    // har slått av blokken eller hvis motoren feiler.
+    let recommendedHtml = "";
+    let recommendedMeta: { enabled: boolean; count: number; source: "personalized" | "trending" | "empty" } = {
+      enabled: true,
+      count: 0,
+      source: "empty",
+    };
+    if (htmlToRender.includes("{{recommendedProducts}}") || subjectToRender.includes("{{recommendedProducts}}")) {
+      try {
+        const { buildEmailRecommendationsBlock } = await import(
+          "../services/email/recommendations-block"
+        );
+        const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+        const cid = typeof customerId === "string" && customerId.length > 0 ? customerId : null;
+        const recs = await buildEmailRecommendationsBlock({
+          kind: type,
+          customerId: cid,
+          frontId: null,
+          baseUrl,
+          limit: 4,
+          displayCurrency: ccy,
+          displayLocale: loc,
+        });
+        recommendedHtml = recs.html;
+        recommendedMeta = {
+          enabled: recs.enabled,
+          count: recs.count,
+          source: recs.count === 0 ? "empty" : cid ? "personalized" : "trending",
+        };
+      } catch (recErr) {
+        console.warn("[EmailTemplates] preview recommendations build failed:", recErr);
+      }
+    }
+    const mergedVars = { ...sampleVars, recommendedProducts: recommendedHtml };
+
     res.json({
-      subject: interpolateTemplate(subjectToRender, sampleVars),
-      html: interpolateTemplate(htmlToRender, sampleVars),
+      subject: interpolateTemplate(subjectToRender, mergedVars),
+      html: interpolateTemplate(htmlToRender, mergedVars),
+      recommendations: recommendedMeta,
     });
   } catch (error) {
     console.error("[EmailTemplates] Failed to preview template:", error);

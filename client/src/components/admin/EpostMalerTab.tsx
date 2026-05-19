@@ -76,6 +76,9 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
   // ser hvordan `*Formatted`-vars rendres for utenlandske kunder.
   const [previewCurrency, setPreviewCurrency] = useState<string>("NOK");
   const [previewLocale, setPreviewLocale] = useState<string>("nb-NO");
+  // Task #2646 — Test-kunde for preview av `{{recommendedProducts}}`.
+  // Tom verdi = fallback til trending.
+  const [previewCustomerId, setPreviewCustomerId] = useState<string>("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [testStatus, setTestStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasChanges, setHasChanges] = useState(false);
@@ -98,8 +101,12 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
     enabled: !!selectedType,
   });
 
-  const previewQuery = useQuery<{ subject: string; html: string }>({
-    queryKey: ["email-template-preview", selectedType, editSubject, editHtml, previewCurrency, previewLocale],
+  const previewQuery = useQuery<{
+    subject: string;
+    html: string;
+    recommendations?: { enabled: boolean; count: number; source: "personalized" | "trending" | "empty" };
+  }>({
+    queryKey: ["email-template-preview", selectedType, editSubject, editHtml, previewCurrency, previewLocale, previewCustomerId],
     queryFn: async () => {
       const res = await fetch(`/api/admin/email-templates/${selectedType}/preview`, {
         method: "POST",
@@ -109,12 +116,29 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
           htmlContent: editHtml,
           displayCurrency: previewCurrency,
           locale: previewLocale,
+          customerId: previewCustomerId || null,
         }),
       });
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
     enabled: !!selectedType && viewMode === "preview",
+  });
+
+  // Task #2646 — Hent en kort liste med test-kunder for preview-dropdown.
+  // Lastes kun når aktuell mal støtter `{{recommendedProducts}}` og vi
+  // faktisk viser preview, så vi ikke kaster bort en spørring på maler
+  // uten anbefalings-blokk.
+  const showRecommendationsPreview = !!selectedType && RECOMMENDATIONS_TYPES.has(selectedType);
+  const previewCustomersQuery = useQuery<Array<{ id: string; firstName: string | null; lastName: string | null; email: string | null }>>({
+    queryKey: ["/api/admin/customers", "preview-list"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/customers?limit=50");
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    enabled: showRecommendationsPreview && viewMode === "preview",
+    staleTime: 60_000,
   });
 
   useEffect(() => {
@@ -695,6 +719,50 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
 
               {viewMode === "preview" && (
                 <div className="p-4 h-full overflow-y-auto">
+                  {showRecommendationsPreview && (
+                    <div className="mb-3 bg-amber-50 border border-amber-200 px-3 py-2 flex items-center gap-3 flex-wrap">
+                      <span className="text-xs text-amber-800 font-medium">
+                        {t("emailFlow.previewCustomerLabel", "Test-kunde for anbefalinger:")}
+                      </span>
+                      <select
+                        data-testid="select-preview-customer"
+                        value={previewCustomerId}
+                        onChange={(e) => setPreviewCustomerId(e.target.value)}
+                        className="px-2 py-1 border border-amber-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-1 focus:ring-amber-400"
+                      >
+                        <option value="">
+                          {t("emailFlow.previewCustomerFallback", "Ingen (trending som fallback)")}
+                        </option>
+                        {(previewCustomersQuery.data ?? []).map((c) => {
+                          const name = [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
+                          const label = name && c.email ? `${name} — ${c.email}` : name || c.email || c.id.slice(0, 8);
+                          return (
+                            <option key={c.id} value={c.id} data-testid={`option-preview-customer-${c.id}`}>
+                              {label}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      {previewQuery.data?.recommendations && (
+                        <span
+                          data-testid="text-preview-recommendations-meta"
+                          className={`text-[11px] px-2 py-0.5 border ${
+                            previewQuery.data.recommendations.count > 0
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-stone-200 bg-stone-50 text-stone-500"
+                          }`}
+                        >
+                          {!previewQuery.data.recommendations.enabled
+                            ? t("emailFlow.previewRecsDisabled", "Anbefalinger slått av")
+                            : previewQuery.data.recommendations.count === 0
+                              ? t("emailFlow.previewRecsEmpty", "Ingen anbefalinger funnet")
+                              : previewQuery.data.recommendations.source === "personalized"
+                                ? t("emailFlow.previewRecsPersonalized", "{{count}} personlige anbefalinger", { count: previewQuery.data.recommendations.count })
+                                : t("emailFlow.previewRecsTrending", "{{count}} trending anbefalinger", { count: previewQuery.data.recommendations.count })}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="mb-3 bg-white border border-stone-200 px-3 py-2">
                     <span className="text-xs text-stone-500">{t("emailFlow.previewSubjectLabel", "Emnelinje: ")}</span>
                     <span className="text-sm text-stone-800 font-medium">{previewQuery.data?.subject || editSubject}</span>
