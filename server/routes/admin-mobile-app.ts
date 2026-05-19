@@ -22,6 +22,7 @@ import { logger } from "../logger";
 import { logAudit } from "../audit";
 import { sendPush, type PushTarget } from "../services/push";
 import { buildAppleAppSiteAssociation, buildAssetLinks } from "../services/push/deep-links";
+import { pushAppStoreMetadata } from "../services/app-store-sync";
 
 function asyncHandler(fn: (req: Request, res: Response) => Promise<unknown>) {
   return (req: Request, res: Response) => {
@@ -49,6 +50,29 @@ const configCreateSchema = z.object({
 });
 
 const configPatchSchema = configCreateSchema.partial();
+
+const metadataCreateSchema = z.object({
+  frontId: z.string().min(1),
+  platform: z.enum(["apple", "google"]),
+  locale: z.string().min(2).max(10),
+  name: z.string().min(1).max(120),
+  subtitle: z.string().max(30).optional().nullable(),
+  shortDescription: z.string().max(80).optional().nullable(),
+  description: z.string().max(4000).optional().nullable(),
+  keywords: z.string().max(200).optional().nullable(),
+  whatsNew: z.string().max(4000).optional().nullable(),
+  screenshots: z.array(z.string().url()).optional(),
+  privacyUrl: z.string().url().optional().nullable(),
+  supportUrl: z.string().url().optional().nullable(),
+  marketingUrl: z.string().url().optional().nullable(),
+});
+
+const metadataPatchSchema = metadataCreateSchema.partial();
+
+const metadataSyncSchema = z.object({
+  appBundleId: z.string().min(1),
+  appVersion: z.string().min(1),
+});
 
 const pushSendSchema = z.object({
   target: z.discriminatedUnion("kind", [
@@ -227,6 +251,203 @@ export function registerAdminMobileAppRoutes(app: Express): void {
         aasa: buildAppleAppSiteAssociation(linkCfg),
         assetlinks: buildAssetLinks(linkCfg),
       });
+    }),
+  );
+
+  // App Store metadata CRUD + sync =====================================
+  app.get(
+    "/api/admin/mobile/metadata",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = tenantOf(req);
+      const frontFilter = req.query.frontId ? String(req.query.frontId) : null;
+      const r = await db.execute(sql`
+        SELECT id, front_id, platform, locale, name, subtitle,
+               short_description, description, keywords, whats_new,
+               screenshots, privacy_url, support_url, marketing_url,
+               sync_status, sync_error, last_synced_at, last_synced_version,
+               created_at, updated_at
+        FROM app_store_metadata
+        WHERE tenant_id = ${tenantId}
+          AND (${frontFilter}::text IS NULL OR front_id = ${frontFilter})
+        ORDER BY front_id, platform, locale
+      `);
+      res.json({ metadata: ((r as unknown as { rows?: unknown[] }).rows) ?? [] });
+    }),
+  );
+
+  app.post(
+    "/api/admin/mobile/metadata",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = tenantOf(req);
+      const parsed = metadataCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+      }
+      const m = parsed.data;
+      const inserted = await db.execute(sql`
+        INSERT INTO app_store_metadata (
+          tenant_id, front_id, platform, locale, name, subtitle,
+          short_description, description, keywords, whats_new,
+          screenshots, privacy_url, support_url, marketing_url,
+          sync_status
+        ) VALUES (
+          ${tenantId}, ${m.frontId}, ${m.platform}, ${m.locale}, ${m.name},
+          ${m.subtitle ?? null}, ${m.shortDescription ?? null},
+          ${m.description ?? null}, ${m.keywords ?? null}, ${m.whatsNew ?? null},
+          ${JSON.stringify(m.screenshots ?? [])}::jsonb,
+          ${m.privacyUrl ?? null}, ${m.supportUrl ?? null}, ${m.marketingUrl ?? null},
+          'pending'
+        )
+        ON CONFLICT (tenant_id, front_id, platform, locale) DO UPDATE SET
+          name = EXCLUDED.name,
+          subtitle = EXCLUDED.subtitle,
+          short_description = EXCLUDED.short_description,
+          description = EXCLUDED.description,
+          keywords = EXCLUDED.keywords,
+          whats_new = EXCLUDED.whats_new,
+          screenshots = EXCLUDED.screenshots,
+          privacy_url = EXCLUDED.privacy_url,
+          support_url = EXCLUDED.support_url,
+          marketing_url = EXCLUDED.marketing_url,
+          sync_status = 'pending',
+          updated_at = NOW()
+        RETURNING *
+      `);
+      const row = ((inserted as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [])[0];
+      await logAudit(req, "upsert", "app_store_metadata", String(row?.id ?? ""), {
+        frontId: m.frontId, platform: m.platform, locale: m.locale,
+      });
+      res.json({ metadata: row });
+    }),
+  );
+
+  app.patch(
+    "/api/admin/mobile/metadata/:id",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = tenantOf(req);
+      const parsed = metadataPatchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+      }
+      const m = parsed.data;
+      const updated = await db.execute(sql`
+        UPDATE app_store_metadata SET
+          name = COALESCE(${m.name ?? null}, name),
+          subtitle = COALESCE(${m.subtitle ?? null}, subtitle),
+          short_description = COALESCE(${m.shortDescription ?? null}, short_description),
+          description = COALESCE(${m.description ?? null}, description),
+          keywords = COALESCE(${m.keywords ?? null}, keywords),
+          whats_new = COALESCE(${m.whatsNew ?? null}, whats_new),
+          screenshots = COALESCE(${m.screenshots ? JSON.stringify(m.screenshots) : null}::jsonb, screenshots),
+          privacy_url = COALESCE(${m.privacyUrl ?? null}, privacy_url),
+          support_url = COALESCE(${m.supportUrl ?? null}, support_url),
+          marketing_url = COALESCE(${m.marketingUrl ?? null}, marketing_url),
+          sync_status = 'pending',
+          updated_at = NOW()
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId}
+        RETURNING *
+      `);
+      const row = ((updated as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [])[0];
+      if (!row) return res.status(404).json({ error: "metadata_not_found" });
+      await logAudit(req, "update", "app_store_metadata", req.params.id, m as Record<string, unknown>);
+      res.json({ metadata: row });
+    }),
+  );
+
+  app.delete(
+    "/api/admin/mobile/metadata/:id",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = tenantOf(req);
+      const r = await db.execute(sql`
+        DELETE FROM app_store_metadata
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId}
+        RETURNING id
+      `);
+      const rows = ((r as unknown as { rows?: Array<{ id: string }> }).rows) ?? [];
+      if (rows.length === 0) return res.status(404).json({ error: "metadata_not_found" });
+      await logAudit(req, "delete", "app_store_metadata", req.params.id, {});
+      res.status(204).send();
+    }),
+  );
+
+  // Push lokalisert metadata til App Store Connect eller Google Play.
+  // Caller oppgir appBundleId + appVersion eksplisitt (versjons-spesifikk
+  // metadata er hovedregelen i begge stores).
+  app.post(
+    "/api/admin/mobile/metadata/:id/sync",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = tenantOf(req);
+      const parsed = metadataSyncSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+      }
+      const { appBundleId, appVersion } = parsed.data;
+      const lookup = await db.execute(sql`
+        SELECT id, platform, locale, name, subtitle, short_description,
+               description, keywords, whats_new, privacy_url, support_url,
+               marketing_url
+        FROM app_store_metadata
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId}
+        LIMIT 1
+      `);
+      const row = ((lookup as unknown as { rows?: Array<{
+        id: string; platform: string; locale: string; name: string;
+        subtitle: string | null; short_description: string | null;
+        description: string | null; keywords: string | null;
+        whats_new: string | null; privacy_url: string | null;
+        support_url: string | null; marketing_url: string | null;
+      }> }).rows ?? [])[0];
+      if (!row) return res.status(404).json({ error: "metadata_not_found" });
+
+      await db.execute(sql`
+        UPDATE app_store_metadata SET sync_status = 'syncing', updated_at = NOW()
+        WHERE id = ${row.id}
+      `);
+
+      const result = await pushAppStoreMetadata({
+        appBundleId,
+        platform: row.platform === "apple" ? "apple" : "google",
+        locale: row.locale,
+        appVersion,
+        name: row.name,
+        subtitle: row.subtitle,
+        shortDescription: row.short_description,
+        description: row.description,
+        keywords: row.keywords,
+        whatsNew: row.whats_new,
+        privacyUrl: row.privacy_url,
+        supportUrl: row.support_url,
+        marketingUrl: row.marketing_url,
+      });
+
+      const newStatus = result.ok ? "synced" : "failed";
+      await db.execute(sql`
+        UPDATE app_store_metadata SET
+          sync_status = ${newStatus},
+          sync_error = ${result.ok ? null : (result.reason ?? "unknown")},
+          last_synced_at = CASE WHEN ${result.ok} THEN NOW() ELSE last_synced_at END,
+          last_synced_version = CASE WHEN ${result.ok} THEN ${appVersion} ELSE last_synced_version END,
+          updated_at = NOW()
+        WHERE id = ${row.id}
+      `);
+
+      await logAudit(req, "sync", "app_store_metadata", row.id, {
+        platform: row.platform, locale: row.locale, appVersion,
+        ok: result.ok, reason: result.reason,
+      });
+
+      if (!result.ok) {
+        logger.warn("admin-mobile", "App store metadata sync failed", {
+          tenantId, metadataId: row.id, reason: result.reason,
+        });
+        return res.status(502).json({ ok: false, reason: result.reason });
+      }
+      res.json({ ok: true, externalId: result.externalId });
     }),
   );
 
