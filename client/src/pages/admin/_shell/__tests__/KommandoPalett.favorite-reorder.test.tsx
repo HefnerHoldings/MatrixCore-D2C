@@ -48,7 +48,7 @@ vi.mock("wouter", () => ({
   useLocation: () => ["/admin", vi.fn()],
 }));
 
-import KommandoPalett from "../KommandoPalett";
+import KommandoPalett from "../shared/KommandoPalett";
 
 function renderPalette() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

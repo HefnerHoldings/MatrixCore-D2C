@@ -5,7 +5,7 @@ import {
   NerveHubSelectProvider,
   NerveNavSelectProvider,
   NervePaletteSelectProvider,
-} from "@admin-nerve/_shell";
+} from "@admin-nerve/shared/_shell";
 import { AdminAuthGate } from "./AdminAuthGate";
 import AdminSegmentOverlayHost from "./AdminSegmentOverlayHost";
 import {
@@ -17,7 +17,7 @@ import { resolveAdminRoute } from "./_routes";
 import { MatrixCoreLoader } from "./MatrixCoreLoader";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { recordRecentRoute } from "@/hooks/useAdminApi";
-import { AdminPageNameContext } from "./_shell/_states";
+import { AdminPageNameContext } from "./_shell/shared/_states";
 import { useFeatureMode } from "@/hooks/useFeatureToggle";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 
@@ -95,13 +95,25 @@ function AdminUserBoundary({ children }: { children: ReactNode }) {
 
 type ModuleLoader = () => Promise<{ default: ComponentType<unknown> }>;
 
-const modules = import.meta.glob<{ default: ComponentType<unknown> }>(
-  "./_shell/*.tsx",
+const allShellModules = import.meta.glob<{ default: ComponentType<unknown> }>(
+  "./_shell/**/*.tsx",
 );
 
-function pathFor(name: string): string {
-  return `./_shell/${name}.tsx`;
-}
+// Build basename → loader map so callers can keep using bare component names
+// (e.g. "Moduler") even though files now live under hub subdirs.
+const modules: Record<string, () => Promise<{ default: ComponentType<unknown> }>> = (() => {
+  const out: Record<string, () => Promise<{ default: ComponentType<unknown> }>> = {};
+  for (const [path, loader] of Object.entries(allShellModules)) {
+    // Skip tests + helper folders that are not page components.
+    if (path.includes("/__tests__/")) continue;
+    const m = /\/([A-Za-z][A-Za-z0-9_.]*)\.tsx$/.exec(path);
+    if (!m) continue;
+    const name = m[1];
+    // Only keep the first match per name (component names are unique across hubs).
+    if (!out[name]) out[name] = loader;
+  }
+  return out;
+})();
 
 function isLoader(value: unknown): value is ModuleLoader {
   return typeof value === "function";
@@ -142,7 +154,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
 
   const Component = useMemo(() => {
     if (!componentName || !isAllowedComponentName(componentName)) return null;
-    const loader = modules[pathFor(componentName)];
+    const loader = modules[componentName];
     if (!isLoader(loader)) return null;
     return lazy(async () => {
       const mod = await loader();

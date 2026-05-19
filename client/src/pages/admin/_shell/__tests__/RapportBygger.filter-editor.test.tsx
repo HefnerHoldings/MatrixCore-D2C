@@ -79,7 +79,7 @@ vi.mock("@/hooks/useAdminApi", () => ({
   },
 }));
 
-import { ReportDefinitionDrawer } from "../RapportBygger";
+import { ReportDefinitionDrawer } from "../matrixcore/RapportBygger";
 
 function renderDrawer(props: Partial<React.ComponentProps<typeof ReportDefinitionDrawer>> = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

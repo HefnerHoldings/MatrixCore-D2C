@@ -1,0 +1,600 @@
+// Task #2492 — Marketplace / multi-vendor MVP-1 admin-side. Faner:
+//   - Vendors: liste, opprett, endre status, Stripe Connect-onboarding.
+//   - KYC: kø av uploaded-dokumenter, godkjenn/avvis.
+//   - Kommisjon: regler pr vendor (+ valgfri kategori-scope).
+//   - Payouts: aggregat-liste, ukens periode, manuell trigger.
+//
+// DTO-felter speiler shared/schema/marketplace.ts — ikke endre uten å
+// oppdatere både route og UI.
+
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "../shared/_shell";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { formatCurrency } from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.blue;
+const nav = nettbutikkNav("marketplace");
+
+type TabId = "vendors" | "kyc" | "kommisjon" | "payouts";
+
+const TABS: Array<{ id: TabId; label: string }> = [
+  { id: "vendors", label: "Vendors" },
+  { id: "kyc", label: "KYC-kø" },
+  { id: "kommisjon", label: "Kommisjon" },
+  { id: "payouts", label: "Payouts" },
+];
+
+interface Vendor {
+  id: string;
+  name: string;
+  slug: string;
+  orgNumber: string | null;
+  countryCode: string;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  iban: string | null;
+  stripeAccountId: string | null;
+  stripeChargesEnabled: boolean;
+  stripePayoutsEnabled: boolean;
+  defaultCommissionBps: number;
+  payoutSchedule: string;
+  payoutCurrency: string;
+  status: string;
+  rejectedReason: string | null;
+}
+
+interface KycDoc {
+  id: string;
+  vendorId: string;
+  vendorName?: string;
+  kind: string;
+  fileName: string;
+  status: string;
+  reviewerNote: string | null;
+  createdAt: string;
+}
+
+interface CommissionRule {
+  id: string;
+  vendorId: string;
+  categorySlug: string | null;
+  commissionBps: number;
+  notes: string | null;
+  isActive: boolean;
+}
+
+interface Payout {
+  id: string;
+  vendorId: string;
+  periodStart: string;
+  periodEnd: string;
+  currency: string;
+  grossOre: number;
+  feeOre: number;
+  netOre: number;
+  lineCount: number;
+  status: string;
+  stripeTransferId: string | null;
+  failureReason: string | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+async function getJSON<T>(url: string): Promise<T> {
+  const res = await apiRequest("GET", url);
+  return (await res.json()) as T;
+}
+
+async function postJSON<T>(url: string, body?: unknown): Promise<T> {
+  const res = await apiRequest("POST", url, body);
+  return (await res.json()) as T;
+}
+
+function formatBps(bps: number): string {
+  return `${(bps / 100).toFixed(2)} %`;
+}
+
+function statusVariant(status: string): "success" | "warning" | "danger" | "neutral" {
+  if (["active", "approved", "paid"].includes(status)) return "success";
+  if (["pending", "kyc_review", "uploaded", "processing"].includes(status)) return "warning";
+  if (["rejected", "failed", "suspended"].includes(status)) return "danger";
+  return "neutral";
+}
+
+export default function Marketplace() {
+  const [tab, setTab] = useState<TabId>("vendors");
+  return (
+    <NerveShell hub="nettbutikk" sidebar={nav} accent={accent} title="Marketplace" testId="page-marketplace">
+      <div className="flex flex-col gap-4">
+        <div className="flex gap-1 border-b border-white/10" data-testid="tabs-marketplace">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              data-testid={`tab-${t.id}`}
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-2 text-sm border-b-2 transition ${
+                tab === t.id ? "border-blue-400 text-white" : "border-transparent text-white/60 hover:text-white/90"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {tab === "vendors" && <VendorsTab />}
+        {tab === "kyc" && <KycTab />}
+        {tab === "kommisjon" && <CommissionTab />}
+        {tab === "payouts" && <PayoutsTab />}
+      </div>
+    </NerveShell>
+  );
+}
+
+// =====================================================================
+// VENDORS
+// =====================================================================
+
+function VendorsTab() {
+  const { toast } = useToast();
+  const [showCreate, setShowCreate] = useState(false);
+  const { data, isLoading } = useQuery<{ items: Vendor[] }>({
+    queryKey: ["/api/admin/marketplace/vendors"],
+    queryFn: () => getJSON("/api/admin/marketplace/vendors"),
+  });
+  const items = data?.items ?? [];
+
+  const stripeOnboard = useMutation({
+    mutationFn: (id: string) => postJSON<{ onboardingUrl: string; mock: boolean }>(
+      `/api/admin/marketplace/vendors/${id}/stripe/onboarding`,
+    ),
+    onSuccess: (res) => {
+      toast({
+        title: res.mock ? "Mock Stripe-konto opprettet" : "Stripe-onboarding klar",
+        description: res.onboardingUrl,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/vendors"] });
+    },
+    onError: (e: Error) => toast({ title: "Onboarding feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const setStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      postJSON(`/api/admin/marketplace/vendors/${id}/status`, { status }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/vendors"] }),
+  });
+
+  const inviteUser = useMutation({
+    mutationFn: ({ id, email }: { id: string; email: string }) =>
+      postJSON<{ inviteUrl: string }>(`/api/admin/marketplace/vendors/${id}/users`, { email, vendorId: id, role: "owner" }),
+    onSuccess: (res) => toast({
+      title: "Invitasjon opprettet",
+      description: `Aktiverings-URL: ${res.inviteUrl}`,
+    }),
+    onError: (e: Error) => toast({ title: "Invite feilet", description: e.message, variant: "destructive" }),
+  });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-between items-center">
+        <div className="grid grid-cols-3 gap-3 flex-1">
+          <KpiCard label="Aktive vendors" value={String(items.filter((v) => v.status === "active").length)} accent={accent} />
+          <KpiCard label="Venter på KYC" value={String(items.filter((v) => v.status === "pending" || v.status === "kyc_review").length)} accent={accent} />
+          <KpiCard label="Suspendert/avvist" value={String(items.filter((v) => v.status === "suspended" || v.status === "rejected").length)} accent={accent} />
+        </div>
+        <button
+          type="button"
+          data-testid="button-create-vendor"
+          onClick={() => setShowCreate(true)}
+          className="ml-4 rounded bg-blue-500/80 px-3 py-2 text-sm text-white hover:bg-blue-500"
+        >
+          + Ny vendor
+        </button>
+      </div>
+
+      {showCreate && <CreateVendorForm onClose={() => setShowCreate(false)} />}
+
+      <Card title="Vendor-oversikt" accent={accent}>
+        {isLoading ? (
+          <div className="text-white/60 text-sm">Laster…</div>
+        ) : items.length === 0 ? (
+          <div className="text-white/60 text-sm" data-testid="text-empty-vendors">
+            Ingen vendors enda. Opprett den første over.
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-white/60">
+              <tr>
+                <th className="py-2">Navn</th>
+                <th>Org.nr</th>
+                <th>Kontakt</th>
+                <th>Kommisjon</th>
+                <th>Stripe</th>
+                <th>Status</th>
+                <th className="text-right">Handlinger</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((v) => (
+                <tr key={v.id} className="border-t border-white/10" data-testid={`row-vendor-${v.id}`}>
+                  <td className="py-2">
+                    <div className="font-medium text-white" data-testid={`text-vendor-name-${v.id}`}>{v.name}</div>
+                    <div className="text-xs text-white/50">/{v.slug}</div>
+                  </td>
+                  <td className="text-white/80">{v.orgNumber ?? "—"}</td>
+                  <td className="text-white/80">
+                    <div>{v.contactName ?? "—"}</div>
+                    <div className="text-xs text-white/50">{v.contactEmail ?? ""}</div>
+                  </td>
+                  <td className="text-white/80">{formatBps(v.defaultCommissionBps)}</td>
+                  <td className="text-xs text-white/60">
+                    {v.stripeAccountId ? (
+                      <>
+                        <div data-testid={`text-stripe-${v.id}`}>{v.stripeAccountId.slice(0, 18)}…</div>
+                        <div>{v.stripeChargesEnabled ? "✓ charges" : "× charges"} · {v.stripePayoutsEnabled ? "✓ payouts" : "× payouts"}</div>
+                      </>
+                    ) : (
+                      <span className="text-white/40">Ikke koblet</span>
+                    )}
+                  </td>
+                  <td><StatusPill variant={statusVariant(v.status)}>{v.status}</StatusPill></td>
+                  <td className="text-right">
+                    <div className="flex flex-col gap-1 items-end">
+                      <button
+                        type="button"
+                        data-testid={`button-stripe-onboard-${v.id}`}
+                        onClick={() => stripeOnboard.mutate(v.id)}
+                        className="text-xs rounded bg-white/10 px-2 py-1 hover:bg-white/20"
+                      >
+                        {v.stripeAccountId ? "Reset Stripe" : "Koble Stripe"}
+                      </button>
+                      {v.status !== "active" && (
+                        <button
+                          type="button"
+                          data-testid={`button-activate-${v.id}`}
+                          onClick={() => setStatus.mutate({ id: v.id, status: "active" })}
+                          className="text-xs rounded bg-emerald-500/30 px-2 py-1 hover:bg-emerald-500/50"
+                        >
+                          Aktiver
+                        </button>
+                      )}
+                      {v.status === "active" && (
+                        <button
+                          type="button"
+                          data-testid={`button-suspend-${v.id}`}
+                          onClick={() => setStatus.mutate({ id: v.id, status: "suspended" })}
+                          className="text-xs rounded bg-amber-500/30 px-2 py-1 hover:bg-amber-500/50"
+                        >
+                          Suspender
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid={`button-invite-user-${v.id}`}
+                        onClick={() => {
+                          const email = window.prompt("E-post for vendor-eier:");
+                          if (email) inviteUser.mutate({ id: v.id, email });
+                        }}
+                        className="text-xs rounded bg-white/10 px-2 py-1 hover:bg-white/20"
+                      >
+                        Inviter eier
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function CreateVendorForm({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast();
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [orgNumber, setOrgNumber] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [iban, setIban] = useState("");
+  const [defaultCommissionBps, setBps] = useState(1500);
+
+  const m = useMutation({
+    mutationFn: () => postJSON("/api/admin/marketplace/vendors", {
+      name, slug, orgNumber: orgNumber || null, countryCode: "NO",
+      contactEmail: contactEmail || null, iban: iban || null,
+      defaultCommissionBps, payoutSchedule: "weekly", payoutCurrency: "NOK", status: "pending",
+    }),
+    onSuccess: () => {
+      toast({ title: "Vendor opprettet" });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/vendors"] });
+      onClose();
+    },
+    onError: (e: Error) => toast({ title: "Feilet", description: e.message, variant: "destructive" }),
+  });
+
+  return (
+    <Card title="Ny vendor" accent={accent}>
+      <div className="grid grid-cols-2 gap-3 text-sm">
+        <label className="flex flex-col gap-1">
+          <span className="text-white/60">Navn</span>
+          <input data-testid="input-name" value={name} onChange={(e) => setName(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-white/60">Slug</span>
+          <input data-testid="input-slug" value={slug} onChange={(e) => setSlug(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-white/60">Org.nr</span>
+          <input data-testid="input-orgnumber" value={orgNumber} onChange={(e) => setOrgNumber(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-white/60">Kontakt-epost</span>
+          <input data-testid="input-email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-white/60">IBAN</span>
+          <input data-testid="input-iban" value={iban} onChange={(e) => setIban(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-white/60">Plattform-kommisjon (bps, 10000=100%)</span>
+          <input
+            data-testid="input-commission-bps"
+            type="number"
+            value={defaultCommissionBps}
+            onChange={(e) => setBps(Number(e.target.value))}
+            className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white"
+          />
+        </label>
+      </div>
+      <div className="flex gap-2 mt-3">
+        <button type="button" data-testid="button-submit-vendor" onClick={() => m.mutate()} className="rounded bg-blue-500/80 px-3 py-1.5 text-sm text-white hover:bg-blue-500">Opprett</button>
+        <button type="button" data-testid="button-cancel-vendor" onClick={onClose} className="rounded bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/20">Avbryt</button>
+      </div>
+    </Card>
+  );
+}
+
+// =====================================================================
+// KYC
+// =====================================================================
+
+function KycTab() {
+  const { toast } = useToast();
+  const { data } = useQuery<{ items: KycDoc[] }>({
+    queryKey: ["/api/admin/marketplace/kyc/pending"],
+    queryFn: () => getJSON("/api/admin/marketplace/kyc/pending"),
+  });
+  const items = data?.items ?? [];
+  const review = useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: "approved" | "rejected" }) =>
+      postJSON(`/api/admin/marketplace/kyc/${id}/review`, { decision }),
+    onSuccess: () => {
+      toast({ title: "KYC-vurdering lagret" });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/kyc/pending"] });
+    },
+  });
+  return (
+    <Card title="KYC-godkjenninger" accent={accent}>
+      {items.length === 0 ? (
+        <div className="text-white/60 text-sm" data-testid="text-empty-kyc">Ingen dokumenter venter på vurdering.</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="text-left text-white/60"><tr><th>Vendor</th><th>Type</th><th>Fil</th><th>Lastet opp</th><th className="text-right">Handling</th></tr></thead>
+          <tbody>
+            {items.map((d) => (
+              <tr key={d.id} className="border-t border-white/10" data-testid={`row-kyc-${d.id}`}>
+                <td className="py-2 text-white">{d.vendorName ?? d.vendorId}</td>
+                <td className="text-white/80">{d.kind}</td>
+                <td className="text-white/80">{d.fileName}</td>
+                <td className="text-xs text-white/60">{new Date(d.createdAt).toLocaleString("nb-NO")}</td>
+                <td className="text-right">
+                  <button type="button" data-testid={`button-approve-kyc-${d.id}`} onClick={() => review.mutate({ id: d.id, decision: "approved" })} className="text-xs rounded bg-emerald-500/30 px-2 py-1 mr-2 hover:bg-emerald-500/50">Godkjenn</button>
+                  <button type="button" data-testid={`button-reject-kyc-${d.id}`} onClick={() => review.mutate({ id: d.id, decision: "rejected" })} className="text-xs rounded bg-rose-500/30 px-2 py-1 hover:bg-rose-500/50">Avvis</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}
+
+// =====================================================================
+// COMMISSION RULES
+// =====================================================================
+
+function CommissionTab() {
+  const { toast } = useToast();
+  const { data: vendorData } = useQuery<{ items: Vendor[] }>({
+    queryKey: ["/api/admin/marketplace/vendors"],
+    queryFn: () => getJSON("/api/admin/marketplace/vendors"),
+  });
+  const { data: rulesData } = useQuery<{ items: CommissionRule[] }>({
+    queryKey: ["/api/admin/marketplace/commission-rules"],
+    queryFn: () => getJSON("/api/admin/marketplace/commission-rules"),
+  });
+  const vendors = vendorData?.items ?? [];
+  const rules = rulesData?.items ?? [];
+
+  const [vendorId, setVendorId] = useState("");
+  const [categorySlug, setCategorySlug] = useState("");
+  const [bps, setBps] = useState(1500);
+
+  const upsert = useMutation({
+    mutationFn: () => postJSON("/api/admin/marketplace/commission-rules", {
+      vendorId, categorySlug: categorySlug || null, commissionBps: bps, isActive: true,
+    }),
+    onSuccess: () => {
+      toast({ title: "Regel lagret" });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/commission-rules"] });
+    },
+    onError: (e: Error) => toast({ title: "Feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => apiRequest("DELETE", `/api/admin/marketplace/commission-rules/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/commission-rules"] }),
+  });
+
+  const vendorName = (id: string) => vendors.find((v) => v.id === id)?.name ?? id;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card title="Ny regel" accent={accent}>
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <label className="flex flex-col gap-1">
+            <span className="text-white/60">Vendor</span>
+            <select data-testid="select-rule-vendor" value={vendorId} onChange={(e) => setVendorId(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white">
+              <option value="">— velg —</option>
+              {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-white/60">Kategori-slug (valgfri)</span>
+            <input data-testid="input-rule-category" value={categorySlug} onChange={(e) => setCategorySlug(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-white/60">Kommisjon (bps)</span>
+            <input data-testid="input-rule-bps" type="number" value={bps} onChange={(e) => setBps(Number(e.target.value))} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+          </label>
+        </div>
+        <button type="button" data-testid="button-save-rule" onClick={() => upsert.mutate()} disabled={!vendorId} className="mt-3 rounded bg-blue-500/80 px-3 py-1.5 text-sm text-white hover:bg-blue-500 disabled:opacity-50">Lagre regel</button>
+      </Card>
+      <Card title="Aktive regler" accent={accent}>
+        {rules.length === 0 ? (
+          <div className="text-white/60 text-sm" data-testid="text-empty-rules">Ingen regler — vendor-default brukes.</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-white/60"><tr><th>Vendor</th><th>Kategori</th><th>Kommisjon</th><th>Aktiv</th><th className="text-right">Handling</th></tr></thead>
+            <tbody>
+              {rules.map((r) => (
+                <tr key={r.id} className="border-t border-white/10" data-testid={`row-rule-${r.id}`}>
+                  <td className="py-2 text-white">{vendorName(r.vendorId)}</td>
+                  <td className="text-white/80">{r.categorySlug ?? <span className="text-white/40">alle</span>}</td>
+                  <td className="text-white/80">{formatBps(r.commissionBps)}</td>
+                  <td>{r.isActive ? "✓" : "—"}</td>
+                  <td className="text-right">
+                    <button type="button" data-testid={`button-delete-rule-${r.id}`} onClick={() => remove.mutate(r.id)} className="text-xs rounded bg-rose-500/30 px-2 py-1 hover:bg-rose-500/50">Slett</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+// =====================================================================
+// PAYOUTS
+// =====================================================================
+
+function isoDay(d: Date): string { return d.toISOString().slice(0, 10); }
+
+function PayoutsTab() {
+  const { toast } = useToast();
+  const today = new Date();
+  const lastWeekStart = new Date(today); lastWeekStart.setDate(today.getDate() - 7);
+  const [periodStart, setPeriodStart] = useState(isoDay(lastWeekStart));
+  const [periodEnd, setPeriodEnd] = useState(isoDay(today));
+
+  const { data: vendorData } = useQuery<{ items: Vendor[] }>({
+    queryKey: ["/api/admin/marketplace/vendors"],
+    queryFn: () => getJSON("/api/admin/marketplace/vendors"),
+  });
+  const { data: payoutsData } = useQuery<{ items: Payout[] }>({
+    queryKey: ["/api/admin/marketplace/payouts"],
+    queryFn: () => getJSON("/api/admin/marketplace/payouts"),
+  });
+  const items = payoutsData?.items ?? [];
+  const vendors = vendorData?.items ?? [];
+  const vendorName = (id: string) => vendors.find((v) => v.id === id)?.name ?? id;
+
+  const aggregate = useMutation({
+    mutationFn: () => postJSON("/api/admin/marketplace/payouts/aggregate", {
+      periodStart: new Date(periodStart).toISOString(),
+      periodEnd: new Date(periodEnd).toISOString(),
+    }),
+    onSuccess: (res: unknown) => {
+      const out = res as { payouts?: unknown[]; skippedReason?: string };
+      toast({
+        title: "Aggregering ferdig",
+        description: out.skippedReason ?? `${out.payouts?.length ?? 0} payout(s) opprettet/oppdatert`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/payouts"] });
+    },
+  });
+
+  const trigger = useMutation({
+    mutationFn: (id: string) => postJSON(`/api/admin/marketplace/payouts/${id}/trigger`),
+    onSuccess: () => {
+      toast({ title: "Payout trigget" });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/marketplace/payouts"] });
+    },
+  });
+
+  const totalNet = items.filter((p) => p.status === "paid").reduce((s, p) => s + p.netOre, 0);
+  const totalPending = items.filter((p) => p.status === "pending" || p.status === "processing").reduce((s, p) => s + p.netOre, 0);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-3 gap-3">
+        <KpiCard label="Utbetalt totalt" value={formatCurrency(totalNet, "NOK")} accent={accent} />
+        <KpiCard label="Pending payouts" value={formatCurrency(totalPending, "NOK")} accent={accent} />
+        <KpiCard label="Antall aggregat" value={String(items.length)} accent={accent} />
+      </div>
+      <Card title="Aggregerings-runde" accent={accent}>
+        <div className="flex items-end gap-3 text-sm">
+          <label className="flex flex-col gap-1">
+            <span className="text-white/60">Periode start</span>
+            <input data-testid="input-period-start" type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-white/60">Periode slutt</span>
+            <input data-testid="input-period-end" type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white" />
+          </label>
+          <button type="button" data-testid="button-aggregate-payouts" onClick={() => aggregate.mutate()} className="rounded bg-blue-500/80 px-3 py-1.5 text-white hover:bg-blue-500">Aggreger</button>
+        </div>
+        <div className="text-xs text-white/50 mt-2">
+          Scheduler kjører ukentlig automatisk. Manuell aggregering er for ad-hoc rebuilds — eksisterende linjer hoppes over.
+        </div>
+      </Card>
+      <Card title="Payouts" accent={accent}>
+        {items.length === 0 ? (
+          <div className="text-white/60 text-sm" data-testid="text-empty-payouts">Ingen payouts enda.</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-white/60"><tr><th>Vendor</th><th>Periode</th><th>Linjer</th><th>Brutto</th><th>Plattform</th><th>Netto</th><th>Status</th><th className="text-right">Handling</th></tr></thead>
+            <tbody>
+              {items.map((p) => (
+                <tr key={p.id} className="border-t border-white/10" data-testid={`row-payout-${p.id}`}>
+                  <td className="py-2 text-white">{vendorName(p.vendorId)}</td>
+                  <td className="text-xs text-white/60">{new Date(p.periodStart).toLocaleDateString("nb-NO")} → {new Date(p.periodEnd).toLocaleDateString("nb-NO")}</td>
+                  <td className="text-white/80">{p.lineCount}</td>
+                  <td className="text-white/80">{formatCurrency(p.grossOre, p.currency)}</td>
+                  <td className="text-white/80">{formatCurrency(p.feeOre, p.currency)}</td>
+                  <td className="text-white font-medium" data-testid={`text-net-${p.id}`}>{formatCurrency(p.netOre, p.currency)}</td>
+                  <td>
+                    <StatusPill variant={statusVariant(p.status)}>{p.status}</StatusPill>
+                    {p.failureReason && <div className="text-xs text-rose-300 mt-1">{p.failureReason}</div>}
+                  </td>
+                  <td className="text-right">
+                    {(p.status === "pending" || p.status === "failed") && (
+                      <button type="button" data-testid={`button-trigger-payout-${p.id}`} onClick={() => trigger.mutate(p.id)} className="text-xs rounded bg-emerald-500/30 px-2 py-1 hover:bg-emerald-500/50">Trigger</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}

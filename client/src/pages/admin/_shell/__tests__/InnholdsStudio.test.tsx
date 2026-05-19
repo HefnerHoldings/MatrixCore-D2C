@@ -40,7 +40,7 @@ vi.mock("wouter", () => ({
 }));
 
 // Tunge UI-deler i `_shell` mockes — vi vil bare se hovedinnholdet.
-vi.mock("../_shell", async () => {
+vi.mock("../shared/_shell", async () => {
   const React = await import("react");
   return {
     NerveShell: ({ children }: { children: ReactNode }) =>
@@ -207,7 +207,7 @@ vi.mock("@/hooks/useAdminApi", () => ({
   },
 }));
 
-import InnholdsStudio from "../InnholdsStudio";
+import InnholdsStudio from "../innhold/InnholdsStudio";
 
 function wrap(ui: ReactNode, qcRef?: { current: QueryClient | null }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

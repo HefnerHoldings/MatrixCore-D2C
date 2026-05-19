@@ -11,7 +11,7 @@
 //      nestede admin-ruter.
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { KampanjeWizardOverlay } from "../KampanjeWizard";
+import { KampanjeWizardOverlay } from "../marked/KampanjeWizard";
 
 afterEach(() => cleanup());
 
