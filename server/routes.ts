@@ -554,6 +554,17 @@ export async function registerRoutes(
     logger.error("StoreImport", "ensureStoreImportColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2734 — Engangs-backfill av
+  // `product_channel_assignments.rejected_first_seen_at` for eksisterende
+  // avviste oppføringer som var rejected før kolonnen ble innført (#2724).
+  // Idempotent: oppdaterer kun rader hvor kolonnen er NULL.
+  try {
+    const { ensureRejectedFirstSeenBackfill } = await import("./services/channels/rejected-first-seen-backfill");
+    await ensureRejectedFirstSeenBackfill();
+  } catch (err: unknown) {
+    logger.error("RejectedFirstSeenBackfill", "ensureRejectedFirstSeenBackfill failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #1106 — sørg for at orders.reorder_invitation_id finnes (FK til
   // reorder_invitations) før noen kjører select() mot orders-tabellen via
   // schemaet, ellers feiler scheduler-jobber som spør på alle ordre-felt.
