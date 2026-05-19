@@ -17,7 +17,7 @@ import { generateApiKey } from "../api-public/middleware/api-key-auth";
 import {
   generateClientId, generateClientSecret, sha256Hex,
 } from "../api-public/oauth/tokens";
-import { processPendingWebhookDeliveries, replayWebhookDelivery } from "../services/webhook-dispatcher";
+import { processPendingWebhookDeliveries, replayWebhookDelivery, replayDeadLetterForEndpoint } from "../services/webhook-dispatcher";
 import { tenantScopeMiddleware } from "../middleware/tenant-scope";
 import { assertSafeImportUrl, assertResolvedHostIsPublic } from "../services/store-import/url-guard";
 import { randomBytes } from "crypto";
@@ -327,6 +327,50 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         dead_letter: Number(r.dead_letter ?? 0),
       }));
       res.json({ data });
+    }),
+  );
+
+  // Dead-letter-kø gruppert per endpoint. Brukes av Oversikt-fanen for å
+  // vise "Replay alle"-knappen per endpoint som har dead_letter-leveringer.
+  app.get(
+    "/api/admin/developer/deliveries/dead-letter-by-endpoint",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const rows = await db.execute(sql`
+        SELECT
+          e.id AS endpoint_id,
+          e.url AS endpoint_url,
+          e.enabled AS endpoint_enabled,
+          COUNT(d.id)::int AS dead_letter_count,
+          MAX(d.updated_at) AS last_failed_at
+        FROM baas_webhook_deliveries d
+        JOIN baas_webhook_endpoints e ON e.id = d.endpoint_id
+        WHERE d.tenant_id = ${tenantId} AND d.status = 'dead_letter'
+        GROUP BY e.id, e.url, e.enabled
+        ORDER BY dead_letter_count DESC
+        LIMIT 50
+      `);
+      res.json({ data: (rows as unknown as { rows?: unknown[] }).rows ?? [] });
+    }),
+  );
+
+  // Replay alle dead_letter-leveringer for ett endpoint på én knapp.
+  app.post(
+    "/api/admin/developer/webhooks/:id/replay-dead-letter",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const owned = await db.execute(sql`
+        SELECT id FROM baas_webhook_endpoints
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId} LIMIT 1
+      `);
+      const ownedRows = (owned as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
+      if (!ownedRows.length) return res.status(404).json({ error: "not_found" });
+      const result = await replayDeadLetterForEndpoint(req.params.id, tenantId);
+      res.json({ data: result });
     }),
   );
 

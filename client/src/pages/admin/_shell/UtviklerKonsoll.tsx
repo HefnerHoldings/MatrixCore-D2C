@@ -102,9 +102,48 @@ function labelFor(t: Tab) {
   return { oversikt: "Oversikt", noekler: "API-nøkler", oauth: "OAuth-apper", webhooks: "Webhooks", leveringer: "Leveringer", audit: "Audit-logg" }[t];
 }
 
+type DeadLetterByEndpoint = {
+  endpoint_id: string;
+  endpoint_url: string;
+  endpoint_enabled: boolean;
+  dead_letter_count: number;
+  last_failed_at: string | null;
+};
+
 function OversiktTab() {
   const [stats, setStats] = useState<Stats | null>(null);
-  useEffect(() => { api<{ data: Stats }>("/stats").then((r) => setStats(r.data)).catch(() => {}); }, []);
+  const [delStats, setDelStats] = useState<DeliveryStats | null>(null);
+  const [deadByEp, setDeadByEp] = useState<DeadLetterByEndpoint[] | null>(null);
+  const [replayBusy, setReplayBusy] = useState<string | null>(null);
+  const [replayNote, setReplayNote] = useState<string | null>(null);
+
+  const loadDeadByEp = () =>
+    api<{ data: DeadLetterByEndpoint[] }>("/deliveries/dead-letter-by-endpoint")
+      .then((r) => setDeadByEp(r.data))
+      .catch(() => setDeadByEp([]));
+
+  useEffect(() => {
+    api<{ data: Stats }>("/stats").then((r) => setStats(r.data)).catch(() => {});
+    api<{ data: DeliveryStats }>("/deliveries/stats").then((r) => setDelStats(r.data)).catch(() => {});
+    loadDeadByEp();
+  }, []);
+
+  const replayAll = async (endpointId: string) => {
+    if (!confirm("Sett alle dead-letter-leveringer for dette endpointet i kø på nytt?")) return;
+    setReplayBusy(endpointId);
+    setReplayNote(null);
+    try {
+      const r = await api<{ data: { replayed: number } }>(`/webhooks/${endpointId}/replay-dead-letter`, { method: "POST" });
+      setReplayNote(`Satte ${r.data.replayed} leveringer i kø på nytt.`);
+      await loadDeadByEp();
+      api<{ data: DeliveryStats }>("/deliveries/stats").then((rr) => setDelStats(rr.data)).catch(() => {});
+    } catch (e) {
+      setReplayNote(`Feilet: ${String(e)}`);
+    } finally {
+      setReplayBusy(null);
+    }
+  };
+
   const s = stats?.last24h ?? {};
   return (
     <div className="space-y-4">
@@ -115,6 +154,44 @@ function OversiktTab() {
         <KpiCard accent={accent} label="5xx" value={String(s.errors_5xx ?? 0)} testId="kpi-5xx" />
         <KpiCard accent={accent} label="Rate-limited" value={String(s.rate_limited ?? 0)} testId="kpi-429" />
       </div>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <KpiCard accent={accent} label="Webhook-leveringer (24t)" value={String((delStats?.pending ?? 0) + (delStats?.delivered ?? 0) + (delStats?.failed ?? 0) + (delStats?.dead_letter ?? 0))} testId="kpi-overview-deliveries-total" />
+        <KpiCard accent={accent} label="Vellykket (24t)" value={String(delStats?.delivered ?? 0)} testId="kpi-overview-deliveries-delivered" />
+        <KpiCard accent={accent} label="Feilet (24t)" value={String(delStats?.failed ?? 0)} testId="kpi-overview-deliveries-failed" />
+        <KpiCard accent={accent} label="Dead-letter (24t)" value={String(delStats?.dead_letter ?? 0)} testId="kpi-overview-deliveries-dead-letter" />
+        <KpiCard accent={accent} label="Endepunkter nær auto-disable" value={String(delStats?.endpoints_near_broken ?? 0)} testId="kpi-overview-endpoints-near-broken" />
+      </div>
+      <Card title="Dead-letter-kø per endpoint">
+        {replayNote && (
+          <p className="text-xs opacity-80 mb-2" data-testid="text-replay-note">{replayNote}</p>
+        )}
+        <table className="w-full text-sm" data-testid="table-dead-letter-by-endpoint">
+          <thead className="opacity-60 text-left">
+            <tr><th className="py-2">Endpoint</th><th>Status</th><th>Antall</th><th>Sist feilet</th><th></th></tr>
+          </thead>
+          <tbody>
+            {(deadByEp ?? []).map((d) => (
+              <tr key={d.endpoint_id} className="border-t border-white/5" data-testid={`row-dead-letter-${d.endpoint_id}`}>
+                <td className="py-2 font-mono break-all">{d.endpoint_url}</td>
+                <td>{d.endpoint_enabled ? "aktiv" : "av"}</td>
+                <td data-testid={`text-dead-letter-count-${d.endpoint_id}`}>{d.dead_letter_count}</td>
+                <td>{d.last_failed_at ? new Date(d.last_failed_at).toLocaleString("nb-NO") : "—"}</td>
+                <td>
+                  <button
+                    onClick={() => replayAll(d.endpoint_id)}
+                    disabled={replayBusy === d.endpoint_id}
+                    className="text-sm rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 hover:bg-emerald-500/25 disabled:opacity-50"
+                    data-testid={`button-replay-all-${d.endpoint_id}`}
+                  >{replayBusy === d.endpoint_id ? "Spiller av…" : "Replay alle"}</button>
+                </td>
+              </tr>
+            ))}
+            {deadByEp && deadByEp.length === 0 && (
+              <tr><td colSpan={5} className="py-4 opacity-60" data-testid="text-dead-letter-empty">Ingen leveringer i dead-letter-kø.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </Card>
       <Card title="Topp-endepunkter siste 24 timer">
         <table className="w-full text-sm" data-testid="table-route-stats">
           <thead className="opacity-60 text-left">
