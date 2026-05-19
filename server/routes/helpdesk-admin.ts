@@ -131,9 +131,59 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       csatAnsweredOnly: csatAnsweredOnly || csatScoreMax !== undefined,
       csatScoreMax,
     });
+    // Task #2853 — eksponer kompakt dispatch-status pr. ticket basert på
+    // siste agent-svar med dispatchMeta. Lar kø-listen vise retry-/manuell-
+    // oppfølging-badger uten at agenten må åpne hver enkelt sak.
+    const ticketIds = data.tickets.map((tk) => tk.id);
+    const dispatchByTicket = new Map<string, {
+      ok: boolean;
+      dryRun: boolean;
+      reason: string | null;
+      error: string | null;
+      retryAttempts: number;
+      manualFollowupRequired: boolean;
+      willRetry: boolean;
+      lastRetryAt: string | null;
+      sentAt: string;
+    }>();
+    if (ticketIds.length > 0) {
+      const RETRY_MAX_ATTEMPTS = 6;
+      const lastAgentRows = await db.execute(sql`
+        SELECT DISTINCT ON (ticket_id) ticket_id, dispatch_meta, sent_at
+        FROM helpdesk_ticket_messages
+        WHERE tenant_id = ${t}
+          AND author_kind = 'agent'
+          AND dispatch_meta IS NOT NULL
+          AND ticket_id IN (${sql.join(ticketIds.map((id) => sql`${id}`), sql`, `)})
+        ORDER BY ticket_id, sent_at DESC
+      `);
+      const rows = (lastAgentRows as unknown as {
+        rows: Array<{ ticket_id: string; dispatch_meta: Record<string, unknown> | null; sent_at: string | Date }>;
+      }).rows ?? [];
+      for (const r of rows) {
+        const meta = (r.dispatch_meta ?? {}) as Record<string, unknown>;
+        const retryAttempts = typeof meta.retryAttempts === "number" ? meta.retryAttempts : 0;
+        const manualFollowupRequired = meta.manualFollowupRequired === true;
+        const ok = meta.ok === true;
+        const dryRun = meta.dryRun === true;
+        const reason = typeof meta.reason === "string" ? meta.reason : null;
+        const error = typeof meta.error === "string" ? meta.error : null;
+        const lastRetryAt = typeof meta.lastRetryAt === "string" ? meta.lastRetryAt : null;
+        const isRetryable = !manualFollowupRequired && (
+          meta.ok === false || (dryRun && reason === "resend_unavailable")
+        );
+        const willRetry = isRetryable && retryAttempts < RETRY_MAX_ATTEMPTS;
+        dispatchByTicket.set(r.ticket_id, {
+          ok, dryRun, reason, error,
+          retryAttempts, manualFollowupRequired, willRetry, lastRetryAt,
+          sentAt: r.sent_at instanceof Date ? r.sent_at.toISOString() : String(r.sent_at),
+        });
+      }
+    }
     const enriched = data.tickets.map((tk) => ({
       ...tk,
       sla: evaluateSlaState(tk),
+      dispatchStatus: dispatchByTicket.get(tk.id) ?? null,
     }));
     res.json({ tickets: enriched, total: data.total });
   });

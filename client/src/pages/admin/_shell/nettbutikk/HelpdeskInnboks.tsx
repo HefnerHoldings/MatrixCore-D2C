@@ -32,6 +32,19 @@ interface HelpdeskTicket {
   createdAt: string;
   updatedAt: string;
   sla?: { breached: boolean; minutesRemaining: number | null };
+  // Task #2853 — kompakt dispatch-status fra siste agent-svar med dispatchMeta,
+  // så kø-listen kan vise retry-/manuell-oppfølging-badger uten å laste hver sak.
+  dispatchStatus?: {
+    ok: boolean;
+    dryRun: boolean;
+    reason: string | null;
+    error: string | null;
+    retryAttempts: number;
+    manualFollowupRequired: boolean;
+    willRetry: boolean;
+    lastRetryAt: string | null;
+    sentAt: string;
+  } | null;
 }
 
 interface DispatchHistoryEntry {
@@ -483,6 +496,36 @@ export default function HelpdeskInnboks() {
                   {t.sla?.breached && <div className="text-xs text-rose-400 mt-0.5">SLA brutt</div>}
                   {t.handoffReason && (
                     <div className="text-xs text-amber-300/80 mt-0.5">Eskalert: {t.handoffReason}</div>
+                  )}
+                  {/* Task #2853 — retry-/manuell-oppfølging-badger fra siste
+                      agent-svar, så agenten ser status uten å åpne saken. */}
+                  {t.dispatchStatus?.manualFollowupRequired && (
+                    <div
+                      data-testid={`badge-queue-dispatch-manual-${t.id}`}
+                      title={
+                        t.dispatchStatus.error
+                          ? `Gitt opp etter ${Math.max(t.dispatchStatus.retryAttempts, 1)} forsøk — siste feil: ${t.dispatchStatus.error}`
+                          : `Gitt opp etter ${Math.max(t.dispatchStatus.retryAttempts, 1)} forsøk — trenger manuell oppfølging`
+                      }
+                      className="mt-0.5 inline-flex items-center gap-1 rounded border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-rose-200"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                      Manuell oppfølging
+                    </div>
+                  )}
+                  {!t.dispatchStatus?.manualFollowupRequired && t.dispatchStatus?.willRetry && (
+                    <div
+                      data-testid={`badge-queue-dispatch-retry-${t.id}`}
+                      title={
+                        t.dispatchStatus.error
+                          ? `Auto-retry pågår (forsøk ${t.dispatchStatus.retryAttempts + 1}/6) — siste feil: ${t.dispatchStatus.error}`
+                          : `Auto-retry pågår (forsøk ${t.dispatchStatus.retryAttempts + 1}/6)`
+                      }
+                      className="mt-0.5 inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-200/80"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
+                      Prøver på nytt
+                    </div>
                   )}
                 </li>
               ))}
