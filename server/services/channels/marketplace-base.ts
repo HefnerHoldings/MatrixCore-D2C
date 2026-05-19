@@ -271,6 +271,7 @@ export async function updateAssignmentListing(
   if (patch.clearRejection) {
     update.rejectionReason = null;
     update.rejectionNotifiedAt = null;
+    update.rejectedFirstSeenAt = null;
     update.channelStatus = "active";
   }
   await db.update(productChannelAssignments).set(update)
@@ -297,6 +298,12 @@ export async function markAssignmentRejected(
     .where(eq(productChannelAssignments.id, assignmentId)).limit(1);
   if (!existing) return false;
   const isNew = existing.status !== "rejected" || existing.reason !== trimmed;
+  // Task #2724 — Sett `rejectedFirstSeenAt` første gang oppføringen går
+  // fra ikke-rejected til rejected. Behold tidsstemplet ved gjentatte
+  // markeringer (samme årsak eller endret tekst) så lenge raden er rejected
+  // — det daglige sammendraget bruker dette til å skille "ny siste 24t"
+  // fra "fortsatt avvist fra før".
+  const becameRejected = existing.status !== "rejected";
   await db.update(productChannelAssignments).set({
     channelStatus: "rejected",
     rejectionReason: trimmed,
@@ -304,6 +311,7 @@ export async function markAssignmentRejected(
     lastSyncedAt: new Date(),
     updatedAt: new Date(),
     ...(isNew ? { rejectionNotifiedAt: null } : {}),
+    ...(becameRejected ? { rejectedFirstSeenAt: new Date() } : {}),
   }).where(eq(productChannelAssignments.id, assignmentId));
   return isNew;
 }

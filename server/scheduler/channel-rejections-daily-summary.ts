@@ -31,6 +31,9 @@ interface ChannelBucket {
   channelName: string;
   channelType: string;
   count: number;
+  // Task #2724 — antall avvisninger med rejected_first_seen_at innen
+  // siste 24 timer. Brukes til å skille vekstrate fra stabilt restparti.
+  newLast24h: number;
   topReasons: Array<{ reason: string; count: number }>;
 }
 
@@ -38,6 +41,9 @@ interface TenantSummary {
   tenantId: string;
   tenantName: string;
   total: number;
+  // Task #2724 — total av newLast24h på tvers av kanaler. Lagres i
+  // automation_runs.details så vi kan se trenden bakover i tid.
+  totalNewLast24h: number;
   byChannel: ChannelBucket[];
 }
 
@@ -66,11 +72,16 @@ function platformLabel(channelType: string): string {
 }
 
 export async function aggregateRejectionsForTenant(tenantId: string): Promise<TenantSummary | null> {
+  // Task #2724 — Plukker også ut `rejectedFirstSeenAt` slik at vi kan
+  // bucket-e "nye siste 24t" pr. kanal. Eldre rader (før kolonnen ble
+  // tatt i bruk) har NULL og regnes da som "gamle".
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const rows = await db.select({
     channelId: productChannelAssignments.channelId,
     channelName: channels.name,
     channelType: channels.type,
     reason: productChannelAssignments.rejectionReason,
+    firstSeenAt: productChannelAssignments.rejectedFirstSeenAt,
   })
     .from(productChannelAssignments)
     .innerJoin(channels, eq(channels.id, productChannelAssignments.channelId))
@@ -91,6 +102,7 @@ export async function aggregateRejectionsForTenant(tenantId: string): Promise<Te
     channelType: string;
     reasons: Map<string, number>;
     count: number;
+    newLast24h: number;
   }>();
 
   for (const r of rows) {
@@ -103,10 +115,14 @@ export async function aggregateRejectionsForTenant(tenantId: string): Promise<Te
         channelType: r.channelType,
         reasons: new Map(),
         count: 0,
+        newLast24h: 0,
       };
       byChannel.set(key, bucket);
     }
     bucket.count++;
+    if (r.firstSeenAt && r.firstSeenAt >= cutoff) {
+      bucket.newLast24h++;
+    }
     const reason = (r.reason ?? "Ukjent årsak").trim() || "Ukjent årsak";
     bucket.reasons.set(reason, (bucket.reasons.get(reason) ?? 0) + 1);
   }
@@ -117,6 +133,7 @@ export async function aggregateRejectionsForTenant(tenantId: string): Promise<Te
       channelName: b.channelName,
       channelType: b.channelType,
       count: b.count,
+      newLast24h: b.newLast24h,
       topReasons: Array.from(b.reasons.entries())
         .map(([reason, count]) => ({ reason, count }))
         .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
@@ -124,16 +141,23 @@ export async function aggregateRejectionsForTenant(tenantId: string): Promise<Te
     }))
     .sort((a, b) => b.count - a.count || a.channelName.localeCompare(b.channelName));
 
+  const totalNewLast24h = channels_.reduce((acc, c) => acc + c.newLast24h, 0);
+
   return {
     tenantId: tenantRow.id,
     tenantName: tenantRow.name,
     total: rows.length,
+    totalNewLast24h,
     byChannel: channels_,
   };
 }
 
 export function renderRejectionsSummaryEmail(summary: TenantSummary, baseUrl: string): { subject: string; html: string } {
-  const subject = `[MatrixCORE] ${summary.total} avviste produkt-oppføringer på tvers av kanaler`;
+  // Task #2724 — Subject viser også "nye siste 24t" så admin ser i
+  // innboksen om regresjonen vokser eller om tallet er stabilt.
+  const subject = summary.totalNewLast24h > 0
+    ? `[MatrixCORE] ${summary.total} avviste produkt-oppføringer (+${summary.totalNewLast24h} nye siste 24t)`
+    : `[MatrixCORE] ${summary.total} avviste produkt-oppføringer (stabilt, ingen nye siste 24t)`;
   const channelRowsHtml = summary.byChannel.map((c) => {
     const reasonsHtml = c.topReasons.length === 0
       ? `<span style="color:#9ca3af">(ingen årsak registrert)</span>`
@@ -145,8 +169,16 @@ export function renderRejectionsSummaryEmail(summary: TenantSummary, baseUrl: st
           </div>
         `).join("");
     const link = `${baseUrl}/admin/nettbutikk/kanal/${encodeURIComponent(c.channelId)}#card-channel-rejections`;
+    // Task #2724 — Når total > 0 men ingen nye siste 24t: marker raden
+    // grønt og vis "0 nye" så admin ser at det ikke vokser. Når det er
+    // nye: vis tallet i rødt med "+"-prefix.
+    const isStable = c.newLast24h === 0 && c.count > 0;
+    const rowBg = isStable ? "background:#f0fdf4;" : "";
+    const newCellHtml = isStable
+      ? `<span style="color:#15803d;font-weight:600">0 nye</span><div style="color:#15803d;font-size:11px;margin-top:2px">stabilt</div>`
+      : `<span style="color:#b91c1c;font-weight:600">+${c.newLast24h}</span><div style="color:#9ca3af;font-size:11px;margin-top:2px">siste 24t</div>`;
     return `
-      <tr>
+      <tr style="${rowBg}">
         <td style="padding:10px 8px;border-bottom:1px solid #eee;vertical-align:top">
           <a href="${escapeHtml(link)}" style="color:#b91c1c;text-decoration:none;font-weight:600">
             ${escapeHtml(c.channelName)}
@@ -156,22 +188,31 @@ export function renderRejectionsSummaryEmail(summary: TenantSummary, baseUrl: st
         <td style="padding:10px 8px;border-bottom:1px solid #eee;vertical-align:top;text-align:right;font-weight:600;color:#b91c1c">
           ${c.count}
         </td>
+        <td style="padding:10px 8px;border-bottom:1px solid #eee;vertical-align:top;text-align:right">
+          ${newCellHtml}
+        </td>
         <td style="padding:10px 8px;border-bottom:1px solid #eee;vertical-align:top">
           ${reasonsHtml}
         </td>
       </tr>`;
   }).join("");
 
+  const trendBanner = summary.totalNewLast24h === 0
+    ? `<p style="background:#f0fdf4;border-left:4px solid #15803d;padding:10px 12px;margin:12px 0;color:#15803d;font-size:13px">Stabilt: ingen nye avvisninger siste 24 timer. Tallet over er rester fra tidligere som ennå ikke er rettet.</p>`
+    : `<p style="background:#fef2f2;border-left:4px solid #b91c1c;padding:10px 12px;margin:12px 0;color:#b91c1c;font-size:13px">Vokser: <strong>${summary.totalNewLast24h}</strong> ny${summary.totalNewLast24h === 1 ? "" : "e"} avvisning${summary.totalNewLast24h === 1 ? "" : "er"} siste 24 timer.</p>`;
+
   const html = `
     <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:720px;margin:0 auto;color:#111">
       <h2 style="color:#b91c1c;margin-bottom:4px">Daglig sammendrag — avviste produkter</h2>
       <p style="color:#555;margin-top:0">Tenant: <strong>${escapeHtml(summary.tenantName)}</strong></p>
       <p style="color:#333">${summary.total} oppføring${summary.total === 1 ? "" : "er"} står som avvist på tvers av ${summary.byChannel.length} kanal${summary.byChannel.length === 1 ? "" : "er"}. Klikk på kanal-navnet for å gå rett til "Avviste oppføringer"-kortet.</p>
+      ${trendBanner}
       <table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:14px">
         <thead>
           <tr style="background:#f9fafb;text-align:left">
             <th style="padding:8px;border-bottom:1px solid #ddd">Kanal</th>
-            <th style="padding:8px;border-bottom:1px solid #ddd;text-align:right">Avviste</th>
+            <th style="padding:8px;border-bottom:1px solid #ddd;text-align:right">Totalt nå</th>
+            <th style="padding:8px;border-bottom:1px solid #ddd;text-align:right">Nye siste 24t</th>
             <th style="padding:8px;border-bottom:1px solid #ddd">Topp-3 årsaker</th>
           </tr>
         </thead>
@@ -273,6 +314,7 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
             metadata: {
               osloDate,
               total: summary.total,
+              totalNewLast24h: summary.totalNewLast24h,
               channels: summary.byChannel.length,
             },
           });
@@ -297,11 +339,13 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
             osloDate,
             tenantName: t.name,
             total: summary.total,
+            totalNewLast24h: summary.totalNewLast24h,
             channels: summary.byChannel.length,
             byChannel: summary.byChannel.map((c) => ({
               channelId: c.channelId,
               channelName: c.channelName,
               count: c.count,
+              newLast24h: c.newLast24h,
               topReasons: c.topReasons,
             })),
           },
