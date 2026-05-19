@@ -24,9 +24,12 @@ import { randomBytes, createHash } from "node:crypto";
 import { db } from "../db";
 import {
   businessAccounts,
+  businessAddresses,
+  businessCostCenters,
   businessUsers,
   businessUserInvitations,
   businessUserAuditLog,
+  BUSINESS_ADDRESS_KINDS,
   customers,
   organizations,
   orders,
@@ -2466,5 +2469,194 @@ h1{font-size:24px;margin:0 0 8px}.box{padding:20px;border-radius:8px;margin-top:
     refreshSession();
   </script>
 </body></html>`);
+  });
+
+  // ===================================================================
+  // Task #2874 — Bedrifts-admin: leverings-adresser + kostnadssteder.
+  // Selvbetjent CRUD i /min-side/bedrift/innstillinger. Kun rolle
+  // 'admin' kan endre; alle medlemmer kan liste (brukes ved checkout).
+  // ===================================================================
+
+  const addressSchema = z.object({
+    label: z.string().min(1).max(120),
+    kind: z.enum(BUSINESS_ADDRESS_KINDS).default("shipping"),
+    recipientName: z.string().max(200).nullable().optional(),
+    contactPhone: z.string().max(40).nullable().optional(),
+    street1: z.string().min(1).max(200),
+    street2: z.string().max(200).nullable().optional(),
+    postalCode: z.string().min(1).max(20),
+    city: z.string().min(1).max(120),
+    countryCode: z.string().min(2).max(2).default("NO"),
+    reference: z.string().max(120).nullable().optional(),
+    notes: z.string().max(500).nullable().optional(),
+    isDefault: z.boolean().optional(),
+  });
+
+  const costCenterSchema = z.object({
+    code: z.string().min(1).max(40),
+    name: z.string().min(1).max(200),
+    description: z.string().max(500).nullable().optional(),
+    isActive: z.boolean().optional(),
+  });
+
+  app.get("/api/storefront/b2b/addresses", requireB2bSession, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const rows = await db.select().from(businessAddresses)
+      .where(eq(businessAddresses.businessAccountId, ctx.businessAccountId));
+    res.json({ addresses: rows, viewerRole: ctx.role });
+  });
+
+  app.post("/api/storefront/b2b/addresses", requireB2bAdmin, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const parsed = addressSchema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Ugyldig body", details: parsed.error.flatten() }); return; }
+    const data = parsed.data;
+    try {
+      const [created] = await db.transaction(async (tx) => {
+        if (data.isDefault) {
+          await tx.update(businessAddresses)
+            .set({ isDefault: false, updatedAt: new Date() })
+            .where(and(
+              eq(businessAddresses.businessAccountId, ctx.businessAccountId),
+              eq(businessAddresses.kind, data.kind),
+            ));
+        }
+        return tx.insert(businessAddresses).values({
+          businessAccountId: ctx.businessAccountId,
+          tenantId: ctx.tenantId,
+          label: data.label,
+          kind: data.kind,
+          recipientName: data.recipientName ?? null,
+          contactPhone: data.contactPhone ?? null,
+          street1: data.street1,
+          street2: data.street2 ?? null,
+          postalCode: data.postalCode,
+          city: data.city,
+          countryCode: data.countryCode,
+          reference: data.reference ?? null,
+          notes: data.notes ?? null,
+          isDefault: data.isDefault ?? false,
+        }).returning();
+      });
+      res.status(201).json({ address: created });
+    } catch (err) {
+      logger.error(TAG, "create address feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke opprette adresse" });
+    }
+  });
+
+  app.patch("/api/storefront/b2b/addresses/:id", requireB2bAdmin, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const id = req.params.id;
+    const parsed = addressSchema.partial().safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Ugyldig body", details: parsed.error.flatten() }); return; }
+    const data = parsed.data;
+    try {
+      const [existing] = await db.select().from(businessAddresses)
+        .where(and(eq(businessAddresses.id, id), eq(businessAddresses.businessAccountId, ctx.businessAccountId)))
+        .limit(1);
+      if (!existing) { res.status(404).json({ error: "Adresse ikke funnet" }); return; }
+      const [updated] = await db.transaction(async (tx) => {
+        if (data.isDefault) {
+          await tx.update(businessAddresses)
+            .set({ isDefault: false, updatedAt: new Date() })
+            .where(and(
+              eq(businessAddresses.businessAccountId, ctx.businessAccountId),
+              eq(businessAddresses.kind, data.kind ?? existing.kind),
+            ));
+        }
+        return tx.update(businessAddresses)
+          .set({
+            ...data,
+            updatedAt: new Date(),
+          })
+          .where(eq(businessAddresses.id, id))
+          .returning();
+      });
+      res.json({ address: updated });
+    } catch (err) {
+      logger.error(TAG, "patch address feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke oppdatere adresse" });
+    }
+  });
+
+  app.delete("/api/storefront/b2b/addresses/:id", requireB2bAdmin, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const id = req.params.id;
+    try {
+      const result = await db.delete(businessAddresses)
+        .where(and(eq(businessAddresses.id, id), eq(businessAddresses.businessAccountId, ctx.businessAccountId)))
+        .returning({ id: businessAddresses.id });
+      if (result.length === 0) { res.status(404).json({ error: "Adresse ikke funnet" }); return; }
+      res.json({ deleted: true });
+    } catch (err) {
+      logger.error(TAG, "delete address feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke slette adresse" });
+    }
+  });
+
+  app.get("/api/storefront/b2b/cost-centers", requireB2bSession, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const rows = await db.select().from(businessCostCenters)
+      .where(eq(businessCostCenters.businessAccountId, ctx.businessAccountId));
+    res.json({ costCenters: rows, viewerRole: ctx.role });
+  });
+
+  app.post("/api/storefront/b2b/cost-centers", requireB2bAdmin, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const parsed = costCenterSchema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Ugyldig body", details: parsed.error.flatten() }); return; }
+    try {
+      const [created] = await db.insert(businessCostCenters).values({
+        businessAccountId: ctx.businessAccountId,
+        tenantId: ctx.tenantId,
+        code: parsed.data.code,
+        name: parsed.data.name,
+        description: parsed.data.description ?? null,
+        isActive: parsed.data.isActive ?? true,
+      }).returning();
+      res.status(201).json({ costCenter: created });
+    } catch (err) {
+      const msg = String(err);
+      if (msg.includes("business_cost_centers_account_code_uq")) {
+        res.status(409).json({ error: "Kostnadssted med samme kode finnes allerede" });
+        return;
+      }
+      logger.error(TAG, "create cost-center feilet", { error: msg });
+      res.status(500).json({ error: "Kunne ikke opprette kostnadssted" });
+    }
+  });
+
+  app.patch("/api/storefront/b2b/cost-centers/:id", requireB2bAdmin, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const id = req.params.id;
+    const parsed = costCenterSchema.partial().safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Ugyldig body", details: parsed.error.flatten() }); return; }
+    try {
+      const [updated] = await db.update(businessCostCenters)
+        .set({ ...parsed.data, updatedAt: new Date() })
+        .where(and(eq(businessCostCenters.id, id), eq(businessCostCenters.businessAccountId, ctx.businessAccountId)))
+        .returning();
+      if (!updated) { res.status(404).json({ error: "Kostnadssted ikke funnet" }); return; }
+      res.json({ costCenter: updated });
+    } catch (err) {
+      logger.error(TAG, "patch cost-center feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke oppdatere kostnadssted" });
+    }
+  });
+
+  app.delete("/api/storefront/b2b/cost-centers/:id", requireB2bAdmin, async (req: Request, res: Response) => {
+    const ctx = req.b2bSession!;
+    const id = req.params.id;
+    try {
+      const result = await db.delete(businessCostCenters)
+        .where(and(eq(businessCostCenters.id, id), eq(businessCostCenters.businessAccountId, ctx.businessAccountId)))
+        .returning({ id: businessCostCenters.id });
+      if (result.length === 0) { res.status(404).json({ error: "Kostnadssted ikke funnet" }); return; }
+      res.json({ deleted: true });
+    } catch (err) {
+      logger.error(TAG, "delete cost-center feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke slette kostnadssted" });
+    }
   });
 }

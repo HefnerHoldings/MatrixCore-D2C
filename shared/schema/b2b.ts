@@ -259,6 +259,78 @@ export type BusinessUserAuditLog = typeof businessUserAuditLog.$inferSelect;
 // (`server/services/profit-engine/price-resolver.ts`).
 
 // =====================================================================
+// business_addresses — Task #2874.
+// Flere leverings-adresser pr bedriftskonto. Bedrifts-admin pleier
+// listen i `/min-side/bedrift/innstillinger`. Én adresse kan flagges som
+// default — brukes som forhåndsvalgt levering i checkout.
+// Adressen er bedrifts-eid (ikke kunde-eid) slik at alle innkjøpere
+// kan velge fra samme liste.
+// =====================================================================
+export const BUSINESS_ADDRESS_KINDS = ["shipping", "billing"] as const;
+export type BusinessAddressKind = (typeof BUSINESS_ADDRESS_KINDS)[number];
+
+export const businessAddresses = pgTable("business_addresses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  businessAccountId: varchar("business_account_id").notNull().references(() => businessAccounts.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull(),
+  label: text("label").notNull(),
+  kind: text("kind").notNull().default("shipping"),
+  recipientName: text("recipient_name"),
+  contactPhone: text("contact_phone"),
+  street1: text("street1").notNull(),
+  street2: text("street2"),
+  postalCode: text("postal_code").notNull(),
+  city: text("city").notNull(),
+  countryCode: text("country_code").notNull().default("NO"),
+  reference: text("reference"),
+  notes: text("notes"),
+  isDefault: boolean("is_default").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("business_addresses_account_idx").on(t.businessAccountId),
+  index("business_addresses_tenant_idx").on(t.tenantId),
+  index("business_addresses_kind_idx").on(t.kind),
+  index("business_addresses_default_idx").on(t.businessAccountId, t.kind, t.isDefault),
+]);
+
+export const insertBusinessAddressSchema = createInsertSchema(businessAddresses).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertBusinessAddress = z.infer<typeof insertBusinessAddressSchema>;
+export type BusinessAddress = typeof businessAddresses.$inferSelect;
+
+// =====================================================================
+// business_cost_centers — Task #2874.
+// Kostnadssted som bedrifts-admin pleier. Innkjøpere velger ett
+// kostnadssted ved checkout slik at det havner på faktura/eksport til
+// regnskap. `code` er kort identifikator (f.eks. avdelings-nr), `name`
+// er beskrivende. Unik pr bedriftskonto.
+// =====================================================================
+export const businessCostCenters = pgTable("business_cost_centers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  businessAccountId: varchar("business_account_id").notNull().references(() => businessAccounts.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull(),
+  code: text("code").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("business_cost_centers_account_code_uq").on(t.businessAccountId, t.code),
+  index("business_cost_centers_account_idx").on(t.businessAccountId),
+  index("business_cost_centers_tenant_idx").on(t.tenantId),
+]);
+
+export const insertBusinessCostCenterSchema = createInsertSchema(businessCostCenters).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertBusinessCostCenter = z.infer<typeof insertBusinessCostCenterSchema>;
+export type BusinessCostCenter = typeof businessCostCenters.$inferSelect;
+
+// =====================================================================
 // quotes — RFQ → tilbud → ordre.
 // =====================================================================
 export const B2B_QUOTE_STATUSES = ["draft", "sent", "viewed", "accepted", "rejected", "expired", "converted"] as const;

@@ -123,3 +123,202 @@ export function actionsToCollectionsCsv(actions: DunningAction[]): string {
   ].join(";")).join("\n");
   return header + "\n" + body + (body ? "\n" : "");
 }
+
+// =====================================================================
+// Task #2874 — Partner-spesifikke inkasso-CSV-formater.
+//
+// De fire største norske inkasso-byråene aksepterer hver sine kolonne-
+// oppsett ved bulk-overlevering. Format-spesifikasjonene er offentlig
+// dokumentert pr byrå; her gjenskaper vi minimums-kolonnene som
+// fungerer for nye saker. Beløp angis i kroner med komma som desimal-
+// skille (NO-locale) — bortsett fra Visma som bruker punktum.
+//
+// Alle formater bruker semikolon-separator og UTF-8 BOM for å unngå
+// æøå-problemer i Excel.
+// =====================================================================
+
+export const INKASSO_PARTNER_FORMATS = ["generic", "kredinor", "lindorff", "sergel", "visma"] as const;
+export type InkassoPartnerFormat = (typeof INKASSO_PARTNER_FORMATS)[number];
+
+const BOM = "\uFEFF";
+
+function oreToKr(amountOre: number, useDot = false): string {
+  const kr = (amountOre / 100).toFixed(2);
+  return useDot ? kr : kr.replace(".", ",");
+}
+
+function csvEscape(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  const s = String(value);
+  if (s.includes(";") || s.includes("\"") || s.includes("\n")) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function joinCsvRow(cells: Array<string | number | null | undefined>): string {
+  return cells.map(csvEscape).join(";");
+}
+
+interface PartnerCustomerLookup {
+  customerId: string | null;
+  businessAccountId: string | null;
+  orgNumber: string | null;
+  customerName: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  postalCode: string | null;
+  city: string | null;
+  countryCode: string | null;
+  invoiceDate: string | null;
+  dueDate: string | null;
+}
+
+export interface PartnerCollectionsRow extends DunningAction {
+  lookup?: PartnerCustomerLookup;
+}
+
+// Kredinor — "Nye saker" CSV. Spec (forenklet):
+// kunde-nr;org-nr;navn;adresse;postnr;sted;land;e-post;telefon;
+// faktura-nr;faktura-dato;forfall;beløp;valuta;kid;ref.
+function buildKredinorCsv(rows: PartnerCollectionsRow[]): string {
+  const header = joinCsvRow([
+    "KundeNr","Orgnr","Navn","Adresse","Postnr","Poststed","Land",
+    "Epost","Telefon","FakturaNr","FakturaDato","Forfallsdato",
+    "Belop","Valuta","KID","Ref",
+  ]);
+  const body = rows.map((r) => {
+    const l = r.lookup ?? ({} as PartnerCustomerLookup);
+    return joinCsvRow([
+      l.customerId ?? r.customerId ?? "",
+      l.orgNumber ?? "",
+      l.customerName ?? "",
+      l.address ?? "",
+      l.postalCode ?? "",
+      l.city ?? "",
+      l.countryCode ?? "NO",
+      l.email ?? "",
+      l.phone ?? "",
+      r.invoiceNumber ?? "",
+      l.invoiceDate ?? "",
+      l.dueDate ?? "",
+      oreToKr(r.amountOre),
+      r.currency,
+      "",
+      r.orderId,
+    ]);
+  }).join("\n");
+  return BOM + header + "\n" + body + (body ? "\n" : "");
+}
+
+// Lindorff (Lowell) — bulk-overlevering. Bruker faste posisjons-
+// kolonner: ClientCustomerId, OrganizationNumber, Name, Address1,
+// PostalCode, City, Country, Email, Phone, InvoiceNumber, InvoiceDate,
+// DueDate, OriginalAmount, Currency, OurReference.
+function buildLindorffCsv(rows: PartnerCollectionsRow[]): string {
+  const header = joinCsvRow([
+    "ClientCustomerId","OrganizationNumber","Name","Address1","PostalCode",
+    "City","Country","Email","Phone","InvoiceNumber","InvoiceDate",
+    "DueDate","OriginalAmount","Currency","OurReference",
+  ]);
+  const body = rows.map((r) => {
+    const l = r.lookup ?? ({} as PartnerCustomerLookup);
+    return joinCsvRow([
+      l.customerId ?? r.customerId ?? "",
+      l.orgNumber ?? "",
+      l.customerName ?? "",
+      l.address ?? "",
+      l.postalCode ?? "",
+      l.city ?? "",
+      l.countryCode ?? "NO",
+      l.email ?? "",
+      l.phone ?? "",
+      r.invoiceNumber ?? "",
+      l.invoiceDate ?? "",
+      l.dueDate ?? "",
+      oreToKr(r.amountOre),
+      r.currency,
+      r.orderId,
+    ]);
+  }).join("\n");
+  return BOM + header + "\n" + body + (body ? "\n" : "");
+}
+
+// Sergel — "Nye krav"-format. Skiller seg fra Lindorff på kolonne-
+// navn (norsk) og inkluderer et eget Kravtype-felt.
+function buildSergelCsv(rows: PartnerCollectionsRow[]): string {
+  const header = joinCsvRow([
+    "Kravtype","KundeID","Orgnr","Navn","Gateadresse","Postnr","Sted",
+    "Land","Epost","Mobil","Fakturanr","Fakturadato","Forfall",
+    "Hovedstol","Valuta","Klientreferanse",
+  ]);
+  const body = rows.map((r) => {
+    const l = r.lookup ?? ({} as PartnerCustomerLookup);
+    return joinCsvRow([
+      "Faktura",
+      l.customerId ?? r.customerId ?? "",
+      l.orgNumber ?? "",
+      l.customerName ?? "",
+      l.address ?? "",
+      l.postalCode ?? "",
+      l.city ?? "",
+      l.countryCode ?? "NO",
+      l.email ?? "",
+      l.phone ?? "",
+      r.invoiceNumber ?? "",
+      l.invoiceDate ?? "",
+      l.dueDate ?? "",
+      oreToKr(r.amountOre),
+      r.currency,
+      r.orderId,
+    ]);
+  }).join("\n");
+  return BOM + header + "\n" + body + (body ? "\n" : "");
+}
+
+// Visma Financial Solutions — bruker engelske kolonnenavn og
+// punktum-desimal (matcher Visma Autopay-CSV-importen).
+function buildVismaCsv(rows: PartnerCollectionsRow[]): string {
+  const header = joinCsvRow([
+    "DebtorNumber","DebtorOrgNo","DebtorName","DebtorStreet","DebtorZip",
+    "DebtorCity","DebtorCountry","DebtorEmail","DebtorPhone",
+    "InvoiceNo","InvoiceDate","DueDate","Amount","Currency","ClientRef",
+  ]);
+  const body = rows.map((r) => {
+    const l = r.lookup ?? ({} as PartnerCustomerLookup);
+    return joinCsvRow([
+      l.customerId ?? r.customerId ?? "",
+      l.orgNumber ?? "",
+      l.customerName ?? "",
+      l.address ?? "",
+      l.postalCode ?? "",
+      l.city ?? "",
+      l.countryCode ?? "NO",
+      l.email ?? "",
+      l.phone ?? "",
+      r.invoiceNumber ?? "",
+      l.invoiceDate ?? "",
+      l.dueDate ?? "",
+      oreToKr(r.amountOre, true),
+      r.currency,
+      r.orderId,
+    ]);
+  }).join("\n");
+  return BOM + header + "\n" + body + (body ? "\n" : "");
+}
+
+export function actionsToPartnerCsv(
+  actions: PartnerCollectionsRow[],
+  format: InkassoPartnerFormat,
+): string {
+  const rows = actions.filter((a) => a.step === "collections");
+  switch (format) {
+    case "kredinor": return buildKredinorCsv(rows);
+    case "lindorff": return buildLindorffCsv(rows);
+    case "sergel":   return buildSergelCsv(rows);
+    case "visma":    return buildVismaCsv(rows);
+    case "generic":
+    default:         return actionsToCollectionsCsv(rows);
+  }
+}
