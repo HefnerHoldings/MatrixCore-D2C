@@ -33,6 +33,7 @@ import {
   invoices,
   purchaseApprovals,
   BUSINESS_USER_ROLES,
+  BUSINESS_INVITATION_STATUSES,
   type BusinessUserRole,
 } from "@shared/schema";
 import { enforceB2bGates } from "../services/b2b/checkout-hooks";
@@ -752,6 +753,12 @@ export function registerStorefrontB2BRoutes(app: Express) {
   // -------------------------------------------------------------------
 
   // GET /api/storefront/b2b/members
+  // Returnerer alle invitasjoner uavhengig av status — admin trenger å se
+  // hvilke som er aktive, brukt, trukket tilbake eller utløpt.
+  // `status`-felter i DB-en er rå (pending/accepted/revoked/expired), men
+  // vi deriverer også "expired" fra `expiresAt < now` for rader som
+  // fortsatt står som pending (scheduler-en som flytter dem til
+  // "expired" kjører periodisk og kan henge etter).
   app.get("/api/storefront/b2b/members", requireB2bSession, async (req: Request, res: Response) => {
     try {
       const ctx = req.b2bSession!;
@@ -774,7 +781,7 @@ export function registerStorefrontB2BRoutes(app: Express) {
         .leftJoin(customers, eq(customers.id, businessUsers.customerId))
         .where(eq(businessUsers.businessAccountId, ctx.businessAccountId));
 
-      const pending = await db
+      const rawInvitations = await db
         .select({
           id: businessUserInvitations.id,
           email: businessUserInvitations.email,
@@ -784,6 +791,7 @@ export function registerStorefrontB2BRoutes(app: Express) {
           status: businessUserInvitations.status,
           expiresAt: businessUserInvitations.expiresAt,
           createdAt: businessUserInvitations.createdAt,
+          acceptedAt: businessUserInvitations.acceptedAt,
           // Task #2709 — leveringsstatus så admin-UI kan vise
           // sent/failed/blocked_dev og evt feilmelding, og tilby resend.
           lastEmailStatus: businessUserInvitations.lastEmailStatus,
@@ -792,12 +800,34 @@ export function registerStorefrontB2BRoutes(app: Express) {
           emailAttempts: businessUserInvitations.emailAttempts,
         })
         .from(businessUserInvitations)
-        .where(and(
-          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
-          eq(businessUserInvitations.status, "pending"),
-        ));
+        .where(eq(businessUserInvitations.businessAccountId, ctx.businessAccountId));
 
-      res.json({ members, pendingInvitations: pending, viewerRole: ctx.role });
+      const now = Date.now();
+      const allInvitations = rawInvitations.map((inv) => {
+        const effectiveStatus =
+          inv.status === "pending" && inv.expiresAt.getTime() < now
+            ? "expired"
+            : inv.status;
+        return { ...inv, effectiveStatus };
+      });
+      // Nyeste først.
+      allInvitations.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+      const statusFilter = typeof req.query.status === "string" ? req.query.status : null;
+      const filtered = statusFilter && (BUSINESS_INVITATION_STATUSES as readonly string[]).includes(statusFilter)
+        ? allInvitations.filter((inv) => inv.effectiveStatus === statusFilter)
+        : allInvitations;
+
+      // Behold `pendingInvitations` for bakover-kompat med eksisterende
+      // kallere — kun pending som faktisk ikke er utløpt.
+      const pendingInvitations = allInvitations.filter((inv) => inv.effectiveStatus === "pending");
+
+      res.json({
+        members,
+        invitations: filtered,
+        pendingInvitations,
+        viewerRole: ctx.role,
+      });
     } catch (err) {
       logger.error(TAG, "list members feilet", { error: String(err) });
       res.status(500).json({ error: "Internal error" });
@@ -959,6 +989,13 @@ export function registerStorefrontB2BRoutes(app: Express) {
   // blir ugyldig fordi vi overskriver `tokenHash`), forlenger utløp, og
   // sender e-posten på nytt med samme `sendInvitationEmail`-helper som
   // invite-ruta. Bare admins på samme bedriftskonto kan resende.
+  //
+  // Task #2710 — utvidet til også å akseptere utløpte (`status='pending'`
+  // men `expiresAt < now`) og tilbaketrukne invitasjoner: admin må kunne
+  // gjenopplive dem fra UI-en uten å måtte slette og lage ny. Accepted-
+  // rader avvises fortsatt (409). Når status ikke er pending (revoked/
+  // expired-i-DB) settes den tilbake til 'pending' og `invitedByCustomerId`
+  // oppdateres så audit-trail viser hvem som re-sendte.
   app.post("/api/storefront/b2b/invitations/:id/resend", requireB2bAdmin, async (req: Request, res: Response) => {
     try {
       const params = memberIdParamSchema.safeParse(req.params);
@@ -970,16 +1007,31 @@ export function registerStorefrontB2BRoutes(app: Express) {
           eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
         )).limit(1);
       if (!inv) { res.status(404).json({ error: "Invitasjon ikke funnet" }); return; }
-      if (inv.status !== "pending") {
-        res.status(409).json({ error: `Kan ikke resende invitasjon med status '${inv.status}'` });
+      if (inv.status === "accepted") {
+        res.status(409).json({ error: "Invitasjonen er allerede akseptert" });
         return;
+      }
+
+      // Hvis e-posten i mellomtiden er blitt aktivt medlem: avvis.
+      const lookup = await findCustomerByEmail(inv.email);
+      if (lookup.row && !lookup.ambiguous) {
+        const already = await memberBelongsToAccount(lookup.row.id, ctx.businessAccountId);
+        if (already) {
+          res.status(409).json({ error: "Denne personen er allerede medlem av bedriftskontoen" });
+          return;
+        }
       }
 
       const rawToken = generateInvitationToken();
       const tokenHash = hashInvitationToken(rawToken);
       const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
       await db.update(businessUserInvitations)
-        .set({ tokenHash, expiresAt })
+        .set({
+          tokenHash,
+          expiresAt,
+          status: "pending",
+          invitedByCustomerId: ctx.customerId,
+        })
         .where(eq(businessUserInvitations.id, inv.id));
 
       const role = (BUSINESS_USER_ROLES as readonly string[]).includes(inv.role)
@@ -1027,6 +1079,9 @@ export function registerStorefrontB2BRoutes(app: Express) {
       const params = memberIdParamSchema.safeParse(req.params);
       if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
       const ctx = req.b2bSession!;
+      // Tillat revoke både av pending OG utløpte rader (utløpte står
+      // fortsatt som "pending" i DB hvis scheduler-en ikke har ryddet
+      // ennå — admin skal kunne fjerne dem fra listen).
       const [row] = await db.update(businessUserInvitations)
         .set({ status: "revoked" })
         .where(and(

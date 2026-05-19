@@ -1,0 +1,328 @@
+// Task #2710 — Bedrifts-admins liste over invitasjoner.
+//
+// Bedrifts-admin på B2B-kontoen kan se hvilke invitasjoner som er
+// aktive (pending), brukt (accepted), trukket tilbake (revoked) eller
+// utløpt (expired) — og kan sende på nytt eller trekke tilbake.
+//
+// Backend: `GET /api/storefront/b2b/members` returnerer både medlemmer
+// og hele `invitations`-lista (med `effectiveStatus` som deriverer
+// "expired" fra `expiresAt < now` for pending-rader). Mutasjoner:
+// `POST .../invitations/:id/resend` og `POST .../invitations/:id/revoke`.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
+import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
+
+type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
+
+interface Invitation {
+  id: string;
+  email: string;
+  phone: string | null;
+  role: string;
+  canApproveAboveOre: number;
+  status: InvitationStatus;
+  effectiveStatus: InvitationStatus;
+  expiresAt: string;
+  createdAt: string;
+  acceptedAt: string | null;
+}
+
+interface Member {
+  id: string;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  role: string;
+  isActive: boolean;
+}
+
+interface ApiResponse {
+  members: Member[];
+  invitations: Invitation[];
+  pendingInvitations: Invitation[];
+  viewerRole: "admin" | "purchaser" | "viewer" | string;
+}
+
+const STATUS_LABEL: Record<InvitationStatus, string> = {
+  pending: "Aktiv",
+  accepted: "Brukt",
+  revoked: "Trukket tilbake",
+  expired: "Utløpt",
+};
+
+const STATUS_COLOR: Record<InvitationStatus, { bg: string; fg: string }> = {
+  pending: { bg: "#e6f4ea", fg: "#1e6b32" },
+  accepted: { bg: "#eef2ff", fg: "#3730a3" },
+  revoked: { bg: "#f3f4f6", fg: "#4b5563" },
+  expired: { bg: "#fef2f2", fg: "#991b1b" },
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: "Admin",
+  purchaser: "Innkjøper",
+  viewer: "Lesetilgang",
+};
+
+const FILTERS: Array<{ value: "all" | InvitationStatus; label: string }> = [
+  { value: "all", label: "Alle" },
+  { value: "pending", label: "Aktive" },
+  { value: "accepted", label: "Brukte" },
+  { value: "expired", label: "Utløpte" },
+  { value: "revoked", label: "Tilbaketrukket" },
+];
+
+function formatDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString("nb-NO", {
+      day: "2-digit", month: "long", year: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export default function MinSideBedriftMedlemmer() {
+  const [data, setData] = useState<ApiResponse | null>(null);
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [filter, setFilter] = useState<"all" | InvitationStatus>("all");
+  const [err, setErr] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await portalFetch<ApiResponse>("/api/storefront/b2b/members");
+      if (res === null) {
+        setAuthed(false);
+        return;
+      }
+      setAuthed(true);
+      setData(res);
+      setErr(null);
+    } catch (e) {
+      setErr(String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    if (filter === "all") return data.invitations;
+    return data.invitations.filter((inv) => inv.effectiveStatus === filter);
+  }, [data, filter]);
+
+  const counts = useMemo(() => {
+    const acc: Record<string, number> = { all: 0, pending: 0, accepted: 0, revoked: 0, expired: 0 };
+    for (const inv of data?.invitations ?? []) {
+      acc.all += 1;
+      acc[inv.effectiveStatus] = (acc[inv.effectiveStatus] ?? 0) + 1;
+    }
+    return acc;
+  }, [data]);
+
+  const isAdmin = data?.viewerRole === "admin";
+
+  async function mutate(id: string, action: "resend" | "revoke") {
+    setBusyId(id);
+    setToast(null);
+    try {
+      const res = await portalFetchRaw(
+        `/api/storefront/b2b/invitations/${encodeURIComponent(id)}/${action}`,
+        { method: "POST" },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error || `HTTP ${res.status}`);
+      }
+      setToast(action === "resend" ? "Invitasjon sendt på nytt." : "Invitasjon trukket tilbake.");
+      await load();
+    } catch (e) {
+      setToast(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (err) {
+    return (
+      <section data-testid="page-bedrift-medlemmer">
+        <h1>Medlemmer og invitasjoner</h1>
+        <div className="rt-error" data-testid="text-error">{err}</div>
+      </section>
+    );
+  }
+
+  if (authed === false) {
+    return (
+      <section data-testid="page-bedrift-medlemmer">
+        <h1>Medlemmer og invitasjoner</h1>
+        <p data-testid="text-not-authed">
+          Du må være logget inn som bedrifts-bruker for å se denne siden.{" "}
+          <Link href="/min-side" data-testid="link-go-login"><a className="rt-button">Logg inn</a></Link>
+        </p>
+      </section>
+    );
+  }
+
+  if (data === null) {
+    return (
+      <section data-testid="page-bedrift-medlemmer">
+        <h1>Medlemmer og invitasjoner</h1>
+        <div className="rt-card">Laster …</div>
+      </section>
+    );
+  }
+
+  return (
+    <section data-testid="page-bedrift-medlemmer">
+      <h1>Medlemmer og invitasjoner</h1>
+      <p className="rt-muted">
+        Oversikt over invitasjoner sendt fra bedriftskontoen.{" "}
+        <Link href="/min-side" data-testid="link-back-min-side">Tilbake til Min side</Link>.
+      </p>
+
+      {toast && (
+        <div
+          data-testid="text-toast"
+          className="rt-card"
+          style={{ marginTop: 12, background: "#f8fafc" }}
+        >
+          {toast}
+        </div>
+      )}
+
+      <div
+        role="tablist"
+        aria-label="Filtrer invitasjoner"
+        style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16, marginBottom: 16 }}
+      >
+        {FILTERS.map((f) => {
+          const active = filter === f.value;
+          return (
+            <button
+              key={f.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={`button-filter-${f.value}`}
+              onClick={() => setFilter(f.value)}
+              style={{
+                padding: "6px 12px",
+                borderRadius: 999,
+                border: "1px solid",
+                borderColor: active ? "#1f2937" : "#d1d5db",
+                background: active ? "#1f2937" : "#ffffff",
+                color: active ? "#ffffff" : "#1f2937",
+                cursor: "pointer",
+                fontSize: "0.85rem",
+              }}
+            >
+              {f.label} <span style={{ opacity: 0.7 }}>({counts[f.value] ?? 0})</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rt-card" data-testid="text-no-invitations">
+          {filter === "all"
+            ? "Ingen invitasjoner sendt ennå."
+            : `Ingen invitasjoner med status «${STATUS_LABEL[filter as InvitationStatus]}»`}.
+        </div>
+      ) : (
+        <ul className="rt-card-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          {filtered.map((inv) => {
+            const status = inv.effectiveStatus;
+            const color = STATUS_COLOR[status];
+            const roleLabel = ROLE_LABEL[inv.role] ?? inv.role;
+            const canResend = isAdmin && status !== "accepted";
+            const canRevoke = isAdmin && status === "pending";
+            return (
+              <li key={inv.id} style={{ marginBottom: 12 }}>
+                <div className="rt-card" data-testid={`row-invitation-${inv.id}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "baseline" }}>
+                    <div>
+                      <strong data-testid={`text-invitation-email-${inv.id}`}>{inv.email}</strong>
+                      <div className="rt-muted" style={{ fontSize: "0.85rem" }}>
+                        <span data-testid={`text-invitation-role-${inv.id}`}>{roleLabel}</span>
+                        {" · "}
+                        Sendt {formatDate(inv.createdAt)}
+                      </div>
+                    </div>
+                    <span
+                      data-testid={`badge-invitation-status-${inv.id}`}
+                      style={{
+                        background: color.bg,
+                        color: color.fg,
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        textTransform: "uppercase",
+                        letterSpacing: 0.5,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {STATUS_LABEL[status]}
+                    </span>
+                  </div>
+
+                  <div
+                    className="rt-muted"
+                    style={{ fontSize: "0.8rem", marginTop: 8 }}
+                    data-testid={`text-invitation-expiry-${inv.id}`}
+                  >
+                    {status === "accepted" && inv.acceptedAt
+                      ? `Akseptert ${formatDate(inv.acceptedAt)}.`
+                      : status === "expired"
+                        ? `Utløp ${formatDate(inv.expiresAt)} — invitasjonen er ikke lenger gyldig.`
+                        : status === "revoked"
+                          ? "Trukket tilbake."
+                          : `Gyldig til ${formatDate(inv.expiresAt)}.`}
+                  </div>
+
+                  {(canResend || canRevoke) && (
+                    <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+                      {canResend && (
+                        <button
+                          type="button"
+                          className="rt-button"
+                          data-testid={`button-resend-invitation-${inv.id}`}
+                          disabled={busyId === inv.id}
+                          onClick={() => void mutate(inv.id, "resend")}
+                        >
+                          {busyId === inv.id ? "Sender …" : "Send på nytt"}
+                        </button>
+                      )}
+                      {canRevoke && (
+                        <button
+                          type="button"
+                          className="rt-button rt-button-secondary"
+                          data-testid={`button-revoke-invitation-${inv.id}`}
+                          disabled={busyId === inv.id}
+                          onClick={() => void mutate(inv.id, "revoke")}
+                        >
+                          Trekk tilbake
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {!isAdmin && (
+        <p className="rt-muted" style={{ marginTop: 12 }} data-testid="text-viewer-note">
+          Du ser denne lista, men kun en admin på bedriftskontoen kan sende invitasjoner på nytt eller trekke dem tilbake.
+        </p>
+      )}
+    </section>
+  );
+}
