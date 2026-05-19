@@ -50,7 +50,7 @@ interface DispatchMeta {
   // gikk til/fra og hvorfor dry-run ble trigget.
   from?: string | null;
   to?: string | null;
-  reason?: "outbound_blocked" | "resend_unavailable" | "missing_recipient" | string | null;
+  reason?: "outbound_blocked" | "resend_unavailable" | "missing_recipient" | "test_mode" | string | null;
   // Task #2844/#2847 — auto-retry-status fra
   // server/scheduler/helpdesk-email-reply-retry.ts.
   retryAttempts?: number;
@@ -63,6 +63,10 @@ const DISPATCH_REASON_LABEL: Record<string, string> = {
   outbound_blocked: "Outbound blokkert (test-modus)",
   resend_unavailable: "Resend ikke konfigurert",
   missing_recipient: "Mangler mottaker-adresse",
+  // Task #2846 — sosial-DM-adapteren returnerer "test_mode" når
+  // kanal-credentialen står i test-modus og payloaden ble logget i
+  // stedet for å bli sendt til Meta/TikTok.
+  test_mode: "Kanal-credential i test-modus",
 };
 
 // Task #2847 — speiler MAX_ATTEMPTS / backoffForAttempts fra
