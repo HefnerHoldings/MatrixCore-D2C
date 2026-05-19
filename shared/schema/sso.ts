@@ -51,6 +51,27 @@ export const ssoIdpConfigs = pgTable("sso_idp_configs", {
   index("sso_idp_configs_tenant_idx").on(t.tenantId),
 ]);
 
+// Task #2697 — SP-side nøkkelpar for å dekryptere `<saml:EncryptedAssertion>`
+// fra IdP-er som Azure AD / Okta. Én rad per tenant + én global default
+// (tenantId = NULL) som brukes hvis tenant-en ikke har egen nøkkel ennå.
+// Nøkkelparet eksponeres som X.509-sertifikat i SP-metadata-XMLen som
+// admin laster ned og uploader til IdP.
+export const ssoSpKeys = pgTable("sso_sp_keys", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // NULL = global default; ellers per-tenant.
+  tenantId: varchar("tenant_id"),
+  // Selvsignert X.509 PEM med offentlig nøkkel — vises i SP-metadata.
+  certificatePem: text("certificate_pem").notNull(),
+  // RSA privat nøkkel i PEM (PKCS#8) — brukes til å dekryptere EncryptedKey
+  // i `<saml:EncryptedAssertion>`. Lagres i klartekst (db-rad er sensitiv).
+  privateKeyPem: text("private_key_pem").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("sso_sp_keys_tenant_uq").on(t.tenantId),
+]);
+
+export type SsoSpKey = typeof ssoSpKeys.$inferSelect;
+
 export const insertSsoIdpConfigSchema = createInsertSchema(ssoIdpConfigs).omit({
   id: true,
   createdAt: true,

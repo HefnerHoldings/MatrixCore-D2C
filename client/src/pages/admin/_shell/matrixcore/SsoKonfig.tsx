@@ -42,6 +42,14 @@ interface ConfigsResponse {
   organizationId: string | null;
 }
 
+interface SpMetadata {
+  entityId: string;
+  acsUrl: string;
+  metadataUrl: string;
+  certificatePem: string;
+  createdAt: string;
+}
+
 export default function SsoKonfig() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -51,6 +59,20 @@ export default function SsoKonfig() {
     queryKey: ["/api/admin/sso/configs"],
     queryFn: () => apiRequest("GET", "/api/admin/sso/configs").then((r) => r.json()),
   });
+
+  const spMetadata = useQuery<SpMetadata>({
+    queryKey: ["/api/admin/sso/sp-metadata.json"],
+    queryFn: () => apiRequest("GET", "/api/admin/sso/sp-metadata.json").then((r) => r.json()),
+  });
+
+  function copyToClipboard(value: string) {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(value).then(
+        () => toast({ title: "Kopiert til utklippstavlen" }),
+        () => toast({ title: "Klarte ikke å kopiere" }),
+      );
+    }
+  }
 
   const configs = list.data?.configs ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -229,6 +251,105 @@ export default function SsoKonfig() {
                   );
                 })}
               </div>
+            </Card>
+
+            <Card
+              title="SP-metadata"
+              subtitle="Last ned og last opp til IdP-konfigurasjonen for å støtte krypterte assertions"
+            >
+              {spMetadata.isLoading && (
+                <div className="text-sm text-slate-500" data-testid="text-sp-metadata-loading">
+                  Henter SP-metadata…
+                </div>
+              )}
+              {spMetadata.data && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[11px] tracking-wider uppercase text-slate-500">EntityID</label>
+                    <div
+                      className="mt-1 flex items-center gap-2 text-[12px] font-mono bg-slate-50 border border-slate-200 rounded-md px-3 py-2"
+                      data-testid="text-sp-entity-id"
+                    >
+                      <span className="flex-1 truncate">{spMetadata.data.entityId}</span>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(spMetadata.data!.entityId)}
+                        className="text-[11px] border border-slate-200 rounded px-2 py-0.5 hover:bg-white"
+                        data-testid="btn-copy-entity-id"
+                      >
+                        Kopier
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] tracking-wider uppercase text-slate-500">
+                      ACS (Assertion Consumer Service) URL
+                    </label>
+                    <div
+                      className="mt-1 flex items-center gap-2 text-[12px] font-mono bg-slate-50 border border-slate-200 rounded-md px-3 py-2"
+                      data-testid="text-sp-acs-url"
+                    >
+                      <span className="flex-1 truncate">{spMetadata.data.acsUrl}</span>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(spMetadata.data!.acsUrl)}
+                        className="text-[11px] border border-slate-200 rounded px-2 py-0.5 hover:bg-white"
+                        data-testid="btn-copy-acs-url"
+                      >
+                        Kopier
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] tracking-wider uppercase text-slate-500">
+                      Metadata-URL (for IdP-er som henter dynamisk)
+                    </label>
+                    <div
+                      className="mt-1 flex items-center gap-2 text-[12px] font-mono bg-slate-50 border border-slate-200 rounded-md px-3 py-2"
+                      data-testid="text-sp-metadata-url"
+                    >
+                      <span className="flex-1 truncate">{spMetadata.data.metadataUrl}</span>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(spMetadata.data!.metadataUrl)}
+                        className="text-[11px] border border-slate-200 rounded px-2 py-0.5 hover:bg-white"
+                        data-testid="btn-copy-metadata-url"
+                      >
+                        Kopier
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <a
+                      href="/api/admin/sso/sp-metadata?download=1"
+                      className={`text-sm ${accent.bg} text-white rounded-md px-3 py-2`}
+                      data-testid="btn-last-ned-sp-metadata"
+                    >
+                      Last ned metadata-XML
+                    </a>
+                    <a
+                      href="/api/admin/sso/sp-metadata"
+                      target="_blank"
+                      rel="noopener"
+                      className="text-sm border border-slate-200 rounded-md px-3 py-2 hover:bg-slate-50"
+                      data-testid="btn-vis-sp-metadata"
+                    >
+                      Vis XML
+                    </a>
+                  </div>
+                  <details className="text-[12px]">
+                    <summary className="cursor-pointer text-slate-600 hover:text-slate-900">
+                      Vis SP X.509-sertifikat
+                    </summary>
+                    <pre
+                      className="mt-2 max-h-48 overflow-auto bg-slate-50 border border-slate-200 rounded-md p-3 font-mono text-[11px] whitespace-pre-wrap break-all"
+                      data-testid="text-sp-certificate"
+                    >
+                      {spMetadata.data.certificatePem}
+                    </pre>
+                  </details>
+                </div>
+              )}
             </Card>
 
             {draft && (

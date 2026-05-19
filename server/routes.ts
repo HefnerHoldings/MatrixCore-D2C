@@ -599,6 +599,10 @@ export async function registerRoutes(
     await ensureFrontCapabilitiesTable();
     const { ensureCheckoutSessionTables } = await import("./services/post-checkout-upsell/service");
     await ensureCheckoutSessionTables();
+    // Task #2697 — sørg for at SP-nøkkel-tabellen finnes før første ACS-callback
+    // forsøker å hente/generere en SP-nøkkel for å dekryptere EncryptedAssertion.
+    const { ensureSsoSpKeysTable } = await import("./services/sso-sp-keys");
+    await ensureSsoSpKeysTable();
     logger.info("FrontCapabilities", "Capability tables verified");
   } catch (err: unknown) {
     logger.error("MultiTenant", "ensureMultiTenantColumns failed", { error: err instanceof Error ? err.message : String(err) });
