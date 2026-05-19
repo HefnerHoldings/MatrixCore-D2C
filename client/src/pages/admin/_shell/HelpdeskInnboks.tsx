@@ -184,7 +184,7 @@ export default function HelpdeskInnboks() {
       accent={accent}
       activeHub="nettbutikk"
     >
-      <div className="mb-3 flex gap-2 text-sm">
+      <div className="mb-3 flex items-center gap-2 text-sm">
         <button
           data-testid="tab-queue"
           onClick={() => setTab("queue")}
@@ -195,6 +195,26 @@ export default function HelpdeskInnboks() {
           onClick={() => setTab("csat")}
           className={`px-3 py-1 rounded border ${tab === "csat" ? "border-amber-500/60 bg-amber-500/10 text-amber-100" : "border-amber-700/30 text-amber-200/60"}`}
         >CSAT</button>
+        <span
+          data-testid="status-live-connection"
+          title={
+            wsConnected
+              ? "Sanntids-koblingen er aktiv. Nye tickets vises umiddelbart."
+              : "Sanntids-koblingen er nede. Innboksen oppdateres via polling hvert 8. sekund, så du kan se data som er noen sekunder gamle."
+          }
+          className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] uppercase tracking-wider ${
+            wsConnected
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              wsConnected ? "bg-emerald-400" : "bg-amber-400 animate-pulse"
+            }`}
+          />
+          {wsConnected ? "Live" : "Reconnecter…"}
+        </span>
       </div>
       {tab === "csat" ? (
         <CsatReport
