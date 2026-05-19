@@ -1,22 +1,27 @@
 // Task #2792 — Sandbox-runtime for tredjeparts-app-kode.
-//
-// Bygger på Node.js `node:vm` med `vm.Script(...).runInNewContext({ timeout })`
-// som CPU-tak (≤200 ms/kall jf. trussel-katalog T-N3). Minne-bruk
-// estimeres via delta i `process.memoryUsage().heapUsed` over kallet
-// (best-effort — for harde garantier må prod kjøre runneren som
-// dedikert worker med `--max-old-space-size`). Rate-limit per
-// installasjon håndteres av `rate-limit.ts`.
+// Task #2814 — Selve script-kjøringen flyttet ut av admin-prosessen og
+// inn i en pool av `worker_threads` med harde V8-grenser. Se
+// `sandbox-worker-pool.ts` for detaljer. CPU-taket (≤200 ms/kall jf.
+// trussel-katalog T-N3) håndheves fortsatt med `vm.Script` inni
+// workeren, mens minne-taket nå håndheves av V8 (workeren krasjer med
+// `ERR_WORKER_OUT_OF_MEMORY`) i stedet for en delta-måling i admin-
+// prosessen. Rate-limit per installasjon håndteres av `rate-limit.ts`.
 //
 // Konteksten som extension-koden får tildelt inneholder KUN:
-//   * et `matrixcore`-objekt bygget av `host-api.ts` (whitelisted)
-//   * en minimal `console.log` som videresender til host-loggen
-//   * et `__input`-objekt med argumentene fra invokeren
+//   * et `matrixcore`-objekt — workeren bygger et tynt proxy-skall som
+//     RPC-er alle metode-kall tilbake til admin-prosessen, hvor det
+//     ekte `host-api.ts` (whitelisted) håndhever scope-sjekk og DB-
+//     tilgang. Workeren har ingen DB- eller secret-tilgang selv.
+//   * en minimal `console.log` som buffres lokalt i workeren og
+//     returneres til admin som del av resultatet.
+//   * et `__input`-objekt med argumentene fra invokeren.
 // Ingen `process`, `require`, `globalThis`-binding, timers eller
 // network-globaler er tilgjengelig (jf. T-N1). Async er TILLATT, men
 // hele Promise-en må resolve innenfor CPU-vinduet — ellers anses
-// kallet som timeout. Vi venter med `Promise.race` mot en separat
-// `setTimeout` i host slik at hengende host-API-kall ikke kan brukes
-// til ressurs-utmattelse.
+// kallet som timeout. Workeren har i tillegg en `Promise.race` mot
+// `setTimeout` slik at hengende host-API-kall ikke kan brukes til
+// ressurs-utmattelse, og admin-prosessen har en hard wall-clock
+// timeout som terminerer workeren hvis den ikke svarer i det hele tatt.
 //
 // Brudd på grenser → auto-suspendering av installasjonen + audit-log-
 // rad (`actor_type='app_installation'`) + varslings-stub mot tenant og
@@ -24,7 +29,6 @@
 // trussel-katalog T-N2/T-N3 og policy-dokumentets krav om full
 // sporbarhet.
 
-import vm from "node:vm";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { db } from "../../db";
@@ -36,9 +40,13 @@ import {
   marketplaceApps,
 } from "@shared/schema";
 
-import { buildHostApi, ScopeDeniedError, type HostContext } from "./host-api";
+import { buildHostApi, type HostContext } from "./host-api";
 import { checkAndRecordCall } from "./rate-limit";
 import { issueScopeToken, verifyScopeToken } from "./scope-tokens";
+import {
+  sandboxWorkerPool,
+  type RunInWorkerResult,
+} from "./sandbox-worker-pool";
 
 export const SANDBOX_CPU_LIMIT_MS = 200;
 export const SANDBOX_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
@@ -200,38 +208,61 @@ async function suspendInstallation(args: {
   }
 }
 
-function buildSandboxContext(hostApi: Record<string, unknown>, input: unknown, logs: string[]) {
-  const sandbox: Record<string, unknown> = {
-    matrixcore: hostApi,
-    __input: input,
-    console: {
-      log: (...parts: unknown[]) => {
-        if (logs.length >= 100) return;
-        const text = parts
-          .map((p) => (typeof p === "string" ? p : safeJson(p)))
-          .join(" ")
-          .slice(0, 1000);
-        logs.push(text);
-      },
-    },
-  };
-  return vm.createContext(sandbox, {
-    name: "matrixcore-app-sandbox",
-    codeGeneration: { strings: false, wasm: false },
-  });
+/**
+ * Bygger schema-objekt som beskriver hvilke `matrixcore.*`-funksjoner
+ * workeren skal eksponere. Workeren bygger et tynt proxy-skall basert på
+ * dette og RPC-er hvert metode-kall tilbake hit. Schema-et utledes
+ * automatisk fra `buildHostApi`-resultatet slik at nye host-funksjoner
+ * blir tilgjengelige uten manuell oppdatering av worker-koden.
+ */
+function computeHostSchema(api: Record<string, unknown>): Record<string, true | string[]> {
+  const schema: Record<string, true | string[]> = {};
+  for (const [key, value] of Object.entries(api)) {
+    if (key === "scopes" || key === "installation") continue;
+    if (typeof value === "function") {
+      schema[key] = true;
+      continue;
+    }
+    if (value && typeof value === "object") {
+      const methods = Object.keys(value as Record<string, unknown>).filter(
+        (m) => typeof (value as Record<string, unknown>)[m] === "function",
+      );
+      if (methods.length > 0) schema[key] = methods;
+    }
+  }
+  return schema;
 }
 
-function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
+/**
+ * Slår opp en host-API-funksjon basert på sti og kaller den. Brukes
+ * av worker-poolen som RPC-handler — `args` kommer fra worker-proxyen
+ * og er allerede sanert gjennom structured-clone.
+ */
+async function dispatchHostCall(
+  api: Record<string, unknown>,
+  path: string[],
+  args: unknown[],
+): Promise<unknown> {
+  let node: unknown = api;
+  for (const segment of path) {
+    if (node && typeof node === "object" && segment in (node as Record<string, unknown>)) {
+      node = (node as Record<string, unknown>)[segment];
+    } else {
+      const err = new Error(`unknown_host_method:${path.join(".")}`);
+      (err as NodeJS.ErrnoException).code = "unknown_host_method";
+      throw err;
+    }
   }
+  if (typeof node !== "function") {
+    const err = new Error(`not_callable:${path.join(".")}`);
+    (err as NodeJS.ErrnoException).code = "not_callable";
+    throw err;
+  }
+  return await (node as (...a: unknown[]) => unknown)(...args);
 }
 
 export async function invokeSandbox(args: SandboxInvokeArgs): Promise<SandboxInvokeResult> {
   const startedAt = Date.now();
-  const startMem = process.memoryUsage().heapUsed;
   const logs: string[] = [];
 
   const inst = await loadInstallation(args.installationId);
@@ -335,62 +366,58 @@ export async function invokeSandbox(args: SandboxInvokeArgs): Promise<SandboxInv
     logs,
   };
   const hostApi = buildHostApi(hostCtx);
-  const ctx = buildSandboxContext(hostApi, args.input, logs);
+  const schema = computeHostSchema(hostApi);
 
-  let script: vm.Script;
+  // Kjør koden i en isolert worker. Workeren har eget V8-heap
+  // (`maxOldGenerationSizeMb`) og kan krasjes uten å påvirke admin-
+  // prosessen. Host-API-kall RPC-es tilbake hit, hvor den ekte
+  // `host-api.ts` håndhever scope-sjekk og DB-tilgang.
+  let workerOutcome: RunInWorkerResult;
   try {
-    script = new vm.Script(args.code, { filename: "extension.js" });
+    workerOutcome = await sandboxWorkerPool.run({
+      code: args.code,
+      input: args.input ?? null,
+      scopes: tokenPayload.scopes,
+      installation: { id: inst.installationId, tenantId: inst.tenantId },
+      schema,
+      cpuLimitMs: SANDBOX_CPU_LIMIT_MS,
+      // Hard wall-clock-grense som backup hvis workeren henger fullstendig.
+      // CPU-vinduet i workeren er allerede 200 ms; en sunn invocasjon vil
+      // svare på ~200 ms + DB-tid. 2 s gir rikelig grace uten å la en
+      // hengende worker blokkere admin-API-et.
+      hardTimeoutMs: Math.max(2000, SANDBOX_CPU_LIMIT_MS * 10),
+      memoryLimitMb: Math.max(
+        32,
+        Math.ceil(SANDBOX_MEMORY_LIMIT_BYTES / (1024 * 1024)),
+      ),
+      hostDispatch: (path, hostArgs) => dispatchHostCall(hostApi, path, hostArgs),
+    });
   } catch (err) {
-    return {
+    logger.warn("sandbox-runner/worker", "" + (err as Error).message);
+    workerOutcome = {
       ok: false,
-      reason: "compile_error",
-      error: (err as Error).message,
-      durationMs: Date.now() - startedAt,
+      reason: "script_error",
+      error: (err as Error).message ?? String(err),
+      logs: [],
       memoryDeltaBytes: 0,
-      logs,
     };
   }
 
-  let result: unknown;
+  if (workerOutcome.logs.length > 0) logs.push(...workerOutcome.logs);
+
+  let result: unknown = workerOutcome.result;
   let failure: { reason: SandboxFailureReason; error: string } | null = null;
-  try {
-    const sync = script.runInContext(ctx, {
-      timeout: SANDBOX_CPU_LIMIT_MS,
-      breakOnSigint: true,
-    });
-    if (sync && typeof (sync as { then?: unknown }).then === "function") {
-      result = await Promise.race([
-        Promise.resolve(sync),
-        new Promise((_, reject) =>
-          setTimeout(
-            () => reject(new Error("script execution timed out")),
-            SANDBOX_CPU_LIMIT_MS,
-          ),
-        ),
-      ]);
-    } else {
-      result = sync;
-    }
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    if (err instanceof ScopeDeniedError) {
-      failure = { reason: "scope_denied", error: msg };
-    } else if (/timed out|Script execution timed out/i.test(msg)) {
-      failure = { reason: "timeout", error: msg };
-    } else {
-      failure = { reason: "script_error", error: msg };
-    }
+  if (!workerOutcome.ok) {
+    const reason = (workerOutcome.reason ?? "script_error") as SandboxFailureReason;
+    failure = { reason, error: workerOutcome.error ?? "sandbox_error" };
   }
 
   const durationMs = Date.now() - startedAt;
-  const memoryDeltaBytes = process.memoryUsage().heapUsed - startMem;
+  // Workeren har egen V8-isolate, så vi rapporterer dens heap-delta.
+  // Admin-prosessens egen heap-delta er irrelevant nå som koden ikke
+  // lenger kjører her. Beholder feltet av hensyn til audit-historikk.
+  const memoryDeltaBytes = workerOutcome.memoryDeltaBytes;
   let suspended = false;
-  if (!failure && memoryDeltaBytes > SANDBOX_MEMORY_LIMIT_BYTES) {
-    failure = {
-      reason: "memory_exceeded",
-      error: `memory_delta_bytes=${memoryDeltaBytes}`,
-    };
-  }
   if (failure && (failure.reason === "timeout" || failure.reason === "memory_exceeded")) {
     await suspendInstallation({
       installationId: inst.installationId,
