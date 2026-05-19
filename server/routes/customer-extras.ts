@@ -76,6 +76,31 @@ const sendSmsSchema = z.object({
 
 export function registerCustomerExtrasRoutes(app: Express) {
   // ===================================================================
+  // Task #2427 — Mention-kandidater: lett liste over aktive admins som
+  // brukes til @-autocomplete i timeline-svar (og kan gjenbrukes andre
+  // steder). Returnerer kun id/username/displayName for å holde payloaden
+  // liten — `/api/admin/users` krever `system`-tilgang, denne er åpen for
+  // alle innloggede admins siden de uansett ser kommentarene.
+  // ===================================================================
+  app.get("/api/admin/mention-candidates", requireAdmin, async (_req, res) => {
+    try {
+      const rows = await db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+        })
+        .from(users)
+        .where(eq(users.active, true))
+        .orderBy(users.username);
+      res.json({ users: rows });
+    } catch (error: unknown) {
+      logger.error(TAG, "mention-candidates feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente mention-kandidater" });
+    }
+  });
+
+  // ===================================================================
   // Notater
   // ===================================================================
   app.get("/api/admin/customers/:id/notes", requireAdmin, async (req, res) => {
