@@ -421,6 +421,23 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
     updatedAt: new Date(),
   }).where(eq(payments.id, payment.id));
 
+  // Task #2773 — Membership-gave: én-gangs ePayment med metadata.giftId
+  // i `payments.metadata`. Vi markerer gaven betalt og stopper her —
+  // gaver har ingen ordre, så ordre/express-flyt skal ikke kjøre.
+  const giftIdMeta = (payment.metadata as Record<string, unknown> | null)?.giftId;
+  if (typeof giftIdMeta === "string" && giftIdMeta.length > 0) {
+    try {
+      const { markGiftPaid } = await import("../membership/gifting");
+      await markGiftPaid({ giftId: giftIdMeta, provider: "vipps", providerPaymentRef: reference });
+    } catch (err) {
+      logger.error(TAG, "membership gift mark-paid feilet", {
+        giftId: giftIdMeta, reference,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return;
+  }
+
   // Task #1369 — Express-start lager en placeholder-ordre med stub-navn
   // ("Express (Vipps)"), stub-e-post (express-pending@matrixcore.no) og
   // stub-telefon. Når Vipps-betalingen lykkes må vi hente ekte kundedata

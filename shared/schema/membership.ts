@@ -580,7 +580,10 @@ export const membershipGifts = pgTable("membership_gifts", {
   // Engangs-token kun gyldig så lenge status='pending'. Vises i lenken
   // som sendes til mottakeren. 32 byte url-safe random.
   claimToken: text("claim_token").notNull(),
-  // 'pending' | 'claimed' | 'cancelled' | 'expired'.
+  // 'pending_payment' | 'pending' | 'claimed' | 'cancelled' | 'expired'.
+  // Task #2773 — paid gifts (tier.priceOre > 0) opprettes som
+  // 'pending_payment' og blir 'pending' (innløsbar) først når PSP-
+  // webhook bekrefter at gift-PaymentIntent har lykkes.
   status: text("status").notNull().default("pending"),
   expiresAt: timestamp("expires_at"),
   claimedAt: timestamp("claimed_at"),

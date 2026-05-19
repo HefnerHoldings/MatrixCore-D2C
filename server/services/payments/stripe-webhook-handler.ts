@@ -151,6 +151,24 @@ async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<v
     }).where(eq(payments.id, payment.id));
   }
 
+  // Task #2773 — Membership-gave: én-gangs PaymentIntent med
+  // metadata.giftId. Vi markerer gaven som betalt (status='pending' og
+  // setter providerPaymentRef) og hopper over ordre-flyt (gaver har
+  // ingen ordre). Webhook har allerede skrevet audit-rad over.
+  const giftId = intent.metadata?.giftId;
+  if (giftId) {
+    try {
+      const { markGiftPaid } = await import("../membership/gifting");
+      await markGiftPaid({ giftId, provider: "stripe", providerPaymentRef: intent.id });
+    } catch (err) {
+      logger.error(TAG, "membership gift mark-paid feilet", {
+        giftId, intentId: intent.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return;
+  }
+
   if (!payment?.orderId) {
     logger.info(TAG, `payment_intent.succeeded uten orderId for ${intent.id}`);
     return;

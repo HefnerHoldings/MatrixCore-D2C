@@ -966,6 +966,10 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
       const code = err instanceof Error ? err.message : "internal_error";
       if (code === "gift_not_found") return res.status(404).json({ error: code });
       if (code === "recipient_email_mismatch") return res.status(403).json({ error: code });
+      // Task #2773 — paid gift uten bekreftet PSP-betaling. 402 lar
+      // klienten skille fra vanlig 409-konflikt og kan tilby å fullføre
+      // betaling først (POST /api/checkout/membership/gift).
+      if (code === "gift_pending_payment") return res.status(402).json({ error: code });
       return res.status(409).json({ error: code });
     }
   }));

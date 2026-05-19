@@ -647,6 +647,8 @@ export function registerAdminMembershipRoutes(app: Express): void {
         tierId: parsed.data.tierId,
         periodsGranted: parsed.data.periodsGranted,
         message: parsed.data.message,
+        // Task #2773 — admin-tildelte gaver er comp og krever ikke PSP-betaling.
+        skipPayment: true,
       });
       await logAudit(req, "membership.gift.create", { giftId: gift.id, tierId: gift.tierId, recipientEmail: gift.recipientEmail });
       res.status(201).json({ gift });
