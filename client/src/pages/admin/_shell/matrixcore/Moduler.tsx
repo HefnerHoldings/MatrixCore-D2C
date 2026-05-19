@@ -456,56 +456,58 @@ function BackendModulKort({
 }) {
   const status = STATUS_BADGE[modul.status];
   return (
-    <Card data-testid={`card-backend-${modul.id}`} className="flex flex-col">
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-700 shrink-0"
-              data-testid={`text-bokstav-${modul.id}`}
-            >
-              {modul.bokstav}
-            </span>
-            <CardTitle className="text-sm tracking-tight truncate">{modul.navn}</CardTitle>
-          </div>
-          <Badge
-            variant="outline"
-            className={`text-[9px] uppercase tracking-wider shrink-0 ${status.klass}`}
-            data-testid={`status-${modul.id}`}
+    <div
+      data-testid={`card-backend-${modul.id}`}
+      className="flex flex-col gap-2 rounded-md border border-zinc-200/70 bg-white/60 dark:bg-zinc-900/30 dark:border-zinc-800/60 px-3 py-2.5 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-700 dark:text-violet-300 shrink-0"
+            data-testid={`text-bokstav-${modul.id}`}
           >
-            {status.label}
-          </Badge>
+            {modul.bokstav}
+          </span>
+          <span className="text-[13px] font-medium tracking-tight truncate">{modul.navn}</span>
         </div>
-      </CardHeader>
-      <CardContent className="flex-1 flex flex-col gap-3">
-        <p className="text-xs text-zinc-600 leading-relaxed">{modul.kortBeskrivelse}</p>
-        <p className="text-[11px] text-zinc-500 italic leading-relaxed">{modul.statusDetalj}</p>
-        <div className="flex flex-wrap gap-2 mt-auto pt-1">
-          <Button
-            data-testid={`btn-aktiver-${modul.id}`}
-            size="sm"
-            variant="default"
-            onClick={() => onAktiver(modul)}
-            disabled={modul.status === "Ikke startet"}
-            title={
-              modul.status === "Ikke startet"
-                ? "Modulen er ikke implementert ennå"
-                : "Åpne Funksjons-bryteren med denne modulen forhåndsvalgt"
-            }
-          >
-            <Power className="w-3 h-3 mr-1" /> Aktiver
-          </Button>
-          <Button
-            data-testid={`btn-doku-${modul.id}`}
-            size="sm"
-            variant="outline"
-            onClick={() => onAapneDoku(modul)}
-          >
-            <BookOpen className="w-3 h-3 mr-1" /> Dokumentasjon
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+        <Badge
+          variant="outline"
+          className={`text-[9px] uppercase tracking-wider shrink-0 ${status.klass}`}
+          data-testid={`status-${modul.id}`}
+        >
+          {status.label}
+        </Badge>
+      </div>
+      <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug line-clamp-2">
+        {modul.kortBeskrivelse}
+      </p>
+      <div className="flex flex-wrap gap-1.5 mt-auto pt-0.5">
+        <Button
+          data-testid={`btn-aktiver-${modul.id}`}
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-[11px]"
+          onClick={() => onAktiver(modul)}
+          disabled={modul.status === "Ikke startet"}
+          title={
+            modul.status === "Ikke startet"
+              ? "Modulen er ikke implementert ennå"
+              : modul.statusDetalj
+          }
+        >
+          <Power className="w-3 h-3 mr-1" /> Aktiver
+        </Button>
+        <Button
+          data-testid={`btn-doku-${modul.id}`}
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-[11px]"
+          onClick={() => onAapneDoku(modul)}
+        >
+          <BookOpen className="w-3 h-3 mr-1" /> Detaljer
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -744,7 +746,7 @@ export default function Moduler() {
               <span data-testid="stat-backend-total">{BACKEND_MODUL_STATS.total} totalt</span>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
             {BACKEND_MODULER.map((m) => (
               <BackendModulKort
                 key={m.id}
