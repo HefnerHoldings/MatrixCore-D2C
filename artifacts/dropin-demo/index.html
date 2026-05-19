@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="no" data-matrixcore-no-auto-pageview>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MatrixCORE drop-in demo</title>
+    <style>
+      body { font: 16px/1.5 system-ui, -apple-system, sans-serif; max-width: 880px; margin: 40px auto; padding: 0 16px; color: #1c1917; }
+      h1, h2 { margin-top: 2em; }
+      section { border: 1px solid #e7e5e4; border-radius: 12px; padding: 16px; margin: 16px 0; background: #fafaf9; }
+      button { background: #111827; color: #fff; border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+      button.secondary { background: #fff; color: #111827; border: 1px solid #d6d3d1; }
+      pre { background: #1c1917; color: #f5f5f4; padding: 12px; border-radius: 8px; overflow: auto; font-size: 12px; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+      .mc-rec-item { background: #fff; border: 1px solid #e7e5e4; border-radius: 8px; padding: 12px; }
+    </style>
+    <!-- I prod: cdn.matrixcore.no/v1/matrixcore.js. Lokalt: pakkens dist/. -->
+    <script src="../../packages/dropin-bundle/dist/matrixcore.js"
+            data-tenant="demo-tenant"
+            data-front="demo-front"
+            data-api="http://localhost:5000"
+            data-matrixcore-preload="cart"
+            async></script>
+  </head>
+  <body>
+    <h1>MatrixCORE drop-in demo</h1>
+    <p>Én <code>&lt;script&gt;</code>-tag aktiverer kjøp, kasse, medlemskap, chat, anbefalinger, fraud og tracking.</p>
+
+    <section>
+      <h2>Kjøp-knapper (auto-inject)</h2>
+      <button data-matrixcore-buy-button="sku-coffee" data-matrixcore-qty="1">Kjøp kaffe (1)</button>
+      <button data-matrixcore-buy-button="sku-tea" data-matrixcore-qty="2">Kjøp te (2)</button>
+      <button class="secondary" data-matrixcore-checkout>Gå til kassen</button>
+      <button class="secondary" data-matrixcore-chat>Chat med oss</button>
+    </section>
+
+    <section data-matrixcore-membership-gate="premium" data-matrixcore-gate-fallback="#login-hint" hidden>
+      <h2>Premium-innhold</h2>
+      <p>Dette ser bare innloggede premium-medlemmer.</p>
+    </section>
+    <section id="login-hint" hidden>
+      <h2>Logg inn for premium</h2>
+      <p>Få tilgang ved å oppgradere medlemskapet.</p>
+    </section>
+
+    <section>
+      <h2>Anbefalinger (auto-mount)</h2>
+      <div class="grid" data-matrixcore-recommendations="homepage-hero" data-matrixcore-limit="4"></div>
+    </section>
+
+    <section>
+      <h2>Programmatisk API</h2>
+      <button id="add-prog">cart.add("sku-mug")</button>
+      <button id="check-mem">membership.check()</button>
+      <button id="fraud-prog">fraud.check()</button>
+      <button id="track-prog">track("custom_event")</button>
+      <pre id="out">Klar.</pre>
+    </section>
+
+    <script>
+      function log(label, value) {
+        const out = document.getElementById("out");
+        out.textContent = label + "\n" + JSON.stringify(value, null, 2);
+      }
+      window.addEventListener("DOMContentLoaded", function () {
+        if (!window.MatrixCORE) { log("MatrixCORE", "ikke lastet"); return; }
+        MatrixCORE.on("cart:changed", (p) => log("cart:changed", p));
+        MatrixCORE.on("matrixcore:ready", (p) => log("matrixcore:ready", p));
+        document.getElementById("add-prog").addEventListener("click", () =>
+          MatrixCORE.cart.add("sku-mug", 1).then((s) => log("cart.state", s)));
+        document.getElementById("check-mem").addEventListener("click", () =>
+          MatrixCORE.membership.check().then((s) => log("membership", s)));
+        document.getElementById("fraud-prog").addEventListener("click", () =>
+          MatrixCORE.fraud.check({ context: { amount: 19900, currency: "NOK" } }).then((s) => log("fraud", s)));
+        document.getElementById("track-prog").addEventListener("click", () => {
+          MatrixCORE.track("custom_event", { source: "demo" });
+          log("track", "custom_event sendt");
+        });
+      });
+    </script>
+  </body>
+</html>
