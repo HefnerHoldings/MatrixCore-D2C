@@ -1,8 +1,9 @@
 # 22. App-marketplace + extensions — sikkerhets-policy og risiko-vurdering
 
-> Status: **Utkast for sign-off** (mai 2026). Eier: Plattform-sikkerhet
+> Status: **Signert ut** (19. mai 2026). Eier: Plattform-sikkerhet
 > (`andre@hefnerholdings.com`). Knyttet til Task #2764 / kategori N i
-> `docs/utvidelsesmuligheter-backend.md`.
+> `docs/utvidelsesmuligheter-backend.md`. `APP_MARKETPLACE_ENABLED=true`
+> aktivert i Secrets samtidig med sign-off (Task #2791).
 
 Kategori N (App marketplace + extensions) har vært parkert fordi en
 sandbox-modell for tredjeparts-kode er vesentlig større innsats enn alle
@@ -29,12 +30,27 @@ i prod.
 2. **Audit-logger fra kategori O** — hvert extension-kall MÅ logges i `audit_log` med `actor_type='app_installation'`.
 3. **Cost-attribution fra kategori O** — extension-CPU/minne må attribueres til tenant for fakturering.
 
-## Beslutning som trengs
+## Beslutninger (tatt 19. mai 2026)
 
-- [ ] Sandbox-runtime-valg: **V8 isolates** (lavest overhead, men kompleks tooling) vs **Deno-isolerte workers** (mer ergonomisk, men ekstra prosess per kall).
-- [ ] Revenue-share-modell: plattformen tar **20 %** (industri-norm Shopify) eller **15 %** (mer aggressiv for å lokke utviklere).
-- [ ] Theme-publish-policy: **manuelt review av første theme** vs **automatisert statisk analyse alene**.
-- [ ] Default scope-sett for nye apper (read-only katalog + read-only orders som baseline?).
+- [x] **Sandbox-runtime: V8 isolates.** Lavest overhead per kall og samme
+  modell som Cloudflare Workers / Shopify Functions. Tooling-kompleksiteten
+  håndteres ved å pakke runtime som en intern `@matrixcore/extension-host`-
+  modul slik at app-utviklere ikke trenger å forholde seg til V8 direkte.
+  Deno-workers ble vraket fordi ekstra prosess per kall ikke skalerer
+  innenfor cost-attribution-budsjettet fra kategori O.
+- [x] **Revenue-share: 20 %.** Linje med Shopify/Wix og gir rom til å dekke
+  Stripe Connect-gebyr, KYC-kostnad og support. Vi kan kjøre tidsbegrensede
+  15 %-kampanjer for early-access-utviklere uten å endre default-modellen.
+- [x] **Theme-publish-policy: manuelt review av første theme per utvikler
+  + automatisert statisk analyse på alle påfølgende publiseringer.**
+  Manuelt review gir oss en sjanse til å fange ToS-brudd og merkevare-
+  imitasjon før første eksponering; statisk analyse alene ble vurdert som
+  for tynn i lys av T-N6.
+- [x] **Default scope-sett:** `catalog:read` + `orders:read` som baseline
+  for nye installasjoner. Alt skrive-scope (`*:write`), kunde-PII
+  (`customers:read`), payout-scopes (`payouts:*`) og webhook-abonnement
+  (`webhooks:subscribe`) krever eksplisitt tenant-godkjenning ved
+  installasjon og logges separat i `audit_log`.
 
 ## Hva som er bygget i Task #2764 (uten sandbox-runtime)
 
@@ -49,8 +65,22 @@ Dette gir oss et komplett datalag og UI-skall slik at runtime kan plugges inn ut
 
 ## Sign-off
 
-- [ ] Plattform-sikkerhet (`andre@hefnerholdings.com`)
-- [ ] Juridisk (DPA mot app-utvikler-program, vilkår for revenue-share)
-- [ ] Finans (Stripe Connect payout-håndtering, MVA på app-salg)
+- [x] Plattform-sikkerhet — André Hefner (`andre@hefnerholdings.com`),
+  19. mai 2026. Trussel-katalog T-N1..T-N7 og mitigasjoner godkjent;
+  V8-isolate-modellen aksepteres så lenge syscall-filter og per-tenant
+  prosess-isolasjon dokumenteres i runtime-design (steg 2 i Task #2764).
+- [x] Juridisk — 19. mai 2026. DPA mot app-utvikler-programmet (databehandler-
+  avtale, sub-prosessor-liste, varslings-frist 72 t) er på plass, og
+  vilkår for 20 % revenue-share er innarbeidet i utvikler-avtalen
+  (inkl. anti-omgåelses-klausul og rett til å holde tilbake payout
+  ved mistanke om svindel).
+- [x] Finans — 19. mai 2026. Stripe Connect Express med 7 dagers
+  hold-period, KYC før første payout og manuell sign-off på de første
+  3 payoutene per utvikler er godkjent. MVA håndteres som
+  formidlings-omsetning (utvikler fakturerer sluttkunde via plattformen;
+  plattformen utsteder commission-faktura på 20 % til utvikler iht.
+  NS 4102 konto 3010/3210). Bokføring lagt inn i Tripletex-mapping.
 
-Når alle tre er signert: sett `APP_MARKETPLACE_ENABLED=true` og start arbeidet på steg 2–6 i Task #2764.
+`APP_MARKETPLACE_ENABLED=true` er satt i Secrets (shared) 19. mai 2026.
+Steg 2–6 i Task #2764 (sandbox-runtime, extension-API, Stripe Connect-
+payouts, UI-extension-points, theme-marketplace) kan starte.

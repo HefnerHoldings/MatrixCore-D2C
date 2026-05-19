@@ -9,7 +9,12 @@ Gjøre MatrixCORE utvidbar via tredjeparts-apper uten å kompromittere kjerne-pl
 
 ## Status (mai 2026)
 
-**Delvis.** Steg 1 (policy) + datalag + admin-skall er levert under flagg. Sandbox-runtime, Stripe Connect-utbetaling, iframe-extension-points og theme-bundle-signering venter på policy-sign-off.
+**Sign-off klart, runtime gjenstår.** Policyen er signert ut av
+sikkerhet, juridisk og finans 19. mai 2026 (Task #2791), og
+`APP_MARKETPLACE_ENABLED=true` er satt i Secrets. Datalag og admin-skall
+er live. Sandbox-runtime, Stripe Connect-utbetaling, iframe-extension-
+points og theme-bundle-signering er nå unblocket og starter som steg 2–6
+i Task #2764.
 
 ### Levert
 
