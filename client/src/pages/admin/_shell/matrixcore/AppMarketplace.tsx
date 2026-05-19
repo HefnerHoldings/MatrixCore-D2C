@@ -361,6 +361,34 @@ export default function AppMarketplace() {
   );
 }
 
+type SandboxRunResult = {
+  ok: boolean;
+  reason?: string;
+  result?: unknown;
+  error?: string;
+  durationMs: number;
+  memoryDeltaBytes: number;
+  logs: string[];
+  suspended?: boolean;
+  limits?: { cpuMs: number; memoryBytes: number; callsPerMinute: number };
+};
+
+type ScopeTokenInfo = { token: string; expiresAt: string; scopes: string[] };
+
+const DEFAULT_SANDBOX_CODE = `// Skriv inn et uttrykk eller en IIFE.
+// __input er tilgjengelig, og hostApi gir scope-baserte kall.
+(async () => {
+  return { hello: "verden", input: __input };
+})();
+`;
+
+function formatBytes(n: number): string {
+  const abs = Math.abs(n);
+  if (abs < 1024) return `${n} B`;
+  if (abs < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function InstallationCard({
   installation,
   appName,
@@ -370,10 +398,76 @@ function InstallationCard({
   appName: string;
   onUninstall: () => void;
 }) {
+  const { toast } = useToast();
+  const [tab, setTab] = useState<string>("oversikt");
+  const [code, setCode] = useState<string>(DEFAULT_SANDBOX_CODE);
+  const [inputJson, setInputJson] = useState<string>("{}");
+  const [runResult, setRunResult] = useState<SandboxRunResult | null>(null);
+  const [scopeToken, setScopeToken] = useState<ScopeTokenInfo | null>(null);
+
   const scopes = useQuery<{ items: ScopeGrant[] }>({
     queryKey: ["/api/admin/app-marketplace/installations", installation.id, "scopes"],
     queryFn: () => getJson<{ items: ScopeGrant[] }>(`/api/admin/app-marketplace/installations/${installation.id}/scopes`),
   });
+
+  const activeScopes = (scopes.data?.items ?? []).filter((s) => !s.revokedAt);
+
+  const runMutation = useMutation({
+    mutationFn: async (): Promise<SandboxRunResult> => {
+      let parsedInput: unknown = undefined;
+      if (inputJson.trim().length > 0) {
+        try {
+          parsedInput = JSON.parse(inputJson);
+        } catch (err) {
+          throw new Error(`Ugyldig JSON i input: ${(err as Error).message}`);
+        }
+      }
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/app-marketplace/installations/${installation.id}/invoke`,
+        { code, input: parsedInput },
+      );
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body?.error ?? "invoke_failed");
+      }
+      return body as SandboxRunResult;
+    },
+    onSuccess: (data) => {
+      setRunResult(data);
+      if (!data.ok) {
+        toast({
+          title: "Kjøring feilet",
+          description: data.reason ?? data.error ?? "ukjent",
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (err: Error) => {
+      setRunResult(null);
+      toast({ title: "Kunne ikke kjøre", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const tokenMutation = useMutation({
+    mutationFn: async (): Promise<ScopeTokenInfo> => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/app-marketplace/installations/${installation.id}/scope-token`,
+      );
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error ?? "token_failed");
+      return body as ScopeTokenInfo;
+    },
+    onSuccess: (data) => {
+      setScopeToken(data);
+      toast({ title: "Scope-token utstedt", description: `Utløper ${new Date(data.expiresAt).toLocaleString("no-NO")}` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke utstede token", description: err.message, variant: "destructive" });
+    },
+  });
+
   return (
     <Card data-testid={`card-installation-${installation.id}`}>
       <div className="p-4 space-y-3">
@@ -391,21 +485,147 @@ function InstallationCard({
             )}
           </div>
         </div>
-        <div className="space-y-1">
-          <div className="text-xs text-zinc-500">Scopes</div>
-          <div className="flex flex-wrap gap-1">
-            {(scopes.data?.items ?? []).length === 0 && <span className="text-xs text-zinc-500">Ingen scopes gitt</span>}
-            {(scopes.data?.items ?? []).map((s) => (
-              <Badge
-                key={s.id}
-                variant={s.revokedAt ? "outline" : "default"}
-                data-testid={`badge-scope-${installation.id}-${s.scope}`}
+
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList>
+            <TabsTrigger value="oversikt" data-testid={`tab-oversikt-${installation.id}`}>Oversikt</TabsTrigger>
+            <TabsTrigger value="sandbox" data-testid={`tab-sandbox-${installation.id}`}>Test sandbox</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="oversikt" className="space-y-1 pt-2">
+            <div className="text-xs text-zinc-500">Scopes</div>
+            <div className="flex flex-wrap gap-1">
+              {(scopes.data?.items ?? []).length === 0 && <span className="text-xs text-zinc-500">Ingen scopes gitt</span>}
+              {(scopes.data?.items ?? []).map((s) => (
+                <Badge
+                  key={s.id}
+                  variant={s.revokedAt ? "outline" : "default"}
+                  data-testid={`badge-scope-${installation.id}-${s.scope}`}
+                >
+                  {s.scope}{s.revokedAt ? " (revokert)" : ""}
+                </Badge>
+              ))}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="sandbox" className="space-y-3 pt-2">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-zinc-500">Aktive scope-grants</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => tokenMutation.mutate()}
+                  disabled={tokenMutation.isPending}
+                  data-testid={`button-scope-token-${installation.id}`}
+                >
+                  {tokenMutation.isPending ? "Utsteder…" : "Generer scope-token"}
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {activeScopes.length === 0 && <span className="text-xs text-zinc-500">Ingen aktive scopes</span>}
+                {activeScopes.map((s) => (
+                  <Badge key={s.id} variant="default">{s.scope}</Badge>
+                ))}
+              </div>
+              {scopeToken && (
+                <div className="rounded border border-zinc-800 bg-zinc-950 p-2 text-xs space-y-1" data-testid={`text-scope-token-${installation.id}`}>
+                  <div className="text-zinc-500">Token (utløper {new Date(scopeToken.expiresAt).toLocaleString("no-NO")})</div>
+                  <code className="break-all text-zinc-200">{scopeToken.token}</code>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs text-zinc-500">Kode</label>
+              <textarea
+                className="w-full font-mono text-xs bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100"
+                rows={10}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                spellCheck={false}
+                data-testid={`input-sandbox-code-${installation.id}`}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs text-zinc-500">Input (JSON, blir tilgjengelig som __input)</label>
+              <textarea
+                className="w-full font-mono text-xs bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100"
+                rows={3}
+                value={inputJson}
+                onChange={(e) => setInputJson(e.target.value)}
+                spellCheck={false}
+                data-testid={`input-sandbox-input-${installation.id}`}
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => runMutation.mutate()}
+                disabled={runMutation.isPending || installation.status !== "active"}
+                data-testid={`button-run-sandbox-${installation.id}`}
               >
-                {s.scope}{s.revokedAt ? " (revokert)" : ""}
-              </Badge>
-            ))}
-          </div>
-        </div>
+                {runMutation.isPending ? "Kjører…" : "Kjør"}
+              </Button>
+              {installation.status !== "active" && (
+                <span className="text-xs text-amber-300">Installasjonen må være aktiv for å kjøre.</span>
+              )}
+            </div>
+
+            {runResult && (
+              <div className="space-y-2" data-testid={`card-sandbox-result-${installation.id}`}>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                  <div>
+                    <div className="text-zinc-500">Status</div>
+                    <Badge variant={runResult.ok ? "default" : "outline"} data-testid={`status-sandbox-${installation.id}`}>
+                      {runResult.ok ? "OK" : runResult.reason ?? "feil"}
+                    </Badge>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500">Varighet</div>
+                    <div data-testid={`text-sandbox-duration-${installation.id}`}>{runResult.durationMs} ms{runResult.limits ? ` / ${runResult.limits.cpuMs}` : ""}</div>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500">Minne-delta</div>
+                    <div data-testid={`text-sandbox-memory-${installation.id}`}>{formatBytes(runResult.memoryDeltaBytes)}</div>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500">Rate-limit</div>
+                    <div>{runResult.limits ? `${runResult.limits.callsPerMinute}/min` : "—"}</div>
+                  </div>
+                </div>
+
+                {runResult.error && (
+                  <div className="text-xs text-red-300 bg-red-950/30 border border-red-900/40 rounded p-2" data-testid={`text-sandbox-error-${installation.id}`}>
+                    {runResult.error}
+                  </div>
+                )}
+
+                <div>
+                  <div className="text-xs text-zinc-500 mb-1">Resultat</div>
+                  <pre className="text-xs bg-zinc-950 border border-zinc-800 rounded p-2 overflow-auto max-h-48 text-zinc-100" data-testid={`text-sandbox-result-${installation.id}`}>
+{runResult.result === undefined ? "(ingen verdi)" : JSON.stringify(runResult.result, null, 2)}
+                  </pre>
+                </div>
+
+                <div>
+                  <div className="text-xs text-zinc-500 mb-1">Logger ({runResult.logs.length})</div>
+                  <pre className="text-xs bg-zinc-950 border border-zinc-800 rounded p-2 overflow-auto max-h-48 text-zinc-300" data-testid={`text-sandbox-logs-${installation.id}`}>
+{runResult.logs.length === 0 ? "(tom)" : runResult.logs.join("\n")}
+                  </pre>
+                </div>
+
+                {runResult.suspended && (
+                  <div className="text-xs text-amber-300" data-testid={`text-sandbox-suspended-${installation.id}`}>
+                    Installasjonen ble automatisk suspendert pga gjentatte feil.
+                  </div>
+                )}
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
       </div>
     </Card>
   );
