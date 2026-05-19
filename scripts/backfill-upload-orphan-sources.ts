@@ -51,6 +51,14 @@ const KNOWN_UPLOAD_SOURCES = [
   "returns_portal",
   "survey_ugc",
   "video_review",
+  // Task #2586 — Holdes synkron med `UploadSource`-unionen i
+  // `objectStorage.ts`. Backfill-en setter dem aldri proaktivt (vi
+  // har ingen DB-tabell å klassifisere fra), men de må stå i
+  // KNOWN_SET så `alreadySegmented`-telleren regner nye opplastinger
+  // under `uploads/live_shopping_clip/` og `uploads/ai_video/` som
+  // ferdig taggede og ikke som kandidater for re-tagging.
+  "live_shopping_clip",
+  "ai_video",
 ] as const;
 type KnownUploadSource = typeof KNOWN_UPLOAD_SOURCES[number];
 const KNOWN_SET: ReadonlySet<string> = new Set(KNOWN_UPLOAD_SOURCES);
@@ -60,6 +68,8 @@ interface PerSourceCounts {
   returns_portal: number;
   survey_ugc: number;
   video_review: number;
+  live_shopping_clip: number;
+  ai_video: number;
 }
 
 function emptyCounts(): PerSourceCounts {
@@ -68,6 +78,8 @@ function emptyCounts(): PerSourceCounts {
     returns_portal: 0,
     survey_ugc: 0,
     video_review: 0,
+    live_shopping_clip: 0,
+    ai_video: 0,
   };
 }
 

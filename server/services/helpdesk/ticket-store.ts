@@ -136,6 +136,27 @@ export async function appendMessage(input: AppendMessageInput): Promise<Helpdesk
       upd.status = "open";
     }
     await db.update(helpdeskTickets).set(upd).where(eq(helpdeskTickets.id, input.ticketId));
+
+    // Task #2485 — når agenten sender et ikke-internt svar på en sak
+    // som har en besvart CSAT uten oppfølging registrert, markeres
+    // oppfølgingen automatisk slik at lav-CSAT-widgeten ikke fortsetter
+    // å vise saken. Vi krever at CSAT faktisk er besvart (`answeredAt`)
+    // og ikke allerede flagget (`followUpAt IS NULL`).
+    if (input.authorKind === "agent" && !input.isInternalNote) {
+      try {
+        await db.update(helpdeskTicketCsat).set({
+          followUpAt: new Date(),
+          followUpBy: input.authorUserId ?? null,
+        }).where(and(
+          eq(helpdeskTicketCsat.tenantId, input.tenantId),
+          eq(helpdeskTicketCsat.ticketId, input.ticketId),
+          sql`${helpdeskTicketCsat.answeredAt} IS NOT NULL`,
+          sql`${helpdeskTicketCsat.followUpAt} IS NULL`,
+        ));
+      } catch (err) {
+        logger.warn("HelpdeskCsat", "auto follow-up mark failed", { ticketId: input.ticketId, error: String(err) });
+      }
+    }
   }
   helpdeskEventBus.publish({
     kind: "ticket.message",
@@ -179,6 +200,10 @@ export async function listTickets(args: {
   search?: string;
   limit?: number;
   offset?: number;
+  // Task #2483 — filter på saker som har et CSAT-svar (score != null).
+  // `csatScoreMax` setter en øvre grense på scoren (f.eks. 2 for "lave svar").
+  csatAnsweredOnly?: boolean;
+  csatScoreMax?: number;
 }): Promise<{ tickets: HelpdeskTicket[]; total: number }> {
   const limit = Math.min(200, args.limit ?? 50);
   const offset = args.offset ?? 0;
@@ -187,18 +212,48 @@ export async function listTickets(args: {
   if (args.assigneeUserId !== undefined && args.assigneeUserId !== null) conds.push(eq(helpdeskTickets.assigneeUserId, args.assigneeUserId));
   if (args.channel) conds.push(eq(helpdeskTickets.channel, args.channel));
 
-  const rows = await db.select().from(helpdeskTickets)
-    .where(and(...conds))
-    .orderBy(desc(helpdeskTickets.createdAt))
-    .limit(limit)
-    .offset(offset);
+  const useCsatJoin = args.csatAnsweredOnly === true || typeof args.csatScoreMax === "number";
+  let rows: HelpdeskTicket[];
+  let total: number;
 
-  const totalRow = await db.execute(sql`
-    SELECT COUNT(*)::int AS n FROM helpdeskTickets WHERE tenant_id = ${args.tenantId}
-    ${args.status ? sql`AND status = ${args.status}` : sql``}
-    ${args.channel ? sql`AND channel = ${args.channel}` : sql``}
-  `);
-  const total = (totalRow as unknown as { rows: Array<{ n: number }> }).rows?.[0]?.n ?? rows.length;
+  if (useCsatJoin) {
+    const csatConds = [sql`${helpdeskTicketCsat.score} IS NOT NULL`];
+    if (typeof args.csatScoreMax === "number") {
+      csatConds.push(sql`${helpdeskTicketCsat.score} <= ${args.csatScoreMax}`);
+    }
+    const joined = await db.select({ ticket: helpdeskTickets })
+      .from(helpdeskTickets)
+      .innerJoin(helpdeskTicketCsat, and(
+        eq(helpdeskTicketCsat.ticketId, helpdeskTickets.id),
+        eq(helpdeskTicketCsat.tenantId, helpdeskTickets.tenantId),
+      ))
+      .where(and(...conds, ...csatConds))
+      .orderBy(desc(helpdeskTickets.createdAt))
+      .limit(limit)
+      .offset(offset);
+    rows = joined.map((j) => j.ticket);
+    const totalJoined = await db.select({ n: sql<number>`COUNT(*)::int` })
+      .from(helpdeskTickets)
+      .innerJoin(helpdeskTicketCsat, and(
+        eq(helpdeskTicketCsat.ticketId, helpdeskTickets.id),
+        eq(helpdeskTicketCsat.tenantId, helpdeskTickets.tenantId),
+      ))
+      .where(and(...conds, ...csatConds));
+    total = totalJoined[0]?.n ?? rows.length;
+  } else {
+    rows = await db.select().from(helpdeskTickets)
+      .where(and(...conds))
+      .orderBy(desc(helpdeskTickets.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    const totalRow = await db.execute(sql`
+      SELECT COUNT(*)::int AS n FROM helpdeskTickets WHERE tenant_id = ${args.tenantId}
+      ${args.status ? sql`AND status = ${args.status}` : sql``}
+      ${args.channel ? sql`AND channel = ${args.channel}` : sql``}
+    `);
+    total = (totalRow as unknown as { rows: Array<{ n: number }> }).rows?.[0]?.n ?? rows.length;
+  }
 
   let filtered = rows;
   if (args.search) {

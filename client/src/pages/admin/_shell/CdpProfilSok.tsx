@@ -22,7 +22,52 @@ interface UnifiedProfile {
 }
 interface IdentityLink { id: string; identifierType: string; identifierValue: string; confidence: number; linkedAt: string; }
 interface CdpEvent { id: string; type: string; eventName: string; properties: Record<string, unknown>; occurredAt: string; }
-interface ProfileView { profile: UnifiedProfile; identifiers: IdentityLink[]; timeline: CdpEvent[]; segments: { id: string; name: string }[]; }
+interface Prediction {
+  id: string;
+  model: string;
+  score: number;
+  outcome: Record<string, unknown>;
+  modelVersion: string;
+  computedAt: string;
+}
+interface MergeLogEntry {
+  id: string;
+  survivingProfileId: string;
+  mergedProfileId: string;
+  reason: string;
+  source: string;
+  mergedByUserId: string | null;
+  mergedAt: string;
+}
+interface ProfileView {
+  profile: UnifiedProfile;
+  identifiers: IdentityLink[];
+  timeline: CdpEvent[];
+  segments: { id: string; name: string }[];
+  predictions: Prediction[];
+  mergeLog: MergeLogEntry[];
+}
+
+function formatPrediction(p: Prediction): { label: string; value: string; sub?: string } {
+  switch (p.model) {
+    case "churn":
+      return { label: "Churn-risiko", value: `${(p.score / 100).toFixed(1)} %`, sub: "Sannsynlighet for å falle av (0–100)" };
+    case "clv":
+      return { label: "Forventet livstidsverdi", value: `${(p.score / 100).toLocaleString("nb-NO")} kr`, sub: "Akkumulert prognose i kroner" };
+    case "next_purchase":
+      return { label: "Neste kjøp (30 d)", value: `${p.score} %`, sub: "Sannsynlighet for ordre neste 30 dager" };
+    case "best_channel": {
+      const value = typeof p.outcome.value === "string" ? p.outcome.value : "—";
+      return { label: "Beste kanal", value };
+    }
+    case "best_send_time": {
+      const value = typeof p.outcome.value === "string" ? p.outcome.value : "—";
+      return { label: "Beste send-tidspunkt", value };
+    }
+    default:
+      return { label: p.model, value: String(p.score) };
+  }
+}
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await apiRequest("GET", url);
@@ -137,7 +182,16 @@ function ProfileDetail({ id }: { id: string }) {
 
   if (view.isLoading) return <div>Laster profil…</div>;
   if (!view.data) return <div>Fant ikke profil.</div>;
-  const { profile, identifiers, timeline, segments } = view.data;
+  const { profile, identifiers, timeline, segments, predictions, mergeLog } = view.data;
+
+  type TimelineItem =
+    | { kind: "event"; id: string; ts: string; event: CdpEvent }
+    | { kind: "merge"; id: string; ts: string; merge: MergeLogEntry };
+
+  const combinedTimeline: TimelineItem[] = [
+    ...timeline.map<TimelineItem>((e) => ({ kind: "event", id: `e-${e.id}`, ts: e.occurredAt, event: e })),
+    ...mergeLog.map<TimelineItem>((m) => ({ kind: "merge", id: `m-${m.id}`, ts: m.mergedAt, merge: m })),
+  ].sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
 
   return (
     <div data-testid={`text-profile-${profile.id}`}>
@@ -180,16 +234,62 @@ function ProfileDetail({ id }: { id: string }) {
         </pre>
       </Section>
 
-      <Section title={`Tidslinje (${timeline.length})`}>
-        <div style={{ maxHeight: 300, overflowY: "auto" }}>
-          {timeline.map((e) => (
-            <div key={e.id} style={{ padding: 6, fontSize: 13, borderBottom: "1px solid #222" }}>
-              <span style={{ color: "#888", display: "inline-block", width: 160 }}>{new Date(e.occurredAt).toLocaleString()}</span>
-              <strong>{e.eventName}</strong>
-              <span style={{ color: "#666", marginLeft: 8 }}>({e.type})</span>
-            </div>
-          ))}
-          {timeline.length === 0 && <div style={{ color: "#888" }}>Ingen events ennå.</div>}
+      <Section title={`Prediksjoner (${predictions.length})`}>
+        {predictions.length === 0 && <div style={{ color: "#888" }}>Ingen prediksjoner beregnet ennå.</div>}
+        {predictions.length > 0 && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10 }}>
+            {predictions.map((p) => {
+              const f = formatPrediction(p);
+              return (
+                <div
+                  key={p.id}
+                  data-testid={`card-prediction-${p.model}`}
+                  style={{ padding: 12, background: "#101010", border: "1px solid #2a2a2a", borderRadius: 8 }}
+                >
+                  <div style={{ fontSize: 11, color: "#888", textTransform: "uppercase", letterSpacing: 1 }}>{f.label}</div>
+                  <div data-testid={`text-prediction-value-${p.model}`} style={{ fontSize: 22, color: "#d4af37", margin: "6px 0" }}>{f.value}</div>
+                  {f.sub && <div style={{ fontSize: 11, color: "#666", marginBottom: 6 }}>{f.sub}</div>}
+                  <div style={{ fontSize: 11, color: "#666" }}>
+                    Modell <code>{p.modelVersion}</code> · {new Date(p.computedAt).toLocaleString()}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Section>
+
+      <Section title={`Tidslinje (${combinedTimeline.length})`}>
+        <div style={{ maxHeight: 360, overflowY: "auto" }}>
+          {combinedTimeline.map((item) => {
+            if (item.kind === "event") {
+              const e = item.event;
+              return (
+                <div key={item.id} data-testid={`row-timeline-event-${e.id}`} style={{ padding: 6, fontSize: 13, borderBottom: "1px solid #222" }}>
+                  <span style={{ color: "#888", display: "inline-block", width: 160 }}>{new Date(e.occurredAt).toLocaleString()}</span>
+                  <strong>{e.eventName}</strong>
+                  <span style={{ color: "#666", marginLeft: 8 }}>({e.type})</span>
+                </div>
+              );
+            }
+            const m = item.merge;
+            const wasSurvivor = m.survivingProfileId === profile.id;
+            return (
+              <div key={item.id} data-testid={`row-timeline-merge-${m.id}`} style={{ padding: 6, fontSize: 13, borderBottom: "1px solid #222", background: "#1a140a" }}>
+                <span style={{ color: "#888", display: "inline-block", width: 160 }}>{new Date(m.mergedAt).toLocaleString()}</span>
+                <strong style={{ color: "#d4af37" }}>Identity-merge</strong>
+                <span style={{ color: "#aaa", marginLeft: 8 }}>
+                  {wasSurvivor
+                    ? <>profil <code>{m.mergedProfileId}</code> ble merget inn</>
+                    : <>denne profilen ble merget inn i <code>{m.survivingProfileId}</code></>}
+                </span>
+                <span style={{ color: "#666", marginLeft: 8 }}>· kilde: {m.source}</span>
+                {m.mergedByUserId && <span style={{ color: "#666", marginLeft: 8 }}>· av {m.mergedByUserId}</span>}
+                <div style={{ color: "#888", marginLeft: 160, marginTop: 2, fontSize: 12 }}>{m.reason}</div>
+              </div>
+            );
+          })}
+          {combinedTimeline.length === 0 && <div style={{ color: "#888" }}>Ingen events ennå.</div>}
         </div>
       </Section>
 

@@ -27,12 +27,168 @@ import {
   events,
   ticketTypes,
   tickets,
+  bookingAutoRefunds,
 } from "@shared/schema";
 import { computeAvailableSlots } from "../services/booking/availability";
 import { createBooking, confirmBooking, cancelBooking } from "../services/booking/bookings";
-import { createBookingPaymentIntent } from "../services/booking/payments";
+import { createBookingPaymentIntent, refundPaymentIntentIfCharged } from "../services/booking/payments";
+import { logger } from "../logger";
 import { issueTicketsForIntent } from "../services/events/tickets";
 import { sendTicketConfirmationEmail } from "../services/events/ticket-email";
+import { autoRefunds } from "@shared/schema";
+import { sendAutoRefundEmail } from "../email";
+
+// Task #2544 — Hvis booking/billett-utstedelse feiler ETTER vellykket
+// Stripe-betaling skal vi automatisk refundere kunden i stedet for å
+// la dem sitte med belastet kort + supportref. Disse feil-kodene skal
+// IKKE trigge refusjon (enten ble kunden ikke belastet, betalingen
+// hører til en annen ressurs, eller billetter er allerede utstedt
+// for den intent-en).
+const REFUND_SKIP_PREFIXES = [
+  "payment_required",
+  "payment_not_completed",
+  "payment_amount_too_low",
+  "payment_metadata_mismatch",
+  "payment_intent_already_consumed",
+  "invalid_payment_intent",
+  "stripe_not_configured",
+  "amount_must_be_positive",
+];
+
+function shouldAutoRefund(errorMessage: string): boolean {
+  return !REFUND_SKIP_PREFIXES.some((p) => errorMessage === p || errorMessage.startsWith(`${p}:`));
+}
+
+interface RefundedFailurePayload {
+  error: string;
+  refunded: boolean;
+  refundedAmountOre?: number;
+  refundId?: string;
+  refundReason?: string;
+  message?: string;
+}
+
+async function buildPostPaymentFailureResponse(
+  intentId: string,
+  originalError: string,
+  metadata: Record<string, string>,
+  contact?: { email?: string | null; name?: string | null },
+): Promise<RefundedFailurePayload> {
+  const result = await refundPaymentIntentIfCharged(intentId, {
+    ...metadata,
+    original_error: originalError,
+  });
+  // Task #2616 — persistér auto-refusjons-hendelsen til
+  // `booking_auto_refunds` slik at drift kan revidere i admin-UI selv
+  // når logger-rotasjonen har skylt warn/info-meldingene. Fail-soft:
+  // en feil her skal ALDRI hindre selve refund-flyten/respons-utgivelsen.
+  try {
+    const kind = metadata.kind ?? "unknown";
+    const service: "booking" | "ticket" | "unknown" =
+      kind === "booking_prepayment" ? "booking" : kind === "ticket_purchase" ? "ticket" : "unknown";
+    const resourceId =
+      service === "booking"
+        ? metadata.serviceId ?? null
+        : service === "ticket"
+          ? metadata.eventId ?? null
+          : null;
+    await db.insert(bookingAutoRefunds).values({
+      tenantId: metadata.tenantId ?? null,
+      frontId: metadata.frontId ?? null,
+      service,
+      eventKind: kind,
+      resourceId,
+      stripePaymentIntentId: intentId,
+      refundStatus: result.reason,
+      refunded: result.refunded,
+      refundId: result.refundId ?? null,
+      amountOre: result.amountOre ?? null,
+      intentStatus: result.intentStatus ?? null,
+      originalError,
+      refundError: result.error ?? null,
+      metadata,
+    });
+  } catch (persistErr: unknown) {
+    logger.error("StorefrontBookingEvents", "Klarte ikke å persistere booking_auto_refund-rad", {
+      intentId,
+      error: persistErr instanceof Error ? persistErr.message : String(persistErr),
+    });
+  }
+  if (result.refunded) {
+    logger.warn("StorefrontBookingEvents", "Auto-refundert etter feil", {
+      intentId,
+      originalError,
+      refundReason: result.reason,
+      ...metadata,
+    });
+    // Task #2615 — persistér refusjonen så kunden ser den på Min Side.
+    // Fail-soft: hvis insert feiler logger vi og går videre med å gi
+    // kunden refunded-svaret som før.
+    if (result.amountOre && result.amountOre > 0) {
+      try {
+        await db.insert(autoRefunds).values({
+          tenantId: metadata.tenantId || null,
+          frontId: metadata.frontId || null,
+          kind: metadata.kind || "unknown",
+          stripePaymentIntentId: intentId,
+          stripeRefundId: result.refundId || null,
+          reason: result.reason,
+          amountOre: result.amountOre,
+          currency: "nok",
+          originalError,
+          contactEmail: contact?.email ? contact.email.trim().toLowerCase() : null,
+          metadata,
+        }).onConflictDoNothing({ target: autoRefunds.stripePaymentIntentId });
+      } catch (err) {
+        logger.error("StorefrontBookingEvents", "Kunne ikke persistere auto-refusjon", {
+          intentId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      // Fire-and-forget kvitterings-e-post. Sender ikke hvis Resend ikke
+      // er koblet på (dev) — feilen er logget i communication_logs.
+      if (contact?.email) {
+        void sendAutoRefundEmail({
+          to: contact.email,
+          firstName: contact.name || null,
+          amountOre: result.amountOre,
+          currency: "nok",
+          kind: metadata.kind || "unknown",
+          reason: result.reason,
+          intentId,
+          frontId: metadata.frontId || null,
+        }).catch((e) => logger.error("StorefrontBookingEvents", "Auto-refund email failed", {
+          intentId, error: String(e),
+        }));
+      }
+    }
+    return {
+      error: originalError,
+      refunded: true,
+      refundedAmountOre: result.amountOre,
+      refundId: result.refundId,
+      refundReason: result.reason,
+      message:
+        "Vi kunne dessverre ikke fullføre bestillingen, så betalingen er refundert automatisk. Du skal se beløpet tilbake på kortet i løpet av noen virkedager. Du finner refusjonen igjen på Min side.",
+    };
+  }
+  logger.error("StorefrontBookingEvents", "Kunne ikke auto-refundere etter feil", {
+    intentId,
+    originalError,
+    refundReason: result.reason,
+    refundError: result.error,
+    ...metadata,
+  });
+  return {
+    error: originalError,
+    refunded: false,
+    refundReason: result.reason,
+    message:
+      "Vi kunne ikke fullføre bestillingen. Kontakt support og oppgi referanse " +
+      intentId +
+      " så hjelper vi deg med refundering.",
+  };
+}
 
 export function registerStorefrontBookingEventsRoutes(app: Express): void {
   // ----- Services list (public, krever frontId for å unngå tenant-lekkasje) -----
@@ -150,27 +306,48 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         // Fail-closed cross-front: verifiser at tjenesten tilhører fronten
         // FØR vi forsøker å opprette booking (som ellers ville bundet
         // booking til feil front).
-        const [svc] = await db.select({ frontId: services.frontId }).from(services).where(eq(services.id, body.serviceId)).limit(1);
+        const [svc] = await db.select({ frontId: services.frontId, tenantId: services.tenantId }).from(services).where(eq(services.id, body.serviceId)).limit(1);
         if (!svc || svc.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
-        const created = await createBooking({
-          serviceId: body.serviceId,
-          startsAt: new Date(body.startsAt),
-          contactName: body.contactName,
-          contactEmail: body.contactEmail,
-          contactPhone: body.contactPhone,
-          notes: body.notes,
-          stripePaymentIntentId: body.stripePaymentIntentId,
-        });
-        res.json({
-          booking: {
-            id: created.id,
-            scheduledFor: created.scheduledFor,
-            endAt: created.endAt,
-            status: created.status,
-            confirmToken: created.confirmToken,
-            cancelToken: created.cancelToken,
-          },
-        });
+        try {
+          const created = await createBooking({
+            serviceId: body.serviceId,
+            startsAt: new Date(body.startsAt),
+            contactName: body.contactName,
+            contactEmail: body.contactEmail,
+            contactPhone: body.contactPhone,
+            notes: body.notes,
+            stripePaymentIntentId: body.stripePaymentIntentId,
+          });
+          res.json({
+            booking: {
+              id: created.id,
+              scheduledFor: created.scheduledFor,
+              endAt: created.endAt,
+              status: created.status,
+              confirmToken: created.confirmToken,
+              cancelToken: created.cancelToken,
+            },
+          });
+        } catch (innerErr: unknown) {
+          const msg = innerErr instanceof Error ? innerErr.message : String(innerErr);
+          // Task #2544 — auto-refund hvis betaling lyktes men booking
+          // feilet (validering, race, slot tatt etc.).
+          if (body.stripePaymentIntentId && shouldAutoRefund(msg)) {
+            const payload = await buildPostPaymentFailureResponse(
+              body.stripePaymentIntentId,
+              msg,
+              {
+                kind: "booking_prepayment",
+                serviceId: body.serviceId,
+                frontId: body.frontId,
+                tenantId: svc.tenantId,
+              },
+              { email: body.contactEmail, name: body.contactName },
+            );
+            return res.status(409).json(payload);
+          }
+          throw innerErr;
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         res.status(400).json({ error: msg });
@@ -405,33 +582,56 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         const [tt] = await db.select().from(ticketTypes).where(eq(ticketTypes.id, body.ticketTypeId)).limit(1);
         if (!tt || tt.eventId !== req.params.id) return res.status(404).json({ error: "not_found" });
         // Fail-closed cross-front: eventet må tilhøre den opplyste fronten.
-        const [evCheck] = await db.select({ frontId: events.frontId }).from(events).where(eq(events.id, tt.eventId)).limit(1);
+        const [evCheck] = await db.select({ frontId: events.frontId, tenantId: events.tenantId }).from(events).where(eq(events.id, tt.eventId)).limit(1);
         if (!evCheck || evCheck.frontId !== body.frontId) return res.status(404).json({ error: "not_found" });
-        // Purchase-level utstedelse: verifiserer ÉN intent for
-        // amount >= priceOre * quantity og hindrer at samme intent
-        // gjenbrukes for å lage flere billetter.
-        const issued = await issueTicketsForIntent({
-          ticketTypeId: body.ticketTypeId,
-          holderName: body.holderName,
-          holderEmail: body.holderEmail,
-          quantity: body.quantity,
-          stripePaymentIntentId: body.stripePaymentIntentId ?? null,
-        });
-        // Task #2490 — fail-soft QR-bekreftelse på e-post.
-        const [ev] = await db.select().from(events).where(eq(events.id, req.params.id)).limit(1);
-        if (ev) {
-          void sendTicketConfirmationEmail({
-            to: body.holderEmail,
+        try {
+          // Purchase-level utstedelse: verifiserer ÉN intent for
+          // amount >= priceOre * quantity og hindrer at samme intent
+          // gjenbrukes for å lage flere billetter.
+          const issued = await issueTicketsForIntent({
+            ticketTypeId: body.ticketTypeId,
             holderName: body.holderName,
-            eventName: ev.name,
-            eventStartsAt: ev.startsAt,
-            venueName: ev.venueName,
-            tickets: issued.map((t) => ({ id: t.id, qrToken: t.qrToken })),
+            holderEmail: body.holderEmail,
+            quantity: body.quantity,
+            stripePaymentIntentId: body.stripePaymentIntentId ?? null,
           });
+          // Task #2490 — fail-soft QR-bekreftelse på e-post.
+          const [ev] = await db.select().from(events).where(eq(events.id, req.params.id)).limit(1);
+          if (ev) {
+            void sendTicketConfirmationEmail({
+              to: body.holderEmail,
+              holderName: body.holderName,
+              eventName: ev.name,
+              eventStartsAt: ev.startsAt,
+              venueName: ev.venueName,
+              tickets: issued.map((t) => ({ id: t.id, qrToken: t.qrToken })),
+            });
+          }
+          res.json({
+            tickets: issued.map((t) => ({ id: t.id, qrToken: t.qrToken, status: t.status })),
+          });
+        } catch (innerErr: unknown) {
+          const msg = innerErr instanceof Error ? innerErr.message : String(innerErr);
+          // Task #2544 — auto-refund hvis billett-utstedelsen feiler
+          // etter vellykket Stripe-betaling (kapasitet, race, etc.).
+          if (body.stripePaymentIntentId && shouldAutoRefund(msg)) {
+            const payload = await buildPostPaymentFailureResponse(
+              body.stripePaymentIntentId,
+              msg,
+              {
+                kind: "ticket_purchase",
+                ticketTypeId: body.ticketTypeId,
+                eventId: req.params.id,
+                frontId: body.frontId,
+                tenantId: evCheck.tenantId,
+                quantity: String(body.quantity),
+              },
+              { email: body.holderEmail, name: body.holderName },
+            );
+            return res.status(409).json(payload);
+          }
+          throw innerErr;
         }
-        res.json({
-          tickets: issued.map((t) => ({ id: t.id, qrToken: t.qrToken, status: t.status })),
-        });
       } catch (err: unknown) {
         res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
       }

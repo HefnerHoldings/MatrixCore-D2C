@@ -58,6 +58,16 @@ export default function KostOgForbruk() {
     },
   });
 
+  const schemaQ = useQuery<{ audit: string; aiCost: string }>({
+    queryKey: ["observability-audit-schema-versions"],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/observability/audit-export/schema-versions`, { credentials: "include" });
+      if (!r.ok) throw new Error("Skjema-versjon feilet");
+      return r.json();
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
   const topQ = useQuery<TopTenants>({
     queryKey: ["observability-top", range.from, range.to],
     queryFn: async () => {
@@ -172,20 +182,48 @@ export default function KostOgForbruk() {
 
       <div className="mt-4">
         <Card title="Audit-eksport (DPA)">
-          <p className="text-sm opacity-80 mb-3">
-            Last ned audit-logg eller AI-kost-events som CSV. Filtrert på tenant + valgt periode.
+          <p className="text-sm opacity-80 mb-2">
+            Last ned audit-logg eller AI-kost-events. Filtrert på tenant + valgt periode.
           </p>
-          <div className="flex gap-2">
+          <p className="text-xs opacity-60 mb-3">
+            CSV passer for regneark og rask gjennomgang. Parquet er kolonnar-format for datavarehus
+            (BigQuery, Snowflake, Databricks) og bevarer typer + skjema-versjon.
+          </p>
+          <div className="flex flex-wrap gap-2 items-center">
             <a
               data-testid="link-export-audit"
               className="px-3 py-1.5 rounded border text-sm"
-              href={`/api/admin/observability/audit-export?kind=audit&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+              href={`/api/admin/observability/audit-export?kind=audit&format=csv&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
             >Last ned audit-CSV</a>
+            <a
+              data-testid="link-export-audit-parquet"
+              className="px-3 py-1.5 rounded border text-sm"
+              href={`/api/admin/observability/audit-export?kind=audit&format=parquet&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+            >Last ned audit-Parquet</a>
+            {schemaQ.data?.audit && (
+              <span
+                data-testid="text-schema-version-audit"
+                className="text-xs opacity-70 font-mono"
+                title="Parquet-skjema-versjon for audit-eksport"
+              >audit-skjema v{schemaQ.data.audit}</span>
+            )}
             <a
               data-testid="link-export-cost"
               className="px-3 py-1.5 rounded border text-sm"
-              href={`/api/admin/observability/audit-export?kind=ai_cost&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+              href={`/api/admin/observability/audit-export?kind=ai_cost&format=csv&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
             >Last ned kost-CSV</a>
+            <a
+              data-testid="link-export-cost-parquet"
+              className="px-3 py-1.5 rounded border text-sm"
+              href={`/api/admin/observability/audit-export?kind=ai_cost&format=parquet&from=${range.from}&to=${range.to}${tenantId ? `&tenantId=${tenantId}` : ""}`}
+            >Last ned kost-Parquet</a>
+            {schemaQ.data?.aiCost && (
+              <span
+                data-testid="text-schema-version-ai-cost"
+                className="text-xs opacity-70 font-mono"
+                title="Parquet-skjema-versjon for AI-kost-eksport"
+              >ai_cost-skjema v{schemaQ.data.aiCost}</span>
+            )}
           </div>
         </Card>
       </div>

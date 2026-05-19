@@ -181,6 +181,25 @@ export async function processCommunicationOutboxFlush(
     const baseUrl = process.env.PUBLIC_BASE_URL ?? "https://betakaroten.plus";
     const discountPct = String(meta.discountPct ?? 15);
 
+    // Task #2518 — bygg personlig anbefalings-blokk for vinn-tilbake-
+    // mailen (logger impressions + bygger sporings-URLer).
+    let recommendedProductsHtml = "";
+    try {
+      const { buildEmailRecommendationsBlock } = await import(
+        "../services/email/recommendations-block"
+      );
+      const recs = await buildEmailRecommendationsBlock({
+        kind: "subscription_winback",
+        customerId,
+        frontId,
+        baseUrl,
+        limit: 4,
+      });
+      recommendedProductsHtml = recs.html;
+    } catch (err) {
+      logger.warn("OutboxFlush", "recommendations build failed", { err: String(err), customerId });
+    }
+
     try {
       const result = await emailSender({
         kind: "subscription_winback",
@@ -190,6 +209,7 @@ export async function processCommunicationOutboxFlush(
           discountPct,
           reactivateUrl: `${baseUrl}/min-side/abonnement?reaktiver=1`,
           minSideUrl: `${baseUrl}/min-side`,
+          recommendedProducts: recommendedProductsHtml,
         },
       });
 

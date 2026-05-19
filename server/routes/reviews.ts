@@ -624,6 +624,28 @@ export function registerReviewRoutes(app: Express) {
     }
   });
 
+  // Task #2224 — Admin kan styre rekkefølge, fremheve eller skjule
+  // godkjente video-anmeldelser fra storefronten uten å avvise/slette dem.
+  app.patch("/api/admin/video-reviews/:id/display", requireAdmin, async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const patch: { featured?: boolean; sortOrder?: number; hiddenFromStorefront?: boolean } = {};
+      if (typeof body.featured === "boolean") patch.featured = body.featured;
+      if (typeof body.sortOrder === "number" && Number.isFinite(body.sortOrder)) {
+        patch.sortOrder = Math.trunc(body.sortOrder);
+      }
+      if (typeof body.hiddenFromStorefront === "boolean") patch.hiddenFromStorefront = body.hiddenFromStorefront;
+      const review = await storage.updateVideoReviewDisplay(req.params.id, patch);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke oppdatere visnings-felter", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere videoanmeldelse" });
+    }
+  });
+
   app.post("/api/admin/video-reviews/:id/approve", requireAdmin, async (req, res) => {
     try {
       const giftCardCode = `RTVIDEO500-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;

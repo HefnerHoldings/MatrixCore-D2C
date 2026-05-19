@@ -134,7 +134,23 @@ export default function BookingPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "feil");
+      if (!res.ok) {
+        // Task #2544 — serveren auto-refunderer hvis betalingen lyktes
+        // men bookingen feilet. Vis tydelig melding i stedet for
+        // support-ref.
+        if (data && typeof data === "object" && "refunded" in data) {
+          setStatus("error");
+          setMessage(
+            data.refunded
+              ? (data.message ||
+                  "Vi kunne ikke fullføre bestillingen, så betalingen er refundert automatisk.")
+              : (data.message ||
+                  `Vi kunne ikke fullføre bestillingen. Kontakt oss med ref ${stripePaymentIntentId} for refundering.`),
+          );
+          return;
+        }
+        throw new Error(data.error || "feil");
+      }
       setStatus("ok");
       if (stripePaymentIntentId) {
         setPaidOre(prepayAmountOre);

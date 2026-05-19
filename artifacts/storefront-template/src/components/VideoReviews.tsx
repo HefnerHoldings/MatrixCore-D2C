@@ -1,0 +1,252 @@
+// Task #2223 — Video-anmeldelse-karusell for storefront-template.
+//
+// Henter godkjente video-anmeldelser via `sdk.listVideoReviews()` og
+// rendrer en horisontal thumbnail-stripe. Klikk på en thumbnail åpner
+// en modal med `<video controls playsInline>` for mobil-vennlig
+// avspilling. Ved `feature_disabled` (reviews av i admin) eller tom
+// liste skjules hele seksjonen stille — den vanlige `reviews`-blokken
+// håndterer allerede off-banner.
+
+import { useEffect, useRef, useState } from "react";
+import { sdk } from "@/lib/sdk";
+import { isFeatureDisabled, type VideoReviewListResponse } from "@matrixcore/storefront-sdk";
+
+function formatDuration(sec: number | null): string | null {
+  if (sec == null || !Number.isFinite(sec) || sec <= 0) return null;
+  const total = Math.round(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+export default function VideoReviews({ limit = 12 }: { limit?: number }) {
+  const [data, setData] = useState<VideoReviewListResponse | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    sdk.listVideoReviews(limit)
+      .then((r) => { if (!cancelled) setData(r); })
+      .catch((e) => {
+        if (cancelled) return;
+        if (isFeatureDisabled(e, "reviews")) {
+          setData({ reviews: [], total: 0 });
+        } else {
+          // eslint-disable-next-line no-console
+          console.warn("listVideoReviews failed", e);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [limit]);
+
+  useEffect(() => {
+    if (!openId) return;
+    function onKey(ev: KeyboardEvent) {
+      if (ev.key === "Escape") setOpenId(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openId]);
+
+  if (!data || data.reviews.length === 0) return null;
+
+  const active = openId ? data.reviews.find((r) => r.id === openId) ?? null : null;
+
+  return (
+    <section data-testid="region-video-reviews" style={{ marginTop: 24 }}>
+      <h3 style={{ marginBottom: 12 }}>Kunder forteller</h3>
+      <div
+        data-testid="list-video-reviews"
+        style={{
+          display: "flex",
+          gap: 12,
+          overflowX: "auto",
+          paddingBottom: 8,
+          scrollSnapType: "x mandatory",
+        }}
+      >
+        {data.reviews.map((r) => {
+          const dur = formatDuration(r.durationSec);
+          return (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setOpenId(r.id)}
+              data-testid={`button-video-review-${r.id}`}
+              aria-label={`Spill av video-anmeldelse fra ${r.customerName}`}
+              style={{
+                flex: "0 0 auto",
+                width: 160,
+                border: "1px solid #e2e8f0",
+                borderRadius: 8,
+                background: "#f8fafc",
+                padding: 0,
+                cursor: "pointer",
+                overflow: "hidden",
+                scrollSnapAlign: "start",
+                position: "relative",
+              }}
+            >
+              <div
+                style={{
+                  position: "relative",
+                  width: "100%",
+                  paddingTop: "150%",
+                  background: "#0f172a",
+                }}
+              >
+                {r.thumbnailUrl ? (
+                  <img
+                    src={r.thumbnailUrl}
+                    alt=""
+                    loading="lazy"
+                    data-testid={`img-video-review-thumb-${r.id}`}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#e2e8f0",
+                      fontSize: 32,
+                    }}
+                    aria-hidden="true"
+                  >
+                    ▶
+                  </div>
+                )}
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: "50%",
+                    left: "50%",
+                    transform: "translate(-50%, -50%)",
+                    width: 44,
+                    height: 44,
+                    borderRadius: "50%",
+                    background: "rgba(15, 23, 42, 0.85)",
+                    color: "#f8fafc",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 18,
+                  }}
+                >
+                  ▶
+                </div>
+                {dur && (
+                  <span
+                    data-testid={`text-video-review-duration-${r.id}`}
+                    style={{
+                      position: "absolute",
+                      bottom: 6,
+                      right: 6,
+                      background: "rgba(0,0,0,0.7)",
+                      color: "#fff",
+                      fontSize: 11,
+                      padding: "2px 6px",
+                      borderRadius: 4,
+                    }}
+                  >
+                    {dur}
+                  </span>
+                )}
+              </div>
+              <div
+                style={{
+                  padding: "8px 10px",
+                  fontSize: 13,
+                  color: "#0f172a",
+                  textAlign: "left",
+                }}
+                data-testid={`text-video-review-name-${r.id}`}
+              >
+                {r.customerName}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {active && (
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Video-anmeldelse fra ${active.customerName}`}
+          data-testid="dialog-video-review"
+          onClick={(e) => { if (e.target === e.currentTarget) setOpenId(null); }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.8)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              maxWidth: 480,
+              width: "100%",
+              background: "#0f172a",
+              borderRadius: 8,
+              overflow: "hidden",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setOpenId(null)}
+              data-testid="button-video-review-close"
+              aria-label="Lukk video"
+              style={{
+                position: "absolute",
+                top: 8,
+                right: 8,
+                zIndex: 2,
+                width: 36,
+                height: 36,
+                borderRadius: "50%",
+                border: "none",
+                background: "rgba(0,0,0,0.6)",
+                color: "#fff",
+                fontSize: 18,
+                cursor: "pointer",
+              }}
+            >
+              ×
+            </button>
+            <video
+              key={active.id}
+              src={active.videoUrl}
+              poster={active.thumbnailUrl ?? undefined}
+              controls
+              autoPlay
+              playsInline
+              data-testid="video-video-review-player"
+              style={{ width: "100%", height: "auto", display: "block", maxHeight: "80vh" }}
+            />
+            <div style={{ padding: "10px 12px", color: "#f8fafc", fontSize: 13 }}>
+              {active.customerName}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

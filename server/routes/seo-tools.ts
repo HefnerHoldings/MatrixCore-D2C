@@ -2,8 +2,16 @@ import type { Express, Request, Response } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import { trackedKeywords, articles, keywordRankings } from "@shared/schema";
+import {
+  SYSTEM_SETTING_KEYS,
+  keywordRevenueBaselineOverrideSchema,
+  type KeywordRevenueBaselineOverride,
+} from "@shared/schema/fronts";
 import { eq, desc, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { getSystemSetting, setSystemSetting } from "../storage/fronts";
+import { getConversionRateSnapshot } from "../services/analytics-service";
+import { storage } from "../storage";
 
 export function registerSeoToolsRoutes(app: Express) {
   // Task #333 — ærlig status. Generisk POST /api/seo/analyze har ingen
@@ -84,6 +92,106 @@ export function registerSeoToolsRoutes(app: Express) {
     } catch (error: any) {
       console.error("[SEO Tools] Autocomplete error:", error);
       res.status(500).json({ error: "Kunne ikke hente forslag" });
+    }
+  });
+
+  // Task #2198 — Inntekts-baseline for Keyword Tracker.
+  // Returnerer reell siste-90-dagers konvertering og snittordre (AOV) fra
+  // analytics + ordre-stats, slik at "Inntekt/mnd"-kolonnen kan slutte å
+  // basere seg på hardkodede konstanter (2,5 % / 690 kr). Admin kan
+  // overstyre per felt via PUT — overstyringen lagres i system_settings.
+  const REVENUE_BASELINE_WINDOW_DAYS = 90;
+  const FALLBACK_CONVERSION_RATE = 0.025;
+  const FALLBACK_AOV_NOK = 690;
+
+  app.get("/api/admin/keywords/revenue-baseline", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const [conversionSnapshot, orderStats, override] = await Promise.all([
+        getConversionRateSnapshot(REVENUE_BASELINE_WINDOW_DAYS).catch(() => null),
+        storage.getOrderStats(REVENUE_BASELINE_WINDOW_DAYS).catch(() => null),
+        getSystemSetting<KeywordRevenueBaselineOverride>(SYSTEM_SETTING_KEYS.KEYWORD_REVENUE_BASELINE_OVERRIDE),
+      ]);
+
+      const analyticsConversionRate =
+        conversionSnapshot && typeof conversionSnapshot.conversionRate === "number"
+          ? conversionSnapshot.conversionRate
+          : null;
+      const analyticsAovNok =
+        orderStats && orderStats.completedOrders > 0 && orderStats.averageOrderValue > 0
+          ? Math.round(orderStats.averageOrderValue)
+          : null;
+
+      const overrideConversion =
+        override && typeof override.conversionRate === "number" ? override.conversionRate : null;
+      const overrideAov =
+        override && typeof override.aovNok === "number" ? Math.round(override.aovNok) : null;
+
+      const conversionRate =
+        overrideConversion ?? analyticsConversionRate ?? FALLBACK_CONVERSION_RATE;
+      const aovNok = overrideAov ?? analyticsAovNok ?? FALLBACK_AOV_NOK;
+
+      const conversionSource: "override" | "analytics" | "fallback" =
+        overrideConversion !== null ? "override" : analyticsConversionRate !== null ? "analytics" : "fallback";
+      const aovSource: "override" | "analytics" | "fallback" =
+        overrideAov !== null ? "override" : analyticsAovNok !== null ? "analytics" : "fallback";
+
+      res.json({
+        conversionRate,
+        aovNok,
+        windowDays: REVENUE_BASELINE_WINDOW_DAYS,
+        conversionSource,
+        aovSource,
+        analytics: {
+          conversionRate: analyticsConversionRate,
+          aovNok: analyticsAovNok,
+          sessions: conversionSnapshot?.sessions ?? null,
+          completedOrders: orderStats?.completedOrders ?? null,
+          ga4Connected: conversionSnapshot?.ga4Connected ?? false,
+          awaitingFirstSync: conversionSnapshot?.awaitingFirstSync ?? false,
+        },
+        override: override ?? null,
+        fallback: {
+          conversionRate: FALLBACK_CONVERSION_RATE,
+          aovNok: FALLBACK_AOV_NOK,
+        },
+      });
+    } catch (error: any) {
+      console.error("[SEO Tools] Revenue baseline error:", error);
+      res.status(500).json({ error: "Kunne ikke hente inntekts-baseline" });
+    }
+  });
+
+  app.put("/api/admin/keywords/revenue-baseline", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const bodySchema = z.object({
+        conversionRate: z.number().min(0).max(1).nullable().optional(),
+        aovNok: z.number().int().nonnegative().nullable().optional(),
+      });
+      const parsed = bodySchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
+      }
+      const { conversionRate, aovNok } = parsed.data;
+      const both = (conversionRate === null || conversionRate === undefined) && (aovNok === null || aovNok === undefined);
+      const username = (req as any).user?.username ?? (req as any).user?.email ?? "admin";
+
+      if (both) {
+        // Klart override — slett raden via tom payload.
+        await setSystemSetting(SYSTEM_SETTING_KEYS.KEYWORD_REVENUE_BASELINE_OVERRIDE, {});
+        return res.json({ override: null });
+      }
+
+      const next: KeywordRevenueBaselineOverride = keywordRevenueBaselineOverrideSchema.parse({
+        conversionRate: conversionRate ?? null,
+        aovNok: aovNok ?? null,
+        updatedAt: new Date().toISOString(),
+        updatedBy: username,
+      });
+      await setSystemSetting(SYSTEM_SETTING_KEYS.KEYWORD_REVENUE_BASELINE_OVERRIDE, next);
+      res.json({ override: next });
+    } catch (error: any) {
+      console.error("[SEO Tools] Save revenue baseline override error:", error);
+      res.status(500).json({ error: "Kunne ikke lagre overstyring" });
     }
   });
 

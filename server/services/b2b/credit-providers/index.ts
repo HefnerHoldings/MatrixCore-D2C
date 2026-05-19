@@ -65,6 +65,42 @@ export function listConfiguredProviders(): CreditProvider[] {
   return Object.values(REGISTRY).filter((p) => isProviderAllowedForRuntime(p.key));
 }
 
+// Task #2600 — Server-side sannhet for om en provider faktisk har
+// kjørbare credentials i runtime. Vurderer tenantens config-rad først,
+// faller tilbake på default env-prefix (provider-key i UPPERCASE), og
+// spør adapteren via `isConfigured(creds)` — som leser de samme env-
+// var-prefiksene som `check()` ville brukt. Slik kan admin-UI vise
+// "OK"/"mangler" uten å gjette ut fra credentialsSecretRef alene.
+export async function runtimeReadyForTenant(
+  tenantId: string,
+): Promise<Record<CreditCheckProvider, boolean>> {
+  const rows = await db.select().from(b2bCreditProviderConfig)
+    .where(eq(b2bCreditProviderConfig.tenantId, tenantId));
+  const byProvider = new Map<CreditCheckProvider, typeof rows[number]>();
+  for (const row of rows) byProvider.set(row.provider as CreditCheckProvider, row);
+
+  const result = {} as Record<CreditCheckProvider, boolean>;
+  for (const provider of Object.values(REGISTRY)) {
+    if (!isProviderAllowedForRuntime(provider.key)) {
+      result[provider.key] = false;
+      continue;
+    }
+    const row = byProvider.get(provider.key);
+    const creds: ProviderCredentials = row
+      ? {
+          secretRef: row.credentialsSecretRef ?? null,
+          settings: (row.settings as Record<string, unknown> | null) ?? {},
+        }
+      : { secretRef: provider.key.toUpperCase(), settings: {} };
+    try {
+      result[provider.key] = provider.isConfigured(creds);
+    } catch {
+      result[provider.key] = false;
+    }
+  }
+  return result;
+}
+
 export interface ResolvedProvider {
   provider: CreditProvider;
   credentials: ProviderCredentials;

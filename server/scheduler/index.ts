@@ -425,6 +425,24 @@ async function runHourlyTasks(): Promise<void> {
       await processEcbRateRefresh();
       await processEcbRateStaleWatch();
     })();
+    // Task #2231 — varsler drift når `video_review_uploads_cleanup`
+    // (#2222) ikke har fullført vellykket på over et døgn. Egen
+    // modul-state for throttling så lange utfall får én påminnelse
+    // pr. dag i stedet for ett varsel pr. hourly-tikk.
+    const { processVideoReviewUploadsCleanupStaleWatch } = await import(
+      "./video-review-uploads-cleanup-stale-watch"
+    );
+    // Task #2610 — varsler drift når `studio_legacy_videos_cleanup`
+    // (#2609) ikke har fullført vellykket på over et døgn. Følger
+    // samme throttle-mønster som søsterjobben for video-review-uploads.
+    const { processStudioLegacyVideosCleanupStaleWatch } = await import(
+      "./studio-legacy-videos-cleanup-stale-watch"
+    );
+    // Task #2620 — nattlig opplasting av Parquet-eksporter (audit_logs +
+    // ai_cost_events per tenant) til DWH-bøtte. Default-disabled via
+    // `DWH_PARQUET_EXPORT_ENABLED`; idempotent pr. (scope, UTC-dato) i
+    // automation_runs så hourly cadence er trygt.
+    const { runDwhParquetUpload } = await import("../services/observability/dwh-uploader");
     // Task #2004 (RR-2) — snooze-jobb for retur-saker hvor tracking
     // mangler 'delivered'-event. Hver kjøring filtrerer på rader hvor
     // auto_decision_next_attempt_at <= NOW(), så å kalle hver time uten
@@ -454,6 +472,10 @@ async function runHourlyTasks(): Promise<void> {
     const { processFeedRebuild } = await import("./feed-rebuild");
     // Task #2302 — Multi-channel salg: hourly produkt-/pris-sync.
     const { processChannelHourlySync } = await import("./channel-sync");
+    // Task #2469 — Hourly poll av Google Merchant productstatuses for å
+    // fange avvisninger som skjer etter at feeden er pollet (brutt
+    // landingsside, policy-brudd, prismismatch, …).
+    const { processGoogleMerchantStatusPoll } = await import("./google-merchant-status-poll");
     // Task #2501 — Ukentlig kundeservice-rapport. Ligger i hourly slik
     // at vi treffer mandag-07-vinduet uavhengig av når runDailyTasks
     // (UTC-basert) faktisk fyrer. Funksjonen no-op'er utenfor vinduet.
@@ -496,14 +518,18 @@ async function runHourlyTasks(): Promise<void> {
       // Task #2305 — CDP V2 hourly reverse-ETL (frequency='hourly').
       (await import("../services/cdp/reverse-etl")).runAllScheduledSyncs("hourly"),
       processChannelHourlySync(),
+      processGoogleMerchantStatusPoll(),
       // Task #2496 — DAM rights-management: 30-dagers varsel + auto-hide.
       (await import("./dam-license-expiry")).processDamLicenseExpiryJob(),
       runHelpdeskWeeklyReport({ trigger: "scheduler" }),
       processAnnualTaxReceiptsJob(),
       processDsrSlaReminders(),
+      processVideoReviewUploadsCleanupStaleWatch(),
+      processStudioLegacyVideosCleanupStaleWatch(),
+      runDwhParquetUpload(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -670,6 +696,15 @@ async function runDailyTasks(): Promise<void> {
     // som ingen `video_reviews`-rad refererer. Loggføres i
     // `automation_runs` (kind=`video_review_uploads_cleanup`).
     const { processVideoReviewUploadsCleanup } = await import("./video-review-uploads-cleanup");
+    // Task #2609 — tail-cleaner for gamle Studio-renders som ble lagret
+    // under `${PRIVATE_OBJECT_DIR}/videos/<uuid>/<filename>` før Task
+    // #2605 la om alle nye renders til `uploads/<source>/<uuid>`.
+    // Sletter video-objekter under `videos/` eldre enn N timer (default
+    // 24, env: `STUDIO_LEGACY_VIDEOS_CLEANUP_AGE_HOURS`) som ingen
+    // `media_assets.object_path` eller `video_render_jobs.output_path`/
+    // `output_url` refererer. Loggføres i `automation_runs`
+    // (kind=`studio_legacy_videos_cleanup`).
+    const { processStudioLegacyVideosCleanup } = await import("./studio-legacy-videos-cleanup");
     // Task #2228 — søsterjobb til ovennevnte: rydder orphan bilde-objekter
     // (Content-Type `image/*`) under `${PRIVATE_OBJECT_DIR}/uploads/`
     // som ingen `withdrawal_requests.customer_photo_path` eller
@@ -802,6 +837,7 @@ async function runDailyTasks(): Promise<void> {
       processStorefrontLegacyForwardsPrune(),
       processActivityLogPrune(),
       processVideoReviewUploadsCleanup(),
+      processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
@@ -866,6 +902,7 @@ async function runDailyTasks(): Promise<void> {
       "StorefrontLegacyForwardsPrune",
       "ActivityLogPrune",
       "VideoReviewUploadsCleanup",
+      "StudioLegacyVideosCleanup",
       "UploadImageOrphansCleanup",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",

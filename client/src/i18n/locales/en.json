@@ -1689,7 +1689,19 @@
         "replyTitle": "Reply in thread",
         "replyPlaceholder": "Write a reply… (use @username to notify)",
         "editedByPill": "edited by {{name}}",
-        "editedTooltip": "Last edited by {{name}} {{at}}",
+        "editedTooltip": "Last edited by {{name}} {{at}}. Click to view history.",
+        "history": {
+          "title": "Edit history",
+          "loading": "Loading history…",
+          "empty": "No previous versions.",
+          "currentLabel": "Current version",
+          "versionLabel": "Version #{{n}}",
+          "by": "by {{name}}",
+          "at": "{{at}}",
+          "redacted": "Only the author or an admin can see the content of this version.",
+          "noAuthor": "unknown",
+          "errorTitle": "Could not load history"
+        },
         "relative": {
           "now": "now",
           "minutes_one": "{{count}} min ago",
@@ -1809,6 +1821,20 @@
         "confirmDeleteTitle": "Delete someone else's note?",
         "confirmDeleteBody": "This note was written by {{author}}. Are you sure you want to delete it?",
         "editedBy": "edited by {{name}} {{at}}",
+        "editedByPillShort": "edited by {{name}}",
+        "editedTooltip": "Last edited by {{name}} {{at}}. Click to view history.",
+        "history": {
+          "title": "Edit history",
+          "loading": "Loading history…",
+          "empty": "No previous versions.",
+          "currentLabel": "Current version",
+          "versionLabel": "Version #{{n}}",
+          "by": "by {{name}}",
+          "at": "{{at}}",
+          "redacted": "Only the author or an admin can see the content of this version.",
+          "noAuthor": "unknown",
+          "errorTitle": "Could not load history"
+        },
         "unknownAuthor": "unknown",
         "conflict": {
           "updatedBy": "{{name}} updated this note while you were editing it",

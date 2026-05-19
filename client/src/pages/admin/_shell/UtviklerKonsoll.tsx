@@ -2,6 +2,10 @@
 // API-nøkler (mck_*), webhook-endepunkter, leveringer (med replay), audit-
 // logg og 24t-statistikk. All data hentes fra /api/admin/developer/*.
 import { useEffect, useState } from "react";
+import {
+  ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid,
+  Tooltip as RTooltip, Legend,
+} from "recharts";
 import { ACCENTS, Card, KpiCard } from "./_shell";
 
 const API = "/api/admin/developer";
@@ -98,9 +102,48 @@ function labelFor(t: Tab) {
   return { oversikt: "Oversikt", noekler: "API-nøkler", oauth: "OAuth-apper", webhooks: "Webhooks", leveringer: "Leveringer", audit: "Audit-logg" }[t];
 }
 
+type DeadLetterByEndpoint = {
+  endpoint_id: string;
+  endpoint_url: string;
+  endpoint_enabled: boolean;
+  dead_letter_count: number;
+  last_failed_at: string | null;
+};
+
 function OversiktTab() {
   const [stats, setStats] = useState<Stats | null>(null);
-  useEffect(() => { api<{ data: Stats }>("/stats").then((r) => setStats(r.data)).catch(() => {}); }, []);
+  const [delStats, setDelStats] = useState<DeliveryStats | null>(null);
+  const [deadByEp, setDeadByEp] = useState<DeadLetterByEndpoint[] | null>(null);
+  const [replayBusy, setReplayBusy] = useState<string | null>(null);
+  const [replayNote, setReplayNote] = useState<string | null>(null);
+
+  const loadDeadByEp = () =>
+    api<{ data: DeadLetterByEndpoint[] }>("/deliveries/dead-letter-by-endpoint")
+      .then((r) => setDeadByEp(r.data))
+      .catch(() => setDeadByEp([]));
+
+  useEffect(() => {
+    api<{ data: Stats }>("/stats").then((r) => setStats(r.data)).catch(() => {});
+    api<{ data: DeliveryStats }>("/deliveries/stats").then((r) => setDelStats(r.data)).catch(() => {});
+    loadDeadByEp();
+  }, []);
+
+  const replayAll = async (endpointId: string) => {
+    if (!confirm("Sett alle dead-letter-leveringer for dette endpointet i kø på nytt?")) return;
+    setReplayBusy(endpointId);
+    setReplayNote(null);
+    try {
+      const r = await api<{ data: { replayed: number } }>(`/webhooks/${endpointId}/replay-dead-letter`, { method: "POST" });
+      setReplayNote(`Satte ${r.data.replayed} leveringer i kø på nytt.`);
+      await loadDeadByEp();
+      api<{ data: DeliveryStats }>("/deliveries/stats").then((rr) => setDelStats(rr.data)).catch(() => {});
+    } catch (e) {
+      setReplayNote(`Feilet: ${String(e)}`);
+    } finally {
+      setReplayBusy(null);
+    }
+  };
+
   const s = stats?.last24h ?? {};
   return (
     <div className="space-y-4">
@@ -111,6 +154,44 @@ function OversiktTab() {
         <KpiCard accent={accent} label="5xx" value={String(s.errors_5xx ?? 0)} testId="kpi-5xx" />
         <KpiCard accent={accent} label="Rate-limited" value={String(s.rate_limited ?? 0)} testId="kpi-429" />
       </div>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <KpiCard accent={accent} label="Webhook-leveringer (24t)" value={String((delStats?.pending ?? 0) + (delStats?.delivered ?? 0) + (delStats?.failed ?? 0) + (delStats?.dead_letter ?? 0))} testId="kpi-overview-deliveries-total" />
+        <KpiCard accent={accent} label="Vellykket (24t)" value={String(delStats?.delivered ?? 0)} testId="kpi-overview-deliveries-delivered" />
+        <KpiCard accent={accent} label="Feilet (24t)" value={String(delStats?.failed ?? 0)} testId="kpi-overview-deliveries-failed" />
+        <KpiCard accent={accent} label="Dead-letter (24t)" value={String(delStats?.dead_letter ?? 0)} testId="kpi-overview-deliveries-dead-letter" />
+        <KpiCard accent={accent} label="Endepunkter nær auto-disable" value={String(delStats?.endpoints_near_broken ?? 0)} testId="kpi-overview-endpoints-near-broken" />
+      </div>
+      <Card title="Dead-letter-kø per endpoint">
+        {replayNote && (
+          <p className="text-xs opacity-80 mb-2" data-testid="text-replay-note">{replayNote}</p>
+        )}
+        <table className="w-full text-sm" data-testid="table-dead-letter-by-endpoint">
+          <thead className="opacity-60 text-left">
+            <tr><th className="py-2">Endpoint</th><th>Status</th><th>Antall</th><th>Sist feilet</th><th></th></tr>
+          </thead>
+          <tbody>
+            {(deadByEp ?? []).map((d) => (
+              <tr key={d.endpoint_id} className="border-t border-white/5" data-testid={`row-dead-letter-${d.endpoint_id}`}>
+                <td className="py-2 font-mono break-all">{d.endpoint_url}</td>
+                <td>{d.endpoint_enabled ? "aktiv" : "av"}</td>
+                <td data-testid={`text-dead-letter-count-${d.endpoint_id}`}>{d.dead_letter_count}</td>
+                <td>{d.last_failed_at ? new Date(d.last_failed_at).toLocaleString("nb-NO") : "—"}</td>
+                <td>
+                  <button
+                    onClick={() => replayAll(d.endpoint_id)}
+                    disabled={replayBusy === d.endpoint_id}
+                    className="text-sm rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 hover:bg-emerald-500/25 disabled:opacity-50"
+                    data-testid={`button-replay-all-${d.endpoint_id}`}
+                  >{replayBusy === d.endpoint_id ? "Spiller av…" : "Replay alle"}</button>
+                </td>
+              </tr>
+            ))}
+            {deadByEp && deadByEp.length === 0 && (
+              <tr><td colSpan={5} className="py-4 opacity-60" data-testid="text-dead-letter-empty">Ingen leveringer i dead-letter-kø.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </Card>
       <Card title="Topp-endepunkter siste 24 timer">
         <table className="w-full text-sm" data-testid="table-route-stats">
           <thead className="opacity-60 text-left">
@@ -392,21 +473,30 @@ type DeliveryStats = {
   endpoints_near_broken: number;
 };
 
+type DeliveryTimeseriesPoint = {
+  bucket: string;
+  pending: number; delivered: number; failed: number; dead_letter: number;
+};
+
 function DeliveriesTab() {
   const [rows, setRows] = useState<Delivery[] | null>(null);
   const [stats, setStats] = useState<DeliveryStats | null>(null);
+  const [series, setSeries] = useState<DeliveryTimeseriesPoint[] | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const loadStats = () => api<{ data: DeliveryStats }>("/deliveries/stats")
     .then((r) => setStats(r.data)).catch(() => {});
+  const loadSeries = () => api<{ data: DeliveryTimeseriesPoint[] }>("/deliveries/stats/timeseries")
+    .then((r) => setSeries(r.data)).catch(() => setSeries([]));
   const load = () => {
     const q = statusFilter ? `?status=${statusFilter}` : "";
     return api<{ data: Delivery[] }>(`/deliveries${q}`).then((r) => setRows(r.data));
   };
   useEffect(() => { load().catch(() => setRows([])); }, [statusFilter]);
-  // Sanntids-tellere: hent ved mount og poll hvert 15. sekund.
+  // Sanntids-tellere + trend: hent ved mount og poll hvert 15. sekund.
   useEffect(() => {
     loadStats();
-    const id = setInterval(loadStats, 15_000);
+    loadSeries();
+    const id = setInterval(() => { loadStats(); loadSeries(); }, 15_000);
     return () => clearInterval(id);
   }, []);
 
@@ -440,6 +530,38 @@ function DeliveriesTab() {
         </select>
         <button onClick={processNow} className="text-sm rounded border border-white/10 px-3 py-1.5" data-testid="button-process-due">Prosesser køen nå</button>
       </div>
+      <Card title="Trend siste 24 timer (pr. time)">
+        <div className="h-64 w-full" data-testid="chart-deliveries-timeseries">
+          {series && series.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={series.map((p) => ({
+                ...p,
+                label: new Date(p.bucket).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }),
+              }))} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                <XAxis dataKey="label" stroke="rgba(255,255,255,0.5)" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} stroke="rgba(255,255,255,0.5)" tick={{ fontSize: 11 }} width={36} />
+                <RTooltip
+                  contentStyle={{ background: "#18181b", border: "1px solid rgba(255,255,255,0.1)", fontSize: 12 }}
+                  labelFormatter={(_label, payload) => {
+                    const p = payload?.[0]?.payload as DeliveryTimeseriesPoint | undefined;
+                    return p ? new Date(p.bucket).toLocaleString("nb-NO") : "";
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Line type="monotone" dataKey="delivered" name="levert" stroke="#34d399" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="pending" name="pending" stroke="#60a5fa" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="failed" name="feilet" stroke="#fbbf24" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="dead_letter" name="dead-letter" stroke="#f87171" strokeWidth={2} dot={false} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-full flex items-center justify-center text-sm opacity-60">
+              {series === null ? "Laster…" : "Ingen leveringer siste 24 timer."}
+            </div>
+          )}
+        </div>
+      </Card>
       <Card title="Siste leveringer">
         <table className="w-full text-sm" data-testid="table-deliveries">
           <thead className="opacity-60 text-left">

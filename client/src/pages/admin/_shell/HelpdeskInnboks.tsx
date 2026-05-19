@@ -72,6 +72,10 @@ export default function HelpdeskInnboks() {
   const [tab, setTab] = useState<Tab>("queue");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");
+  // Task #2483 — togler i kø-headeren: "Mine saker med CSAT" og "Mine lave (≤2)".
+  // `lowOnly` impliserer at vi også viser kun besvarte saker (score ≤ 2).
+  const [myCsatOnly, setMyCsatOnly] = useState(false);
+  const [myLowCsatOnly, setMyLowCsatOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   // Task #2479 — Når agenten klikker "Min CSAT"-badgen i innboksen sender vi
@@ -93,11 +97,13 @@ export default function HelpdeskInnboks() {
   selectedIdRef.current = selectedId;
 
   const ticketsQ = useQuery({
-    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, search],
+    queryKey: ["/api/admin/helpdesk/tickets", statusFilter, search, myCsatOnly, myLowCsatOnly],
     queryFn: () => fetchJson<{ tickets: HelpdeskTicket[]; total: number }>(
       `/api/admin/helpdesk/tickets?${new URLSearchParams({
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(search ? { search } : {}),
+        ...((myCsatOnly || myLowCsatOnly) ? { assignee: "me", csatAnsweredOnly: "1" } : {}),
+        ...(myLowCsatOnly ? { csatScoreMax: "2" } : {}),
       }).toString()}`,
     ),
     // WS dytter inn nye events; polling kun som sikkerhetsnett.
@@ -184,7 +190,7 @@ export default function HelpdeskInnboks() {
       accent={accent}
       activeHub="nettbutikk"
     >
-      <div className="mb-3 flex gap-2 text-sm">
+      <div className="mb-3 flex items-center gap-2 text-sm">
         <button
           data-testid="tab-queue"
           onClick={() => setTab("queue")}
@@ -195,6 +201,26 @@ export default function HelpdeskInnboks() {
           onClick={() => setTab("csat")}
           className={`px-3 py-1 rounded border ${tab === "csat" ? "border-amber-500/60 bg-amber-500/10 text-amber-100" : "border-amber-700/30 text-amber-200/60"}`}
         >CSAT</button>
+        <span
+          data-testid="status-live-connection"
+          title={
+            wsConnected
+              ? "Sanntids-koblingen er aktiv. Nye tickets vises umiddelbart."
+              : "Sanntids-koblingen er nede. Innboksen oppdateres via polling hvert 8. sekund, så du kan se data som er noen sekunder gamle."
+          }
+          className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] uppercase tracking-wider ${
+            wsConnected
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              wsConnected ? "bg-emerald-400" : "bg-amber-400 animate-pulse"
+            }`}
+          />
+          {wsConnected ? "Live" : "Reconnecter…"}
+        </span>
       </div>
       {tab === "csat" ? (
         <CsatReport
@@ -203,6 +229,15 @@ export default function HelpdeskInnboks() {
         />
       ) : (
       <div className="grid grid-cols-12 gap-4">
+        {/* Task #2485 — Lav-CSAT-widget. Vises over køen så agenten
+            ikke mister oversikten over åpne 1–2-svar selv om bell-
+            notifikasjonen er lest bort. */}
+        <div className="col-span-12">
+          <LowCsatWidget
+            onSelectTicket={(id) => setSelectedId(id)}
+            selectedId={selectedId}
+          />
+        </div>
         {me?.id && (
           <div className="col-span-12">
             <button
@@ -261,6 +296,54 @@ export default function HelpdeskInnboks() {
                 className="flex-1 text-sm rounded border border-amber-700/30 bg-black/20 px-2 py-1"
               />
             </div>
+            {me?.id && (
+              <div className="flex gap-2 mb-3 text-xs">
+                <button
+                  type="button"
+                  data-testid="toggle-my-csat"
+                  onClick={() => {
+                    setMyCsatOnly((v) => {
+                      const next = !v;
+                      if (next) setMyLowCsatOnly(false);
+                      return next;
+                    });
+                  }}
+                  aria-pressed={myCsatOnly}
+                  className={`px-2 py-1 rounded border ${
+                    myCsatOnly
+                      ? "border-amber-500/60 bg-amber-500/15 text-amber-100"
+                      : "border-amber-700/30 text-amber-200/70 hover:border-amber-500/40"
+                  }`}
+                  title="Vis kun mine saker med CSAT-svar"
+                >Mine m/ CSAT</button>
+                <button
+                  type="button"
+                  data-testid="toggle-my-low-csat"
+                  onClick={() => {
+                    setMyLowCsatOnly((v) => {
+                      const next = !v;
+                      if (next) setMyCsatOnly(false);
+                      return next;
+                    });
+                  }}
+                  aria-pressed={myLowCsatOnly}
+                  className={`px-2 py-1 rounded border ${
+                    myLowCsatOnly
+                      ? "border-rose-500/60 bg-rose-500/15 text-rose-100"
+                      : "border-amber-700/30 text-amber-200/70 hover:border-rose-500/40"
+                  }`}
+                  title="Vis kun mine saker med lav CSAT (≤2)"
+                >Mine lave (≤2)</button>
+                {(myCsatOnly || myLowCsatOnly) && (
+                  <button
+                    type="button"
+                    data-testid="button-clear-my-csat-filter"
+                    onClick={() => { setMyCsatOnly(false); setMyLowCsatOnly(false); }}
+                    className="px-2 py-1 rounded border border-amber-700/30 text-amber-200/60 hover:text-amber-100"
+                  >Fjern</button>
+                )}
+              </div>
+            )}
             <ul className="divide-y divide-amber-700/10 max-h-[60vh] overflow-y-auto">
               {tickets.map((t) => (
                 <li
@@ -542,6 +625,176 @@ function CsatReport({ agentFilter = null, onClearAgentFilter }: CsatReportProps 
         </Card>
       </div>
     </div>
+  );
+}
+
+// Task #2485 — Widget i Helpdesk-innboks som lister åpne tickets med
+// lav CSAT (≤ 2) så agenten ikke mister oversikten hvis bell-
+// notifikasjonen er lest bort. Default-scope = innlogget agent; toggle
+// til "Team" for ledere. "Vis fulgt opp" tar med saker som allerede er
+// markert (eks. for ledere som vil se hva som er gjort).
+interface LowCsatRow {
+  id: string;
+  ticketId: string;
+  ticketNumber: number;
+  subject: string;
+  status: string;
+  contactName: string | null;
+  contactEmail: string | null;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  score: number;
+  comment: string | null;
+  answeredAt: string;
+  followUpAt: string | null;
+  followUpBy: string | null;
+  followUpByName: string | null;
+}
+
+function LowCsatWidget({
+  onSelectTicket,
+  selectedId,
+}: {
+  onSelectTicket: (id: string) => void;
+  selectedId: string | null;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [scope, setScope] = useState<"mine" | "team">("mine");
+  const [includeDone, setIncludeDone] = useState(false);
+
+  const lowQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/csat/low", scope, includeDone],
+    queryFn: () => fetchJson<{ rows: LowCsatRow[]; scope: string; days: number; includeDone: boolean }>(
+      `/api/admin/helpdesk/csat/low?scope=${scope}${includeDone ? "&includeDone=1" : ""}`,
+    ),
+    refetchInterval: 30000,
+  });
+
+  const markM = useMutation({
+    mutationFn: async ({ ticketId, done }: { ticketId: string; done: boolean }) =>
+      apiRequest("POST", `/api/admin/helpdesk/tickets/${ticketId}/csat-followup`, { done }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/csat/low"] });
+    },
+    onError: (e) => toast({
+      title: "Kunne ikke oppdatere oppfølging",
+      description: String(e instanceof Error ? e.message : e),
+      variant: "destructive",
+    }),
+  });
+
+  const rows = lowQ.data?.rows ?? [];
+  const pending = rows.filter((r) => !r.followUpAt);
+
+  return (
+    <Card
+      title="Lav CSAT — krever oppfølging"
+      subtitle={
+        lowQ.isLoading
+          ? "Henter…"
+          : `${pending.length} åpne sak(er) med score ≤ 2${includeDone && rows.length > pending.length ? ` · ${rows.length - pending.length} fulgt opp` : ""}`
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+        <div className="inline-flex rounded border border-amber-700/30 overflow-hidden">
+          <button
+            data-testid="lowcsat-scope-mine"
+            onClick={() => setScope("mine")}
+            className={`px-2 py-1 ${scope === "mine" ? "bg-amber-500/20 text-amber-100" : "text-amber-200/60"}`}
+          >Mine</button>
+          <button
+            data-testid="lowcsat-scope-team"
+            onClick={() => setScope("team")}
+            className={`px-2 py-1 ${scope === "team" ? "bg-amber-500/20 text-amber-100" : "text-amber-200/60"}`}
+          >Team</button>
+        </div>
+        <label className="inline-flex items-center gap-1 text-amber-200/70">
+          <input
+            type="checkbox"
+            data-testid="lowcsat-include-done"
+            checked={includeDone}
+            onChange={(e) => setIncludeDone(e.target.checked)}
+          />
+          Vis fulgt opp
+        </label>
+      </div>
+      {rows.length === 0 ? (
+        <div
+          data-testid="lowcsat-empty"
+          className="text-sm text-amber-200/50"
+        >
+          Ingen lav-CSAT-saker som krever oppfølging{scope === "mine" ? " for deg" : ""}.
+        </div>
+      ) : (
+        <ul className="divide-y divide-amber-700/10 max-h-[40vh] overflow-y-auto">
+          {rows.map((r) => {
+            const isDone = !!r.followUpAt;
+            return (
+              <li
+                key={r.id}
+                data-testid={`lowcsat-row-${r.ticketId}`}
+                className={`py-2 ${selectedId === r.ticketId ? "bg-amber-500/5" : ""}`}
+              >
+                <div className="flex items-start gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTicket(r.ticketId)}
+                    className="flex-1 text-left"
+                    data-testid={`lowcsat-open-${r.ticketId}`}
+                  >
+                    <div className="flex items-center gap-2 text-xs text-amber-200/60">
+                      <span
+                        data-testid={`lowcsat-score-${r.ticketId}`}
+                        className={`px-1.5 py-0.5 rounded font-semibold ${
+                          r.score === 1 ? "bg-rose-500/30 text-rose-100" : "bg-rose-500/15 text-rose-200"
+                        }`}
+                      >{r.score}/5</span>
+                      <span>#{r.ticketNumber}</span>
+                      <span>· {STATUS_LABEL[r.status] ?? r.status}</span>
+                      <span>· {fmtTime(r.answeredAt)}</span>
+                    </div>
+                    <div className="text-sm font-medium truncate text-amber-100">{r.subject}</div>
+                    <div className="text-xs text-amber-200/60 truncate">
+                      {r.contactName ?? r.contactEmail ?? "anonym"}
+                      {r.assigneeName ? ` · Agent: ${r.assigneeName}` : " · Ikke tildelt"}
+                    </div>
+                    {r.comment && (
+                      <div
+                        data-testid={`lowcsat-comment-${r.ticketId}`}
+                        className="mt-1 text-xs italic text-amber-200/70 line-clamp-2"
+                      >“{r.comment}”</div>
+                    )}
+                    {isDone && (
+                      <div
+                        data-testid={`lowcsat-followup-${r.ticketId}`}
+                        className="mt-1 text-[11px] text-emerald-300/90"
+                      >
+                        Fulgt opp {fmtTime(r.followUpAt!)}{r.followUpByName ? ` · ${r.followUpByName}` : ""}
+                      </div>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`lowcsat-toggle-${r.ticketId}`}
+                    disabled={markM.isPending}
+                    onClick={() => markM.mutate({ ticketId: r.ticketId, done: !isDone })}
+                    className={`shrink-0 self-start text-[11px] rounded border px-2 py-1 ${
+                      isDone
+                        ? "border-amber-700/30 text-amber-200/70 hover:bg-amber-500/10"
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20"
+                    }`}
+                    title={isDone ? "Angre oppfølging" : "Marker som fulgt opp"}
+                  >
+                    {isDone ? "Angre" : "Marker fulgt opp"}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }
 

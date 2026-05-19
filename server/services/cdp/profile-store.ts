@@ -11,10 +11,14 @@ import {
   cdpEvents,
   cdpSegments,
   cdpSegmentMemberships,
+  cdpPredictions,
+  identityMergeLog,
   type UnifiedProfile,
   type IdentityLink,
   type CdpEvent,
   type CdpSegment,
+  type CdpPrediction,
+  type IdentityMergeLog,
 } from "@shared/schema";
 import { resolveSurvivor } from "./identity-resolver";
 
@@ -23,6 +27,8 @@ export interface UnifiedProfileView {
   identifiers: IdentityLink[];
   timeline: CdpEvent[];
   segments: Pick<CdpSegment, "id" | "name">[];
+  predictions: CdpPrediction[];
+  mergeLog: IdentityMergeLog[];
 }
 
 export async function getUnifiedProfile(
@@ -32,7 +38,7 @@ export async function getUnifiedProfile(
   const survivor = await resolveSurvivor(profileId);
   if (!survivor) return null;
 
-  const [identifiers, timeline, segments] = await Promise.all([
+  const [identifiers, timeline, segments, predictions, mergeLog] = await Promise.all([
     db
       .select()
       .from(identityLinks)
@@ -49,9 +55,20 @@ export async function getUnifiedProfile(
       .from(cdpSegmentMemberships)
       .innerJoin(cdpSegments, sql`${cdpSegments.id} = ${cdpSegmentMemberships.segmentId}`)
       .where(sql`${cdpSegmentMemberships.profileId} = ${survivor.id}`),
+    db
+      .select()
+      .from(cdpPredictions)
+      .where(sql`${cdpPredictions.profileId} = ${survivor.id}`)
+      .orderBy(sql`${cdpPredictions.model}`),
+    db
+      .select()
+      .from(identityMergeLog)
+      .where(sql`${identityMergeLog.survivingProfileId} = ${survivor.id} OR ${identityMergeLog.mergedProfileId} = ${survivor.id}`)
+      .orderBy(sql`${identityMergeLog.mergedAt} DESC`)
+      .limit(50),
   ]);
 
-  return { profile: survivor, identifiers, timeline, segments };
+  return { profile: survivor, identifiers, timeline, segments, predictions, mergeLog };
 }
 
 export interface ProfileSearchOpts {

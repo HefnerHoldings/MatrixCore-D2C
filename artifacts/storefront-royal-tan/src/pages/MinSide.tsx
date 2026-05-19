@@ -11,6 +11,7 @@
 // klar slik at rotnatten login lander vil tidslinjen virke direkte.
 
 import { useEffect, useState } from "react";
+import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
 import { FeatureDisabledError, type FrontCapabilities } from "@matrixcore/storefront-sdk";
@@ -258,6 +259,7 @@ function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
       <MineTilbud />
       <MittMedlemskap />
       {caps?.features?.min_side_gift_cards && <MineGavekort />}
+      <MineAutoRefusjoner />
       <h2 style={{ marginTop: 24 }}>Mine ordrer</h2>
       {!orders || orders.length === 0 ? (
         <p data-testid="text-no-orders">Du har ingen ordrer ennå.</p>
@@ -270,6 +272,95 @@ function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// Task #2615 — "Mine refusjoner" seksjon. Når booking/billett-utstedelse
+// feilet ETTER vellykket Stripe-betaling refunderer vi automatisk og
+// persisterer raden. Her viser vi beløp, dato, årsak og referanse slik
+// at kunden forstår hvorfor pengene kom tilbake — uten å måtte kontakte
+// support eller huske checkout-skjermen.
+interface PortalAutoRefund {
+  id: string;
+  kind: string;
+  reason: string;
+  amountOre: number;
+  currency: string;
+  originalError: string;
+  stripePaymentIntentId: string;
+  stripeRefundId: string | null;
+  createdAt: string;
+}
+
+function autoRefundKindLabel(kind: string): string {
+  if (kind === "ticket_purchase") return "Billettkjøp";
+  if (kind === "booking_prepayment") return "Booking";
+  return "Bestilling";
+}
+
+function autoRefundReasonLabel(r: PortalAutoRefund): string {
+  if (r.reason === "intent_cancelled") {
+    return "Avbrutt før belastning ble fullført";
+  }
+  // Oversett de vanligste tekniske feil-kodene til menneskelig norsk.
+  const e = r.originalError;
+  if (e.startsWith("slot_")) return "Tidspunktet ble tatt av en annen kunde";
+  if (e.startsWith("ticket_capacity") || e === "sold_out") return "Eventet var utsolgt";
+  if (e.startsWith("event_")) return "Eventet kunne ikke gjennomføres";
+  if (e.startsWith("service_")) return "Tjenesten er ikke lenger tilgjengelig";
+  return "Bestillingen kunne ikke fullføres";
+}
+
+function MineAutoRefusjoner() {
+  const [refunds, setRefunds] = useState<PortalAutoRefund[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    portalFetch<{ autoRefunds: PortalAutoRefund[] }>("/api/customer-portal/auto-refunds")
+      .then((r) => { if (!cancelled) setRefunds(r?.autoRefunds ?? []); })
+      .catch((e) => { if (!cancelled) setErr(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (err) return <div className="rt-error" data-testid="text-auto-refunds-error">{err}</div>;
+  if (!refunds || refunds.length === 0) return null;
+
+  return (
+    <div style={{ marginTop: 24 }} data-testid="section-mine-refusjoner">
+      <h2>Mine refusjoner</h2>
+      <p className="rt-muted" style={{ fontSize: "0.9em", marginTop: -4, marginBottom: 12 }}>
+        Vi refunderer automatisk hvis en booking eller billett ikke kunne fullføres etter betaling.
+      </p>
+      <ul className="rt-card-list" style={{ listStyle: "none", padding: 0 }}>
+        {refunds.map((r) => {
+          const ref = r.stripePaymentIntentId.length > 18
+            ? `${r.stripePaymentIntentId.slice(0, 14)}…${r.stripePaymentIntentId.slice(-4)}`
+            : r.stripePaymentIntentId;
+          return (
+            <li key={r.id} style={{ marginBottom: 12 }}>
+              <div className="rt-card" data-testid={`card-refusjon-${r.id}`}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong data-testid={`text-refusjon-kind-${r.id}`}>
+                    {autoRefundKindLabel(r.kind)} — refundert
+                  </strong>
+                  <span data-testid={`text-refusjon-belop-${r.id}`} style={{ fontFamily: "Georgia, serif", fontSize: "1.1rem", color: "#C9A432" }}>
+                    {oreToKr(r.amountOre)}
+                  </span>
+                </div>
+                <div style={{ fontSize: "0.85rem", color: "#666", marginTop: 6 }} data-testid={`text-refusjon-arsak-${r.id}`}>
+                  {autoRefundReasonLabel(r)}
+                </div>
+                <div style={{ fontSize: "0.78rem", color: "#888", marginTop: 4, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <span data-testid={`text-refusjon-dato-${r.id}`}>{formatNoDate(r.createdAt)}</span>
+                  <span style={{ fontFamily: "monospace" }} data-testid={`text-refusjon-ref-${r.id}`}>Ref: {ref}</span>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -602,9 +693,14 @@ function MittMedlemskap() {
             )}
             {me.membership.cancelAtPeriodEnd && <> <em>Kansellert ved periode-slutt.</em></>}
           </p>
-          <Link href="/medlemskap" data-testid="link-min-side-membership-manage">
-            <a className="rt-button">Bytt eller kanseller</a>
-          </Link>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link href="/min-side/medlemskap" data-testid="link-min-side-membership-content">
+              <a className="rt-button">Se medlems-innhold</a>
+            </Link>
+            <Link href="/medlemskap" data-testid="link-min-side-membership-manage">
+              <a className="rt-button">Bytt eller kanseller</a>
+            </Link>
+          </div>
         </>
       )}
     </div>

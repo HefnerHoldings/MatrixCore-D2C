@@ -145,7 +145,7 @@ function Sparkline({ values, height = 36, width = 220, stroke = "#1e40af" }: {
 }
 
 // ---------- hovedkomponent ----------
-type TabId = "oversikt" | "topp" | "pr-kilde" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer" | "merchandising" | "ab-test" | "bots";
+type TabId = "oversikt" | "topp" | "pr-kilde" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer" | "merchandising" | "ab-test" | "rec-ab" | "bots";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "oversikt", label: "Oversikt" },
@@ -161,6 +161,8 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "merchandising", label: "Merchandising" },
   // Task #2016 (SS-6) — AB-eksperimenter + bot-flagg.
   { id: "ab-test", label: "AB-test" },
+  // Task #2517 — Lift-rapport for anbefalings-widgets per AB-variant.
+  { id: "rec-ab", label: "Rec-AB" },
   { id: "bots", label: "Bot-flagg" },
 ];
 
@@ -299,6 +301,7 @@ export default function Sokeanalyse() {
         {tab === "synonymer" && <SynonymsRedirectsTab />}
         {tab === "merchandising" && <MerchandisingTab />}
         {tab === "ab-test" && <AbTestTab baseQs={baseQs} />}
+        {tab === "rec-ab" && <RecAbTab baseQs={baseQs} />}
         {tab === "bots" && <BotFlagsTab />}
       </div>
     </NerveShell>
@@ -1227,6 +1230,9 @@ type AbExperiment = {
   autoStopOnWinner?: boolean;
   autoStopWinnerKey?: string | null;
   autoStopDecidedAt?: string | null;
+  // Task #2173 — auto-rollout av vinner-variantens weights som ny baseline.
+  autoRolloutWinner?: boolean;
+  autoRolloutAppliedAt?: string | null;
 };
 const AB_STATUSES: AbExperiment["status"][] = ["draft", "active", "paused", "ended"];
 
@@ -1364,6 +1370,24 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
                         data-testid={`badge-ab-winner-${e.id}`}
                       >
                         vinner: {e.autoStopWinnerKey}
+                      </span>
+                    )}
+                    {e.autoRolloutAppliedAt && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px]"
+                        title={`Vinner-vektene ble rullet ut som ny baseline ${new Date(e.autoRolloutAppliedAt).toLocaleString("nb-NO")}`}
+                        data-testid={`badge-ab-rolled-out-${e.id}`}
+                      >
+                        rullet ut
+                      </span>
+                    )}
+                    {e.autoRolloutWinner && !e.autoRolloutAppliedAt && e.autoStopOnWinner && !e.autoStopWinnerKey && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[10px] border border-violet-200"
+                        title="Vinner-vektene rulles ut automatisk når auto-stopp triggrer"
+                        data-testid={`badge-ab-auto-rollout-${e.id}`}
+                      >
+                        auto-rollout
                       </span>
                     )}
                   </td>
@@ -1820,6 +1844,8 @@ function AbExperimentEditor({
   const [trafficSplit, setTrafficSplit] = useState<number>(initial?.trafficSplit ?? 100);
   // Task #2074 — opt-in auto-stopp ved klar signifikant vinner.
   const [autoStopOnWinner, setAutoStopOnWinner] = useState<boolean>(initial?.autoStopOnWinner ?? false);
+  // Task #2173 — opt-in auto-rollout av vinner-vekter som ny baseline.
+  const [autoRolloutWinner, setAutoRolloutWinner] = useState<boolean>(initial?.autoRolloutWinner ?? false);
   const [variants, setVariants] = useState<AbVariant[]>(
     initial?.variants && initial.variants.length > 0
       ? initial.variants
@@ -1891,6 +1917,7 @@ function AbExperimentEditor({
         status,
         trafficSplit,
         autoStopOnWinner,
+        autoRolloutWinner,
         variants: variants.map((vv) => ({
           key: vv.key.trim(),
           label: vv.label.trim(),
@@ -2001,6 +2028,34 @@ function AbExperimentEditor({
               </span>
             </span>
           </label>
+          <label className={`flex items-start gap-2 text-[12px] border rounded p-2.5 ${
+            autoStopOnWinner ? "border-violet-200 bg-violet-50" : "border-slate-200 bg-slate-50 opacity-60"
+          }`}>
+            <input
+              type="checkbox"
+              checked={autoRolloutWinner}
+              disabled={!autoStopOnWinner}
+              onChange={(e) => setAutoRolloutWinner(e.target.checked)}
+              className="mt-0.5"
+              data-testid="checkbox-ab-auto-rollout"
+            />
+            <span>
+              <span className="text-slate-800 font-medium">Rull også ut vinner-varianten</span>
+              <span className="block text-[11px] text-slate-500 mt-0.5">
+                Når auto-stopp triggrer, kopieres vinner-variantens vekter til front-konfigen
+                som ny baseline. Alle visitors (også de utenfor eksperimentet) får den nye
+                rangeringen umiddelbart. Krever at auto-stopp er på.
+              </span>
+            </span>
+          </label>
+          {initial?.autoRolloutAppliedAt && (
+            <div
+              className="text-[11px] text-violet-800 bg-violet-50 border border-violet-200 rounded px-2.5 py-2"
+              data-testid="text-ab-auto-rollout-applied"
+            >
+              Vinner-vektene ble rullet ut som ny baseline {new Date(initial.autoRolloutAppliedAt).toLocaleString("nb-NO")}.
+            </div>
+          )}
           {initial?.autoStopWinnerKey && (
             <div
               className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-2"
@@ -2121,6 +2176,154 @@ function AbExperimentEditor({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// =====================================================================
+// Task #2517 — Rec-AB: lift-rapport for anbefalings-widgets per
+// AB-variant. Bygger på samme variant_key-tildeling som søke-AB, men
+// aggregerer recommendation_events (impression/click/add_to_cart/
+// purchase) per (variant_key, block_type) slik at editor kan se hvilke
+// rec-blokker en variant faktisk løfter.
+// =====================================================================
+interface RecAbVariant {
+  tag: string; variantKey: string;
+  impressions: number; clicks: number; ctr: number;
+  addToCarts: number; purchases: number; conversionRate: number;
+  isControl: boolean; controlCtr: number | null;
+  lift: number | null; pValue: number | null;
+  confidenceLow: number | null; confidenceHigh: number | null;
+  recommendation: "winner" | "loser" | "needs_more_data" | "control" | "inconclusive";
+}
+interface RecAbBlockReport { blockType: string; variants: RecAbVariant[] }
+interface RecAbReportResponse {
+  experimentId: string; rangeFrom: string; rangeTo: string;
+  blocks: RecAbBlockReport[];
+  config: { minSamplePerVariant: number; significanceAlpha: number };
+}
+interface RecAbExperimentsListResponse {
+  rangeFrom: string; rangeTo: string;
+  experiments: Array<{ experimentId: string; impressions: number; clicks: number; variantCount: number }>;
+}
+
+function RecAbTab({ baseQs }: { baseQs: string }) {
+  const [experimentId, setExperimentId] = useState<string>("");
+  const expsQ = useQuery<RecAbExperimentsListResponse>({
+    queryKey: ["rec-ab-experiments", baseQs],
+    queryFn: () => fetchJson<RecAbExperimentsListResponse>(`/api/admin/reports/recommendations/ab${baseQs}`),
+  });
+  const experiments = expsQ.data?.experiments ?? [];
+  const activeExp = experimentId && experiments.some((e) => e.experimentId === experimentId)
+    ? experimentId
+    : experiments[0]?.experimentId ?? "";
+  const reportQ = useQuery<RecAbReportResponse>({
+    queryKey: ["rec-ab-report", activeExp, baseQs],
+    queryFn: () => fetchJson<RecAbReportResponse>(
+      `/api/admin/reports/recommendations/ab/${encodeURIComponent(activeExp)}${baseQs}`,
+    ),
+    enabled: !!activeExp,
+  });
+  return (
+    <>
+      <Card
+        title="Rec-AB · lift per anbefalings-widget"
+        subtitle={
+          reportQ.data?.config
+            ? `CTR pr. variant pr. blokk-type · two-proportion z-test (α=${reportQ.data.config.significanceAlpha}, min ${reportQ.data.config.minSamplePerVariant} visn./variant). Auto-stopp tar nå hensyn til både søke- og rec-events.`
+            : "CTR + lift per anbefalings-blokk for hvert AB-eksperiment."
+        }
+        action={
+          experiments.length > 0 ? (
+            <select
+              value={activeExp}
+              onChange={(e) => setExperimentId(e.target.value)}
+              className="text-[12px] border border-slate-300 rounded px-2 py-1"
+              data-testid="select-rec-ab-experiment"
+            >
+              {experiments.map((e) => (
+                <option key={e.experimentId} value={e.experimentId}>
+                  {e.experimentId} ({e.impressions} visn., {e.variantCount} var.)
+                </option>
+              ))}
+            </select>
+          ) : null
+        }
+      >
+        {expsQ.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-rec-ab-loading">Henter…</div>}
+        {expsQ.isError && <div className="text-[12px] text-red-600" data-testid="state-rec-ab-error">Kunne ikke laste rec-AB-rapport.</div>}
+        {expsQ.data && experiments.length === 0 && (
+          <div className="text-[12px] text-slate-500" data-testid="empty-rec-ab">Ingen rec-events med AB-variant i perioden.</div>
+        )}
+        {activeExp && reportQ.isLoading && (
+          <div className="text-[12px] text-slate-500" data-testid="state-rec-ab-blocks-loading">Henter rapport…</div>
+        )}
+        {activeExp && reportQ.data && reportQ.data.blocks.length === 0 && (
+          <div className="text-[12px] text-slate-500" data-testid="empty-rec-ab-blocks">Ingen blokk-events for dette eksperimentet i perioden.</div>
+        )}
+        {activeExp && reportQ.data && reportQ.data.blocks.map((block) => (
+          <RecAbBlockTable key={block.blockType} block={block} />
+        ))}
+      </Card>
+    </>
+  );
+}
+
+function RecAbBlockTable({ block }: { block: RecAbBlockReport }) {
+  return (
+    <div className="mt-4" data-testid={`rec-ab-block-${block.blockType}`}>
+      <div className="text-[12px] font-semibold text-slate-700 mb-1">
+        Blokk: <span className="font-mono">{block.blockType}</span>
+      </div>
+      <table className="w-full text-[12px]" data-testid={`table-rec-ab-${block.blockType}`}>
+        <thead><tr className="text-slate-500 text-left">
+          <th className="pb-1">Variant</th>
+          <th className="pb-1 text-right">Visninger</th>
+          <th className="pb-1 text-right">Klikk</th>
+          <th className="pb-1 text-right">CTR</th>
+          <th className="pb-1 text-right">Lift vs kontroll</th>
+          <th className="pb-1 text-right">95 % KI</th>
+          <th className="pb-1 text-right">p-verdi</th>
+          <th className="pb-1 text-right">Handlevogn</th>
+          <th className="pb-1 text-right">Kjøp</th>
+          <th className="pb-1 text-right">Konv. (kjøp/visn.)</th>
+          <th className="pb-1">Anbefaling</th>
+        </tr></thead>
+        <tbody>
+          {block.variants.map((v) => {
+            const badge = (() => {
+              switch (v.recommendation) {
+                case "control": return { label: "Kontroll", cls: "bg-slate-100 text-slate-700" };
+                case "winner": return { label: "Vinner", cls: "bg-emerald-100 text-emerald-800" };
+                case "loser": return { label: "Tapende", cls: "bg-rose-100 text-rose-800" };
+                case "needs_more_data": return { label: "Trenger mer data", cls: "bg-amber-100 text-amber-800" };
+                default: return { label: "Ikke signifikant", cls: "bg-slate-100 text-slate-600" };
+              }
+            })();
+            const liftPct = v.lift != null ? `${v.lift >= 0 ? "+" : ""}${(v.lift * 100).toFixed(2)} pp` : "—";
+            const ci = v.confidenceLow != null && v.confidenceHigh != null
+              ? `[${(v.confidenceLow * 100).toFixed(2)}; ${(v.confidenceHigh * 100).toFixed(2)}] pp`
+              : "—";
+            return (
+              <tr key={v.tag} className="border-t border-slate-100" data-testid={`row-rec-ab-${block.blockType}-${v.variantKey}`}>
+                <td className="py-1 font-mono">{v.variantKey}{v.isControl ? " (kontroll)" : ""}</td>
+                <td className="py-1 text-right tabular-nums">{v.impressions}</td>
+                <td className="py-1 text-right tabular-nums">{v.clicks}</td>
+                <td className="py-1 text-right tabular-nums" data-testid={`text-rec-ab-ctr-${block.blockType}-${v.variantKey}`}>{formatPct(v.ctr)}</td>
+                <td className="py-1 text-right tabular-nums" data-testid={`text-rec-ab-lift-${block.blockType}-${v.variantKey}`}>{v.isControl ? "—" : liftPct}</td>
+                <td className="py-1 text-right tabular-nums text-slate-600">{v.isControl ? "—" : ci}</td>
+                <td className="py-1 text-right tabular-nums">{v.isControl ? "—" : formatPValue(v.pValue)}</td>
+                <td className="py-1 text-right tabular-nums text-slate-600">{v.addToCarts}</td>
+                <td className="py-1 text-right tabular-nums text-slate-600">{v.purchases}</td>
+                <td className="py-1 text-right tabular-nums" data-testid={`text-rec-ab-conv-${block.blockType}-${v.variantKey}`}>{formatPct(v.conversionRate)}</td>
+                <td className="py-1">
+                  <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] ${badge.cls}`} data-testid={`badge-rec-ab-${block.blockType}-${v.variantKey}`}>{badge.label}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

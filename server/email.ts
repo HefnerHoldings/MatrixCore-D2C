@@ -625,7 +625,7 @@ export async function sendOrderConfirmationEmail(params: {
     // Render anbefalte produkter som enkle linjer (1–2 stk). Pris
     // formatteres med samme display+base-logikk som hovedordren.
     const recommendedHtml = (params.recommendedProducts ?? [])
-      .slice(0, 2)
+      .slice(0, 4)
       .map((p) => {
         const priceLabel = formatOrderEmailPrice({
           amountKr: p.price,
@@ -682,6 +682,10 @@ export async function sendWinbackEmail(params: {
   reactivateUrl?: string;
   discountAmount?: number;
   discountCode?: string;
+  // Task #2518 — kunde-/front-id slik at win-back-malen kan vise
+  // personaliserte produkt-anbefalinger med klikk-sporing.
+  customerId?: string | null;
+  frontId?: string | null;
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
@@ -689,10 +693,31 @@ export async function sendWinbackEmail(params: {
     const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
     const reactivateUrl = params.reactivateUrl || `${baseUrl}/min-side/abonnement?reaktiver=1`;
 
+    // Task #2518 — bygg anbefalings-blokk (3–4 produkter, personlig
+    // hvis customerId er kjent, trending ellers). Helperen logger
+    // impressions og bygger sporings-URLer.
+    let recommendedHtml = "";
+    try {
+      const { buildEmailRecommendationsBlock } = await import(
+        "./services/email/recommendations-block"
+      );
+      const recs = await buildEmailRecommendationsBlock({
+        kind: params.templateType,
+        customerId: params.customerId ?? null,
+        frontId: params.frontId ?? null,
+        baseUrl,
+        limit: 4,
+      });
+      recommendedHtml = recs.html;
+    } catch (recErr) {
+      console.warn('[Email] winback recommendations build failed:', recErr);
+    }
+
     const vars: Record<string, string> = {
       firstName: escapeHtml(params.firstName),
       minSideUrl: `${baseUrl}/min-side`,
       reactivateUrl,
+      recommendedProducts: recommendedHtml,
     };
     if (params.templateType === "winback_step3") {
       vars.discountAmount = String(params.discountAmount ?? 200);
@@ -1019,6 +1044,73 @@ export async function sendGenericEmail(params: {
     return { ok: true };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: msg };
+  }
+}
+
+// Task #2615 — kort "vi har refundert" transaksjons-e-post til kunden
+// når booking/billett-utstedelse feilet ETTER vellykket Stripe-betaling
+// og vi automatisk refunderte intent-en. Best-effort: hvis Resend ikke
+// er koblet på (typisk i utvikling) returnerer vi {ok:false} og kalleren
+// kan logge det uten å feile selve refusjons-flyten.
+export async function sendAutoRefundEmail(params: {
+  to: string;
+  firstName?: string | null;
+  amountOre: number;
+  currency?: string | null;
+  kind: string;            // "booking_prepayment" | "ticket_purchase" | ...
+  reason: string;          // "refunded" | "intent_cancelled"
+  intentId: string;
+  frontId?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const kindLabel =
+      params.kind === "ticket_purchase" ? "billettkjøpet"
+      : params.kind === "booking_prepayment" ? "bookingen"
+      : "bestillingen";
+    const reasonLabel =
+      params.reason === "intent_cancelled"
+        ? "Vi måtte avbryte før belastningen ble fullført"
+        : "Bestillingen kunne ikke fullføres";
+    const ccy = (params.currency || "nok").toUpperCase();
+    const amountFormatted = await buildSingleAmountVar({
+      amountMinor: params.amountOre,
+      orderCurrency: ccy,
+      displayCurrency: null,
+      locale: "nb-NO",
+    });
+    const intentRef = params.intentId.length > 18
+      ? `${params.intentId.slice(0, 14)}…${params.intentId.slice(-4)}`
+      : params.intentId;
+    const minSideUrl = (process.env.STOREFRONT_PUBLIC_URL || "").replace(/\/$/, "") + "/min-side";
+
+    const tpl = await resolveTemplateWithDb("auto_refund_receipt", {
+      firstName: escapeHtml(params.firstName || "kunde"),
+      amountFormatted: escapeHtml(amountFormatted),
+      reasonLabel: escapeHtml(reasonLabel),
+      kindLabel: escapeHtml(kindLabel),
+      intentRef: escapeHtml(intentRef),
+      minSideUrl,
+    }, { frontId: params.frontId ?? null });
+    if (!tpl) return { ok: false, error: "Mal deaktivert" };
+
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand(params.frontId ?? null)).brandFromEmail;
+    await logAndSend(client, {
+      type: "auto_refund_receipt",
+      to: params.to,
+      recipientName: params.firstName || undefined,
+      from,
+      subject: tpl.subject,
+      html: tpl.html,
+      relatedEntityType: "stripe_payment_intent",
+      relatedEntityId: params.intentId,
+      frontId: params.frontId ?? null,
+      metadata: { amountOre: params.amountOre, currency: ccy, kind: params.kind, reason: params.reason },
+    });
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     return { ok: false, error: msg };
   }
 }

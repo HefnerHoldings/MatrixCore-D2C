@@ -16,7 +16,14 @@ import {
 } from "@shared/schema";
 import { getCostSummary, getTopTenantsByCost, type Granularity } from "../services/observability/cost-aggregates";
 import { getViolationStats } from "../services/observability/performance";
-import { exportAuditCsv, exportAiCostCsv } from "../services/observability/audit-export";
+import {
+  exportAuditCsv,
+  exportAiCostCsv,
+  exportAuditParquet,
+  exportAiCostParquet,
+  AUDIT_PARQUET_SCHEMA_VERSION,
+  AI_COST_PARQUET_SCHEMA_VERSION,
+} from "../services/observability/audit-export";
 import { clearStatusPageCache } from "../services/observability/status-page";
 
 const TAG = "ObservabilityAdmin";
@@ -264,6 +271,17 @@ export function registerObservabilityAdminRoutes(app: Express): void {
     }
   });
 
+  // Eksponer Parquet-skjema-versjoner slik at admin-UI kan vise dem
+  // ved siden av nedlastings-knappene (Task #2628). Holdes som egen
+  // lett endpoint for å unngå at versjons-info låses bak en full
+  // eksport-runde.
+  app.get("/api/admin/observability/audit-export/schema-versions", requireAdmin, (_req, res) => {
+    res.json({
+      audit: AUDIT_PARQUET_SCHEMA_VERSION,
+      aiCost: AI_COST_PARQUET_SCHEMA_VERSION,
+    });
+  });
+
   // === AUDIT EXPORT ===
 
   // Audit-eksport. Tenant-scope er strengt:
@@ -273,8 +291,9 @@ export function registerObservabilityAdminRoutes(app: Express): void {
   //     tenant_id-kolonne). For ikke-superadmin scope-r vi den derfor til
   //     egne admin-handlinger (adminUser = session.userId). Superadmin
   //     får hele settet uten filter.
-  // Parquet og signert URL er ute av scope for v1 — sporet i follow-up
-  // #2534.
+  // Parquet (Task #2534) støttes nå ved `?format=parquet`. Skjema-
+  // versjonering er dokumentert i
+  // `docs/architecture/20-audit-parquet-export.md`.
   app.get("/api/admin/observability/audit-export", requireAdmin, async (req, res) => {
     try {
       const tenantId = tenantIdFor(req);
@@ -282,20 +301,36 @@ export function registerObservabilityAdminRoutes(app: Express): void {
       const { from, to } = parseRange(req);
       const kind = (req.query.kind as string) || "audit";
       const format = (req.query.format as string) || "csv";
-      if (format !== "csv") {
-        return res.status(400).json({ error: "Only csv format supported in v1 (parquet planned)" });
+      if (format !== "csv" && format !== "parquet") {
+        return res.status(400).json({ error: "Unsupported format. Use 'csv' or 'parquet'." });
       }
       const isSuperadmin = req.session?.role === "superadmin";
-      let csv: string;
-      if (kind === "ai_cost") {
-        csv = await exportAiCostCsv({ tenantId, from, to });
-      } else {
-        csv = await exportAuditCsv({
-          from, to,
-          adminUser: isSuperadmin ? null : (req.session?.userId ?? "__none__"),
-        });
+      const dateSlug = from.toISOString().slice(0, 10);
+
+      if (format === "parquet") {
+        const buf = kind === "ai_cost"
+          ? await exportAiCostParquet({ tenantId, from, to })
+          : await exportAuditParquet({
+              from, to,
+              adminUser: isSuperadmin ? null : (req.session?.userId ?? "__none__"),
+            });
+        const schemaVersion = kind === "ai_cost"
+          ? AI_COST_PARQUET_SCHEMA_VERSION
+          : AUDIT_PARQUET_SCHEMA_VERSION;
+        const filename = `observability-${kind}-${tenantId}-${dateSlug}.parquet`;
+        res.setHeader("Content-Type", "application/vnd.apache.parquet");
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("X-Schema-Version", schemaVersion);
+        return res.end(buf);
       }
-      const filename = `observability-${kind}-${tenantId}-${from.toISOString().slice(0, 10)}.csv`;
+
+      const csv = kind === "ai_cost"
+        ? await exportAiCostCsv({ tenantId, from, to })
+        : await exportAuditCsv({
+            from, to,
+            adminUser: isSuperadmin ? null : (req.session?.userId ?? "__none__"),
+          });
+      const filename = `observability-${kind}-${tenantId}-${dateSlug}.csv`;
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       res.send(csv);

@@ -4,6 +4,15 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, ACCENTS, nettbutikkNav, Card, StatusPill } from "./_shell";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import {
+  buildTestReceipt,
+  getProfile,
+  listProfiles,
+  printReceipt,
+  readPrinterSettings,
+  type PrinterProfileId,
+  type PrinterTransport,
+} from "@/pages/pos/printerProfiles";
 
 const accent = ACCENTS.cyan;
 const nav = nettbutikkNav("pos-terminaler");
@@ -12,6 +21,7 @@ interface TerminalRow {
   id: string; name: string; location: string | null; kind: string;
   status: "pending_pairing" | "active" | "disabled";
   pairingToken: string | null; pairedAt: string | null; lastSeenAt: string | null;
+  settings?: Record<string, unknown> | null;
 }
 interface ShiftRow {
   id: string; terminalId: string; terminalName: string;
@@ -77,6 +87,45 @@ export default function PosTerminaler() {
       qc.invalidateQueries({ queryKey: ["/api/admin/pos/terminals"] });
     },
   });
+
+  const updateSettingsM = useMutation({
+    mutationFn: async (vars: { id: string; settings: Record<string, unknown> }) =>
+      (await apiRequest("PATCH", `/api/admin/pos/terminals/${vars.id}`, { settings: vars.settings })).json(),
+    onSuccess: () => {
+      toast({ title: "Skriver-profil lagret" });
+      qc.invalidateQueries({ queryKey: ["/api/admin/pos/terminals"] });
+    },
+    onError: (e: Error) => toast({ title: "Feil", description: e.message, variant: "destructive" }),
+  });
+
+  async function runTestPrint(t: TerminalRow) {
+    const settings = readPrinterSettings(t.settings);
+    const profile = getProfile(settings.profile);
+    try {
+      const r = await printReceipt(buildTestReceipt(t.name, profile.label), settings);
+      toast({
+        title: "Test-utskrift sendt",
+        description: `${profile.label} (${r.transport === "usb" ? "USB" : "Bluetooth"})`,
+      });
+    } catch (err) {
+      toast({
+        title: "Test-utskrift feilet",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    }
+  }
+
+  function savePrinter(t: TerminalRow, patch: { profile?: PrinterProfileId; transport?: PrinterTransport }) {
+    const current = readPrinterSettings(t.settings);
+    const prevSettings = (t.settings && typeof t.settings === "object" ? t.settings : {}) as Record<string, unknown>;
+    const printer = {
+      profile: patch.profile ?? current.profile ?? "generic",
+      transport: patch.transport ?? current.transport ?? "bluetooth",
+      ...(current.widthChars ? { widthChars: current.widthChars } : {}),
+    };
+    updateSettingsM.mutate({ id: t.id, settings: { ...prevSettings, printer } });
+  }
 
   const terminals = termsQ.data?.terminals ?? [];
   const shifts = shiftsQ.data?.shifts ?? [];
@@ -152,42 +201,85 @@ export default function PosTerminaler() {
           <div className="text-xs uppercase tracking-wider text-stone-500 mb-3">Terminaler</div>
           {termsQ.isLoading && <div className="text-sm text-stone-500">Laster…</div>}
           <ul className="divide-y divide-stone-200">
-            {terminals.map((t) => (
-              <li key={t.id} className="py-3 flex items-center justify-between gap-2 text-sm" data-testid={`row-terminal-${t.id}`}>
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium flex items-center gap-2 flex-wrap">
-                    {t.name}
-                    <StatusPill tone={STATUS_TONE[t.status]}>{t.status}</StatusPill>
-                    <span className="text-xs text-stone-500">{t.kind}</span>
+            {terminals.map((t) => {
+              const pr = readPrinterSettings(t.settings);
+              const profileId = pr.profile ?? "generic";
+              const transport = pr.transport ?? "bluetooth";
+              return (
+              <li key={t.id} className="py-3 flex flex-col gap-2 text-sm" data-testid={`row-terminal-${t.id}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium flex items-center gap-2 flex-wrap">
+                      {t.name}
+                      <StatusPill tone={STATUS_TONE[t.status]}>{t.status}</StatusPill>
+                      <span className="text-xs text-stone-500">{t.kind}</span>
+                    </div>
+                    <div className="text-xs text-stone-500">
+                      {t.location ?? "—"} · {t.pairedAt ? `Aktivert ${new Date(t.pairedAt).toLocaleDateString("nb-NO")}` : "Ikke aktivert"}
+                    </div>
                   </div>
-                  <div className="text-xs text-stone-500">
-                    {t.location ?? "—"} · {t.pairedAt ? `Aktivert ${new Date(t.pairedAt).toLocaleDateString("nb-NO")}` : "Ikke aktivert"}
+                  <div className="flex gap-1">
+                    {t.status === "active" && (
+                      <button
+                        onClick={() => {
+                          const cash = Number(prompt("Åpningskasse (kr):", "0") ?? "0");
+                          if (!Number.isFinite(cash)) return;
+                          openShiftM.mutate({ terminalId: t.id, openingCashOre: Math.round(cash * 100) });
+                        }}
+                        className="px-2 py-1 text-xs rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
+                        data-testid={`button-open-shift-${t.id}`}
+                      >
+                        Åpne skift
+                      </button>
+                    )}
+                    <button
+                      onClick={() => { if (confirm(`Slette ${t.name}?`)) deleteM.mutate(t.id); }}
+                      className="px-2 py-1 text-xs rounded bg-rose-100 hover:bg-rose-200 text-rose-700"
+                      data-testid={`button-delete-terminal-${t.id}`}
+                    >
+                      Slett
+                    </button>
                   </div>
                 </div>
-                <div className="flex gap-1">
-                  {t.status === "active" && (
-                    <button
-                      onClick={() => {
-                        const cash = Number(prompt("Åpningskasse (kr):", "0") ?? "0");
-                        if (!Number.isFinite(cash)) return;
-                        openShiftM.mutate({ terminalId: t.id, openingCashOre: Math.round(cash * 100) });
-                      }}
-                      className="px-2 py-1 text-xs rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
-                      data-testid={`button-open-shift-${t.id}`}
+                <div className="flex flex-wrap items-end gap-2 text-xs bg-stone-50 border border-stone-200 rounded p-2">
+                  <label className="flex flex-col">
+                    <span className="text-stone-500">Skriver-profil</span>
+                    <select
+                      value={profileId}
+                      onChange={(e) => savePrinter(t, { profile: e.target.value as PrinterProfileId })}
+                      className="px-2 py-1 border border-stone-300 rounded text-xs"
+                      data-testid={`select-printer-profile-${t.id}`}
                     >
-                      Åpne skift
-                    </button>
-                  )}
+                      {listProfiles().map((p) => (
+                        <option key={p.id} value={p.id}>{p.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col">
+                    <span className="text-stone-500">Tilkobling</span>
+                    <select
+                      value={transport}
+                      onChange={(e) => savePrinter(t, { transport: e.target.value as PrinterTransport })}
+                      className="px-2 py-1 border border-stone-300 rounded text-xs"
+                      data-testid={`select-printer-transport-${t.id}`}
+                    >
+                      <option value="bluetooth">Bluetooth (BLE)</option>
+                      <option value="usb">USB (WebUSB)</option>
+                    </select>
+                  </label>
                   <button
-                    onClick={() => { if (confirm(`Slette ${t.name}?`)) deleteM.mutate(t.id); }}
-                    className="px-2 py-1 text-xs rounded bg-rose-100 hover:bg-rose-200 text-rose-700"
-                    data-testid={`button-delete-terminal-${t.id}`}
+                    onClick={() => runTestPrint(t)}
+                    className="px-2 py-1 rounded bg-stone-200 hover:bg-stone-300 text-stone-800"
+                    data-testid={`button-test-print-${t.id}`}
                   >
-                    Slett
+                    Test-utskrift
                   </button>
+                  <span className="text-stone-400 ml-auto" data-testid={`text-printer-summary-${t.id}`}>
+                    {getProfile(profileId).description}
+                  </span>
                 </div>
               </li>
-            ))}
+            );})}
             {terminals.length === 0 && !termsQ.isLoading && (
               <li className="py-2 text-xs text-stone-500">Ingen terminaler enda.</li>
             )}

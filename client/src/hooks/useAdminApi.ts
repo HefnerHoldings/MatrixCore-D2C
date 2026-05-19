@@ -2752,6 +2752,32 @@ export function useCompleteExperiment() {
   });
 }
 
+// Task #2168 — UTM-lenker for et eksperiment. Henter genererte URLer per
+// landingsside × plattform × annonsetype slik at admin kan kopiere dem
+// rett fra A/B-test-listen uten å åpne KampanjeDetalj / MarketingCenter.
+export interface ExperimentUtmLink {
+  landingPage: string;
+  platform: string;
+  adType: string;
+  url: string;
+}
+
+export interface ExperimentUtmLinksResponse {
+  experimentId: string;
+  // Eldre eksperimenter kan ha `utm_campaign = null` i DB siden serveren
+  // returnerer feltet uten coalesce.
+  utmCampaign: string | null;
+  links: ExperimentUtmLink[];
+}
+
+export function useExperimentUtmLinks(experimentId: string | null) {
+  return useQuery<ExperimentUtmLinksResponse>({
+    queryKey: ["/api/admin/experiments", experimentId, "utm-links"],
+    queryFn: () => fetchJson<ExperimentUtmLinksResponse>(`/api/admin/experiments/${experimentId}/utm-links`),
+    enabled: !!experimentId,
+  });
+}
+
 // Task #2118 — Budsjett-pacing for Markedsplassen.
 // Aggregert + per-kampanje burnout-projeksjon basert på spend siste 7 dager.
 export interface BudgetPacingCampaign {
@@ -3058,6 +3084,75 @@ export function useAdminAccessLog(limit = 200) {
   return useQuery<AdminAccessLogResponse>({
     queryKey: [url],
     queryFn: () => fetchJson<AdminAccessLogResponse>(url),
+  });
+}
+
+// Task #2616 — Auto-refusjons-revisjon for booking/billett.
+export interface AdminAutoRefundRow {
+  id: string;
+  tenantId: string | null;
+  frontId: string | null;
+  service: string;
+  eventKind: string;
+  resourceId: string | null;
+  resourceName: string | null;
+  stripePaymentIntentId: string;
+  refundStatus: string;
+  refunded: boolean;
+  refundId: string | null;
+  amountOre: number | null;
+  intentStatus: string | null;
+  originalError: string | null;
+  refundError: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface AdminAutoRefundResponse {
+  rows: AdminAutoRefundRow[];
+  counts: {
+    total: number;
+    byStatus: Record<string, number>;
+    byService: Record<string, number>;
+    byEventKind: Record<string, number>;
+    byResource: { resourceId: string; service: string; name: string; count: number }[];
+  };
+  tenants: { id: string; name: string }[];
+  filters: {
+    isSuper: boolean;
+    tenantFilter: string | null;
+    frontFilter: string | null;
+    status: string | null;
+    service: string | null;
+    from: string | null;
+    to: string | null;
+  };
+}
+
+export interface AdminAutoRefundFilters {
+  from?: string;
+  to?: string;
+  status?: string;
+  service?: string;
+  frontId?: string;
+  tenantId?: string;
+  limit?: number;
+}
+
+export function useAdminBookingAutoRefunds(filters: AdminAutoRefundFilters = {}) {
+  const params = new URLSearchParams();
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.service) params.set("service", filters.service);
+  if (filters.frontId) params.set("frontId", filters.frontId);
+  if (filters.tenantId) params.set("tenantId", filters.tenantId);
+  if (typeof filters.limit === "number") params.set("limit", String(filters.limit));
+  const qs = params.toString();
+  const url = `/api/admin/booking/auto-refunds${qs ? `?${qs}` : ""}`;
+  return useQuery<AdminAutoRefundResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdminAutoRefundResponse>(url),
   });
 }
 
@@ -10581,6 +10676,41 @@ export function useCreateActivityComment(customerId: string) {
 
 // Task #2429 — PATCH for inline-edit av aktivitets-kommentar. Eier samme
 // invaliderings-mønster som create/delete så listen oppdateres etter save.
+// Task #2436 — Full redigeringshistorikk for kommentarer og notater.
+// Server returnerer alle tidligere versjoner + nåværende; bare forfatter
+// eller superadmin får body-feltet, andre får `redacted: true` med
+// `body: null` så UI kan vise metadata (forfatter + tidsstempel) uten
+// å lekke sensitivt innhold.
+export interface CommentRevisionEntry {
+  id?: string;
+  editorId: string | null;
+  editorName: string | null;
+  editedAt: string | null;
+  body: string | null;
+  redacted: boolean;
+}
+export interface CommentRevisionResponse {
+  current: Omit<CommentRevisionEntry, "id">;
+  revisions: CommentRevisionEntry[];
+  canViewBody: boolean;
+}
+
+export function useNoteRevisions(customerId: string, noteId: string | null) {
+  return useQuery<CommentRevisionResponse>({
+    queryKey: [`/api/admin/customers/${customerId}/notes/${noteId ?? ""}/revisions`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId!)}/revisions`),
+    enabled: !!noteId,
+  });
+}
+
+export function useActivityCommentRevisions(customerId: string, commentId: string | null) {
+  return useQuery<CommentRevisionResponse>({
+    queryKey: [`/api/admin/customers/${customerId}/activity-comments/${commentId ?? ""}/revisions`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId!)}/revisions`),
+    enabled: !!commentId,
+  });
+}
+
 export function useUpdateActivityComment(customerId: string) {
   const qc = useQueryClient();
   return useMutation<{ comment: CustomerActivityComment }, Error, { commentId: string; body: string }>({
@@ -10588,7 +10718,12 @@ export function useUpdateActivityComment(customerId: string) {
       const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId)}`, { body });
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] });
+      // Task #2436 — revisjon-cache for denne kommentaren må refreshes
+      // så historikk-popoveren viser den ferske snapshoten umiddelbart.
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments/${vars.commentId}/revisions`] });
+    },
   });
 }
 
@@ -10629,7 +10764,11 @@ export function useUpdateCustomerNote(customerId: string) {
       const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId)}`, rest);
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] });
+      // Task #2436 — refresh revisjon-historikk for det redigerte notatet.
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes/${vars.noteId}/revisions`] });
+    },
   });
 }
 

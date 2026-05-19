@@ -13,6 +13,7 @@ vi.mock("@/lib/sdk", () => ({
   sdk: {
     getProduct: (...args: unknown[]) => getProductMock(...args),
     listReviews: (...args: unknown[]) => listReviewsMock(...args),
+    listVideoReviews: () => Promise.resolve({ reviews: [], total: 0 }),
     getCapabilities: (...args: unknown[]) => getCapabilitiesMock(...args),
     listBundles: (...args: unknown[]) => listBundlesMock(...args),
   },

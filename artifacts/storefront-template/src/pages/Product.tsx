@@ -17,6 +17,7 @@ import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
 import { RecommendationBlock } from "@/components/RecommendationBlock";
 import { TryOnModal } from "@/components/TryOnModal";
+import VideoReviews from "@/components/VideoReviews";
 import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
@@ -368,6 +369,12 @@ export default function Product() {
           reviews.reviews.length === 0
             ? <p data-testid="text-reviews-empty">Ingen anmeldelser ennå.</p>
             : <ul data-testid="list-reviews">{reviews.reviews.map((r) => <li key={r.id} data-testid={`item-review-${r.id}`}>{r.rating}/5 — {r.body}</li>)}</ul>
+        )}
+        {/* Task #2223 — Video-anmeldelser. Skjuler seg selv ved
+            feature_disabled eller tom liste, så vi trenger ikke
+            ekstra gating her. */}
+        {reviews !== "disabled" && caps?.features.reviews !== false && (
+          <VideoReviews />
         )}
       </DesignSlot>
 

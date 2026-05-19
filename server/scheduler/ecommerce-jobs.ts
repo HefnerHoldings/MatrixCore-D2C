@@ -428,6 +428,10 @@ export async function processWinbackQueue(): Promise<void> {
           // Email viser kr — del på 100 fra øre.
           discountAmount: discountAmountOre !== undefined ? Math.floor(discountAmountOre / 100) : undefined,
           discountCode,
+          // Task #2518 — gi sendWinbackEmail kunde-/front-kontekst slik
+          // at anbefalings-blokken kan personaliseres + logge events.
+          customerId: row.customerId,
+          frontId: (sub as { frontId?: string | null }).frontId ?? null,
         });
         if (ok) {
           await db.update(winbackQueue).set({ status: "sent", sentAt: new Date() }).where(eq(winbackQueue.id, row.id));

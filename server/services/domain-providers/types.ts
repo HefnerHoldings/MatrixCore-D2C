@@ -59,6 +59,18 @@ export interface VerifyResult {
   message: string;
 }
 
+/** Task #2581 — Full DNS-record som returneres fra `listDnsRecords`.
+ *  `host` er host-suffix relativt til sonen ("@" = sonen selv).
+ *  `id` er provider-spesifikk record-id (string for kompatibilitet på tvers). */
+export interface DnsRecord {
+  id: string;
+  host: string;
+  type: DnsRecordType;
+  data: string;
+  ttl: number;
+  priority?: number;
+}
+
 export interface DomainProviderAdapter {
   readonly id: DomainProviderKind;
   /** Menneskelig navn vist i UI. */
@@ -80,6 +92,14 @@ export interface DomainProviderAdapter {
   listDomains(creds: unknown): Promise<DomainSummary[]>;
   resolveZone(fqdn: string, creds: unknown): Promise<ResolvedZone | null>;
   applyDnsRecords(fqdn: string, records: DnsRecordInput[], creds: unknown): Promise<ApplyDnsResult>;
+
+  // Task #2581 — Per-record CRUD for full DNS-administrasjon.
+  // `zoneRef` er provider-spesifikk sone-referanse (Domeneshop domain-id,
+  // Cloudflare zone-id, GoDaddy domain-navn).
+  listDnsRecords(zoneRef: string, creds: unknown): Promise<DnsRecord[]>;
+  createDnsRecord(zoneRef: string, input: DnsRecordInput, creds: unknown): Promise<DnsRecord>;
+  updateDnsRecord(zoneRef: string, recordId: string, input: DnsRecordInput, creds: unknown): Promise<DnsRecord>;
+  deleteDnsRecord(zoneRef: string, recordId: string, creds: unknown): Promise<void>;
 }
 
 /** Standardisert feil fra adaptere — wrappet til HTTP-status av route-laget. */

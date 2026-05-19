@@ -250,6 +250,25 @@ export async function cancelTier(args: {
       });
   if (!updated) throw new Error("membership_update_failed");
 
+  // Task #2321 — be PSP om å stoppe abonnementet/avtalen. Best-effort:
+  // webhook fra PSP vil uansett endelig synkronisere statusen, og vi vil
+  // ikke at en transient PSP-feil skal blokkere kansellering i admin.
+  if (membership.providerSubscriptionRef) {
+    const pspProvider = (membership.metadata as Record<string, unknown> | null)?.pspProvider;
+    if (pspProvider === "stripe" || pspProvider === "vipps") {
+      try {
+        const { resolveProvider } = await import("../payments/registry");
+        const provider = await resolveProvider(membership.frontId ?? null, pspProvider);
+        await provider.cancelSubscription(membership.providerSubscriptionRef);
+      } catch (err) {
+        logger.warn("MembershipTierEngine", "PSP cancel feilet (best-effort)", {
+          membershipId: membership.id, pspProvider,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+
   await recordLifecycleEvent({
     tenantId: args.tenantId,
     membershipId: membership.id,
@@ -345,6 +364,19 @@ export async function startMembership(args: {
     payload: { tierSlug: tier.slug, priceOre: tier.priceOre, billingInterval: tier.billingInterval },
   });
 
+  // Task #2323 — tildel community-roller umiddelbart hvis kunden
+  // allerede har koblet Discord/Slack-konto før kjøp.
+  void (async () => {
+    try {
+      const { syncMembershipRoles } = await import("./community-bridge");
+      await syncMembershipRoles(args.tenantId, args.customerId);
+    } catch (err) {
+      logger.warn("MembershipTierEngine", "community sync ved nytt medlemskap feilet", {
+        membershipId: created.id, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  })();
+
   return created;
 }
 
@@ -402,6 +434,17 @@ export async function processLifecycleTick(now: Date = new Date()): Promise<{
           fromTierId: m.tierId,
           payload: { reason: "cancel_at_period_end" },
         });
+        // Task #2323 — fjern community-roller når perioden er ute.
+        void (async () => {
+          try {
+            const { syncMembershipRoles } = await import("./community-bridge");
+            await syncMembershipRoles(m.tenantId, m.customerId);
+          } catch (err) {
+            logger.warn("MembershipLifecycleTick", "community sync etter expire feilet", {
+              membershipId: m.id, error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        })();
         expired += 1;
         continue;
       }
@@ -446,6 +489,17 @@ export async function processLifecycleTick(now: Date = new Date()): Promise<{
               payload: { reason: "grace_expired_no_free_tier" },
             });
           }
+          // Task #2323 — sync roller etter downgrade/cancel ved grace-utløp.
+          void (async () => {
+            try {
+              const { syncMembershipRoles } = await import("./community-bridge");
+              await syncMembershipRoles(m.tenantId, m.customerId);
+            } catch (err) {
+              logger.warn("MembershipLifecycleTick", "community sync etter grace feilet", {
+                membershipId: m.id, error: err instanceof Error ? err.message : String(err),
+              });
+            }
+          })();
           downgraded += 1;
         }
         continue;

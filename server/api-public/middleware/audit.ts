@@ -2,6 +2,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
+import { logAuditSystem } from "../../audit";
 
 export function auditMiddleware(
   req: Request,
@@ -16,6 +17,13 @@ export function auditMiddleware(
       ? (req.baseUrl ?? "") + req.route.path
       : req.originalUrl.split("?")[0];
     const errorCode = res.statusCode >= 400 ? res.getHeader("X-Error-Code") : null;
+    const ip =
+      (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim() ||
+      req.ip ||
+      req.socket?.remoteAddress ||
+      null;
+    const userAgent = (req.headers["user-agent"] as string | undefined) ?? null;
+
     db.execute(sql`
       INSERT INTO baas_api_audit_log
         (tenant_id, api_key_id, method, route, status, latency_ms, ip, user_agent, request_id, error_code)
@@ -26,12 +34,35 @@ export function auditMiddleware(
         ${route},
         ${res.statusCode},
         ${latency},
-        ${req.ip ?? null},
-        ${(req.headers["user-agent"] as string | undefined) ?? null},
+        ${ip},
+        ${userAgent},
         ${req.apiRequestId ?? null},
         ${errorCode ? String(errorCode) : null}
       )
     `).catch(() => {});
+
+    // Task #2447 — speil hver BaaS-API-kall til den delte audit-loggen
+    // slik at tenant-superadmin og compliance-rapporter får BaaS-aktivitet
+    // i samme oversikt som øvrige admin-handlinger. `baas_api_audit_log`
+    // beholdes som detaljert per-key view.
+    void logAuditSystem({
+      actor: ctx?.apiKeyId ? `api_key:${ctx.apiKeyId}` : "api_key:unknown",
+      action: "baas_api_call",
+      entityType: "baas_api",
+      entityId: ctx?.apiKeyId ?? null,
+      details: {
+        tenantId: ctx?.tenantId ?? null,
+        apiKeyId: ctx?.apiKeyId ?? null,
+        method: req.method,
+        route,
+        status: res.statusCode,
+        latencyMs: latency,
+        requestId: req.apiRequestId ?? null,
+        userAgent,
+        errorCode: errorCode ? String(errorCode) : null,
+      },
+      ipAddress: ip,
+    });
   });
   next();
 }

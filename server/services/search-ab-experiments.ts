@@ -52,6 +52,9 @@ export async function ensureSearchAbExperimentsTable(): Promise<void> {
       await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_stop_on_winner BOOLEAN NOT NULL DEFAULT FALSE`);
       await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_stop_winner_key TEXT`);
       await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_stop_decided_at TIMESTAMP`);
+      // Task #2173 — auto-rollout av vinner-variantens weights som ny baseline.
+      await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_rollout_winner BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_rollout_applied_at TIMESTAMP`);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS search_bot_flags (
           id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -64,6 +64,10 @@ const showCreateSchema = z.object({
   discountCode: z.string().max(50).nullable().optional(),
   // Task #2379 — valgfri kobling mot Bambuser-show-id.
   bambuserShowId: z.string().max(120).nullable().optional(),
+  // Task #2603 — object-path til opplastet replay-klipp. Må starte med
+  // `/objects/uploads/` slik at orphan-cleanup-jobben kan matche den mot
+  // live_show_clip-kandidatene.
+  replayVideoPath: z.string().min(1).max(2000).nullable().optional(),
 });
 
 const showUpdateSchema = showCreateSchema.partial().extend({
@@ -206,6 +210,7 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           status: parsed.data.status,
           discountCode: parsed.data.discountCode ?? null,
           bambuserShowId: parsed.data.bambuserShowId ?? null,
+          replayVideoPath: parsed.data.replayVideoPath ?? null,
           createdBy: userId,
         }).returning();
         res.status(201).json(row);
@@ -265,6 +270,24 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         if (d.status !== undefined) updates.status = d.status;
         if (d.discountCode !== undefined) updates.discountCode = d.discountCode;
         if (d.bambuserShowId !== undefined) updates.bambuserShowId = d.bambuserShowId;
+        if (d.replayVideoPath !== undefined) {
+          // Replay-stien skal være et objektsti fra `upload-url`-endepunktet
+          // (`/objects/uploads/live_shopping_clip/<uuid>`) eller null for å
+          // koble fra. Tom streng = null. Path-validering hindrer at admin
+          // limer inn en vilkårlig ekstern URL som ikke vil treffe
+          // cleanup-jobbens referanseoppslag.
+          const raw = d.replayVideoPath;
+          if (raw === null || raw === "") {
+            updates.replayVideoPath = null;
+          } else if (typeof raw === "string" && raw.startsWith("/objects/uploads/")) {
+            updates.replayVideoPath = raw;
+          } else {
+            return res.status(400).json({
+              error: "ugyldig_replay_path",
+              message: "replayVideoPath må være et objektsti fra upload-url (/objects/uploads/...)",
+            });
+          }
+        }
         if (d.startAt !== undefined) {
           const v = parseDate(d.startAt); if (!v) return res.status(400).json({ error: "ugyldig_startAt" });
           updates.startAt = v;
@@ -887,6 +910,53 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           return res.status(400).json({ error: err.code, message: err.userMessage });
         }
         logger.error("AdminLiveShopping", "bambuser-sync failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #2586 — Signert PUT-URL for live-shopping-klipp. Verten /
+  // admin laster opp et innspilt klipp (mp4/mov) som senere lenkes
+  // til et `live_shows`-rad (f.eks. som on-demand-replay). Vi tagger
+  // opplastingen med kilde `live_shopping_clip` slik at
+  // orphan-cleanup-flata (Task #2236) ser når denne kilden
+  // genererer forlatte video-objekter.
+  app.post(
+    "/api/admin/live-shopping/upload-url",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        const schema = z.object({
+          contentType: z.string().min(1).max(120),
+          size: z.number().int().nonnegative().optional(),
+        });
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        }
+        const ALLOWED = ["video/mp4", "video/quicktime"];
+        if (!ALLOWED.includes(parsed.data.contentType)) {
+          return res.status(400).json({ error: "ugyldig_filtype", message: "Kun MP4 og MOV er tillatt" });
+        }
+        const MAX_BYTES = 500 * 1024 * 1024; // 500 MB
+        if (parsed.data.size !== undefined && parsed.data.size > MAX_BYTES) {
+          return res.status(400).json({ error: "for_stor", message: "Filen er for stor (maks 500 MB)" });
+        }
+        const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+          "../replit_integrations/object_storage/objectStorage"
+        );
+        const svc = new ObjectStorageService();
+        const uploadUrl = await svc.getObjectEntityUploadURL("live_shopping_clip");
+        const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+        res.json({
+          uploadUrl,
+          objectPath,
+          requiredHeaders: uploadRequiredHeadersFor("live_shopping_clip"),
+        });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "upload-url failed", { err: String(err) });
         res.status(500).json({ error: "internal_error" });
       }
     },

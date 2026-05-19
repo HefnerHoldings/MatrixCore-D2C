@@ -226,7 +226,9 @@ export const AI_MODULES = [
 export type AiModule = (typeof AI_MODULES)[number];
 
 // Performance-metrikk-konvensjon.
-export const PERFORMANCE_METRICS = ["lcp", "cls", "fid", "inp", "ttfb"] as const;
+// Task #2533 — `fcp` lagt til. Storefront-template rapporterer LCP/CLS/INP/FCP/TTFB
+// via web-vitals-pakken; `fid` beholdes for bakoverkompatibilitet med eldre rapporter.
+export const PERFORMANCE_METRICS = ["lcp", "cls", "fid", "inp", "fcp", "ttfb"] as const;
 export type PerformanceMetric = (typeof PERFORMANCE_METRICS)[number];
 
 // Default-budsjett (Web Vitals "good"-terskler).
@@ -235,5 +237,6 @@ export const PERFORMANCE_DEFAULTS: Record<PerformanceMetric, number> = {
   cls: 0.1,    // unitless
   fid: 100,    // ms
   inp: 200,    // ms
+  fcp: 1800,   // ms
   ttfb: 800,   // ms
 };

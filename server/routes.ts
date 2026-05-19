@@ -144,6 +144,7 @@ import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchest
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerBnplRoutes } from "./routes/bnpl";
 import { registerCheckoutMigrationRoutes } from "./routes/checkout-migration";
+import { registerCheckoutMembershipRoutes } from "./routes/checkout-membership";
 import { registerEngineApiRoutes } from "./routes/engine-api";
 import { registerMcpRoutes } from "./routes/mcp";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
@@ -164,6 +165,7 @@ import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
 import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
+import emailRecClickRoutes from "./routes/email-rec-click";
 import smsTemplateRoutes from "./routes/sms-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
@@ -185,6 +187,7 @@ import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminBookingRoutes } from "./routes/admin-booking";
+import { registerAdminBookingAutoRefundsRoutes } from "./routes/admin-booking-auto-refunds";
 import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
 import { registerWellKnownAppLinksRoutes } from "./routes/well-known-app-links";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
@@ -1343,6 +1346,7 @@ export async function registerRoutes(
   registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
   registerAdminBookingRoutes(app);
+  registerAdminBookingAutoRefundsRoutes(app);
   // Task #2491 — Mobile-app-backend MVP-1.
   registerAdminMobileAppRoutes(app);
   registerWellKnownAppLinksRoutes(app);
@@ -1491,6 +1495,7 @@ export async function registerRoutes(
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
   registerCheckoutMigrationRoutes(app);
+  registerCheckoutMembershipRoutes(app);
   await registerEngineApiRoutes(app);
   await registerMcpRoutes(app);
   registerCreativeStudioRoutes(app);
@@ -1557,6 +1562,7 @@ export async function registerRoutes(
   registerAccountingReportsRoutes(app);
   registerFinanceReconciliationRoutes(app);
   app.use(emailTemplateRoutes);
+  app.use(emailRecClickRoutes);
   app.use(smsTemplateRoutes);
 
   try {

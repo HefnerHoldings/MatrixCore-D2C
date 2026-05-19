@@ -17,6 +17,7 @@ import {
   DomainProviderError,
   suffixMatch,
   type ApplyDnsResult,
+  type DnsRecord,
   type DnsRecordType,
   type DomainProviderAdapter,
   type DomainSummary,
@@ -154,6 +155,117 @@ export const godaddyAdapter: DomainProviderAdapter = {
     }
     logger.info(TAG, `apply zone=${zone.zone} count=${out.length}`);
     return { ok: true, zone: zone.zone, records: out };
+  },
+
+  // -------------------------------------------------------------------
+  // Task #2581 — Per-record CRUD. `zoneRef` = GoDaddy domain-navn.
+  //
+  // GoDaddy har INGEN stabile record-id-er — alle ruter er per (type, name).
+  // Vi syntetiserer id som `${type}:${host}:${data}` så UI kan referere til
+  // én rad. update/delete håndteres ved å hente alle records av (type, name),
+  // bytte ut / fjerne den med matching data, og PUT/DELETE tilbake.
+  // -------------------------------------------------------------------
+  async listDnsRecords(zoneRef, rawCreds): Promise<DnsRecord[]> {
+    const creds = parseCreds(rawCreds);
+    const raw = await call<GdDnsRecord[]>(creds, "GET", `/v1/domains/${encodeURIComponent(zoneRef)}/records`);
+    return raw.map((r) => ({
+      id: `${r.type}:${r.name}:${r.data}`,
+      host: r.name,
+      type: r.type as DnsRecordType,
+      data: r.data,
+      ttl: r.ttl,
+      priority: r.priority,
+    }));
+  },
+
+  async createDnsRecord(zoneRef, input, rawCreds): Promise<DnsRecord> {
+    const creds = parseCreds(rawCreds);
+    const host = input.host || "@";
+    const body = [{
+      type: input.type,
+      name: host,
+      data: input.data,
+      ttl: typeof input.ttl === "number" && input.ttl >= 600 ? input.ttl : 3600,
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+    }];
+    // PATCH legger til uten å overskrive eksisterende records på samme (type,name).
+    await call(creds, "PATCH" as "POST", `/v1/domains/${encodeURIComponent(zoneRef)}/records`, body);
+    return {
+      id: `${input.type}:${host}:${input.data}`,
+      host,
+      type: input.type,
+      data: input.data,
+      ttl: body[0].ttl,
+      priority: input.priority,
+    };
+  },
+
+  async updateDnsRecord(zoneRef, recordId, input, rawCreds): Promise<DnsRecord> {
+    const creds = parseCreds(rawCreds);
+    // recordId-format: `${type}:${host}:${data}`. Vi bytter ut den ene raden.
+    const parts = recordId.split(":");
+    const [oldType, oldHost, ...rest] = parts;
+    const oldData = rest.join(":");
+    if (!oldType || !oldHost) throw new DomainProviderError(`Ugyldig GoDaddy record-id: ${recordId}`, 400);
+
+    const all = await call<GdDnsRecord[]>(creds, "GET", `/v1/domains/${encodeURIComponent(zoneRef)}/records`);
+    const sameTypeName = all.filter((r) => r.type === oldType && r.name === oldHost);
+    const newHost = input.host || "@";
+    const ttl = typeof input.ttl === "number" && input.ttl >= 600 ? input.ttl : 3600;
+
+    if (oldType === input.type && oldHost === newHost) {
+      // Bytter kun data — PUT erstatter alle records på (type, name) med ny liste.
+      const replaced = sameTypeName.map((r) =>
+        r.data === oldData
+          ? { type: r.type, name: r.name, data: input.data, ttl, ...(input.priority !== undefined ? { priority: input.priority } : {}) }
+          : { type: r.type, name: r.name, data: r.data, ttl: r.ttl, ...(r.priority !== undefined ? { priority: r.priority } : {}) },
+      );
+      await call(creds, "PUT",
+        `/v1/domains/${encodeURIComponent(zoneRef)}/records/${input.type}/${encodeURIComponent(newHost)}`,
+        replaced.map(({ name: _n, type: _t, ...rest2 }) => rest2),
+      );
+    } else {
+      // Type/host endret — slett gammel data fra gammel (type,name) og legg til ny.
+      const remaining = sameTypeName.filter((r) => r.data !== oldData);
+      if (remaining.length > 0) {
+        await call(creds, "PUT",
+          `/v1/domains/${encodeURIComponent(zoneRef)}/records/${oldType}/${encodeURIComponent(oldHost)}`,
+          remaining.map((r) => ({ data: r.data, ttl: r.ttl, ...(r.priority !== undefined ? { priority: r.priority } : {}) })),
+        );
+      } else {
+        await call(creds, "DELETE", `/v1/domains/${encodeURIComponent(zoneRef)}/records/${oldType}/${encodeURIComponent(oldHost)}`);
+      }
+      const addBody = [{
+        type: input.type, name: newHost, data: input.data, ttl,
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      }];
+      await call(creds, "PATCH" as "POST", `/v1/domains/${encodeURIComponent(zoneRef)}/records`, addBody);
+    }
+    return { id: `${input.type}:${newHost}:${input.data}`, host: newHost, type: input.type, data: input.data, ttl, priority: input.priority };
+  },
+
+  async deleteDnsRecord(zoneRef, recordId, rawCreds): Promise<void> {
+    const creds = parseCreds(rawCreds);
+    const parts = recordId.split(":");
+    const [type, host, ...rest] = parts;
+    const data = rest.join(":");
+    if (!type || !host) throw new DomainProviderError(`Ugyldig GoDaddy record-id: ${recordId}`, 400);
+
+    const all = await call<GdDnsRecord[]>(creds, "GET", `/v1/domains/${encodeURIComponent(zoneRef)}/records`);
+    const sameTypeName = all.filter((r) => r.type === type && r.name === host);
+    const remaining = sameTypeName.filter((r) => r.data !== data);
+    if (remaining.length === sameTypeName.length) {
+      throw new DomainProviderError(`Fant ingen GoDaddy-record for ${type} ${host} med samme data`, 404);
+    }
+    if (remaining.length === 0) {
+      await call(creds, "DELETE", `/v1/domains/${encodeURIComponent(zoneRef)}/records/${type}/${encodeURIComponent(host)}`);
+    } else {
+      await call(creds, "PUT",
+        `/v1/domains/${encodeURIComponent(zoneRef)}/records/${type}/${encodeURIComponent(host)}`,
+        remaining.map((r) => ({ data: r.data, ttl: r.ttl, ...(r.priority !== undefined ? { priority: r.priority } : {}) })),
+      );
+    }
+    logger.info(TAG, `delete zone=${zoneRef} ${type}/${host}`);
   },
 };
 

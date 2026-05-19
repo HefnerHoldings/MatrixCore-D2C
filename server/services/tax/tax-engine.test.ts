@@ -13,6 +13,7 @@ import {
 import { builtInNoVatProvider } from "./built-in-no-vat";
 import { builtInUkVatProvider } from "./built-in-uk-vat";
 import { builtInEuVatProvider } from "./built-in-eu-vat";
+import { builtInUsSalesTaxProvider, US_STATE_RATES, normalizeUsState } from "./built-in-us-sales-tax";
 
 // ---------- EU/EEA helpers ----------
 
@@ -118,6 +119,78 @@ test("EU B2C uten VAT-nr ⇒ vanlig MVA", async () => {
   });
   assert.equal(r.lines[0]?.reverseCharge, false);
   assert.ok(r.lines[0] && r.lines[0].taxAmountOre > 0);
+});
+
+// ---------- Built-in US sales tax (Task #2530) ----------
+
+test("US-rate-tabell dekker 50 stater + DC", () => {
+  assert.equal(Object.keys(US_STATE_RATES).length, 51);
+  // Fem NOMAD-stater har 0 % state sales tax.
+  for (const s of ["AK", "DE", "MT", "NH", "OR"]) {
+    assert.equal(US_STATE_RATES[s], 0, `${s} skal være 0 %`);
+  }
+  // Spot-check kjente rater.
+  assert.equal(US_STATE_RATES.CA, 725);
+  assert.equal(US_STATE_RATES.NY, 400);
+  assert.equal(US_STATE_RATES.DC, 600);
+});
+
+test("normalizeUsState håndterer ISO 3166-2 og bare state-kode", () => {
+  assert.equal(normalizeUsState("US-CA"), "CA");
+  assert.equal(normalizeUsState("us-ca"), "CA");
+  assert.equal(normalizeUsState("CA"), "CA");
+  assert.equal(normalizeUsState(""), null);
+  assert.equal(normalizeUsState(null), null);
+  assert.equal(normalizeUsState("US-CALIFORNIA"), null);
+});
+
+test("US CA 7,25 % på 1000 kr = 72,50 kr", async () => {
+  const r = await builtInUsSalesTaxProvider.calculate({
+    address: { countryCode: "US", region: "US-CA" },
+    lines: [{ taxableAmountOre: 100_000, productCategory: "standard" }],
+    isB2B: false,
+  });
+  assert.equal(r.lines[0]?.rateBasisPoints, 725);
+  assert.equal(r.lines[0]?.taxAmountOre, 7_250);
+  assert.equal(r.reportingScheme, "us_sales_tax_state");
+});
+
+test("US OR (NOMAD) har 0 % state sales tax", async () => {
+  const r = await builtInUsSalesTaxProvider.calculate({
+    address: { countryCode: "US", region: "US-OR" },
+    lines: [{ taxableAmountOre: 100_000 }],
+    isB2B: false,
+  });
+  assert.equal(r.lines[0]?.rateBasisPoints, 0);
+  assert.equal(r.totalTaxOre, 0);
+});
+
+test("US fallback til 0 % når state mangler", async () => {
+  const r = await builtInUsSalesTaxProvider.calculate({
+    address: { countryCode: "US", region: null },
+    lines: [{ taxableAmountOre: 100_000 }],
+    isB2B: false,
+  });
+  assert.equal(r.lines[0]?.rateBasisPoints, 0);
+  assert.equal(r.totalTaxOre, 0);
+});
+
+test("US fallback til 0 % når state er ukjent", async () => {
+  const r = await builtInUsSalesTaxProvider.calculate({
+    address: { countryCode: "US", region: "US-ZZ" },
+    lines: [{ taxableAmountOre: 100_000 }],
+    isB2B: false,
+  });
+  assert.equal(r.lines[0]?.rateBasisPoints, 0);
+});
+
+test("US exempt-kategori = 0 % uansett state", async () => {
+  const r = await builtInUsSalesTaxProvider.calculate({
+    address: { countryCode: "US", region: "US-CA" },
+    lines: [{ taxableAmountOre: 100_000, productCategory: "exempt" }],
+    isB2B: false,
+  });
+  assert.equal(r.lines[0]?.rateBasisPoints, 0);
 });
 
 // ---------- Aggregering over flere linjer ----------

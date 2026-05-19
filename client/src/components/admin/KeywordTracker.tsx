@@ -45,8 +45,11 @@ interface TrackedKeyword {
 }
 
 const ALERT_THRESHOLD = 3;
-const DEFAULT_CONVERSION_RATE = 0.025;
-const DEFAULT_AOV_NOK = 690;
+// Task #2198 — Brukes kun som siste fallback hvis både admin-override
+// og analytics-svaret er utilgjengelig. Reelle tall hentes via
+// `/api/admin/keywords/revenue-baseline`.
+const FALLBACK_CONVERSION_RATE = 0.025;
+const FALLBACK_AOV_NOK = 690;
 const POSITION_CTR_CURVE: Record<number, number> = {
   1: 0.316, 2: 0.158, 3: 0.096, 4: 0.072, 5: 0.054,
   6: 0.043, 7: 0.034, 8: 0.029, 9: 0.025, 10: 0.022,
@@ -60,13 +63,37 @@ function ctrForPosition(position: number | null): number {
   return 0.001;
 }
 
-function estimatedMonthlyRevenue(kw: TrackedKeyword): number {
+interface RevenueBaseline {
+  conversionRate: number;
+  aovNok: number;
+  windowDays: number;
+  conversionSource: "override" | "analytics" | "fallback";
+  aovSource: "override" | "analytics" | "fallback";
+  analytics: {
+    conversionRate: number | null;
+    aovNok: number | null;
+    sessions: number | null;
+    completedOrders: number | null;
+    ga4Connected: boolean;
+    awaitingFirstSync: boolean;
+  };
+  override: { conversionRate?: number | null; aovNok?: number | null; updatedAt?: string; updatedBy?: string } | null;
+  fallback: { conversionRate: number; aovNok: number };
+}
+
+function estimatedMonthlyRevenue(kw: TrackedKeyword, baseline: { conversionRate: number; aovNok: number }): number {
   const impressions = kw.impressions ?? 0;
   if (impressions <= 0 && (kw.clicks ?? 0) <= 0) return 0;
   const expectedClicks = (kw.clicks ?? 0) > 0
     ? (kw.clicks as number)
     : Math.round(impressions * ctrForPosition(kw.position));
-  return Math.round(expectedClicks * DEFAULT_CONVERSION_RATE * DEFAULT_AOV_NOK);
+  return Math.round(expectedClicks * baseline.conversionRate * baseline.aovNok);
+}
+
+function describeBaselineSource(src: "override" | "analytics" | "fallback"): string {
+  if (src === "override") return "overstyrt";
+  if (src === "analytics") return "siste 90 dg";
+  return "fallback";
 }
 
 function extractSerpFeatures(snapshot: TrackedKeyword["serpSnapshot"]): SerpFeatures {
@@ -295,12 +322,61 @@ export function KeywordTracker() {
   const [newKeyword, setNewKeyword] = useState("");
   const [searchFilter, setSearchFilter] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [showBaselineEditor, setShowBaselineEditor] = useState(false);
+  const [overrideConvInput, setOverrideConvInput] = useState("");
+  const [overrideAovInput, setOverrideAovInput] = useState("");
 
   const { data: keywords = [], isLoading, isError, error } = useQuery<TrackedKeyword[]>({
     queryKey: ["tracked-keywords"],
     queryFn: () => apiRequest<TrackedKeyword[]>("/api/admin/keywords/tracked"),
     staleTime: 60_000,
   });
+
+  // Task #2198 — Reell baseline (siste 90 dg) + evt. admin-override.
+  const { data: baselineData } = useQuery<RevenueBaseline>({
+    queryKey: ["keyword-revenue-baseline"],
+    queryFn: () => apiRequest<RevenueBaseline>("/api/admin/keywords/revenue-baseline"),
+    staleTime: 5 * 60_000,
+  });
+  const baseline: RevenueBaseline = baselineData ?? {
+    conversionRate: FALLBACK_CONVERSION_RATE,
+    aovNok: FALLBACK_AOV_NOK,
+    windowDays: 90,
+    conversionSource: "fallback",
+    aovSource: "fallback",
+    analytics: { conversionRate: null, aovNok: null, sessions: null, completedOrders: null, ga4Connected: false, awaitingFirstSync: false },
+    override: null,
+    fallback: { conversionRate: FALLBACK_CONVERSION_RATE, aovNok: FALLBACK_AOV_NOK },
+  };
+
+  const saveBaselineOverride = useMutation({
+    mutationFn: (payload: { conversionRate: number | null; aovNok: number | null }) =>
+      apiRequest("/api/admin/keywords/revenue-baseline", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["keyword-revenue-baseline"] });
+      setShowBaselineEditor(false);
+      setOverrideConvInput("");
+      setOverrideAovInput("");
+    },
+  });
+
+  const handleSaveOverride = () => {
+    const convPct = overrideConvInput.trim();
+    const aovStr = overrideAovInput.trim();
+    const conversionRate = convPct === "" ? null : Math.max(0, Math.min(1, Number(convPct.replace(",", ".")) / 100));
+    const aovNok = aovStr === "" ? null : Math.max(0, Math.round(Number(aovStr.replace(",", "."))));
+    if ((convPct !== "" && !Number.isFinite(conversionRate!)) || (aovStr !== "" && !Number.isFinite(aovNok!))) {
+      return;
+    }
+    saveBaselineOverride.mutate({ conversionRate, aovNok });
+  };
+
+  const handleClearOverride = () => {
+    saveBaselineOverride.mutate({ conversionRate: null, aovNok: null });
+  };
 
   const { data: autocompleteSuggestions = [] } = useQuery<AutocompleteSuggestion[]>({
     queryKey: ["keyword-autocomplete"],
@@ -434,6 +510,91 @@ export function KeywordTracker() {
         </div>
       )}
 
+      <div className="bg-stone-50 border border-stone-200 p-3 text-xs text-stone-600 flex items-start gap-3" data-testid="banner-revenue-baseline">
+        <div className="flex-1">
+          <div className="font-medium text-stone-800">
+            Inntekts-baseline ({baseline.windowDays} dg):{" "}
+            <span data-testid="text-baseline-conversion">{(baseline.conversionRate * 100).toFixed(2)} %</span>{" "}
+            konvertering × <span data-testid="text-baseline-aov">{baseline.aovNok.toLocaleString("nb-NO")} kr</span> snittordre
+          </div>
+          <div className="mt-0.5 text-stone-500">
+            Konvertering: {describeBaselineSource(baseline.conversionSource)}
+            {baseline.conversionSource === "analytics" && baseline.analytics.sessions !== null
+              ? ` (${baseline.analytics.sessions.toLocaleString("nb-NO")} økter)`
+              : ""}
+            {" · "}
+            AOV: {describeBaselineSource(baseline.aovSource)}
+            {baseline.aovSource === "analytics" && baseline.analytics.completedOrders !== null
+              ? ` (${baseline.analytics.completedOrders.toLocaleString("nb-NO")} fullførte ordrer)`
+              : ""}
+            {baseline.override && (baseline.override.conversionRate != null || baseline.override.aovNok != null) && baseline.override.updatedBy
+              ? ` · Overstyrt av ${baseline.override.updatedBy}`
+              : ""}
+          </div>
+        </div>
+        <button
+          onClick={() => {
+            setShowBaselineEditor(prev => !prev);
+            setOverrideConvInput(baseline.override?.conversionRate != null ? (baseline.override.conversionRate * 100).toString() : "");
+            setOverrideAovInput(baseline.override?.aovNok != null ? String(baseline.override.aovNok) : "");
+          }}
+          className="text-stone-700 hover:text-stone-900 underline text-xs"
+          data-testid="button-toggle-baseline-editor"
+        >
+          {showBaselineEditor ? "Lukk" : "Overstyr"}
+        </button>
+      </div>
+
+      {showBaselineEditor && (
+        <div className="border border-stone-200 bg-white p-3 text-xs text-stone-700" data-testid="panel-baseline-editor">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="block text-[10px] text-stone-500 mb-1" htmlFor="input-override-conv">Konvertering (%)</label>
+              <Input
+                id="input-override-conv"
+                value={overrideConvInput}
+                onChange={e => setOverrideConvInput(e.target.value)}
+                placeholder={`f.eks. ${(baseline.conversionRate * 100).toFixed(2)}`}
+                className="h-8 w-32 text-sm"
+                data-testid="input-override-conversion"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-stone-500 mb-1" htmlFor="input-override-aov">AOV (kr)</label>
+              <Input
+                id="input-override-aov"
+                value={overrideAovInput}
+                onChange={e => setOverrideAovInput(e.target.value)}
+                placeholder={`f.eks. ${baseline.aovNok}`}
+                className="h-8 w-32 text-sm"
+                data-testid="input-override-aov"
+              />
+            </div>
+            <Button
+              onClick={handleSaveOverride}
+              disabled={saveBaselineOverride.isPending || (overrideConvInput.trim() === "" && overrideAovInput.trim() === "")}
+              className="h-8 px-3 bg-stone-900 text-white hover:bg-stone-800 text-xs"
+              data-testid="button-save-baseline-override"
+            >
+              {saveBaselineOverride.isPending ? "Lagrer…" : "Lagre"}
+            </Button>
+            {baseline.override && (baseline.override.conversionRate != null || baseline.override.aovNok != null) && (
+              <Button
+                onClick={handleClearOverride}
+                disabled={saveBaselineOverride.isPending}
+                className="h-8 px-3 bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 text-xs"
+                data-testid="button-clear-baseline-override"
+              >
+                Fjern overstyring
+              </Button>
+            )}
+            <span className="text-[10px] text-stone-400">
+              Tom = bruk reelle tall fra siste {baseline.windowDays} dager.
+            </span>
+          </div>
+        </div>
+      )}
+
       <div className="border border-stone-200 bg-white overflow-hidden">
         {isError ? (
           <div className="p-8 text-center text-stone-400">
@@ -460,7 +621,7 @@ export function KeywordTracker() {
                 <th className="text-center p-2.5 font-medium text-stone-600 w-16">Klikk</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-20">Visninger</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-16">CTR</th>
-                <th className="text-right p-2.5 font-medium text-stone-600 w-24" title={`Estimert månedlig inntekt (konv. ${(DEFAULT_CONVERSION_RATE*100).toFixed(1)} % × ${DEFAULT_AOV_NOK} kr)`}>Inntekt/mnd</th>
+                <th className="text-right p-2.5 font-medium text-stone-600 w-24" title={`Estimert månedlig inntekt (konv. ${(baseline.conversionRate*100).toFixed(2)} % [${describeBaselineSource(baseline.conversionSource)}] × ${baseline.aovNok.toLocaleString("nb-NO")} kr [${describeBaselineSource(baseline.aovSource)}])`}>Inntekt/mnd</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-20">Trend</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-14">Kilde</th>
                 <th className="w-8"></th>
@@ -476,7 +637,7 @@ export function KeywordTracker() {
                 const features = extractSerpFeatures(kw.serpSnapshot);
                 const delta = (kw.position !== null && kw.previousPosition !== null) ? (kw.previousPosition as number) - (kw.position as number) : null;
                 const isAlert = delta !== null && Math.abs(delta) >= ALERT_THRESHOLD;
-                const revenue = estimatedMonthlyRevenue(kw);
+                const revenue = estimatedMonthlyRevenue(kw, baseline);
 
                 return (
                   <Fragment key={kw.id}>
@@ -563,7 +724,13 @@ export function KeywordTracker() {
                                 <span className={`px-1.5 py-0.5 ${sourceBadge.className}`}>
                                   Kilde: {sourceBadge.fullLabel}
                                 </span>
-                                <span>Estimert inntekt: {revenue > 0 ? `${revenue.toLocaleString("nb-NO")} kr/mnd` : "—"} (konv. {(DEFAULT_CONVERSION_RATE*100).toFixed(1)} % × {DEFAULT_AOV_NOK} kr)</span>
+                                <span data-testid={`text-revenue-baseline-${kw.id}`}>
+                                  Estimert inntekt: {revenue > 0 ? `${revenue.toLocaleString("nb-NO")} kr/mnd` : "—"}
+                                  {" "}(konv. {(baseline.conversionRate*100).toFixed(2)} %
+                                  <span className="text-stone-400"> [{describeBaselineSource(baseline.conversionSource)}]</span>
+                                  {" "}× {baseline.aovNok.toLocaleString("nb-NO")} kr
+                                  <span className="text-stone-400"> [{describeBaselineSource(baseline.aovSource)}]</span>)
+                                </span>
                               </div>
                             </div>
                             <div>

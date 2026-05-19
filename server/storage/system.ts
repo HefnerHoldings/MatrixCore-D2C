@@ -584,6 +584,31 @@ export async function updateVideoReview(id: string, review: Partial<InsertVideoR
   return updated;
 }
 
+// Task #2224 — Admin-styrt visning av godkjente video-anmeldelser på
+// storefronten. Egen helper (i stedet for utvidet `updateVideoReview`)
+// fordi disse feltene er bevisst utelatt fra `InsertVideoReview` så
+// publikum ikke kan sette dem ved innsending.
+export async function updateVideoReviewDisplay(
+  id: string,
+  patch: { featured?: boolean; sortOrder?: number; hiddenFromStorefront?: boolean },
+): Promise<VideoReview | undefined> {
+  const set: Record<string, unknown> = {};
+  if (typeof patch.featured === "boolean") set.featured = patch.featured;
+  if (typeof patch.sortOrder === "number" && Number.isFinite(patch.sortOrder)) {
+    set.sortOrder = Math.trunc(patch.sortOrder);
+  }
+  if (typeof patch.hiddenFromStorefront === "boolean") set.hiddenFromStorefront = patch.hiddenFromStorefront;
+  if (Object.keys(set).length === 0) {
+    const [current] = await db.select().from(videoReviews).where(eq(videoReviews.id, id));
+    return current;
+  }
+  const [updated] = await db.update(videoReviews)
+    .set(set)
+    .where(eq(videoReviews.id, id))
+    .returning();
+  return updated;
+}
+
 export async function approveVideoReview(id: string, giftCardCode: string): Promise<VideoReview | undefined> {
   const [approved] = await db.update(videoReviews)
     .set({

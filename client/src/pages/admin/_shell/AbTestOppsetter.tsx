@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { useExperiments, useCreateExperiment, useActivateExperiment, useProducts, useDefaultFront, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
+import { useExperiments, useCreateExperiment, useActivateExperiment, useProducts, useDefaultFront, useExperimentUtmLinks, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.violet;
@@ -487,10 +487,157 @@ export function AbTestOppsetterOverlay({
   );
 }
 
+// Task #2168 — Popover som henter UTM-lenker for ett eksperiment og lar
+// admin kopiere én lenke eller alle på én gang, uten å åpne KampanjeDetalj
+// eller MarketingCenter. Landingsside merkes A/B basert på rekkefølgen
+// i `experiment.landingPages` (samme rekkefølge som modalen lagrer dem).
+function UtmLinksPopover({
+  experiment,
+  onClose,
+}: {
+  experiment: MarketingExperiment;
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const utmQ = useExperimentUtmLinks(experiment.id);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  const variantFor = (landingPage: string): "A" | "B" | null => {
+    const pages = experiment.landingPages ?? [];
+    const idx = pages.indexOf(landingPage);
+    if (idx === 0) return "A";
+    if (idx === 1) return "B";
+    return null;
+  };
+
+  const copy = async (text: string, key: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1500);
+      toast({ title: "Kopiert", description: label });
+    } catch {
+      toast({ title: "Kunne ikke kopiere", description: "Utklippstavlen er ikke tilgjengelig.", variant: "destructive" });
+    }
+  };
+
+  const copyAll = () => {
+    const links = utmQ.data?.links ?? [];
+    if (links.length === 0) return;
+    const text = links
+      .map((l) => {
+        const v = variantFor(l.landingPage);
+        const tag = v ? `Variant ${v}` : l.landingPage;
+        return `${tag} · ${l.platform} · ${l.adType}\n${l.url}`;
+      })
+      .join("\n\n");
+    void copy(text, "__all", `${links.length} lenker kopiert`);
+  };
+
+  return (
+    <div
+      ref={ref}
+      className="absolute right-0 top-7 z-20 w-[440px] bg-white border border-slate-200 rounded-md shadow-xl"
+      data-testid={`popover-utm-${experiment.id}`}
+    >
+      <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100">
+        <div>
+          <div className="text-[11px] font-semibold text-slate-800">UTM-lenker</div>
+          {utmQ.data?.utmCampaign && (
+            <div className="text-[10px] text-slate-500 font-mono" data-testid={`text-utm-campaign-${experiment.id}`}>
+              utm_campaign: {utmQ.data.utmCampaign}
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={copyAll}
+            disabled={!utmQ.data || utmQ.data.links.length === 0}
+            className="text-[11px] px-2 py-1 border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-50"
+            data-testid={`btn-utm-copy-all-${experiment.id}`}
+          >{copiedKey === "__all" ? "Kopierte ✓" : "Kopier alle"}</button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] px-2 py-1 text-slate-500 hover:text-slate-800"
+            data-testid={`btn-utm-close-${experiment.id}`}
+          >Lukk</button>
+        </div>
+      </div>
+      <div className="max-h-[320px] overflow-y-auto p-2 space-y-1">
+        {utmQ.isLoading && (
+          <div className="text-[11px] text-slate-500 px-2 py-3" data-testid={`state-utm-loading-${experiment.id}`}>Henter UTM-lenker…</div>
+        )}
+        {utmQ.isError && (
+          <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-2" data-testid={`state-utm-error-${experiment.id}`}>
+            Kunne ikke hente UTM-lenker: {String((utmQ.error as Error)?.message ?? "ukjent feil")}
+          </div>
+        )}
+        {utmQ.isSuccess && utmQ.data.links.length === 0 && (
+          <div className="text-[11px] text-slate-500 px-2 py-3" data-testid={`state-utm-empty-${experiment.id}`}>
+            Ingen UTM-lenker generert ennå — fyll inn landingssider, plattformer og annonsetyper på eksperimentet.
+          </div>
+        )}
+        {utmQ.isSuccess && utmQ.data.links.map((link, i) => {
+          const v = variantFor(link.landingPage);
+          const key = `${i}-${link.url}`;
+          return (
+            <div
+              key={key}
+              className="px-2 py-1.5 rounded border border-slate-100 bg-slate-50/60"
+              data-testid={`row-utm-${experiment.id}-${i}`}
+            >
+              <div className="flex items-center gap-1.5 mb-1">
+                {v && (
+                  <span
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${v === "A" ? "bg-slate-200 text-slate-800" : "bg-emerald-100 text-emerald-800"}`}
+                    data-testid={`badge-utm-variant-${experiment.id}-${i}`}
+                  >Variant {v}</span>
+                )}
+                <span className="text-[10px] text-slate-600" data-testid={`text-utm-landing-${experiment.id}-${i}`}>{link.landingPage}</span>
+                <span className="text-[10px] text-slate-400">·</span>
+                <span className="text-[10px] text-slate-600">{link.platform}</span>
+                <span className="text-[10px] text-slate-400">·</span>
+                <span className="text-[10px] text-slate-600">{link.adType}</span>
+                <button
+                  type="button"
+                  onClick={() => copy(link.url, key, `Variant ${v ?? "?"} · ${link.platform}`)}
+                  className="ml-auto text-[10px] px-1.5 py-0.5 border border-slate-200 rounded hover:bg-white"
+                  data-testid={`btn-utm-copy-${experiment.id}-${i}`}
+                >{copiedKey === key ? "Kopiert ✓" : "Kopier"}</button>
+              </div>
+              <div className="text-[10px] font-mono text-slate-700 break-all" data-testid={`text-utm-url-${experiment.id}-${i}`}>{link.url}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function AbTestOppsetter() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const [showOverlay, setShowOverlay] = useState(false);
+  // Task #2168 — id på eksperimentet hvis UTM-popover skal vises i raden.
+  const [utmOpenFor, setUtmOpenFor] = useState<string | null>(null);
   const expQ = useExperiments();
   const all = useMemo(() => expQ.data ?? [], [expQ.data]);
 
@@ -561,12 +708,14 @@ export default function AbTestOppsetter() {
                   <th className="text-right">Dager</th>
                   <th className="text-left">Mål</th>
                   <th className="text-right">Sist endret</th>
+                  <th className="text-right">UTM</th>
                 </tr>
               </thead>
               <tbody>
                 {all.map((t) => {
                   const lab = statusLabel(t.status);
                   const running = isRunning(t.status);
+                  const utmOpen = utmOpenFor === t.id;
                   return (
                     <tr key={t.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50" data-testid={`row-abtest-${t.id}`}>
                       <td className="py-2.5 text-slate-800 font-medium" data-testid={`text-abtest-navn-${t.id}`}>{t.name}</td>
@@ -582,6 +731,21 @@ export default function AbTestOppsetter() {
                         {t.goalMetric ? <><span className="font-medium">{t.goalMetric}</span>{t.goalTarget !== null ? <span className="text-slate-500"> · mål {t.goalTarget}</span> : null}</> : "—"}
                       </td>
                       <td className="text-right tabular-nums text-slate-500 text-[11px]">{formatRelative(t.updatedAt)}</td>
+                      <td className="text-right relative">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setUtmOpenFor((cur) => (cur === t.id ? null : t.id));
+                          }}
+                          className={`text-[11px] px-2 py-1 border rounded ${utmOpen ? "bg-slate-900 text-white border-slate-900" : "border-slate-200 text-slate-700 hover:bg-slate-100"}`}
+                          data-testid={`btn-abtest-utm-${t.id}`}
+                          title="Vis UTM-lenker"
+                        >UTM</button>
+                        {utmOpen && (
+                          <UtmLinksPopover experiment={t} onClose={() => setUtmOpenFor(null)} />
+                        )}
+                      </td>
                     </tr>
                   );
                 })}

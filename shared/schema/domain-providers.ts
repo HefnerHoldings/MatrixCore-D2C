@@ -58,3 +58,34 @@ export const insertDomainProviderConnectionSchema = createInsertSchema(domainPro
 
 export type InsertDomainProviderConnection = z.infer<typeof insertDomainProviderConnectionSchema>;
 export type DomainProviderConnection = typeof domainProviderConnections.$inferSelect;
+
+// Task #2581 — Audit-logg for DNS-endringer fra MatrixCORE.
+//
+// En rad per write-operasjon (create/update/delete) eller auto-oppsett-kjøring
+// fra `/api/admin/domain-providers/connections/:id/...`. UI viser de siste
+// radene nederst på domene-administrasjons-siden så admin kan spore hvem
+// som endret hva og når. Tenant-scopet — superadmin ser på tvers.
+export const DNS_AUDIT_ACTIONS = ["created", "updated", "deleted", "unchanged"] as const;
+export type DnsAuditAction = typeof DNS_AUDIT_ACTIONS[number];
+
+export const domainDnsAuditLog = pgTable("domain_dns_audit_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  connectionId: varchar("connection_id").notNull(),
+  provider: text("provider").notNull(),
+  zone: text("zone").notNull(),
+  host: text("host").notNull(),
+  recordType: text("record_type").notNull(),
+  action: text("action").notNull(),
+  // JSON-stringa for før/etter (null hvis ikke relevant).
+  dataBefore: text("data_before"),
+  dataAfter: text("data_after"),
+  actorUserId: text("actor_user_id"),
+  providerResponseSummary: text("provider_response_summary"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("domain_dns_audit_log_tenant_created_idx").on(table.tenantId, table.createdAt),
+  index("domain_dns_audit_log_connection_idx").on(table.connectionId),
+]);
+
+export type DomainDnsAuditLog = typeof domainDnsAuditLog.$inferSelect;

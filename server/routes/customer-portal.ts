@@ -1782,6 +1782,41 @@ export function registerCustomerPortalRoutes(app: Express) {
   app.get("/api/customer-portal/gift-cards", requireCustomerSession, giftCardsHandler);
   app.get("/api/account/gift-cards", requireCustomerSession, giftCardsHandler);
 
+  // Task #2615 — auto-refusjoner. Når booking/billett-utstedelse feilet
+  // ETTER vellykket Stripe-betaling refunderer vi automatisk og
+  // persisterer raden i `auto_refunds`. Vi matcher mot kundens e-post
+  // (case-insensitive) — det er e-posten kunden oppga i checkout. Phone-
+  // matching brukes ikke fordi booking/event-flyten ikke krever telefon.
+  app.get("/api/customer-portal/auto-refunds", requireCustomerSession, async (req, res) => {
+    const [customer] = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, req.session.customerId!))
+      .limit(1);
+    if (!customer) return res.status(401).json({ error: "Konto finnes ikke" });
+    if (!customer.email) return res.json({ autoRefunds: [] });
+    const { autoRefunds: autoRefundsTbl } = await import("@shared/schema");
+    const rows = await db
+      .select()
+      .from(autoRefundsTbl)
+      .where(sql`lower(${autoRefundsTbl.contactEmail}) = ${customer.email.trim().toLowerCase()}`)
+      .orderBy(desc(autoRefundsTbl.createdAt))
+      .limit(50);
+    return res.json({
+      autoRefunds: rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        reason: r.reason,
+        amountOre: r.amountOre,
+        currency: r.currency,
+        originalError: r.originalError,
+        stripePaymentIntentId: r.stripePaymentIntentId,
+        stripeRefundId: r.stripeRefundId,
+        createdAt: r.createdAt,
+      })),
+    });
+  });
+
   // Task #1444 — re-autentisert visning av full gavekort-kode.
   // Vi maskerer koden på Min side (GC-XXXX-****-****). Kunden kan
   // be om en frisk engangskode på SMS eller e-post for å vise hele

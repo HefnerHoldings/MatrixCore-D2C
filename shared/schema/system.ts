@@ -212,6 +212,9 @@ export const videoReviews = pgTable("video_reviews", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   approvedAt: timestamp("approved_at"),
   moderatedBy: varchar("moderated_by"),
+  featured: boolean("featured").default(false).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  hiddenFromStorefront: boolean("hidden_from_storefront").default(false).notNull(),
 });
 
 export const insertVideoReviewSchema = createInsertSchema(videoReviews).omit({
@@ -220,6 +223,9 @@ export const insertVideoReviewSchema = createInsertSchema(videoReviews).omit({
   approvedAt: true,
   giftCardSent: true,
   giftCardSentAt: true,
+  featured: true,
+  sortOrder: true,
+  hiddenFromStorefront: true,
 });
 
 export type InsertVideoReview = z.infer<typeof insertVideoReviewSchema>;

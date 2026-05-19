@@ -47,7 +47,19 @@ export type NotificationType =
   // Task #2359 — En CDP-modell har falt markant i treffsikkerhet sammenlignet
   // med rullerende baseline (default siste 30 d). Sendes fra
   // `cdp-accuracy-regression-alert`-jobben pr. (tenant, model) med cooldown.
-  | "cdp_model_drift";
+  | "cdp_model_drift"
+  // Task #2231 — `video_review_uploads_cleanup` (Task #2222) har ikke
+  // fullført vellykket på over et døgn. Orphan video-objekter under
+  // `uploads/` hoper seg opp og koster ekte penger. Sendes fra
+  // `processVideoReviewUploadsCleanupStaleWatch` med 24t throttle pr.
+  // Node-prosess.
+  | "video_review_uploads_cleanup_stale"
+  // Task #2610 — `studio_legacy_videos_cleanup` (Task #2609) har ikke
+  // fullført vellykket på over et døgn. Gamle Studio-video-objekter
+  // under `videos/` hoper seg opp og koster ekte penger. Sendes fra
+  // `processStudioLegacyVideosCleanupStaleWatch` med 24t throttle pr.
+  // Node-prosess.
+  | "studio_legacy_videos_cleanup_stale";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error", "ad_publish_rejected"];
 

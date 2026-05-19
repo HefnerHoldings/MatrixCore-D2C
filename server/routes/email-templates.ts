@@ -94,6 +94,7 @@ router.get("/api/admin/email-templates", async (_req: Request, res: Response) =>
 
     const templates = DEFAULT_TEMPLATES.map(def => {
       const db = dbMap.get(def.type);
+      const design = (db?.designJson ?? null) as { recommendationsEnabled?: boolean } | null;
       return {
         type: def.type,
         name: def.name,
@@ -104,6 +105,9 @@ router.get("/api/admin/email-templates", async (_req: Request, res: Response) =>
         isActive: db?.isActive ?? true,
         isCustomized: !!db,
         updatedAt: db?.updatedAt ?? null,
+        // Task #2518 — eksponer av/på-toggle for anbefalings-blokken
+        // til admin-UI. Default = aktivert (true).
+        recommendationsEnabled: typeof design?.recommendationsEnabled === "boolean" ? design.recommendationsEnabled : true,
       };
     });
 
@@ -124,6 +128,7 @@ router.get("/api/admin/email-templates/:type", async (req: Request, res: Respons
 
     const dbTemplate = await storage.getEmailTemplateByType(type);
 
+    const design = (dbTemplate?.designJson ?? null) as { recommendationsEnabled?: boolean } | null;
     res.json({
       type: def.type,
       name: def.name,
@@ -136,6 +141,7 @@ router.get("/api/admin/email-templates/:type", async (req: Request, res: Respons
       isActive: dbTemplate?.isActive ?? true,
       isCustomized: !!dbTemplate,
       updatedAt: dbTemplate?.updatedAt ?? null,
+      recommendationsEnabled: typeof design?.recommendationsEnabled === "boolean" ? design.recommendationsEnabled : true,
     });
   } catch (error) {
     console.error("[EmailTemplates] Failed to get template:", error);
@@ -171,6 +177,43 @@ router.put("/api/admin/email-templates/:type", async (req: Request, res: Respons
   } catch (error) {
     console.error("[EmailTemplates] Failed to update template:", error);
     res.status(500).json({ error: "Failed to update email template" });
+  }
+});
+
+// Task #2518 — Slå anbefalings-blokken av/på pr e-post-mal. Lagres i
+// `email_templates.design_json.recommendationsEnabled` (default true)
+// og leses av `isRecommendationsBlockEnabled` i
+// `server/services/email/recommendations-block.ts`. Eksisterende
+// design_json-felter (Unlayer-state osv.) bevares.
+router.patch("/api/admin/email-templates/:type/recommendations", async (req: Request, res: Response) => {
+  try {
+    const { type } = req.params;
+    const def = getDefaultTemplate(type);
+    if (!def) {
+      return res.status(404).json({ error: "Template type not found" });
+    }
+    const { enabled } = req.body;
+    if (typeof enabled !== "boolean") {
+      return res.status(400).json({ error: "enabled (boolean) is required" });
+    }
+
+    const existing = await storage.getEmailTemplateByType(type);
+    const prevDesign = (existing?.designJson ?? {}) as Record<string, unknown>;
+    const nextDesign = { ...prevDesign, recommendationsEnabled: enabled };
+
+    const template = await storage.upsertEmailTemplate({
+      type,
+      name: def.name,
+      subject: existing?.subject ?? def.subject,
+      htmlContent: existing?.htmlContent ?? def.htmlContent,
+      designJson: nextDesign,
+      variables: def.variables,
+      isActive: existing?.isActive ?? true,
+    });
+    res.json({ type, recommendationsEnabled: enabled, template });
+  } catch (error) {
+    console.error("[EmailTemplates] Failed to toggle recommendations:", error);
+    res.status(500).json({ error: "Failed to toggle recommendations block" });
   }
 });
 
@@ -233,7 +276,7 @@ router.post("/api/admin/email-templates/:type/preview", async (req: Request, res
       return res.status(404).json({ error: "Template type not found" });
     }
 
-    const { subject, htmlContent, displayCurrency, locale } = req.body;
+    const { subject, htmlContent, displayCurrency, locale, customerId } = req.body;
     const subjectToRender = subject || def.subject;
     const htmlToRender = htmlContent || def.htmlContent;
 
@@ -243,9 +286,49 @@ router.post("/api/admin/email-templates/:type/preview", async (req: Request, res
     const baseVars = SAMPLE_DATA[type] || {};
     const sampleVars = await applyCurrencyToSampleVars(type, baseVars, ccy, loc);
 
+    // Task #2646 — Hvis malen rendrer `{{recommendedProducts}}`, bygg
+    // blokken via samme motor som produksjons-utsendelsene. Bruker
+    // valgt test-kunde for personlig anbefaling; faller tilbake til
+    // trending hvis ingen kunde valgt. Tomt streng-fallback hvis admin
+    // har slått av blokken eller hvis motoren feiler.
+    let recommendedHtml = "";
+    let recommendedMeta: { enabled: boolean; count: number; source: "personalized" | "trending" | "empty" } = {
+      enabled: true,
+      count: 0,
+      source: "empty",
+    };
+    if (htmlToRender.includes("{{recommendedProducts}}") || subjectToRender.includes("{{recommendedProducts}}")) {
+      try {
+        const { buildEmailRecommendationsBlock } = await import(
+          "../services/email/recommendations-block"
+        );
+        const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+        const cid = typeof customerId === "string" && customerId.length > 0 ? customerId : null;
+        const recs = await buildEmailRecommendationsBlock({
+          kind: type,
+          customerId: cid,
+          frontId: null,
+          baseUrl,
+          limit: 4,
+          displayCurrency: ccy,
+          displayLocale: loc,
+        });
+        recommendedHtml = recs.html;
+        recommendedMeta = {
+          enabled: recs.enabled,
+          count: recs.count,
+          source: recs.count === 0 ? "empty" : cid ? "personalized" : "trending",
+        };
+      } catch (recErr) {
+        console.warn("[EmailTemplates] preview recommendations build failed:", recErr);
+      }
+    }
+    const mergedVars = { ...sampleVars, recommendedProducts: recommendedHtml };
+
     res.json({
-      subject: interpolateTemplate(subjectToRender, sampleVars),
-      html: interpolateTemplate(htmlToRender, sampleVars),
+      subject: interpolateTemplate(subjectToRender, mergedVars),
+      html: interpolateTemplate(htmlToRender, mergedVars),
+      recommendations: recommendedMeta,
     });
   } catch (error) {
     console.error("[EmailTemplates] Failed to preview template:", error);

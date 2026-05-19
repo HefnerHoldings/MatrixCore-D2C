@@ -20,6 +20,7 @@ import { logger } from "../logger";
 import { getSecret } from "../services/connectors/secret-store";
 import { channelConnectorId, persistChannelOrder } from "../services/channels/marketplace-base";
 import { createBambuserOrderFromEvent, hasBambuserOrderBeenMaterialized } from "../services/channels/bambuser-order-service";
+import { verifyEbayWebhook } from "../services/channels/ebay-signature";
 
 const TAG = "MarketplaceWebhook";
 
@@ -64,12 +65,15 @@ export async function verifySignature(channel: Channel, raw: Buffer, headers: Re
       return { ok: safeEqual(provided, expected), reason: "Pinterest signature" };
     }
     case "ebay": {
-      // eBay bruker JWS (RS256) med roterende public keys — full
-      // verifisering krever henting av notification-public-key. Vi
-      // sjekker minst at en `x-ebay-signature` finnes.
+      // Task #2351 — eBay Notification API signerer payloads med JWS
+      // (Ed25519/RSA) og distribuerer offentlig nøkkel via egen
+      // endpoint som roteres jevnlig. Vi parser headeren, henter
+      // public key for kid-en og verifiserer rå body mot signaturen.
+      // Fail-CLOSED: feil i parsing/key-fetch/verify ⇒ 401, slik at
+      // en spoofet webhook ikke kan trigge ordre-import.
       const sig = headerVal("x-ebay-signature");
       if (!sig) return { ok: false, reason: "mangler x-ebay-signature" };
-      return { ok: true, reason: "eBay JWS-validering ikke fullt implementert (signatur-header funnet)" };
+      return verifyEbayWebhook(channel, raw, sig);
     }
     case "bambuser": {
       // Task #2379 — Bambuser sender HMAC-SHA256 av rå body i

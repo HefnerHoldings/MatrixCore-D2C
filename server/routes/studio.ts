@@ -5,7 +5,6 @@ import { z } from "zod";
 import path from "path";
 import fs from "fs";
 import os from "os";
-import crypto from "crypto";
 import { renderKenBurnsVideo, trimVideo, mergeVideos, getVideoInfo } from "../video/renderer";
 import {
   enqueueRender,
@@ -77,24 +76,80 @@ async function downloadFileToTmp(urlOrPath: string): Promise<string> {
   throw new Error(`Cannot access file: ${urlOrPath}`);
 }
 
-async function uploadToObjectStorage(localPath: string, filename: string): Promise<{ objectPath: string; url: string }> {
-  const { ObjectStorageService, objectStorageClient } = await import("../replit_integrations/object_storage/objectStorage");
-  const objectStorageService = new ObjectStorageService();
-  const privateDir = objectStorageService.getPrivateObjectDir();
-  const objectId = crypto.randomUUID();
-  const fullPath = `${privateDir}/videos/${objectId}/${filename}`;
-
-  const parts = fullPath.startsWith("/") ? fullPath.slice(1).split("/") : fullPath.split("/");
-  const bucketName = parts[0];
-  const objectName = parts.slice(1).join("/");
-
-  const bucket = objectStorageClient.bucket(bucketName);
-  const file = bucket.file(objectName);
+// Task #2605 — Tidligere skrev denne hjelperen rett via `file.save` til
+// `${privateDir}/videos/<uuid>/<filename>`. `videos/`-prefikset ligger
+// utenfor `uploads/`-cleanup-jobben (`video-review-uploads-cleanup`),
+// så standard Studio-renders (mal, klipp, sammenslåing) ble aldri
+// telt og ryddet pr. kilde. Vi går nå gjennom samme signerte PUT-flyt
+// som AI-video (`uploadAiVideoViaSignedUrl`) og binder
+// `x-goog-meta-source=<source>` til signaturen slik at objektet
+// havner under `uploads/<source>/<uuid>` og blir synlig i
+// `deletedBySource`-rapporteringen. Filnavnet beholdes bare for
+// `media_assets.filename` — selve objektstien er `uploads/<source>/<uuid>`.
+async function uploadToObjectStorage(
+  localPath: string,
+  _filename: string,
+  source: "studio_template_render" | "studio_trim" | "studio_merge",
+): Promise<{ objectPath: string; url: string }> {
+  const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+    "../replit_integrations/object_storage/objectStorage"
+  );
+  const svc = new ObjectStorageService();
+  const uploadUrl = await svc.getObjectEntityUploadURL(source);
+  const requiredHeaders = uploadRequiredHeadersFor(source);
   const buffer = fs.readFileSync(localPath);
-  await file.save(buffer, { contentType: "video/mp4" });
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "video/mp4",
+      ...requiredHeaders,
+    },
+    body: buffer,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(
+      `Studio-video PUT (${source}) feilet (${response.status} ${response.statusText}): ${text.slice(0, 200)}`,
+    );
+  }
+  const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+  return { objectPath, url: objectPath };
+}
 
-  const objectPath = `/objects/videos/${objectId}/${filename}`;
-
+// Task #2604 — Bruk den signerte PUT-URL-en fra
+// `/api/admin/studio/upload-url` (Task #2586) i stedet for å skrive
+// rett via `file.save` til `videos/`-prefikset. Dette er klient-flyten
+// for AI-genererte klipp: vi henter en signed URL fra
+// `getObjectEntityUploadURL("ai_video")`, sender med
+// `requiredHeaders` ved PUT (binder `x-goog-meta-source=ai_video`),
+// og persisterer `objectPath` i `media_assets` etterpå. Da havner
+// objektet under `uploads/ai_video/<uuid>` slik at orphan-cleanup-
+// jobben kan telle og rapportere det riktige kilde-segmentet.
+async function uploadAiVideoViaSignedUrl(
+  localPath: string,
+): Promise<{ objectPath: string; url: string }> {
+  const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+    "../replit_integrations/object_storage/objectStorage"
+  );
+  const svc = new ObjectStorageService();
+  const uploadUrl = await svc.getObjectEntityUploadURL("ai_video");
+  const requiredHeaders = uploadRequiredHeadersFor("ai_video");
+  const buffer = fs.readFileSync(localPath);
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "video/mp4",
+      ...requiredHeaders,
+    },
+    body: buffer,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(
+      `AI-video PUT feilet (${response.status} ${response.statusText}): ${text.slice(0, 200)}`,
+    );
+  }
+  const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
   return { objectPath, url: objectPath };
 }
 
@@ -238,6 +293,7 @@ async function startRenderWorker(
     const { objectPath, url } = await uploadToObjectStorage(
       tmpOutput,
       `${templateId}-${format.replace(":", "x")}.mp4`,
+      "studio_template_render",
     );
     ensureNotCancelled(jobId);
 
@@ -285,6 +341,47 @@ export function registerStudioRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to get studio templates:", error);
       res.status(500).json({ error: "Kunne ikke hente maler" });
+    }
+  });
+
+  // Task #2586 — Signert PUT-URL for AI-generert video. Brukes når
+  // klienten/SDK-en vil laste opp en ferdig-rendret klipp (f.eks. fra
+  // ekstern AI-pipeline) i stedet for å la `render-video`/
+  // `generate-video` skrive via `file.save`. Vi tagger opplastingen
+  // med kilde `ai_video` slik at orphan-cleanup-flata (Task #2236)
+  // ser når denne kilden genererer forlatte video-objekter.
+  app.post("/api/admin/studio/upload-url", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        contentType: z.string().min(1).max(120),
+        size: z.number().int().nonnegative().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "bad_request", details: parsed.error.errors });
+      }
+      const ALLOWED = ["video/mp4", "video/quicktime", "video/webm"];
+      if (!ALLOWED.includes(parsed.data.contentType)) {
+        return res.status(400).json({ error: "ugyldig_filtype", message: "Kun MP4, MOV og WebM er tillatt" });
+      }
+      const MAX_BYTES = 500 * 1024 * 1024; // 500 MB
+      if (parsed.data.size !== undefined && parsed.data.size > MAX_BYTES) {
+        return res.status(400).json({ error: "for_stor", message: "Filen er for stor (maks 500 MB)" });
+      }
+      const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
+      const svc = new ObjectStorageService();
+      const uploadUrl = await svc.getObjectEntityUploadURL("ai_video");
+      const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+      res.json({
+        uploadUrl,
+        objectPath,
+        requiredHeaders: uploadRequiredHeadersFor("ai_video"),
+      });
+    } catch (error) {
+      console.error("Failed to sign studio upload URL:", error);
+      res.status(500).json({ error: "Kunne ikke signere upload-URL" });
     }
   });
 
@@ -454,10 +551,7 @@ export function registerStudioRoutes(app: Express) {
           );
           ensureNotCancelled(job.id);
 
-          const { objectPath, url } = await uploadToObjectStorage(
-            tmpOutput,
-            `ai-video-${params.format.replace(":", "x")}.mp4`
-          );
+          const { objectPath, url } = await uploadAiVideoViaSignedUrl(tmpOutput);
           ensureNotCancelled(job.id);
 
           const dims = FORMAT_DIMENSIONS[params.format];
@@ -564,7 +658,7 @@ export function registerStudioRoutes(app: Express) {
             height: 0,
           }));
 
-          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`);
+          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`, "studio_trim");
           ensureNotCancelled(job.id);
 
           const mediaAsset = await storage.createMediaAsset({
@@ -670,7 +764,7 @@ export function registerStudioRoutes(app: Express) {
             height: 0,
           }));
 
-          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`);
+          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`, "studio_merge");
           ensureNotCancelled(job.id);
 
           const mediaAsset = await storage.createMediaAsset({
@@ -781,10 +875,7 @@ export function registerStudioRoutes(app: Express) {
             );
             ensureNotCancelled(newJob.id);
 
-            const { objectPath, url } = await uploadToObjectStorage(
-              tmpOutput,
-              `ai-video-${original.format.replace(":", "x")}.mp4`,
-            );
+            const { objectPath, url } = await uploadAiVideoViaSignedUrl(tmpOutput);
             ensureNotCancelled(newJob.id);
 
             const dims = FORMAT_DIMENSIONS[original.format];
@@ -841,7 +932,7 @@ export function registerStudioRoutes(app: Express) {
               height: 0,
             }));
 
-            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`);
+            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`, "studio_trim");
             ensureNotCancelled(newJob.id);
 
             const mediaAsset = await storage.createMediaAsset({
@@ -902,7 +993,7 @@ export function registerStudioRoutes(app: Express) {
               height: 0,
             }));
 
-            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`);
+            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`, "studio_merge");
             ensureNotCancelled(newJob.id);
 
             const mediaAsset = await storage.createMediaAsset({

@@ -355,6 +355,7 @@ export class DatabaseStorage implements IStorage {
   getVideoReviewById = system.getVideoReviewById;
   createVideoReview = system.createVideoReview;
   updateVideoReview = system.updateVideoReview;
+  updateVideoReviewDisplay = system.updateVideoReviewDisplay;
   approveVideoReview = system.approveVideoReview;
   rejectVideoReview = system.rejectVideoReview;
   deleteVideoReview = system.deleteVideoReview;

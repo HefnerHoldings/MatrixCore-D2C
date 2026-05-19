@@ -59,6 +59,11 @@ export const liveShows = pgTable("live_shows", {
   // Bambuser"-knappen, og webhook-mottakeren kan attribuere innkomne
   // salgsevents til riktig MatrixCORE-show.
   bambuserShowId: text("bambuser_show_id"),
+  // Task #2603 — Object-path til opplastet replay-klipp (mp4/mov), tagget
+  // som kilde `live_shopping_clip` av `/api/admin/live-shopping/upload-url`.
+  // Når satt: orphan-cleanup-jobben respekterer referansen, og storefront
+  // kan vise klippet som on-demand-replay etter at sendingen er `ended`.
+  replayVideoPath: text("replay_video_path"),
   createdBy: varchar("created_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

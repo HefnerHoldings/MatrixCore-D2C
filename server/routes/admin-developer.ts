@@ -17,7 +17,7 @@ import { generateApiKey } from "../api-public/middleware/api-key-auth";
 import {
   generateClientId, generateClientSecret, sha256Hex,
 } from "../api-public/oauth/tokens";
-import { processPendingWebhookDeliveries, replayWebhookDelivery } from "../services/webhook-dispatcher";
+import { processPendingWebhookDeliveries, replayWebhookDelivery, replayDeadLetterForEndpoint } from "../services/webhook-dispatcher";
 import { tenantScopeMiddleware } from "../middleware/tenant-scope";
 import { assertSafeImportUrl, assertResolvedHostIsPublic } from "../services/store-import/url-guard";
 import { randomBytes } from "crypto";
@@ -279,6 +279,98 @@ export function registerAdminDeveloperRoutes(app: Express): void {
           endpoints_near_broken: Number(f.endpoints_near_broken ?? 0),
         },
       });
+    }),
+  );
+
+  // Task #2542 — time-series for trend-graf i Leveringer-fanen.
+  // Grupperer leveranser pr. time siste 24 timer, per status.
+  // generate_series sikrer at hver time finnes selv om ingen leveranser
+  // ble registrert i timen (gir en kontinuerlig x-akse i fronten).
+  app.get(
+    "/api/admin/developer/deliveries/stats/timeseries",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const rows = await db.execute(sql`
+        WITH hours AS (
+          SELECT generate_series(
+            date_trunc('hour', NOW() - INTERVAL '23 hours'),
+            date_trunc('hour', NOW()),
+            INTERVAL '1 hour'
+          ) AS bucket
+        ),
+        buckets AS (
+          SELECT date_trunc('hour', created_at) AS bucket,
+                 status,
+                 COUNT(*)::int AS n
+          FROM baas_webhook_deliveries
+          WHERE tenant_id = ${tenantId}
+            AND created_at > NOW() - INTERVAL '24 hours'
+          GROUP BY 1, 2
+        )
+        SELECT h.bucket AS bucket,
+               COALESCE(SUM(CASE WHEN b.status = 'pending'     THEN b.n END), 0)::int AS pending,
+               COALESCE(SUM(CASE WHEN b.status = 'delivered'   THEN b.n END), 0)::int AS delivered,
+               COALESCE(SUM(CASE WHEN b.status = 'failed'      THEN b.n END), 0)::int AS failed,
+               COALESCE(SUM(CASE WHEN b.status = 'dead_letter' THEN b.n END), 0)::int AS dead_letter
+        FROM hours h
+        LEFT JOIN buckets b ON b.bucket = h.bucket
+        GROUP BY h.bucket
+        ORDER BY h.bucket ASC
+      `);
+      const data = ((rows as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? []).map((r) => ({
+        bucket: r.bucket instanceof Date ? r.bucket.toISOString() : String(r.bucket),
+        pending: Number(r.pending ?? 0),
+        delivered: Number(r.delivered ?? 0),
+        failed: Number(r.failed ?? 0),
+        dead_letter: Number(r.dead_letter ?? 0),
+      }));
+      res.json({ data });
+    }),
+  );
+
+  // Dead-letter-kø gruppert per endpoint. Brukes av Oversikt-fanen for å
+  // vise "Replay alle"-knappen per endpoint som har dead_letter-leveringer.
+  app.get(
+    "/api/admin/developer/deliveries/dead-letter-by-endpoint",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const rows = await db.execute(sql`
+        SELECT
+          e.id AS endpoint_id,
+          e.url AS endpoint_url,
+          e.enabled AS endpoint_enabled,
+          COUNT(d.id)::int AS dead_letter_count,
+          MAX(d.updated_at) AS last_failed_at
+        FROM baas_webhook_deliveries d
+        JOIN baas_webhook_endpoints e ON e.id = d.endpoint_id
+        WHERE d.tenant_id = ${tenantId} AND d.status = 'dead_letter'
+        GROUP BY e.id, e.url, e.enabled
+        ORDER BY dead_letter_count DESC
+        LIMIT 50
+      `);
+      res.json({ data: (rows as unknown as { rows?: unknown[] }).rows ?? [] });
+    }),
+  );
+
+  // Replay alle dead_letter-leveringer for ett endpoint på én knapp.
+  app.post(
+    "/api/admin/developer/webhooks/:id/replay-dead-letter",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const owned = await db.execute(sql`
+        SELECT id FROM baas_webhook_endpoints
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId} LIMIT 1
+      `);
+      const ownedRows = (owned as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
+      if (!ownedRows.length) return res.status(404).json({ error: "not_found" });
+      const result = await replayDeadLetterForEndpoint(req.params.id, tenantId);
+      res.json({ data: result });
     }),
   );
 

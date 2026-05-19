@@ -11,6 +11,8 @@ import {
   DomainProviderError,
   suffixMatch,
   type ApplyDnsResult,
+  type DnsRecord,
+  type DnsRecordType,
   type DomainProviderAdapter,
   type DomainSummary,
   type ResolvedZone,
@@ -179,5 +181,73 @@ export const cloudflareAdapter: DomainProviderAdapter = {
     }
     logger.info(TAG, `apply zone=${zone.zone} count=${out.length}`);
     return { ok: true, zone: zone.zone, records: out };
+  },
+
+  // -------------------------------------------------------------------
+  // Task #2581 — Per-record CRUD. `zoneRef` = Cloudflare zone-id.
+  // Cloudflare bruker fullt navn ("butikk.dittfirma.no") som `name` —
+  // vi konverterer mellom det og host-suffix-konvensjonen vår.
+  // -------------------------------------------------------------------
+  async listDnsRecords(zoneRef, rawCreds): Promise<DnsRecord[]> {
+    const creds = parseCreds(rawCreds);
+    const zones = await listAllZones(creds);
+    const zone = zones.find((z) => z.id === zoneRef);
+    if (!zone) throw new DomainProviderError(`Fant ikke Cloudflare-sone ${zoneRef}`, 404);
+    const zoneName = zone.name.toLowerCase();
+    const all: CfDnsRecord[] = [];
+    let page = 1;
+    for (;;) {
+      const batch = await call<CfDnsRecord[]>(creds, "GET", `/zones/${zoneRef}/dns_records?per_page=100&page=${page}`);
+      all.push(...batch);
+      if (batch.length < 100 || page >= 50) break;
+      page += 1;
+    }
+    return all.map((r) => {
+      const name = r.name.toLowerCase();
+      const host = name === zoneName ? "@" : name.endsWith(`.${zoneName}`) ? name.slice(0, -1 - zoneName.length) : name;
+      return { id: r.id, host, type: r.type as DnsRecordType, data: r.content, ttl: r.ttl, priority: r.priority };
+    });
+  },
+
+  async createDnsRecord(zoneRef, input, rawCreds): Promise<DnsRecord> {
+    const creds = parseCreds(rawCreds);
+    const zones = await listAllZones(creds);
+    const zone = zones.find((z) => z.id === zoneRef);
+    if (!zone) throw new DomainProviderError(`Fant ikke Cloudflare-sone ${zoneRef}`, 404);
+    const host = input.host || "@";
+    const name = host === "@" ? zone.name : `${host}.${zone.name}`;
+    const body = {
+      type: input.type,
+      name,
+      content: input.data,
+      ttl: typeof input.ttl === "number" && input.ttl > 0 ? input.ttl : 3600,
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+    };
+    const created = await call<CfDnsRecord>(creds, "POST", `/zones/${zoneRef}/dns_records`, body);
+    return { id: created.id, host, type: input.type, data: input.data, ttl: body.ttl, priority: input.priority };
+  },
+
+  async updateDnsRecord(zoneRef, recordId, input, rawCreds): Promise<DnsRecord> {
+    const creds = parseCreds(rawCreds);
+    const zones = await listAllZones(creds);
+    const zone = zones.find((z) => z.id === zoneRef);
+    if (!zone) throw new DomainProviderError(`Fant ikke Cloudflare-sone ${zoneRef}`, 404);
+    const host = input.host || "@";
+    const name = host === "@" ? zone.name : `${host}.${zone.name}`;
+    const body = {
+      type: input.type,
+      name,
+      content: input.data,
+      ttl: typeof input.ttl === "number" && input.ttl > 0 ? input.ttl : 3600,
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+    };
+    const updated = await call<CfDnsRecord>(creds, "PUT", `/zones/${zoneRef}/dns_records/${recordId}`, body);
+    return { id: updated.id, host, type: input.type, data: input.data, ttl: body.ttl, priority: input.priority };
+  },
+
+  async deleteDnsRecord(zoneRef, recordId, rawCreds): Promise<void> {
+    const creds = parseCreds(rawCreds);
+    await call(creds, "DELETE", `/zones/${zoneRef}/dns_records/${recordId}`);
+    logger.info(TAG, `delete zone=${zoneRef} recordId=${recordId}`);
   },
 };

@@ -5,6 +5,7 @@ import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
 import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
 import { SalgDetaljDrawerOverlay } from "./SalgDetaljDrawer";
+import { BillettDetaljDrawerOverlay } from "./BillettDetaljDrawer";
 import { ProductThumb } from "./_thumb";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
@@ -1601,7 +1602,12 @@ export default function Ordre() {
       {showNyOrdre && <NyOrdreModalOverlay onClose={() => setShowNyOrdre(false)} />}
       {valgtOrdre && <OrdreDetaljDrawerOverlay record={valgtOrdre} onClose={() => setValgtOrdre(null)} />}
       {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
-      {valgtSalg && <SalgDetaljDrawerOverlay record={valgtSalg} onClose={() => setValgtSalg(null)} />}
+      {valgtSalg && valgtSalg.kind === "ticket" && (
+        <BillettDetaljDrawerOverlay record={valgtSalg} onClose={() => setValgtSalg(null)} />
+      )}
+      {valgtSalg && valgtSalg.kind !== "ticket" && (
+        <SalgDetaljDrawerOverlay record={valgtSalg} onClose={() => setValgtSalg(null)} />
+      )}
     </>
   );
 }

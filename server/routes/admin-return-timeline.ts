@@ -94,6 +94,15 @@ export function registerAdminReturnTimelineRoutes(app: Express): void {
         channel: string;
         createdAt: string;
         resolvedAt: string | null;
+        metadata: {
+          aiDraft?: {
+            body?: string;
+            basedOnMessageId?: string;
+            generatedAt?: string;
+            model?: string;
+            dismissedForMessageId?: string | null;
+          };
+        };
         messages: Array<{
           id: string;
           direction: string;
@@ -101,6 +110,7 @@ export function registerAdminReturnTimelineRoutes(app: Express): void {
           body: string;
           sender: string | null;
           createdAt: string;
+          attachments: Array<{ filename: string; objectPath: string; size?: number; contentType?: string | null }>;
         }>;
       } | null = null;
       const threadId = (w as { supportThreadId?: string | null }).supportThreadId ?? null;
@@ -113,6 +123,30 @@ export function registerAdminReturnTimelineRoutes(app: Express): void {
               .from(supportMessages)
               .where(eq(supportMessages.threadId, threadId))
               .orderBy(supportMessages.createdAt);
+            const threadMeta = (t.metadata ?? {}) as Record<string, unknown>;
+            const aiDraftMeta = (threadMeta.aiDraft && typeof threadMeta.aiDraft === "object")
+              ? (threadMeta.aiDraft as Record<string, unknown>)
+              : null;
+            const exposedMeta: {
+              aiDraft?: {
+                body?: string;
+                basedOnMessageId?: string;
+                generatedAt?: string;
+                model?: string;
+                dismissedForMessageId?: string | null;
+              };
+            } = {};
+            if (aiDraftMeta) {
+              exposedMeta.aiDraft = {
+                body: typeof aiDraftMeta.body === "string" ? aiDraftMeta.body : undefined,
+                basedOnMessageId: typeof aiDraftMeta.basedOnMessageId === "string" ? aiDraftMeta.basedOnMessageId : undefined,
+                generatedAt: typeof aiDraftMeta.generatedAt === "string" ? aiDraftMeta.generatedAt : undefined,
+                model: typeof aiDraftMeta.model === "string" ? aiDraftMeta.model : undefined,
+                dismissedForMessageId: typeof aiDraftMeta.dismissedForMessageId === "string"
+                  ? aiDraftMeta.dismissedForMessageId
+                  : null,
+              };
+            }
             supportThread = {
               id: t.id,
               subject: t.subject ?? null,
@@ -121,14 +155,31 @@ export function registerAdminReturnTimelineRoutes(app: Express): void {
               channel: t.channel,
               createdAt: t.createdAt.toISOString(),
               resolvedAt: t.resolvedAt?.toISOString() ?? null,
-              messages: msgs.slice(0, 100).map((m) => ({
-                id: m.id,
-                direction: m.direction,
-                channel: m.channel,
-                body: m.body,
-                sender: m.sender ?? null,
-                createdAt: m.createdAt.toISOString(),
-              })),
+              metadata: exposedMeta,
+              messages: msgs.slice(0, 100).map((m) => {
+                const meta = (m.metadata ?? {}) as Record<string, unknown>;
+                const rawAttachments: unknown[] = Array.isArray(meta.attachments) ? (meta.attachments as unknown[]) : [];
+                const attachments = rawAttachments.flatMap((entry): Array<{ filename: string; objectPath: string; size?: number; contentType?: string | null }> => {
+                  if (!entry || typeof entry !== "object") return [];
+                  const rec = entry as Record<string, unknown>;
+                  const filename = rec.filename;
+                  const objectPath = rec.objectPath;
+                  if (typeof filename !== "string" || filename.length === 0) return [];
+                  if (typeof objectPath !== "string" || !objectPath.startsWith("/objects/")) return [];
+                  const size = typeof rec.size === "number" ? rec.size : undefined;
+                  const contentType = typeof rec.contentType === "string" ? rec.contentType : null;
+                  return [{ filename, objectPath, size, contentType }];
+                });
+                return {
+                  id: m.id,
+                  direction: m.direction,
+                  channel: m.channel,
+                  body: m.body,
+                  sender: m.sender ?? null,
+                  createdAt: m.createdAt.toISOString(),
+                  attachments,
+                };
+              }),
             };
           }
         } catch {

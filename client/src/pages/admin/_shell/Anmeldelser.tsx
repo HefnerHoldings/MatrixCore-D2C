@@ -20,6 +20,10 @@ type VideoReviewRow = {
   duration?: number | null;
   status: "pending" | "approved" | "rejected";
   createdAt: string;
+  // Task #2224 — admin-styrt storefront-visning.
+  featured?: boolean;
+  sortOrder?: number;
+  hiddenFromStorefront?: boolean;
 };
 
 const accent = ACCENTS.blue;
@@ -109,6 +113,24 @@ export default function Anmeldelser() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "video-reviews"] });
+    },
+  });
+
+  // Task #2224 — Sett fremhevet-status, sort-rekkefølge eller skjul-flagg
+  // for en godkjent video uten å avvise/slette den.
+  const updateDisplay = useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: { featured?: boolean; sortOrder?: number; hiddenFromStorefront?: boolean } }) => {
+      const r = await fetch(`/api/admin/video-reviews/${id}/display`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -356,6 +378,59 @@ export default function Anmeldelser() {
                           >
                             ! Avvis
                           </button>
+                        </div>
+                      )}
+                      {videoFilter === "approved" && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={updateDisplay.isPending}
+                              onClick={() => updateDisplay.mutate({ id: v.id, patch: { featured: !(v.featured ?? false) } })}
+                              aria-pressed={!!v.featured}
+                              className={`text-[10px] flex-1 rounded px-2 py-1 border transition disabled:opacity-60 ${
+                                v.featured
+                                  ? "bg-amber-500 text-white border-transparent hover:bg-amber-600"
+                                  : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                              }`}
+                              data-testid={`btn-fremhev-video-${v.id}`}
+                              title={v.featured ? "Fjern fremheving" : "Fremhev på storefront"}
+                            >
+                              {v.featured ? "★ Fremhevet" : "☆ Fremhev"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updateDisplay.isPending}
+                              onClick={() => updateDisplay.mutate({ id: v.id, patch: { hiddenFromStorefront: !(v.hiddenFromStorefront ?? false) } })}
+                              aria-pressed={!!v.hiddenFromStorefront}
+                              className={`text-[10px] flex-1 rounded px-2 py-1 border transition disabled:opacity-60 ${
+                                v.hiddenFromStorefront
+                                  ? "bg-slate-700 text-white border-transparent hover:bg-slate-800"
+                                  : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                              }`}
+                              data-testid={`btn-skjul-video-${v.id}`}
+                              title={v.hiddenFromStorefront ? "Vis på storefront igjen" : "Skjul fra storefront uten å avvise"}
+                            >
+                              {v.hiddenFromStorefront ? "◎ Skjult" : "◉ Skjul"}
+                            </button>
+                          </div>
+                          <label className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                            <span className="shrink-0">Rekkefølge</span>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              defaultValue={v.sortOrder ?? 0}
+                              disabled={updateDisplay.isPending}
+                              onBlur={(e) => {
+                                const next = Number(e.currentTarget.value);
+                                if (!Number.isFinite(next) || Math.trunc(next) === (v.sortOrder ?? 0)) return;
+                                updateDisplay.mutate({ id: v.id, patch: { sortOrder: Math.trunc(next) } });
+                              }}
+                              className="w-full text-[11px] border border-slate-200 rounded px-1.5 py-0.5 tabular-nums focus:outline-none focus:border-slate-400"
+                              data-testid={`input-sortorder-video-${v.id}`}
+                              aria-label="Sorteringsrekkefølge — lavere tall vises først"
+                            />
+                          </label>
                         </div>
                       )}
                     </div>

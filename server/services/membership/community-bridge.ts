@@ -203,7 +203,11 @@ export function getProviderAdapter(provider: string): ProviderRoleAdapter | null
 // Tenants kan utvide via tier_features (key starts med "community_role:").
 export async function computeDesiredRoles(tenantId: string, customerId: string): Promise<string[]> {
   const ent = await resolveEntitlements(tenantId, customerId);
-  if (!ent.tierId || !["trialing", "active", "past_due"].includes(ent.status)) return [];
+  // Task #2323 — past_due regnes IKKE som community-entitlet. Når
+  // betalingen feiler skal Discord/Slack-tilgang ryddes umiddelbart;
+  // tilgangen kan komme tilbake når kunden betaler og status flippes
+  // til active igjen. Trialing beholder tilgang inntil trial_ends_at.
+  if (!ent.tierId || !["trialing", "active"].includes(ent.status)) return [];
   const roles = new Set<string>(["member"]);
   if (ent.tierSlug) roles.add(`tier:${ent.tierSlug}`);
   for (const [k, v] of Object.entries(ent.features)) {
@@ -212,6 +216,29 @@ export async function computeDesiredRoles(tenantId: string, customerId: string):
     }
   }
   return Array.from(roles);
+}
+
+// Task #2323 — eksplisitt revocation av én provider-link, uavhengig av
+// link-status. Brukes av disconnect-flyten i storefront slik at vi får
+// ryddet roller på Discord/Slack FØR vi setter status='revoked' (etter
+// at link er revoked vil syncMembershipRoles hoppe over den).
+export async function revokeProviderLink(args: {
+  tenantId: string;
+  provider: string;
+  externalUserId: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  let adapter = getProviderAdapter(args.provider);
+  const bridge = await membershipStore.getCommunityBridge(args.tenantId, args.provider);
+  if (bridge && bridge.status !== "disabled") {
+    const built = buildAdapterFromBridge(args.provider, (bridge.config ?? {}) as Record<string, unknown>);
+    if (built) adapter = built;
+  }
+  if (!adapter) return { ok: false, error: "no_adapter" };
+  const result = await adapter.syncRoles({
+    externalUserId: args.externalUserId,
+    desiredRoles: [],
+  });
+  return { ok: result.ok, error: result.error };
 }
 
 // Synker alle koblede community-providere for en kunde. Kalles fra

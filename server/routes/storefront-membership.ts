@@ -30,6 +30,8 @@ import {
   verifyIncomingSso,
   buildSsoReturn,
 } from "../services/membership/discourse-sso";
+import { syncMembershipRoles, revokeProviderLink } from "../services/membership/community-bridge";
+import crypto from "crypto";
 
 // Returnerer tenantId hvis fronten har en tenant-binding, ellers null.
 // Caller MÅ håndtere null som "ingen kontekst" — fail-closed.
@@ -83,16 +85,77 @@ const progressSchema = z.object({
   unitsCompleted: z.number().int().min(0).optional(),
 });
 
+// =====================================================================
+// Task #2323 — OAuth-flow for Discord/Slack community-kobling.
+//
+// Per-tenant bridge-config må inneholde clientId + clientSecret. Vi
+// bruker en kortlevd in-memory state-store (10 min TTL) for CSRF-vern
+// av OAuth-callback. State er signert ikke nødvendig her fordi den kun
+// brukes som lookup-nøkkel — verdien (tenantId+customerId+provider) er
+// bare gyldig fra serverens minne.
+//
+// Config-felter pr bridge (jsonb):
+//   discord: { botToken, guildId, roleMap?, clientId, clientSecret,
+//              redirectUri? }
+//   slack:   { botToken, groupMap?, clientId, clientSecret,
+//              redirectUri? }
+// =====================================================================
+type OauthState = {
+  tenantId: string;
+  customerId: string;
+  provider: "discord" | "slack";
+  returnTo: string;
+  expiresAt: number;
+};
+const oauthStates = new Map<string, OauthState>();
+function putOauthState(s: Omit<OauthState, "expiresAt">): string {
+  const token = crypto.randomBytes(24).toString("base64url");
+  oauthStates.set(token, { ...s, expiresAt: Date.now() + 10 * 60 * 1000 });
+  // Beste-innsats GC for å unngå memory-lek på langtkjørende prosesser.
+  if (oauthStates.size > 5000) {
+    const now = Date.now();
+    for (const [k, v] of oauthStates) if (v.expiresAt < now) oauthStates.delete(k);
+  }
+  return token;
+}
+function popOauthState(token: string): OauthState | null {
+  const s = oauthStates.get(token);
+  if (!s) return null;
+  oauthStates.delete(token);
+  if (s.expiresAt < Date.now()) return null;
+  return s;
+}
+
+function resolveRedirectUri(req: Request, provider: string, override?: string): string {
+  if (override && /^https?:\/\//i.test(override)) return override;
+  const publicUrl = process.env.STOREFRONT_PUBLIC_URL?.replace(/\/$/, "");
+  const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0] ?? req.protocol;
+  const host = req.headers.host ?? "";
+  const base = publicUrl || `${proto}://${host}`;
+  return `${base}/api/storefront/v1/membership/community/${provider}/callback`;
+}
+
+function safeReturnTo(raw: unknown): string {
+  // Begrens til relative paths for å unngå open-redirect.
+  if (typeof raw !== "string" || raw.length === 0) return "/min-side";
+  if (!raw.startsWith("/") || raw.startsWith("//")) return "/min-side";
+  return raw;
+}
+
 export function registerStorefrontMembershipRoutes(app: Express): void {
   const base = "/api/storefront/v1/membership";
 
   // GET /tiers — pakker som tilbys på fronten.
+  // Task #2450 — Inkluderer `features` (entitlements-preview) slik at
+  // storefront kan vise hva som er inkludert per tier uten ekstra
+  // rundtur per pakke.
   app.get(`${base}/tiers`, asyncHandler(async (req: Request, res: Response) => {
     const tenantId = requireTenant(req, res);
     if (!tenantId) return;
     const tiers = await membershipStore.listTiers(tenantId, { status: "active" });
-    res.json({
-      tiers: tiers.map((t) => ({
+    const withFeatures = await Promise.all(tiers.map(async (t) => {
+      const feats = await membershipStore.listTierFeatures(tenantId, t.id);
+      return {
         id: t.id,
         slug: t.slug,
         name: t.name,
@@ -102,8 +165,63 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
         billingInterval: t.billingInterval,
         trialDays: t.trialDays,
         sortOrder: t.sortOrder,
-      })),
-    });
+        features: feats.map((f) => ({ key: f.featureKey, value: f.value })),
+      };
+    }));
+    res.json({ tiers: withFeatures });
+  }));
+
+  // GET /me/content — Task #2450. Lister alt gated medlems-innhold
+  // kunden faktisk har tilgang til (decision === 'allow') med
+  // progresjons-status. Brukes av /min-side/medlemskap.
+  app.get(`${base}/me/content`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+
+    const country = countryOf(req);
+    const items = await membershipStore.listContentItems(tenantId, { status: "published" });
+    const progress = await membershipStore.listProgressForCustomer(customerId);
+    const progressByContent = new Map(progress.map((p) => [p.contentId, p]));
+
+    const accessible: Array<Record<string, unknown>> = [];
+    for (const item of items) {
+      const decision = await decideAccess(item, { tenantId, customerId, countryCode: country });
+      if (decision.decision !== "allow") continue;
+      const p = progressByContent.get(item.id) ?? null;
+      // For 'download'-type: prøv å plukke en URL fra body/metadata slik
+      // at frontend kan gi en direkte nedlastings-lenke uten ekstra kall.
+      let downloadUrl: string | null = null;
+      const body = item.body as Record<string, unknown> | null;
+      const meta = item.metadata as Record<string, unknown> | null;
+      if (item.type === "download") {
+        const fromBody = body && typeof body.url === "string" ? body.url
+          : body && typeof body.downloadUrl === "string" ? body.downloadUrl : null;
+        const fromMeta = meta && typeof meta.url === "string" ? meta.url
+          : meta && typeof meta.downloadUrl === "string" ? meta.downloadUrl : null;
+        downloadUrl = fromBody ?? fromMeta ?? null;
+      }
+      accessible.push({
+        id: item.id,
+        slug: item.slug,
+        title: item.title,
+        type: item.type,
+        publishedAt: item.publishedAt,
+        totalUnits: item.totalUnits,
+        issuesCertificate: item.issuesCertificate,
+        certificationThresholdPct: item.certificationThresholdPct,
+        downloadUrl,
+        progress: p ? {
+          progressPct: p.progressPct,
+          unitsCompleted: p.unitsCompleted,
+          completedAt: p.completedAt,
+          lastSeenAt: p.lastSeenAt,
+        } : null,
+      });
+    }
+
+    res.json({ items: accessible });
   }));
 
   // GET /entitlements — full kontekst for innlogget kunde.
@@ -496,6 +614,259 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
       };
     }));
     res.json({ courses: items.filter((x): x is NonNullable<typeof x> => x !== null) });
+  }));
+
+  // ===== Task #2323 — Discord/Slack OAuth connect-flow =====
+  //
+  // Flyten:
+  //   1. Innlogget kunde åpner /min-side og klikker "Koble Discord".
+  //   2. Klient kaller GET /community/discord/connect → vi sjekker
+  //      bridge-config, lager state, redirecter til Discord OAuth.
+  //   3. Discord redirecter tilbake til /community/discord/callback med
+  //      ?code=&state=. Vi bytter koden mot access_token, henter user-id,
+  //      oppretter community_links-rad og kaller syncMembershipRoles.
+  //   4. Bruker sendes tilbake til returnTo (default /min-side).
+  app.get(`${base}/community/:provider/connect`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const provider = req.params.provider;
+    if (provider !== "discord" && provider !== "slack") {
+      return res.status(400).json({ error: "unsupported_provider" });
+    }
+    const bridge = await membershipStore.getCommunityBridge(tenantId, provider);
+    if (!bridge || bridge.status === "disabled") {
+      return res.status(503).json({ error: "bridge_not_configured" });
+    }
+    const cfg = (bridge.config ?? {}) as Record<string, unknown>;
+    const clientId = typeof cfg.clientId === "string" ? cfg.clientId : "";
+    if (!clientId) return res.status(503).json({ error: "oauth_client_id_missing" });
+
+    const returnTo = safeReturnTo(req.query.returnTo);
+    const state = putOauthState({ tenantId, customerId, provider, returnTo });
+    const redirectUri = resolveRedirectUri(req, provider, typeof cfg.redirectUri === "string" ? cfg.redirectUri : undefined);
+
+    let authUrl: string;
+    if (provider === "discord") {
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "identify guilds.join",
+        state,
+        prompt: "consent",
+      });
+      authUrl = `https://discord.com/api/oauth2/authorize?${params.toString()}`;
+    } else {
+      // Slack "Sign in with Slack" gir oss authed_user.id.
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "",
+        user_scope: "openid",
+        state,
+      });
+      authUrl = `https://slack.com/oauth/v2/authorize?${params.toString()}`;
+    }
+    res.redirect(302, authUrl);
+  }));
+
+  app.get(`${base}/community/:provider/callback`, asyncHandler(async (req: Request, res: Response) => {
+    const provider = req.params.provider;
+    if (provider !== "discord" && provider !== "slack") {
+      return res.status(400).json({ error: "unsupported_provider" });
+    }
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    const stateToken = typeof req.query.state === "string" ? req.query.state : "";
+    if (!code || !stateToken) {
+      return res.status(400).json({ error: "missing_oauth_params" });
+    }
+    const state = popOauthState(stateToken);
+    if (!state || state.provider !== provider) {
+      return res.status(400).json({ error: "invalid_or_expired_state" });
+    }
+    // Sjekk at sesjonen fortsatt tilhører samme kunde — ellers kunne en
+    // annen bruker som tilfeldigvis henter callback-URL koble sin egen
+    // konto til en annen kundes medlemskap.
+    const sessionCustomer = customerIdOf(req);
+    if (sessionCustomer && sessionCustomer !== state.customerId) {
+      return res.status(403).json({ error: "session_customer_mismatch" });
+    }
+
+    const bridge = await membershipStore.getCommunityBridge(state.tenantId, provider);
+    if (!bridge || bridge.status === "disabled") {
+      return res.status(503).json({ error: "bridge_not_configured" });
+    }
+    const cfg = (bridge.config ?? {}) as Record<string, unknown>;
+    const clientId = String(cfg.clientId ?? "");
+    const clientSecret = String(cfg.clientSecret ?? "");
+    if (!clientId || !clientSecret) {
+      return res.status(503).json({ error: "oauth_credentials_missing" });
+    }
+    const redirectUri = resolveRedirectUri(req, provider, typeof cfg.redirectUri === "string" ? cfg.redirectUri : undefined);
+
+    let externalUserId = "";
+    try {
+      if (provider === "discord") {
+        const tokenRes = await fetch("https://discord.com/api/oauth2/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: clientId,
+            client_secret: clientSecret,
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: redirectUri,
+          }).toString(),
+        });
+        if (!tokenRes.ok) {
+          return res.status(502).json({ error: "discord_token_exchange_failed", status: tokenRes.status });
+        }
+        const tokenJson = (await tokenRes.json()) as { access_token?: string };
+        if (!tokenJson.access_token) {
+          return res.status(502).json({ error: "discord_token_missing" });
+        }
+        const userRes = await fetch("https://discord.com/api/users/@me", {
+          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        });
+        if (!userRes.ok) {
+          return res.status(502).json({ error: "discord_user_lookup_failed", status: userRes.status });
+        }
+        const user = (await userRes.json()) as { id?: string };
+        if (!user.id) return res.status(502).json({ error: "discord_user_id_missing" });
+        externalUserId = user.id;
+
+        // Beste-innsats: legg brukeren inn i guilden hvis vi har bot-token.
+        // Krever at brukeren ga `guilds.join`-scope (gjort i connect).
+        const botToken = String(cfg.botToken ?? "");
+        const guildId = String(cfg.guildId ?? "");
+        if (botToken && guildId) {
+          await fetch(`https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(externalUserId)}`, {
+            method: "PUT",
+            headers: { Authorization: `Bot ${botToken}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ access_token: tokenJson.access_token }),
+          }).catch(() => null);
+        }
+      } else {
+        const tokenRes = await fetch("https://slack.com/api/oauth.v2.access", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: clientId,
+            client_secret: clientSecret,
+            code,
+            redirect_uri: redirectUri,
+          }).toString(),
+        });
+        if (!tokenRes.ok) {
+          return res.status(502).json({ error: "slack_token_exchange_failed", status: tokenRes.status });
+        }
+        const tokenJson = (await tokenRes.json()) as {
+          ok?: boolean;
+          error?: string;
+          authed_user?: { id?: string };
+        };
+        if (!tokenJson.ok || !tokenJson.authed_user?.id) {
+          return res.status(502).json({ error: "slack_oauth_failed", detail: tokenJson.error ?? "missing_user_id" });
+        }
+        externalUserId = tokenJson.authed_user.id;
+      }
+    } catch (err) {
+      return res.status(502).json({
+        error: "oauth_exception",
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    await membershipStore.upsertCommunityLink({
+      tenantId: state.tenantId,
+      customerId: state.customerId,
+      provider,
+      externalUserId,
+      status: "linked",
+      assignedRoles: [],
+    });
+
+    // Tildel roller umiddelbart hvis kunden har aktivt medlemskap.
+    // Beste-innsats — vi blokkerer ikke redirect på sync-feil.
+    try {
+      await syncMembershipRoles(state.tenantId, state.customerId);
+    } catch {
+      // ignored — community-bridge-retry-scheduler tar igjen.
+    }
+
+    res.redirect(302, state.returnTo);
+  }));
+
+  // POST /community/:provider/disconnect — kunden kobler fra integrasjonen.
+  // Vi setter status='revoked' så syncMembershipRoles hopper over linken,
+  // og kjører én sync til for å rydde opp roller på provider-siden.
+  app.post(`${base}/community/:provider/disconnect`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const provider = req.params.provider;
+    if (provider !== "discord" && provider !== "slack") {
+      return res.status(400).json({ error: "unsupported_provider" });
+    }
+    const links = await membershipStore.listCommunityLinks(tenantId, customerId);
+    const existing = links.find((l) => l.provider === provider);
+    if (!existing) return res.status(404).json({ error: "not_linked" });
+    // Eksplisitt revocation av provider-roller FØR vi flagger link som
+    // revoked — ellers ville sync re-applisert roller (active medlemskap
+    // gir fortsatt desiredRoles=member/tier:*). Bruker revokeProviderLink
+    // som kaller adapter direkte med desiredRoles=[].
+    let revokeError: string | undefined;
+    try {
+      const result = await revokeProviderLink({
+        tenantId,
+        provider,
+        externalUserId: existing.externalUserId,
+      });
+      if (!result.ok) revokeError = result.error;
+    } catch (err) {
+      revokeError = err instanceof Error ? err.message : "revoke_exception";
+    }
+    await membershipStore.upsertCommunityLink({
+      tenantId,
+      customerId,
+      provider,
+      externalUserId: existing.externalUserId,
+      status: "revoked",
+      assignedRoles: [],
+    });
+    res.json({ ok: true, revokeError: revokeError ?? null });
+  }));
+
+  // GET /community/me — liste over kundens koblinger (for /min-side).
+  app.get(`${base}/community/me`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const links = await membershipStore.listCommunityLinks(tenantId, customerId);
+    const bridges = await membershipStore.listCommunityBridges(tenantId);
+    const available = bridges
+      .filter((b) => b.status !== "disabled")
+      .filter((b) => {
+        const cfg = (b.config ?? {}) as Record<string, unknown>;
+        return typeof cfg.clientId === "string" && (cfg.clientId as string).length > 0;
+      })
+      .map((b) => ({ provider: b.provider, label: b.label }));
+    res.json({
+      links: links.map((l) => ({
+        provider: l.provider,
+        status: l.status,
+        externalUserId: l.externalUserId,
+        assignedRoles: l.assignedRoles ?? [],
+        linkedAt: l.linkedAt,
+        lastSyncedAt: l.lastSyncedAt,
+      })),
+      available,
+    });
   }));
 
   // ===== Task #2498 — Discourse SSO =====

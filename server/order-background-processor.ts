@@ -393,8 +393,8 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
       // kjøres vi i bakgrunn og må selv finne det).
       try {
         const { db } = await import("./db");
-        const { customers, products } = await import("@shared/schema");
-        const { or, eq, desc, inArray } = await import("drizzle-orm");
+        const { customers } = await import("@shared/schema");
+        const { or, eq } = await import("drizzle-orm");
         let customerId: string | null = null;
         const lookups: ReturnType<typeof eq>[] = [];
         if (ctx.orderData.email) lookups.push(eq(customers.email, ctx.orderData.email));
@@ -409,63 +409,46 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
           referralCode = code;
           referralUrl = `${ctx.baseUrl}/?ref=${encodeURIComponent(code)}`;
         }
-        // Task #1882 / #2499 — Anbefal to produkter til kunden i ordre-
-        // bekreftelses-e-posten. Bruker nå den personaliserte rec-motoren
-        // (co-purchase + similar + trending blandet etter pr-kunde-signaler)
-        // i stedet for de to nyeste aktive produktene. Faller tilbake til
-        // nyeste-katalog hvis kunden ikke har nok signaler.
+        // Task #1882 / #2499 / #2518 — Anbefal 3–4 produkter til kunden i
+        // ordrebekreftelses-e-posten. Bruker den felles
+        // `buildEmailRecommendationsBlock`-helperen som gir personlige
+        // anbefalinger hvis customerId er kjent og faller tilbake til
+        // trending-produkter ellers. Helperen logger også impression-
+        // events i `recommendation_events` og bygger sporings-URLer
+        // (`/api/email/rec-click`) slik at klikk kan tilskrives e-posten.
         try {
-          let recRows: { name: string; slug: string | null; basePriceOre: number | null }[] = [];
-          if (customerId) {
-            try {
-              const { getPersonalizedRecommendations } = await import(
-                "./services/recommendations/personalized"
-              );
-              const recs = await getPersonalizedRecommendations({
-                customerId,
-                visitorHash: null,
-                frontId: null,
-                limit: 2,
-              });
-              if (recs.length > 0) {
-                const ids = recs.map((r) => r.productId);
-                const looked = await db
-                  .select({
-                    id: products.id,
-                    name: products.name,
-                    slug: products.slug,
-                    basePriceOre: products.basePriceOre,
-                  })
-                  .from(products)
-                  .where(inArray(products.id, ids));
-                const byId = new Map(looked.map((p) => [p.id, p]));
-                recRows = ids
-                  .map((id) => byId.get(id))
-                  .filter((p): p is NonNullable<typeof p> => Boolean(p))
-                  .map(({ name, slug, basePriceOre }) => ({ name, slug, basePriceOre }));
-              }
-            } catch (recErr) {
-              logger.warn("BackgroundOrder", `Personalized rec lookup failed for ${ctx.localOrderId}`, { error: String(recErr) });
-            }
+          const { buildEmailRecommendationsBlock } = await import(
+            "./services/email/recommendations-block"
+          );
+          // Ekskluder produktet kunden akkurat har kjøpt, om vi finner
+          // det i ordren — vi vil ikke anbefale det samme på nytt.
+          const purchasedIds: string[] = [];
+          try {
+            const items = await storage.getOrderItemsByOrderId(ctx.localOrderId);
+            for (const it of items) if (it.productId) purchasedIds.push(it.productId);
+          } catch {
+            // best-effort
           }
-          if (recRows.length === 0) {
-            recRows = await db
-              .select({ name: products.name, slug: products.slug, basePriceOre: products.basePriceOre })
-              .from(products)
-              .where(eq(products.status, "active"))
-              .orderBy(desc(products.createdAt))
-              .limit(2);
-          }
-          if (recRows.length > 0) {
-            recommendedProducts = recRows.map((p) => ({
+          const recsResult = await buildEmailRecommendationsBlock({
+            kind: "order_confirmation",
+            customerId,
+            frontId: null,
+            baseUrl: ctx.baseUrl,
+            limit: 4,
+            excludeProductIds: purchasedIds,
+            displayCurrency: resolvedCurrency.displayCurrency,
+            displayLocale: resolvedCurrency.displayLocale,
+            rates: resolvedCurrency.currencyRates,
+          });
+          if (recsResult.items.length > 0) {
+            recommendedProducts = recsResult.items.map((p) => ({
               name: p.name,
-              price: p.basePriceOre !== null ? Math.round(p.basePriceOre / 100) : 0,
-              url: p.slug ? `${ctx.baseUrl}/produkter/${p.slug}` : undefined,
+              price: p.priceKr,
+              url: p.url,
             }));
           }
-        } catch {
-          // Hvis katalogen ikke er populert — la recommendedProducts være
-          // undefined så template viser fallback-blokken.
+        } catch (recErr) {
+          logger.warn("BackgroundOrder", `Recommendations build failed for ${ctx.localOrderId}`, { error: String(recErr) });
         }
       } catch (refErr) {
         logger.error("BackgroundOrder", `Referral/recommendation build failed for order ${ctx.localOrderId}`, { error: String(refErr) });

@@ -4,7 +4,7 @@
 // DTO-felter speiler shared/schema/b2b.ts (creditLimitOre, paymentTermsDays,
 // totalOre, etc.) — ikke endre uten å oppdatere både route og UI.
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { useToast } from "@/hooks/use-toast";
@@ -16,7 +16,7 @@ const nav = nettbutikkNav("b2b");
 
 // Task #2412 — "prislister"-fanen er fjernet sammen med legacy
 // `b2b_price_lists*`-tabellene. Bruk unified-pricing-flyten i stedet.
-type TabId = "kunder" | "rfq" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
+type TabId = "kunder" | "rfq" | "tilbud" | "godkjenninger" | "kontrakt" | "purring" | "innstillinger";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "kunder", label: "Bedriftskunder" },
@@ -25,6 +25,7 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: "godkjenninger", label: "Godkjenninger" },
   { id: "kontrakt", label: "Kontrakt-priser" },
   { id: "purring", label: "Purring" },
+  { id: "innstillinger", label: "Innstillinger" },
 ];
 
 async function getJSON<T>(url: string): Promise<T> {
@@ -314,6 +315,9 @@ interface CreditProviderInfo {
   key: string;
   displayName: string;
   defaultCacheSeconds: number | null;
+  // Task #2600 — autoritativ flagg fra server: provider-adapteren har
+  // faktisk kjørbare credentials i runtime (env-vars + ev. tenant-config).
+  runtimeReady?: boolean;
 }
 
 function riskTone(band: string | null | undefined): "ok" | "warn" | "crit" | "neutral" {
@@ -1406,6 +1410,20 @@ export default function B2B() {
       return r.items.filter((a) => a.status === "pending").length;
     },
   });
+  // Task #2563 / #2600 — varsel når ingen kreditt-leverandør er kjørbar.
+  // Tidligere brukte vi `credentialsSecretRef` som proxy for "env-prefix
+  // er satt", men det fanget verken env-fallback uten config-rad eller
+  // tilfellet der secretRef pekte på en env-prefix uten faktiske vars.
+  // Nå leser vi serverens autoritative `anyRuntimeReady`-flagg.
+  const providerConfigQ = useQuery({
+    queryKey: ["b2b", "credit-provider-config"],
+    queryFn: () => getJSON<{
+      items: CreditProviderConfigRow[];
+      anyRuntimeReady?: boolean;
+    }>("/api/admin/b2b/credit-provider-config"),
+  });
+  const showProviderWarning =
+    !providerConfigQ.isLoading && providerConfigQ.data?.anyRuntimeReady === false;
 
   return (
     <NerveShell
@@ -1423,6 +1441,28 @@ export default function B2B() {
         <KpiCard label="Ventende godkjenninger" value={String(pendingApprovals ?? 0)} accent={ACCENTS.amber ?? accent} testId="kpi-pending-approvals" />
         <KpiCard label="Modul" value="Aktiv" accent={ACCENTS.emerald ?? accent} testId="kpi-b2b-status" />
       </div>
+
+      {showProviderWarning && (
+        <div
+          className="mb-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 flex items-start justify-between gap-3"
+          data-testid="banner-credit-provider-missing"
+        >
+          <div className="text-sm text-amber-900">
+            <div className="font-semibold">Ingen kreditt-leverandør konfigurert</div>
+            <div className="text-xs text-amber-800 mt-0.5">
+              Kreditt-sjekker vil feile med <code>not_configured</code> til en leverandør er valgt som default eller en env-prefix er satt.
+            </div>
+          </div>
+          <button
+            type="button"
+            className="px-3 py-1.5 rounded bg-amber-700 text-white text-xs whitespace-nowrap"
+            onClick={() => setTab("innstillinger")}
+            data-testid="button-open-credit-provider-settings"
+          >
+            Gå til Innstillinger
+          </button>
+        </div>
+      )}
 
       <div className="flex gap-1 mb-4 border-b border-slate-200">
         {TABS.map((t) => (
@@ -1444,6 +1484,259 @@ export default function B2B() {
       {tab === "godkjenninger" && <GodkjenningerPanel />}
       {tab === "kontrakt" && <KontraktPanel />}
       {tab === "purring" && <PurringPanel />}
+      {tab === "innstillinger" && <InnstillingerPanel />}
     </NerveShell>
+  );
+}
+
+// Task #2310 — Tenant-level credit-provider settings. API-nøkler ligger
+// i env-vars (referert via `credentialsSecretRef`-prefix), aldri lagret
+// i DB. Admin kan markere én provider som default, justere cache-TTL
+// og sandbox-flagg pr. tenant.
+interface CreditProviderConfigRow {
+  id: string;
+  provider: string;
+  isDefault: boolean;
+  credentialsSecretRef: string | null;
+  settings: Record<string, unknown> | null;
+  cacheTtlSeconds: number;
+  updatedAt: string;
+}
+
+function InnstillingerPanel() {
+  const { toast } = useToast();
+  const providersQ = useQuery({
+    queryKey: ["b2b", "credit-providers"],
+    queryFn: () => getJSON<{ items: CreditProviderInfo[] }>("/api/admin/b2b/credit-providers"),
+  });
+  const configsQ = useQuery({
+    queryKey: ["b2b", "credit-provider-config"],
+    queryFn: () => getJSON<{
+      items: CreditProviderConfigRow[];
+      runtimeReady?: Record<string, boolean>;
+      anyRuntimeReady?: boolean;
+    }>("/api/admin/b2b/credit-provider-config"),
+  });
+
+  const saveMut = useMutation({
+    mutationFn: (vars: { provider: string; body: Partial<CreditProviderConfigRow> }) =>
+      apiRequest("PUT", `/api/admin/b2b/credit-provider-config/${vars.provider}`, vars.body).then((r) => r.json()),
+    onSuccess: () => {
+      toast({ title: "Provider-config lagret" });
+      queryClient.invalidateQueries({ queryKey: ["b2b", "credit-provider-config"] });
+    },
+    onError: (e: Error) => toast({ title: "Lagring feilet", description: e.message, variant: "destructive" }),
+  });
+  const deleteMut = useMutation({
+    mutationFn: (provider: string) =>
+      apiRequest("DELETE", `/api/admin/b2b/credit-provider-config/${provider}`),
+    onSuccess: () => {
+      toast({ title: "Provider-config fjernet" });
+      queryClient.invalidateQueries({ queryKey: ["b2b", "credit-provider-config"] });
+    },
+    onError: (e: Error) => toast({ title: "Sletting feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const configsByProvider = new Map<string, CreditProviderConfigRow>(
+    (configsQ.data?.items ?? []).map((r) => [r.provider, r]),
+  );
+  // Task #2563 / #2600 — speil banneret fra B2B-siden så admin ser status
+  // også på Innstillinger-fanen. Bruker serverens autoritative
+  // `anyRuntimeReady` i stedet for å gjette ut fra `credentialsSecretRef`.
+  const runtimeReady = configsQ.data?.runtimeReady ?? {};
+  const noProviderConfigured =
+    !configsQ.isLoading && configsQ.data?.anyRuntimeReady === false;
+
+  return (
+    <Card title="Kreditt-leverandører pr. tenant" accent={accent} testId="card-credit-provider-settings">
+      {noProviderConfigured && (
+        <div
+          className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          data-testid="banner-credit-provider-missing-settings"
+        >
+          <div className="font-semibold">Ingen kreditt-leverandør konfigurert</div>
+          <div className="text-xs text-amber-800 mt-0.5">
+            Sett en env-prefix i Secret-ref-feltet (f.eks. <code>BISNODE</code>) og kryss av <strong>Default</strong> for å aktivere kreditt-sjekk.
+          </div>
+        </div>
+      )}
+      <div className="text-xs text-slate-500 mb-3">
+        Velg hvilken kredittsjekk-leverandør (Bisnode, Experian, Lindorff) som er default for tenanten din.
+        API-nøkler ligger som miljøvariabler — referansen under (f.eks. <code>BISNODE</code>) blir prefiks for
+        <code> _CLIENT_ID</code> / <code>_CLIENT_SECRET</code>. Settings-feltet er JSON for ikke-hemmelige
+        verdier (sandbox, market-kode).
+      </div>
+      {providersQ.isLoading ? (
+        <div className="text-sm text-slate-500 py-3">Laster leverandører...</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-slate-500">
+            <tr>
+              <th className="text-left px-2 py-1">Provider</th>
+              <th className="text-left px-2 py-1">Default</th>
+              <th className="text-left px-2 py-1">Secret-ref (env-prefix)</th>
+              <th className="text-right px-2 py-1">Cache (timer)</th>
+              <th className="text-left px-2 py-1">Settings (JSON)</th>
+              <th className="text-right px-2 py-1">Handling</th>
+            </tr>
+          </thead>
+          <tbody>
+            {providersQ.data?.items?.map((p) => {
+              const cfg = configsByProvider.get(p.key);
+              // Foretrekk per-rad-flagg fra `credit-provider-config`-endepunktet,
+              // fall tilbake på providers-listens flagg, og til slutt `false`.
+              const ready = runtimeReady[p.key] ?? p.runtimeReady ?? false;
+              return (
+                <CreditProviderConfigRowView
+                  key={p.key}
+                  provider={p}
+                  cfg={cfg}
+                  runtimeReady={ready}
+                  onSave={(body) => saveMut.mutate({ provider: p.key, body })}
+                  onDelete={() => cfg && deleteMut.mutate(p.key)}
+                  isSaving={saveMut.isPending}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}
+
+function CreditProviderConfigRowView({
+  provider, cfg, runtimeReady, onSave, onDelete, isSaving,
+}: {
+  provider: CreditProviderInfo;
+  cfg?: CreditProviderConfigRow;
+  runtimeReady: boolean;
+  onSave: (body: Partial<CreditProviderConfigRow>) => void;
+  onDelete: () => void;
+  isSaving: boolean;
+}) {
+  const [secretRef, setSecretRef] = useState(cfg?.credentialsSecretRef ?? provider.key.toUpperCase());
+  const [cacheHours, setCacheHours] = useState(
+    String(Math.round((cfg?.cacheTtlSeconds ?? provider.defaultCacheSeconds ?? 60 * 60 * 24 * 30) / 3600)),
+  );
+  const [settingsText, setSettingsText] = useState(
+    cfg?.settings ? JSON.stringify(cfg.settings, null, 0) : "{}",
+  );
+  const [isDefault, setIsDefault] = useState(cfg?.isDefault ?? false);
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  // Provider-config-spørringen laster asynkront — uten denne sync-en
+  // ville form-feltene bli stående på initial-default selv etter at
+  // server-rad ankom, og en "Lagre" ville overskrive den lagrede
+  // konfigen med default-verdier.
+  const cfgKey = cfg?.id ?? "none";
+  useEffect(() => {
+    setSecretRef(cfg?.credentialsSecretRef ?? provider.key.toUpperCase());
+    setCacheHours(
+      String(Math.round((cfg?.cacheTtlSeconds ?? provider.defaultCacheSeconds ?? 60 * 60 * 24 * 30) / 3600)),
+    );
+    setSettingsText(cfg?.settings ? JSON.stringify(cfg.settings, null, 0) : "{}");
+    setIsDefault(cfg?.isDefault ?? false);
+    setJsonError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfgKey, provider.key]);
+
+  function handleSave() {
+    let settings: Record<string, unknown> = {};
+    try {
+      const parsed = settingsText.trim() ? JSON.parse(settingsText) : {};
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        setJsonError("Settings må være et JSON-objekt");
+        return;
+      }
+      settings = parsed as Record<string, unknown>;
+    } catch (err) {
+      setJsonError((err as Error).message);
+      return;
+    }
+    setJsonError(null);
+    const hours = Math.max(1, Math.min(24 * 365, Number.parseInt(cacheHours, 10) || 24));
+    onSave({
+      credentialsSecretRef: secretRef.trim() || null,
+      cacheTtlSeconds: hours * 3600,
+      settings,
+      isDefault,
+    });
+  }
+
+  return (
+    <tr className="border-t border-slate-200" data-testid={`row-credit-provider-${provider.key}`}>
+      <td className="px-2 py-1">
+        <div className="font-medium">{provider.displayName}</div>
+        <div className="text-[11px] text-slate-500">{provider.key}</div>
+      </td>
+      <td className="px-2 py-1">
+        <label className="inline-flex items-center gap-1 text-xs">
+          <input
+            type="checkbox"
+            checked={isDefault}
+            onChange={(e) => setIsDefault(e.target.checked)}
+            data-testid={`checkbox-default-${provider.key}`}
+          />
+          Default
+        </label>
+      </td>
+      <td className="px-2 py-1">
+        <input
+          className="px-2 py-1 rounded border border-slate-300 text-xs w-full font-mono"
+          value={secretRef}
+          onChange={(e) => setSecretRef(e.target.value)}
+          placeholder="BISNODE"
+          data-testid={`input-secret-ref-${provider.key}`}
+        />
+        <div
+          className={`text-[11px] mt-1 inline-flex items-center gap-1 ${runtimeReady ? "text-emerald-700" : "text-amber-700"}`}
+          data-testid={`status-runtime-ready-${provider.key}`}
+        >
+          <span className={`inline-block w-1.5 h-1.5 rounded-full ${runtimeReady ? "bg-emerald-500" : "bg-amber-500"}`} />
+          {runtimeReady ? "Credentials OK i runtime" : "Mangler credentials i runtime"}
+        </div>
+      </td>
+      <td className="px-2 py-1 text-right">
+        <input
+          type="number"
+          min={1}
+          className="px-2 py-1 rounded border border-slate-300 text-xs w-20 text-right"
+          value={cacheHours}
+          onChange={(e) => setCacheHours(e.target.value)}
+          data-testid={`input-cache-hours-${provider.key}`}
+        />
+      </td>
+      <td className="px-2 py-1">
+        <input
+          className="px-2 py-1 rounded border border-slate-300 text-xs w-full font-mono"
+          value={settingsText}
+          onChange={(e) => setSettingsText(e.target.value)}
+          placeholder='{"sandbox":true,"market":"NO"}'
+          data-testid={`input-settings-${provider.key}`}
+        />
+        {jsonError && <div className="text-[11px] text-rose-600 mt-0.5">{jsonError}</div>}
+      </td>
+      <td className="px-2 py-1 text-right">
+        <button
+          type="button"
+          className="px-2 py-1 rounded bg-slate-900 text-white text-xs mr-1 disabled:opacity-50"
+          onClick={handleSave}
+          disabled={isSaving}
+          data-testid={`button-save-provider-${provider.key}`}
+        >
+          Lagre
+        </button>
+        {cfg && (
+          <button
+            type="button"
+            className="px-2 py-1 rounded border border-rose-300 text-rose-600 text-xs"
+            onClick={onDelete}
+            data-testid={`button-delete-provider-${provider.key}`}
+          >
+            Fjern
+          </button>
+        )}
+      </td>
+    </tr>
   );
 }

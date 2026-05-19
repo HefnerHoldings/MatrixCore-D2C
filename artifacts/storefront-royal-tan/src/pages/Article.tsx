@@ -128,6 +128,38 @@ export default function Article() {
         </p>
       )}
       <div dangerouslySetInnerHTML={{ __html: article.contentHtml }} />
+      {article.paywall?.required && (
+        <div
+          className="rt-card"
+          data-testid="card-article-paywall"
+          style={{
+            marginTop: 24,
+            padding: 24,
+            textAlign: "center",
+            background: "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.04) 100%)",
+            border: "1px solid #d4c4a8",
+          }}
+        >
+          <h2 style={{ marginTop: 0 }} data-testid="text-paywall-title">
+            Resten er for medlemmer
+          </h2>
+          <p style={{ marginBottom: 16 }} data-testid="text-paywall-message">
+            {article.paywall.authenticated
+              ? "Du må oppgradere medlemskapet ditt for å lese resten av denne artikkelen."
+              : "Logg inn eller bli medlem for å lese hele artikkelen."}
+          </p>
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+            <Link href="/medlemskap" className="rt-button" data-testid="link-paywall-membership">
+              {article.paywall.authenticated ? "Se medlemskap" : "Bli medlem"}
+            </Link>
+            {!article.paywall.authenticated && (
+              <Link href="/min-side" className="rt-button rt-button-secondary" data-testid="link-paywall-login">
+                Logg inn
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
     </article>
   );
 }

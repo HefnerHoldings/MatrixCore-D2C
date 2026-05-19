@@ -37,13 +37,34 @@ export type UploadSource =
   | "returns_storefront"
   | "returns_portal"
   | "survey_ugc"
-  | "video_review";
+  | "video_review"
+  // Task #2586 — Live-shopping-klipp (vert/admin laster opp et innspilt
+  // klipp som senere lenkes til et `live_shows`-rad) og AI-generert
+  // video (Studio render/generate-flyten når den signerer PUT-URL i
+  // stedet for `file.save`). Egne tagger så orphan-cleanup-flata kan
+  // se hvilken kilde som genererer forlatte video-objekter.
+  | "live_shopping_clip"
+  | "ai_video"
+  // Task #2605 — Studio video-renders (mal-render, trim, merge). Tidligere
+  // skrev `render-video`/`trim-video`/`merge-videos` rett via `file.save`
+  // til `videos/<uuid>/<filename>`, utenfor `uploads/`-cleanup-jobben.
+  // Nå signeres alle disse via `getObjectEntityUploadURL(...)` slik at
+  // objektene havner under `uploads/<source>/<uuid>` og orphan-cleanup-
+  // flata kan rapportere `deletedBySource` for hver Studio-flyt.
+  | "studio_template_render"
+  | "studio_trim"
+  | "studio_merge";
 
 export const UPLOAD_SOURCE_VALUES: ReadonlySet<UploadSource> = new Set<UploadSource>([
   "returns_storefront",
   "returns_portal",
   "survey_ugc",
   "video_review",
+  "live_shopping_clip",
+  "ai_video",
+  "studio_template_render",
+  "studio_trim",
+  "studio_merge",
 ]);
 
 // Task #2230 — Header-navnet klienter MÅ sende ved PUT for at GCS skal

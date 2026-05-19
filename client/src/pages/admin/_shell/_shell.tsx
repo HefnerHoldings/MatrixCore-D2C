@@ -407,6 +407,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // `upload_image_orphans_cleanup`-jobben (Task #2228 / #2230).
         // Last-run + 30-dagers stacked-bar pr. kilde + anomali-varsel.
         { id: "upload-image-orphans-cleanup", label: "Bilde-opprydding", icon: <span>⏳</span>, active: isActive("upload-image-orphans-cleanup") },
+        // Task #2610 — Drifts-flate for den nattlige
+        // `studio_legacy_videos_cleanup`-jobben (Task #2609). Last-run +
+        // stale-watch + manuell trigger. Ingen kilde-fordeling.
+        { id: "studio-legacy-videos-cleanup", label: "Studio-legacy-opprydding", icon: <span>⏳</span>, active: isActive("studio-legacy-videos-cleanup") },
       ],
     },
   ];

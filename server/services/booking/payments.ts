@@ -16,14 +16,34 @@ interface StripeIntentLike {
   payment_method?: string | null;
 }
 
+interface StripeRefundLike {
+  id: string;
+  status: string;
+  amount: number;
+}
+
 interface StripeClientLike {
   paymentIntents: {
     create: (a: Record<string, unknown>) => Promise<StripeIntentLike>;
     retrieve: (id: string) => Promise<StripeIntentLike>;
+    cancel: (id: string, params?: Record<string, unknown>) => Promise<StripeIntentLike>;
+  };
+  refunds: {
+    create: (a: Record<string, unknown>) => Promise<StripeRefundLike>;
   };
 }
 
 let cachedClient: StripeClientLike | null | undefined;
+
+// Test-only helper: lar testene injisere et mocket Stripe-objekt slik
+// at auto-refund-grenene i `refundPaymentIntentIfCharged` kan dekkes
+// uten å treffe ekte Stripe. Send `null` for å simulere "stripe not
+// configured", eller `undefined` for å nullstille cachen.
+export function __setStripeClientForTests(
+  client: StripeClientLike | null | undefined,
+): void {
+  cachedClient = client;
+}
 
 async function getStripe(): Promise<StripeClientLike | null> {
   if (cachedClient !== undefined) return cachedClient;
@@ -108,4 +128,84 @@ export async function verifyPaymentIntent(opts: {
     amountOre: intent.amount,
     paymentMethodId: intent.payment_method ?? null,
   };
+}
+
+// Task #2544 — Refund-helper for booking/billett-utstedelse som feiler
+// ETTER vellykket Stripe-betaling. Sjekker intent-status først:
+//   - `succeeded`           → opprett refusjon (full)
+//   - `requires_capture`    → cancel intent (frigir hold, ingen capture)
+//   - alt annet             → no-op (kunden ble aldri belastet)
+// Returnerer en strukturert beskrivelse slik at kalleren kan logge og
+// melde tilbake til kunden. Kaster ALDRI — for å unngå at en feil i
+// refund-flyten maskerer den opprinnelige feilen kunden så.
+export interface AutoRefundResult {
+  refunded: boolean;
+  reason:
+    | "refunded"
+    | "intent_cancelled"
+    | "not_charged"
+    | "stripe_not_configured"
+    | "stripe_error";
+  refundId?: string;
+  amountOre?: number;
+  intentStatus?: string;
+  error?: string;
+}
+
+export async function refundPaymentIntentIfCharged(
+  intentId: string,
+  metadata: Record<string, string> = {},
+): Promise<AutoRefundResult> {
+  const stripe = await getStripe();
+  if (!stripe) {
+    return { refunded: false, reason: "stripe_not_configured" };
+  }
+  try {
+    const intent = await stripe.paymentIntents.retrieve(intentId);
+    if (intent.status === "succeeded") {
+      const refund = await stripe.refunds.create({
+        payment_intent: intent.id,
+        reason: "requested_by_customer",
+        metadata: { auto_refund: "true", ...metadata },
+      });
+      logger.info(TAG, "Auto-refund utført", {
+        intentId,
+        refundId: refund.id,
+        amountOre: refund.amount,
+        ...metadata,
+      });
+      return {
+        refunded: true,
+        reason: "refunded",
+        refundId: refund.id,
+        amountOre: refund.amount,
+        intentStatus: intent.status,
+      };
+    }
+    if (intent.status === "requires_capture") {
+      await stripe.paymentIntents.cancel(intent.id, {
+        cancellation_reason: "abandoned",
+      });
+      logger.info(TAG, "Auto-refund: intent cancelled (uncaptured)", {
+        intentId,
+        ...metadata,
+      });
+      return {
+        refunded: true,
+        reason: "intent_cancelled",
+        amountOre: intent.amount,
+        intentStatus: intent.status,
+      };
+    }
+    logger.warn(TAG, "Auto-refund hoppet over — intent ikke belastet", {
+      intentId,
+      status: intent.status,
+      ...metadata,
+    });
+    return { refunded: false, reason: "not_charged", intentStatus: intent.status };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error(TAG, "Auto-refund feilet", { intentId, error: msg, ...metadata });
+    return { refunded: false, reason: "stripe_error", error: msg };
+  }
 }

@@ -34,6 +34,14 @@ export {
   type CdpIdentifyInput,
 } from "./cdp";
 
+// Task #2533 — Web Vitals-rapportør for storefronts.
+export {
+  installWebVitalsReporter,
+  sendPerfReport,
+  __resetWebVitalsReporterForTests,
+  type WebVitalsReporterOptions,
+} from "./web-vitals";
+
 import {
   STOREFRONT_API_BASE,
   STOREFRONT_ROUTES,

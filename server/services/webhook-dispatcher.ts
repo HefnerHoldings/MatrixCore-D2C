@@ -220,6 +220,37 @@ export async function processPendingWebhookDeliveries(limit = 50): Promise<{ att
   return { attempted: rows.length };
 }
 
+// Replay alle dead_letter-leveringer for et bestemt endpoint i tenant-en.
+// Brukes av "Replay alle"-knappen i utvikler-konsollens Oversikt-fane når
+// et endpoint har mange uttømte leveringer i køen.
+export async function replayDeadLetterForEndpoint(
+  endpointId: string,
+  tenantId: string,
+): Promise<{ replayed: number }> {
+  const found = await db.execute(sql`
+    SELECT d.id, d.payload, e.url, e.secret
+    FROM baas_webhook_deliveries d
+    JOIN baas_webhook_endpoints e ON e.id = d.endpoint_id
+    WHERE d.endpoint_id = ${endpointId}
+      AND d.tenant_id = ${tenantId}
+      AND d.status = 'dead_letter'
+  `);
+  const rows = (found as unknown as {
+    rows?: Array<{ id: string; payload: unknown; url: string; secret: string }>;
+  }).rows ?? [];
+  if (!rows.length) return { replayed: 0 };
+  const ids = rows.map((r) => r.id);
+  await db.execute(sql`
+    UPDATE baas_webhook_deliveries
+    SET status = 'pending', next_retry_at = NOW(), updated_at = NOW()
+    WHERE id = ANY(${ids}::uuid[])
+  `);
+  for (const r of rows) {
+    void attemptDelivery(r.id, r.url, r.secret, r.payload as never).catch(() => {});
+  }
+  return { replayed: rows.length };
+}
+
 // Replay a previous delivery (admin-trigger). Re-uses the same payload
 // but bumps attempts and resets status to pending so dispatcher will
 // try once more right away.

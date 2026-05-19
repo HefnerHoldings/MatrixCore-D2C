@@ -36,6 +36,7 @@ import {
   type RedirectMatch,
 } from "./search-synonyms-redirects";
 import { resolveAbAssignment, type AbAssignment } from "./search-ab-experiments";
+import { getSearchRankingBaseline } from "./search-ranking-baseline";
 import {
   buildPersonalizationContext,
   applyPersonalizationRerank,
@@ -145,6 +146,9 @@ export interface SearchPersonalizationMeta {
   personalized: boolean;
   abVariant: string | null;
   abExperimentId: string | null;
+  // Task #2173 — kilde-id (eller "rolled_out") når personaliseringen
+  // brukte en rolled-out baseline fra et auto-stoppet eksperiment.
+  rankingBaseline?: string;
 }
 
 /**
@@ -462,8 +466,21 @@ async function maybeRerankAndAssign(
   }
   // Personaliserings-vekt: AB-variant kan skru personalisering opp/ned.
   // `control` skal alltid være weights.personalized = 0 (ingen re-rank).
-  const personalizedWeight = assignment?.weights.personalized
-    ?? (assignment?.variantKey === "control" ? 0 : 1);
+  // Task #2173 — visitors uten AB-tildeling bruker rolled-out baseline
+  // (hvis et tidligere eksperiment ble auto-stoppet med rollout). Faller
+  // tilbake til 0 (ingen re-rank) når ingen baseline er satt.
+  let personalizedWeight: number;
+  if (assignment) {
+    personalizedWeight = assignment.variantKey === "control"
+      ? 0
+      : (assignment.weights.personalized ?? 1);
+  } else {
+    const baseline = await getSearchRankingBaseline(frontId);
+    personalizedWeight = baseline?.personalized ?? 0;
+    if (baseline && personalizedWeight > 0) {
+      meta.rankingBaseline = baseline.sourceExperimentId ?? "rolled_out";
+    }
+  }
   if (personalizedWeight <= 0) return { products, meta };
 
   if (!visitorHash && !customerId) return { products, meta };

@@ -23,6 +23,7 @@ import {
   subscriptionCampaigns,
   campaignLandingPages,
   campaignLandingBlocks,
+  videoReviews,
 } from "@shared/schema";
 import { ensureCampaignLandingBlocksTable } from "../services/landing-blocks-ensure";
 import { logger } from "../logger";
@@ -1094,7 +1095,7 @@ export async function getStorefrontLandingPageBySlug(slug: string): Promise<Stor
 // direkte (ikke via singleton-aggregatoren) for å unngå sirkulær
 // import når `server/storage.ts` aggregerer denne filen.
 
-import { getProductReviews, getVideoReviews } from "./system";
+import { getProductReviews } from "./system";
 
 export interface StorefrontReviewsAggregate {
   reviews: Array<{
@@ -1149,7 +1150,17 @@ export interface StorefrontVideoReviewsAggregate {
 
 export async function getStorefrontVideoReviews(opts?: { limit?: number }): Promise<StorefrontVideoReviewsAggregate> {
   const limit = Math.max(1, Math.min(50, opts?.limit ?? 12));
-  const rows = await getVideoReviews({ status: "approved", limit });
+  // Task #2224 — Admin kan løfte enkelt-videoer (`featured=true`) først i
+  // karusellen, styre rekkefølge via `sortOrder` (lavere = tidligere),
+  // og skjule godkjente videoer fra storefronten uten å avvise/slette.
+  // Sortering: fremhevede først, så stigende sortOrder, så nyeste godkjenning.
+  const rows = await db.select().from(videoReviews)
+    .where(and(
+      eq(videoReviews.status, "approved"),
+      eq(videoReviews.hiddenFromStorefront, false),
+    ))
+    .orderBy(desc(videoReviews.featured), asc(videoReviews.sortOrder), desc(videoReviews.approvedAt), desc(videoReviews.createdAt))
+    .limit(limit);
   const reviews = rows
     .filter((r) => typeof r.videoUrl === "string" && r.videoUrl.length > 0)
     .map((r) => {
