@@ -604,6 +604,11 @@ export async function registerRoutes(
     const { ensureMultiTenantColumns } = await import("./services/multi-tenant-columns");
     await ensureMultiTenantColumns();
     logger.info("MultiTenant", "Schema columns verified");
+    // Task #2867 — RLS-policy + tenant_id-kolonner på de mest
+    // sensitive tabellene. Kjøres ALLTID, men FORCE-flagget styres
+    // av RLS_ENFORCED-env (default permissive).
+    const { ensureTenantRlsPolicies } = await import("./services/tenant-rls-ensure");
+    await ensureTenantRlsPolicies();
     // Task #2488 — sørg for at nye DSR-felter (tenant_id / acked_at /
     // export_object_path / export_expires_at) finnes før Drizzle-select.
     const { ensureDsrColumns } = await import("./services/gdpr/ensure-columns");
