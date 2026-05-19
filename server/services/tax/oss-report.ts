@@ -16,6 +16,8 @@ import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { taxCalculations, taxOssReports, type TaxOssReport } from "@shared/schema/tax";
 import { createHash } from "crypto";
 import { logger } from "../../logger";
+import { getCachedRatesTable } from "../currency/rates-cache";
+import { getRate } from "@shared/lib/money";
 
 const TAG = "TaxEngine/OSS";
 
@@ -25,12 +27,17 @@ export interface OssReportInput {
   quarter: 1 | 2 | 3 | 4;
   scheme?: "eu_oss" | "eu_ioss";
   generatedBy?: string | null;
+  // Task #2872 — eksplisitt kurs NOK/EUR for kvartalet. Når satt brukes
+  // den i stedet for ECB-cachen; uten override slår vi opp gjeldende
+  // ECB-kurs og faller tilbake til 11.5 hvis ingen sync har skjedd.
+  nokPerEurOverride?: number;
 }
 
 export interface OssReportResult {
   report: TaxOssReport;
   xml: string;
   reused: boolean;
+  nokPerEur: number;
 }
 
 export async function generateOssReport(input: OssReportInput): Promise<OssReportResult> {
@@ -47,12 +54,23 @@ export async function generateOssReport(input: OssReportInput): Promise<OssRepor
     ))
     .limit(1);
   if (existing[0]) {
+    // Bruk PERSISTERT kurs for re-render slik at xmlSha256 forblir gyldig.
+    // Override aksepteres kun for eksplisitt re-beregning (audit/recompute).
+    const storedRate = existing[0].nokPerEurX10000 != null
+      ? existing[0].nokPerEurX10000 / 10_000
+      : null;
+    const nokPerEur = input.nokPerEurOverride && input.nokPerEurOverride > 0
+      ? input.nokPerEurOverride
+      : storedRate ?? await resolveNokPerEur(undefined);
     logger.info(TAG, "OSS-rapport finnes — gjenbruker", {
       tenantId: input.tenantId, year: input.year, quarter: input.quarter,
+      usedStoredRate: storedRate != null && !input.nokPerEurOverride,
     });
-    const xml = renderXml(existing[0]);
-    return { report: existing[0], xml, reused: true };
+    const xml = renderXml(existing[0], nokPerEur);
+    return { report: existing[0], xml, reused: true, nokPerEur };
   }
+  // Ny rapport — løs kursen og persister den.
+  const nokPerEur = await resolveNokPerEur(input.nokPerEurOverride);
 
   const periodStart = quarterStart(input.year, input.quarter);
   const periodEnd = quarterStart(input.year, (input.quarter % 4 + 1) as 1 | 2 | 3 | 4);
@@ -97,6 +115,7 @@ export async function generateOssReport(input: OssReportInput): Promise<OssRepor
     lineCount += r.lineCount;
   }
 
+  const nokPerEurX10000 = Math.round(nokPerEur * 10_000);
   const placeholderReport: TaxOssReport = {
     id: "pending",
     tenantId: input.tenantId,
@@ -108,11 +127,12 @@ export async function generateOssReport(input: OssReportInput): Promise<OssRepor
     perCountry,
     xmlPath: null,
     xmlSha256: null,
+    nokPerEurX10000,
     status: "generated",
     generatedBy: input.generatedBy ?? null,
     createdAt: new Date(),
   };
-  const xml = renderXml(placeholderReport);
+  const xml = renderXml(placeholderReport, nokPerEur);
   const xmlSha256 = createHash("sha256").update(xml).digest("hex");
 
   const inserted = await db.insert(taxOssReports).values({
@@ -124,11 +144,12 @@ export async function generateOssReport(input: OssReportInput): Promise<OssRepor
     totalTaxOre,
     perCountry,
     xmlSha256,
+    nokPerEurX10000,
     generatedBy: input.generatedBy ?? null,
     status: "generated",
   }).returning();
 
-  return { report: inserted[0], xml, reused: false };
+  return { report: inserted[0], xml, reused: false, nokPerEur };
 }
 
 function quarterStart(year: number, q: 1 | 2 | 3 | 4): Date {
@@ -136,13 +157,28 @@ function quarterStart(year: number, q: 1 | 2 | 3 | 4): Date {
   return new Date(Date.UTC(year, month, 1, 0, 0, 0));
 }
 
-// EU OSS bruker EUR. Snittkurs justeres av regnskap før innsending.
-const NOK_PER_EUR = 11.5;
-function oreToEurCents(ore: number): number {
-  return Math.round(ore / NOK_PER_EUR);
+// EU OSS bruker EUR. Fallback hvis ECB-kursen ikke er sync'et ennå
+// (CI / kald-start) — regnskap kan også sende eksplisitt override via
+// `nokPerEurOverride` for å låse kursen i kvartalet før innsending.
+const FALLBACK_NOK_PER_EUR = 11.5;
+
+async function resolveNokPerEur(override?: number): Promise<number> {
+  if (override && override > 0) return override;
+  try {
+    const table = await getCachedRatesTable();
+    const r = getRate(table, "NOK", "EUR");
+    if (r && r > 0) return 1 / r;
+  } catch (err) {
+    logger.warn(TAG, "ECB-kurs-oppslag feilet, bruker fallback 11.5", { error: String(err) });
+  }
+  return FALLBACK_NOK_PER_EUR;
 }
 
-function renderXml(report: TaxOssReport): string {
+function oreToEurCents(ore: number, nokPerEur: number): number {
+  return Math.round(ore / nokPerEur);
+}
+
+function renderXml(report: TaxOssReport, nokPerEur: number): string {
   const perCountry = report.perCountry as Record<string, {
     rates: Array<{ rateBasisPoints: number; taxableAmountOre: number; taxAmountOre: number; lineCount: number }>;
     totalTaxableOre: number;
@@ -163,8 +199,8 @@ function renderXml(report: TaxOssReport): string {
         `      <MsConsumption>${escapeXml(cc)}</MsConsumption>\n` +
         `      <VatRateType>${rateType}</VatRateType>\n` +
         `      <VatRate>${(r.rateBasisPoints / 100).toFixed(2)}</VatRate>\n` +
-        `      <TaxableAmount currency="EUR">${(oreToEurCents(r.taxableAmountOre) / 100).toFixed(2)}</TaxableAmount>\n` +
-        `      <VatAmount currency="EUR">${(oreToEurCents(r.taxAmountOre) / 100).toFixed(2)}</VatAmount>\n` +
+        `      <TaxableAmount currency="EUR">${(oreToEurCents(r.taxableAmountOre, nokPerEur) / 100).toFixed(2)}</TaxableAmount>\n` +
+        `      <VatAmount currency="EUR">${(oreToEurCents(r.taxAmountOre, nokPerEur) / 100).toFixed(2)}</VatAmount>\n` +
         `      <LineCount>${r.lineCount}</LineCount>\n` +
         `    </SupplyOfGoodsAndServices>`,
       );
@@ -179,7 +215,7 @@ function renderXml(report: TaxOssReport): string {
     `    <Period>${period}</Period>`,
     `    <Year>${report.year}</Year>`,
     `    <Quarter>${report.quarter}</Quarter>`,
-    `    <TotalVatPayable currency="EUR">${(oreToEurCents(report.totalTaxOre) / 100).toFixed(2)}</TotalVatPayable>`,
+    `    <TotalVatPayable currency="EUR">${(oreToEurCents(report.totalTaxOre, nokPerEur) / 100).toFixed(2)}</TotalVatPayable>`,
     `    <TotalLineCount>${report.lineCount}</TotalLineCount>`,
     `  </Header>`,
     `  <Supplies>`,

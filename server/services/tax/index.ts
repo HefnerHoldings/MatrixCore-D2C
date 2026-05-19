@@ -15,10 +15,12 @@ import { and, eq, sql } from "drizzle-orm";
 import {
   taxRates,
   tenantTaxConfigs,
+  tenantTaxRateOverrides,
   taxCalculations,
   type TaxProductCategory,
   type TaxProviderId,
   type InsertTaxCalculation,
+  type TenantTaxRateOverride,
 } from "@shared/schema/tax";
 import { logger } from "../../logger";
 import { builtInEuVatProvider } from "./built-in-eu-vat";
@@ -209,17 +211,34 @@ export async function calculateTaxes(args: {
     countryCode: country,
   });
 
+  // Task #2872 — Per-tenant per-kategori-overstyringer vinner over alt
+  // annet. Hentes som map pr. (country, region, category) og brukes
+  // til å erstatte rateBasisPoints på matchede linjer; ikke-matchede
+  // linjer faller videre til provider-beregningen under.
+  const categoryOverrides = await loadTenantRateOverrides({
+    tenantId: args.tenantId,
+    countryCode: country,
+    region: args.address.region ?? null,
+  });
+
   // Manuell overstyring fra tenant-config har høyest prioritet.
   if (manualOverrideBasisPoints !== null) {
-    const lines = args.lines.map((l) => ({
-      orderItemId: l.orderItemId ?? null,
-      productCategory: l.productCategory ?? ("standard" as TaxProductCategory),
-      taxableAmountOre: l.taxableAmountOre,
-      rateBasisPoints: manualOverrideBasisPoints,
-      taxAmountOre: Math.round((l.taxableAmountOre * manualOverrideBasisPoints) / 10_000),
-      reverseCharge: false,
-      reportingScheme: country === "NO" ? "no_vat" : "manual",
-    }));
+    const lines = args.lines.map((l) => {
+      const cat = (l.productCategory ?? "standard") as TaxProductCategory;
+      // Per-kategori-override vinner over country-level manual override.
+      const override = categoryOverrides.get(cat);
+      const rate = override?.rateBasisPoints ?? manualOverrideBasisPoints;
+      const scheme = override?.reportingScheme ?? (country === "NO" ? "no_vat" : "manual");
+      return {
+        orderItemId: l.orderItemId ?? null,
+        productCategory: cat,
+        taxableAmountOre: l.taxableAmountOre,
+        rateBasisPoints: rate,
+        taxAmountOre: Math.round((l.taxableAmountOre * rate) / 10_000),
+        reverseCharge: false,
+        reportingScheme: scheme,
+      };
+    });
     const version = await currentRateTableVersion(country, "manual");
     return {
       providerId: "manual",
@@ -253,9 +272,81 @@ export async function calculateTaxes(args: {
     isB2B: args.isB2B ?? false,
     customerVatNumber: trustedVat,
   });
+
+  // Task #2872 — Påfør per-tenant per-kategori-overstyringer på matchede
+  // linjer. Reverse-charge-linjer (B2B med validert VAT) lar vi være —
+  // de skal være 0 % uavhengig av tenant-overstyring.
+  if (categoryOverrides.size > 0) {
+    let total = 0;
+    const adjusted = result.lines.map((l) => {
+      if (l.reverseCharge) {
+        total += l.taxAmountOre;
+        return l;
+      }
+      const ov = categoryOverrides.get(l.productCategory);
+      if (!ov) {
+        total += l.taxAmountOre;
+        return l;
+      }
+      const taxAmountOre = Math.round((l.taxableAmountOre * ov.rateBasisPoints) / 10_000);
+      total += taxAmountOre;
+      return {
+        ...l,
+        rateBasisPoints: ov.rateBasisPoints,
+        taxAmountOre,
+        reportingScheme: ov.reportingScheme ?? l.reportingScheme,
+      };
+    });
+    result.lines = adjusted;
+    result.totalTaxOre = total;
+  }
+
   // Overstyr rateTableVersion fra faktisk aktiv versjon i tax_rates.
   const liveVersion = await currentRateTableVersion(country, result.providerId);
   return liveVersion === null ? result : { ...result, rateTableVersion: liveVersion };
+}
+
+// Hent per-tenant per-kategori-overstyringer for (country, region).
+// Region-spesifikke rader vinner over country-bare-rader (region IS NULL).
+async function loadTenantRateOverrides(args: {
+  tenantId: string | null;
+  countryCode: string;
+  region: string | null;
+}): Promise<Map<TaxProductCategory, { rateBasisPoints: number; reportingScheme: string }>> {
+  const out = new Map<TaxProductCategory, { rateBasisPoints: number; reportingScheme: string }>();
+  if (!args.tenantId) return out;
+  try {
+    const rows = await db
+      .select()
+      .from(tenantTaxRateOverrides)
+      .where(and(
+        eq(tenantTaxRateOverrides.tenantId, args.tenantId),
+        eq(tenantTaxRateOverrides.countryCode, args.countryCode.toUpperCase()),
+      ));
+    // To-pass: skriv først country-level (region NULL), så region-spesifikke
+    // overskriver der de matcher.
+    for (const r of rows as TenantTaxRateOverride[]) {
+      if (r.region) continue;
+      out.set(r.productCategory as TaxProductCategory, {
+        rateBasisPoints: r.rateBasisPoints,
+        reportingScheme: r.reportingScheme,
+      });
+    }
+    if (args.region) {
+      for (const r of rows as TenantTaxRateOverride[]) {
+        if (r.region !== args.region) continue;
+        out.set(r.productCategory as TaxProductCategory, {
+          rateBasisPoints: r.rateBasisPoints,
+          reportingScheme: r.reportingScheme,
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn(TAG, "kunne ikke lese tenant_tax_rate_overrides — fortsetter uten override", {
+      tenantId: args.tenantId, country: args.countryCode, error: String(err),
+    });
+  }
+  return out;
 }
 
 // Slår opp gjeldende max(version) i tax_rates for (country, provider).
@@ -316,7 +407,8 @@ export function requiresCustomsDeclaration(destination: string, origin = "NO"): 
 export { refreshTaxRates, getCachedRate } from "./rate-cache";
 export { validateVatNumber } from "./hmrc-vat-validation";
 export { generateOssReport } from "./oss-report";
+export { renderOssReportCsv } from "./oss-report-csv";
 export { generateCustomsDeclaration } from "./customs-declaration";
 
 // Drizzle re-eksport for bekvemmelighet.
-export { taxRates, tenantTaxConfigs, taxCalculations };
+export { taxRates, tenantTaxConfigs, tenantTaxRateOverrides, taxCalculations };

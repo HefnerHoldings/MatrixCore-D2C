@@ -251,6 +251,12 @@ export const taxOssReports = pgTable("tax_oss_reports", {
   xmlPath: text("xml_path"),
   // Sjekksum for revisor — SHA256 av XML-filen.
   xmlSha256: text("xml_sha256"),
+  // Task #2872 — NOK/EUR-kursen brukt ved generering. Persisteres slik at
+  // re-render av eksisterende rapport produserer identisk XML/CSV (samme
+  // sha256). Lagres som heltall = kurs × 10_000 (4 desimaler) for å unngå
+  // floating-point-drift mellom Node og PG. Nullable for historiske rader
+  // generert før denne kolonnen fantes (faller tilbake til ECB/11.5).
+  nokPerEurX10000: integer("nok_per_eur_x10000"),
   status: text("status").notNull().default("generated"),
   generatedBy: text("generated_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -266,3 +272,38 @@ export const insertTaxOssReportSchema = createInsertSchema(taxOssReports).omit({
 });
 export type InsertTaxOssReport = z.infer<typeof insertTaxOssReportSchema>;
 export type TaxOssReport = typeof taxOssReports.$inferSelect;
+
+// =====================================================================
+// tenant_tax_rate_overrides — Task #2872: per-tenant overstyring av
+// MVA-sats pr. (land, region, produkt-kategori). Vinner over provider-
+// beregning og over `tenant_tax_configs.manualOverrideBasisPoints`
+// (som er country-level fallback). Brukes når en tenant har spesielle
+// satser pga registrering i et bestemt land (f.eks. redusert sats
+// for digitale tjenester i FR) som ikke matcher built-in-defaultene.
+// =====================================================================
+export const tenantTaxRateOverrides = pgTable("tenant_tax_rate_overrides", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  countryCode: text("country_code").notNull(),
+  region: text("region"),
+  productCategory: text("product_category").notNull(),
+  rateBasisPoints: integer("rate_basis_points").notNull(),
+  // Hvilket OSS/MVA-skjema satsen rapporteres under (eu_oss/uk_vat/...).
+  reportingScheme: text("reporting_scheme").notNull().default("eu_oss"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("tenant_tax_rate_overrides_lookup_uq")
+    .on(table.tenantId, table.countryCode, table.region, table.productCategory),
+  index("tenant_tax_rate_overrides_tenant_idx").on(table.tenantId),
+  index("tenant_tax_rate_overrides_country_idx").on(table.countryCode),
+]);
+
+export const insertTenantTaxRateOverrideSchema = createInsertSchema(tenantTaxRateOverrides).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertTenantTaxRateOverride = z.infer<typeof insertTenantTaxRateOverrideSchema>;
+export type TenantTaxRateOverride = typeof tenantTaxRateOverrides.$inferSelect;
