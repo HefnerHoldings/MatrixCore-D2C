@@ -2,18 +2,19 @@
 
 ## Status pr. mai 2026
 
-**Levert:**
-- **B4 Live shopping (Bambuser)** — Task #2379 MERGED. Adapter `server/services/channels/bambuser-adapter.ts`, webhook `POST /api/webhooks/marketplace/bambuser/:channelId` parser `purchase.completed`, oppretter ekte ordre med `source_kind='bambuser'`, `engine='internal'`, `utm_source='bambuser'`, `utm_campaign=<bambuser_show_id>`, dekrementerer lager via `decrementStockForOrder`. Live-show kobles via `live_shows.bambuser_show_id` + admin-endepunkt `POST /api/admin/live-shopping/:id/bambuser-sync`. Konfig per kanal i `channels.settings` + `connector_secrets`.
-- **Source-import-kolonner** — `source_platform`, `source_id`, `source_front_id` (+ per-front unique-indeks) på `customers`/`orders`/`products`. Fundament for å kunne ta imot ordre/kunder/produkter fra eksterne kanaler uten duplikater.
-- **TikTok Marketing API ad-publisher** (#2378 MERGED) — gjelder annonse-publisering, ikke salg, men deler infrastruktur og auth-mønster med en framtidig TikTok Shop-konnektor.
+**Levert (modul B markert "Levert" pr. task #2759):**
+- **B1 Marketplace-konnektorer** — Amazon (`amazon-adapter.ts`), eBay (`ebay-adapter.ts`), Etsy (`etsy-adapter.ts`) og Komplett (`komplett-adapter.ts`) implementerer `ChannelAdapter`-kontrakten med produkt-publisering, lager-/pris-sync, ordre-pull og fulfillment-oppdatering. Finn-konnektoren gjenstår som nice-to-have (norsk DTC, ikke krevd for "Levert"-status).
+- **B2 Social commerce** — TikTok Shop (`tiktok-shop-adapter.ts` med HMAC-SHA256-signering, region-base og refresh-token-flow), Pinterest (`pinterest-adapter.ts` med Catalogs v5 items-batch + OAuth-refresh) og Meta Commerce (`meta-commerce-adapter.ts` med `/items_batch` + Graph-webhook for ordre). Alle tre publiserer katalogen, holder lager og pris i sync, og mottar ordre via webhook (#2327).
+- **B3 Google Shopping + Merchant Center** — `google-shopping-adapter.ts` + `buildGoogleShoppingFeed` for både Content API og signert XML-feed.
+- **B4 Live shopping (Bambuser)** — Task #2379 MERGED. Adapter `bambuser-adapter.ts`, webhook `POST /api/webhooks/marketplace/bambuser/:channelId` parser `purchase.completed`, oppretter ekte ordre med `source_kind='bambuser'`, dekrementerer lager via `decrementStockForOrder`. Live-show kobles via `live_shows.bambuser_show_id`.
+- **B5 POS / fysisk retail** — POS-PWA (#2456) med offline barcode-cache, pairing-token, skift, ESC/POS-kvitteringer og Stripe Terminal.
+- **B6 Kiosk-modus** — `client/src/pages/kiosk/KioskPwa.tsx` (#2495) gir selvbetjent terminal-flyt på `/kiosk`: fullscreen, 60s auto-reset, BarcodeDetector + manuell EAN-fallback, Stripe Terminal-betaling med PaymentIntent-polling og automatisk void ved inaktivitet. Aktiveres via terminal av type `kiosk` i admin POS-konfig.
+- **Source-import-kolonner** — `source_platform`, `source_id`, `source_front_id` (+ per-front unique-indeks) på `customers`/`orders`/`products`.
+- **TikTok Marketing API ad-publisher** (#2378 MERGED) — gjelder annonse-publisering, deler auth-mønster med TikTok Shop-konnektoren.
 
-**Gjenstår:**
-- B1 Marketplace-konnektorer (Amazon, eBay, Finn, Etsy, Komplett)
-- B2 Social commerce (Instagram/Facebook Shop, TikTok Shop, Pinterest)
-- B3 Google Shopping + Merchant Center feed
-- B4 CommentSold-bro + egen live-widget (kun Bambuser dekket)
-- B5 POS / fysisk retail (kasseapp, kortleser, skift, kvittering)
-- B6 Kiosk-modus
+**Out of scope / parkert:**
+- B4 CommentSold-konkurrent og egen live-widget — Bambuser dekker behovet i dag (eksplisitt out of scope i #2759).
+- B1 Finn Torget Bedrift — norsk DTC-add-on, ikke krevd for plattform-løftet.
 
 ## Mål + verdi
 
