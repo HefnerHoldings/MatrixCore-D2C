@@ -96,6 +96,21 @@ export default function MinSideBedriftMedlemmer() {
   const [err, setErr] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [invitePhone, setInvitePhone] = useState("");
+  const [inviteRole, setInviteRole] = useState<"admin" | "purchaser" | "viewer">("purchaser");
+  const [inviteApproveKr, setInviteApproveKr] = useState("");
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteErr, setInviteErr] = useState<string | null>(null);
+
+  function resetInviteForm() {
+    setInviteEmail("");
+    setInvitePhone("");
+    setInviteRole("purchaser");
+    setInviteApproveKr("");
+    setInviteErr(null);
+  }
 
   const load = useCallback(async () => {
     try {
@@ -144,6 +159,51 @@ export default function MinSideBedriftMedlemmer() {
       return memberName(a).localeCompare(memberName(b), "nb");
     });
   }, [data]);
+
+  async function submitInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setInviteBusy(true);
+    setInviteErr(null);
+    try {
+      const body: Record<string, unknown> = {
+        email: inviteEmail.trim(),
+        role: inviteRole,
+      };
+      const phoneTrim = invitePhone.trim();
+      if (phoneTrim) body.phone = phoneTrim;
+      const approveTrim = inviteApproveKr.trim();
+      if (approveTrim) {
+        const kr = Number(approveTrim.replace(",", "."));
+        if (!Number.isFinite(kr) || kr < 0) {
+          setInviteErr("Godkjennings-grense må være et tall i kroner.");
+          setInviteBusy(false);
+          return;
+        }
+        body.canApproveAboveOre = Math.round(kr * 100);
+      }
+      const res = await portalFetchRaw("/api/storefront/b2b/members/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(j.error || `HTTP ${res.status}`);
+      }
+      const j = await res.json().catch(() => ({} as { email?: { delivered?: boolean; error?: string | null } }));
+      const delivered = j.email?.delivered;
+      setToast(delivered === false
+        ? `Invitasjon lagret, men e-post feilet: ${j.email?.error ?? "ukjent feil"}. Du kan sende på nytt fra lista.`
+        : "Invitasjon sendt.");
+      setInviteOpen(false);
+      resetInviteForm();
+      await load();
+    } catch (e) {
+      setInviteErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setInviteBusy(false);
+    }
+  }
 
   async function mutateInvitation(id: string, action: "resend" | "revoke") {
     setBusyId(id);
@@ -268,11 +328,135 @@ export default function MinSideBedriftMedlemmer() {
 
   return (
     <section data-testid="page-bedrift-medlemmer">
-      <h1>Medlemmer og invitasjoner</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h1 style={{ margin: 0 }}>Medlemmer og invitasjoner</h1>
+        {isAdmin && (
+          <button
+            type="button"
+            className="rt-button"
+            data-testid="button-open-invite"
+            onClick={() => { resetInviteForm(); setInviteOpen(true); }}
+          >
+            Inviter ny
+          </button>
+        )}
+      </div>
       <p className="rt-muted">
         Oversikt over medlemmer og invitasjoner på bedriftskontoen.{" "}
         <Link href="/min-side" data-testid="link-back-min-side">Tilbake til Min side</Link>.
       </p>
+
+      {inviteOpen && (
+        <div
+          data-testid="modal-invite"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inviter ny kollega"
+          style={{
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            padding: 16, zIndex: 1000,
+          }}
+          onClick={(e) => { if (e.target === e.currentTarget && !inviteBusy) setInviteOpen(false); }}
+        >
+          <form
+            onSubmit={submitInvite}
+            className="rt-card"
+            style={{ background: "#fff", maxWidth: 480, width: "100%", padding: 24 }}
+          >
+            <h2 style={{ marginTop: 0 }}>Inviter ny kollega</h2>
+            <p className="rt-muted" style={{ fontSize: "0.85rem" }}>
+              Send en invitasjon på e-post. Mottakeren får en lenke for å aktivere kontoen.
+            </p>
+
+            <label style={{ display: "block", marginTop: 12, fontSize: "0.85rem" }}>
+              E-post
+              <input
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                data-testid="input-invite-email"
+                disabled={inviteBusy}
+                style={{ display: "block", width: "100%", padding: 8, marginTop: 4, border: "1px solid #d1d5db", borderRadius: 6 }}
+              />
+            </label>
+
+            <label style={{ display: "block", marginTop: 12, fontSize: "0.85rem" }}>
+              Telefon (valgfri)
+              <input
+                type="tel"
+                value={invitePhone}
+                onChange={(e) => setInvitePhone(e.target.value)}
+                data-testid="input-invite-phone"
+                disabled={inviteBusy}
+                style={{ display: "block", width: "100%", padding: 8, marginTop: 4, border: "1px solid #d1d5db", borderRadius: 6 }}
+              />
+            </label>
+
+            <label style={{ display: "block", marginTop: 12, fontSize: "0.85rem" }}>
+              Rolle
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value as "admin" | "purchaser" | "viewer")}
+                data-testid="select-invite-role"
+                disabled={inviteBusy}
+                style={{ display: "block", width: "100%", padding: 8, marginTop: 4, border: "1px solid #d1d5db", borderRadius: 6 }}
+              >
+                <option value="purchaser">Innkjøper</option>
+                <option value="admin">Admin</option>
+                <option value="viewer">Lesetilgang</option>
+              </select>
+            </label>
+
+            <label style={{ display: "block", marginTop: 12, fontSize: "0.85rem" }}>
+              Godkjennings-grense i kroner (valgfri)
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="f.eks. 25000"
+                value={inviteApproveKr}
+                onChange={(e) => setInviteApproveKr(e.target.value)}
+                data-testid="input-invite-approve-kr"
+                disabled={inviteBusy}
+                style={{ display: "block", width: "100%", padding: 8, marginTop: 4, border: "1px solid #d1d5db", borderRadius: 6 }}
+              />
+              <span className="rt-muted" style={{ fontSize: "0.75rem" }}>
+                La stå tom for ingen egen grense.
+              </span>
+            </label>
+
+            {inviteErr && (
+              <div
+                data-testid="text-invite-error"
+                style={{ marginTop: 12, padding: 8, background: "#fef2f2", color: "#991b1b", borderRadius: 6, fontSize: "0.85rem" }}
+              >
+                {inviteErr}
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="rt-button rt-button-secondary"
+                data-testid="button-cancel-invite"
+                disabled={inviteBusy}
+                onClick={() => { setInviteOpen(false); resetInviteForm(); }}
+              >
+                Avbryt
+              </button>
+              <button
+                type="submit"
+                className="rt-button"
+                data-testid="button-submit-invite"
+                disabled={inviteBusy}
+              >
+                {inviteBusy ? "Sender …" : "Send invitasjon"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {toast && (
         <div
