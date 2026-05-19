@@ -20,6 +20,9 @@ type ApiKey = {
 type Endpoint = {
   id: string; url: string; eventTypes: string[]; description?: string | null;
   enabled: boolean; consecutiveFailures?: number; disabledReason?: string | null; createdAt: string;
+  notifyOnFailure?: boolean;
+  notifiedNearThresholdAt?: string | null;
+  notifiedDisabledAt?: string | null;
 };
 type Delivery = {
   id: string; endpoint_id: string; event_id: string; event_type: string; status: string;
@@ -373,6 +376,10 @@ function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
     await api(`/webhooks/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
     load();
   };
+  const toggleNotify = async (id: string, notifyOnFailure: boolean) => {
+    await api(`/webhooks/${id}`, { method: "PATCH", body: JSON.stringify({ notifyOnFailure }) });
+    load();
+  };
   const remove = async (id: string) => {
     if (!confirm("Slette webhook?")) return;
     await api(`/webhooks/${id}`, { method: "DELETE" });
@@ -420,6 +427,14 @@ function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
                 <td className="space-x-3">
                   <button onClick={() => toggle(e.id, !e.enabled)} className="text-sm underline" data-testid={`button-toggle-${e.id}`}>
                     {e.enabled ? "Deaktiver" : "Aktiver"}
+                  </button>
+                  <button
+                    onClick={() => toggleNotify(e.id, !(e.notifyOnFailure ?? true))}
+                    className="text-sm underline"
+                    title="Varsel sendes når påfølgende feil passerer 5 og når endpoint auto-deaktiveres ved 10."
+                    data-testid={`button-toggle-notify-${e.id}`}
+                  >
+                    {(e.notifyOnFailure ?? true) ? "Slå av varsel" : "Slå på varsel"}
                   </button>
                   <button onClick={() => remove(e.id)} className="text-sm text-red-400 underline" data-testid={`button-delete-${e.id}`}>Slett</button>
                 </td>

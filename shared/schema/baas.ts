@@ -66,6 +66,16 @@ export const baasWebhookEndpoints = pgTable("baas_webhook_endpoints", {
   // (men sletter ikke — tenant kan re-enable).
   consecutiveFailures: integer("consecutive_failures").notNull().default(0),
   disabledReason: text("disabled_reason"),
+  // Task #2653 — Proaktiv varsling når endpoint nærmer seg auto-disable.
+  // notifyOnFailure styres pr. endpoint (PATCH /webhooks/:id), default på.
+  // notifiedNearThresholdAt / notifiedDisabledAt brukes både som dedup-vakt
+  // (samme varsel sendes ikke to ganger for samme «episode») og som rate-
+  // limit-stempel slik at vi heller ikke spammer ved hver retry mens
+  // counter står på 6–9. Begge nullstilles når endpoint blir levert (i
+  // success-grenen i finalizeAttempt) eller når admin re-enabler.
+  notifyOnFailure: boolean("notify_on_failure").notNull().default(true),
+  notifiedNearThresholdAt: timestamp("notified_near_threshold_at"),
+  notifiedDisabledAt: timestamp("notified_disabled_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
@@ -75,6 +85,7 @@ export const baasWebhookEndpoints = pgTable("baas_webhook_endpoints", {
 
 export const insertBaasWebhookEndpointSchema = createInsertSchema(baasWebhookEndpoints).omit({
   id: true, createdAt: true, updatedAt: true, consecutiveFailures: true, disabledReason: true,
+  notifiedNearThresholdAt: true, notifiedDisabledAt: true,
 });
 export type InsertBaasWebhookEndpoint = z.infer<typeof insertBaasWebhookEndpointSchema>;
 export type BaasWebhookEndpoint = typeof baasWebhookEndpoints.$inferSelect;

@@ -42,6 +42,7 @@ const createEndpointSchema = z.object({
   eventTypes: z.array(z.string()).min(1),
   description: z.string().optional(),
   enabled: z.boolean().default(true),
+  notifyOnFailure: z.boolean().default(true),
 });
 
 function getTenantId(req: Request): string | null {
@@ -162,6 +163,7 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         eventTypes: parsed.data.eventTypes,
         description: parsed.data.description,
         enabled: parsed.data.enabled,
+        notifyOnFailure: parsed.data.notifyOnFailure,
       } as never).returning();
       res.status(201).json({ data: { ...inserted[0], secret } });
     }),
@@ -178,6 +180,7 @@ export function registerAdminDeveloperRoutes(app: Express): void {
         eventTypes: z.array(z.string()).min(1).optional(),
         url: z.string().url().optional(),
         description: z.string().optional(),
+        notifyOnFailure: z.boolean().optional(),
       }).safeParse(req.body);
       if (!set.success) return res.status(422).json({ error: "validation_error", issues: set.error.issues });
       if (set.data.url) {
@@ -190,10 +193,15 @@ export function registerAdminDeveloperRoutes(app: Express): void {
           url = COALESCE(${set.data.url ?? null}, url),
           description = COALESCE(${set.data.description ?? null}, description),
           event_types = COALESCE(${set.data.eventTypes ? sql`${set.data.eventTypes}::text[]` : sql`NULL`}, event_types),
+          notify_on_failure = COALESCE(${set.data.notifyOnFailure ?? null}::boolean, notify_on_failure),
           consecutive_failures = CASE WHEN COALESCE(${set.data.enabled ?? null}::boolean, enabled) = true
                                        AND ${set.data.enabled ?? null}::boolean IS NOT NULL
                                   THEN 0 ELSE consecutive_failures END,
           disabled_reason = CASE WHEN ${set.data.enabled ?? null}::boolean = true THEN NULL ELSE disabled_reason END,
+          notified_near_threshold_at = CASE WHEN ${set.data.enabled ?? null}::boolean = true
+                                            THEN NULL ELSE notified_near_threshold_at END,
+          notified_disabled_at = CASE WHEN ${set.data.enabled ?? null}::boolean = true
+                                       THEN NULL ELSE notified_disabled_at END,
           updated_at = NOW()
         WHERE id = ${req.params.id} AND tenant_id = ${tenantId}
         RETURNING *
