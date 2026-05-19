@@ -155,10 +155,31 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
         eq(helpdeskTicketCsat.ticketId, data.ticket.id),
       ))
       .limit(1);
+    // Task #2842 — Eksponer test-modus-status for DM-kanal-credentials slik
+    // at reply-boksen kan varsle agenten FØR de trykker "Send svar" at
+    // svaret blir logget som dry-run i stedet for å nå kunden.
+    let channelTestMode: { hasCredential: boolean; testMode: boolean } | null = null;
+    const ch = data.ticket.channel;
+    if (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm") {
+      const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
+      const externalAccountId = meta.externalAccountId;
+      if (externalAccountId) {
+        try {
+          const { getChannelTestModeStatus } = await import("../services/helpdesk/social-dm-adapter");
+          channelTestMode = await getChannelTestModeStatus(t, ch, externalAccountId);
+        } catch (err) {
+          logger.warn(TAG, "hent channel test-modus feilet", { ticketId: data.ticket.id, error: String(err) });
+          channelTestMode = null;
+        }
+      } else {
+        channelTestMode = { hasCredential: false, testMode: false };
+      }
+    }
     res.json({
       ticket: { ...data.ticket, sla: evaluateSlaState(data.ticket) },
       messages: data.messages,
       csat: csatRow ?? null,
+      channelTestMode,
     });
   });
 

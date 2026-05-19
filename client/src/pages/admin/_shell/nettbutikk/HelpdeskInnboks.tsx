@@ -147,7 +147,13 @@ export default function HelpdeskInnboks() {
 
   const detailQ = useQuery({
     queryKey: ["/api/admin/helpdesk/tickets", selectedId],
-    queryFn: () => fetchJson<{ ticket: HelpdeskTicket; messages: TicketMessage[]; csat: TicketCsat | null }>(
+    queryFn: () => fetchJson<{
+      ticket: HelpdeskTicket;
+      messages: TicketMessage[];
+      csat: TicketCsat | null;
+      // Task #2842 — null for ikke-DM-kanaler.
+      channelTestMode: { hasCredential: boolean; testMode: boolean } | null;
+    }>(
       `/api/admin/helpdesk/tickets/${selectedId}`,
     ),
     enabled: !!selectedId,
@@ -853,12 +859,22 @@ function LowCsatWidget({
 function TicketDetail({
   data, macros, onChange, onError,
 }: {
-  data: { ticket: HelpdeskTicket; messages: TicketMessage[]; csat: TicketCsat | null };
+  data: {
+    ticket: HelpdeskTicket;
+    messages: TicketMessage[];
+    csat: TicketCsat | null;
+    // Task #2842 — DM-kanaler får testMode-flagg her; null for andre kanaler.
+    channelTestMode?: { hasCredential: boolean; testMode: boolean } | null;
+  };
   macros: Macro[];
   onChange: () => void;
   onError: (msg: string) => void;
 }) {
   const { ticket, messages, csat } = data;
+  // Task #2842 — Når credentialen står i test-modus blir agentens svar
+  // logget som dry-run i stedet for å sendes til kunden. Vis varsel og
+  // styling-endring på Send-knappen FØR agenten trykker.
+  const isTestModeActive = data.channelTestMode?.testMode === true;
   const qc = useQueryClient();
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
@@ -1083,6 +1099,20 @@ function TicketDetail({
         })}
       </div>
       <div className="border-t border-amber-700/20 pt-3">
+        {isTestModeActive && !internal && (
+          <div
+            data-testid="banner-channel-test-mode"
+            role="status"
+            className="mb-2 rounded border border-sky-400/60 bg-sky-500/15 px-3 py-2 text-xs text-sky-100"
+          >
+            <div className="font-semibold uppercase tracking-wide text-[10px] text-sky-200">
+              Test-modus aktiv
+            </div>
+            <div className="mt-0.5">
+              Svaret blir <span className="font-semibold">ikke sendt til kunden</span> — det logges som dry-run fordi kanal-credentialen står i test-modus.
+            </div>
+          </div>
+        )}
         <textarea
           data-testid="input-reply"
           value={reply}
@@ -1127,11 +1157,25 @@ function TicketDetail({
           </div>
           <button
             data-testid="button-send-reply"
+            data-dry-run={isTestModeActive && !internal ? "true" : undefined}
             disabled={!reply.trim() || replyM.isPending}
             onClick={() => replyM.mutate()}
-            className="rounded bg-amber-500/80 text-black px-3 py-1 text-sm disabled:opacity-40"
+            title={isTestModeActive && !internal
+              ? "Test-modus aktiv — svaret logges som dry-run og når ikke kunden."
+              : undefined}
+            className={`rounded px-3 py-1 text-sm disabled:opacity-40 ${
+              isTestModeActive && !internal
+                ? "border border-sky-400/70 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30"
+                : "bg-amber-500/80 text-black"
+            }`}
           >
-            {replyM.isPending ? "Sender…" : internal ? "Lagre notat" : "Send svar"}
+            {replyM.isPending
+              ? "Sender…"
+              : internal
+                ? "Lagre notat"
+                : isTestModeActive
+                  ? "Send (dry-run)"
+                  : "Send svar"}
           </button>
         </div>
       </div>

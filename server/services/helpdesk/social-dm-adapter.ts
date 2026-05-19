@@ -87,6 +87,19 @@ async function getCredential(tenantId: string, provider: "instagram_dm" | "faceb
   return row ?? null;
 }
 
+// Task #2842 — Eksponer test-modus-status for et DM-kanal-credential så
+// ticket-detalj-endepunktet kan varsle agenten FØR de trykker "Send svar"
+// at svaret blir logget som dry-run i stedet for å nå kunden.
+export async function getChannelTestModeStatus(
+  tenantId: string,
+  provider: "instagram_dm" | "facebook_dm" | "tiktok_dm",
+  externalAccountId: string,
+): Promise<{ hasCredential: boolean; testMode: boolean }> {
+  const cred = await getCredential(tenantId, provider, externalAccountId);
+  if (!cred) return { hasCredential: false, testMode: false };
+  return { hasCredential: true, testMode: cred.testMode === true };
+}
+
 export interface SendDmResult {
   ok: boolean;
   externalMessageId?: string;
