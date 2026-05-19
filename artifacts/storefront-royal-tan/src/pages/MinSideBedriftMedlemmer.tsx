@@ -2,7 +2,9 @@
 // Task #2720 — Utvidet med aktiv medlems-liste, rolle-bytte og
 // deaktivering. Backend: `GET /api/storefront/b2b/members` returnerer
 // `members` (med rolle og isActive) i tillegg til `invitations`.
-// Mutasjoner: `POST .../members/:id/role` og `POST .../members/:id/deactivate`.
+// Mutasjoner: `POST .../members/:id/role`, `POST .../members/:id/deactivate`
+// og `POST .../members/:id/reactivate` (Task #2739 — re-aktivering av
+// tidligere deaktiverte medlemmer slik at admin slipper å sende ny invitasjon).
 // Self-/siste-admin-vakter håndteres av backend og vises som pene
 // feilmeldinger via toast.
 
@@ -189,6 +191,27 @@ export default function MinSideBedriftMedlemmer() {
     }
   }
 
+  async function reactivateMember(memberId: string, name: string) {
+    setBusyId(memberId);
+    setToast(null);
+    try {
+      const res = await portalFetchRaw(
+        `/api/storefront/b2b/members/${encodeURIComponent(memberId)}/reactivate`,
+        { method: "POST" },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error || `HTTP ${res.status}`);
+      }
+      setToast(`${name} er re-aktivert.`);
+      await load();
+    } catch (e) {
+      setToast(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function deactivateMember(memberId: string, name: string) {
     if (!window.confirm(`Deaktivere ${name}? Personen mister tilgang umiddelbart.`)) {
       return;
@@ -334,6 +357,18 @@ export default function MinSideBedriftMedlemmer() {
                         onClick={() => void deactivateMember(m.id, name)}
                       >
                         {isBusy ? "Jobber …" : "Deaktiver"}
+                      </button>
+                    )}
+
+                    {isAdmin && !m.isActive && (
+                      <button
+                        type="button"
+                        className="rt-button"
+                        data-testid={`button-reactivate-member-${m.id}`}
+                        disabled={isBusy}
+                        onClick={() => void reactivateMember(m.id, name)}
+                      >
+                        {isBusy ? "Jobber …" : "Re-aktiver"}
                       </button>
                     )}
                   </div>
