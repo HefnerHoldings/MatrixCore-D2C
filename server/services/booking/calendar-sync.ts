@@ -23,7 +23,8 @@
 // ikke per tenant — derfor ikke i `connector_secrets`-stordatabasen
 // som er designet for tenant-scope). Disconnect tømmer tokens.
 
-import { and, eq, gte, inArray, lte } from "drizzle-orm";
+import { randomUUID, randomBytes } from "node:crypto";
+import { and, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
 import { db } from "../../db";
 import {
   bookings,
@@ -55,6 +56,16 @@ const MS_API_BASE = "https://graph.microsoft.com/v1.0";
 const MS_SCOPES = ["Calendars.ReadWrite", "User.Read", "offline_access"].join(" ");
 
 const PULL_HORIZON_DAYS = 60;
+
+// Task #2800 — webhook (push) i stedet for polling.
+// Google watch: maks 30 dager. Vi fornyer ved ~25 dager igjen.
+// Microsoft Graph /me/events subscription: maks ~70 timer. Vi setter
+// 60 timer og fornyer ved < 24 timer igjen. Begge svinger pr. tjeneste
+// så vi velger konservative buffer-vinduer.
+const GOOGLE_WATCH_TTL_SEC = 25 * 24 * 3600; // 25 dager — fornyes før 30d-cap
+const GRAPH_SUBSCRIPTION_TTL_HOURS = 60;
+const RENEW_BEFORE_GOOGLE_MS = 24 * 3600 * 1000; // forny hvis < 24t igjen
+const RENEW_BEFORE_GRAPH_MS = 12 * 3600 * 1000; // forny hvis < 12t igjen
 
 function envFor(provider: CalendarProvider): { clientId?: string; clientSecret?: string } {
   if (provider === "google") {
@@ -213,6 +224,7 @@ export async function connectProvider(input: {
     )
     .limit(1);
 
+  let result: StaffCalendarConnection;
   if (existing) {
     const [updated] = await db
       .update(staffCalendarConnections)
@@ -231,23 +243,34 @@ export async function connectProvider(input: {
       })
       .where(eq(staffCalendarConnections.id, existing.id))
       .returning();
-    return updated;
+    result = updated;
+  } else {
+    const [created] = await db
+      .insert(staffCalendarConnections)
+      .values({
+        userId: input.userId,
+        provider: input.provider,
+        status: "connected",
+        accountEmail,
+        calendarId,
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token ?? null,
+        tokenExpiresAt: expiresAt,
+        scope: tokens.scope ?? null,
+      })
+      .returning();
+    result = created;
   }
-  const [created] = await db
-    .insert(staffCalendarConnections)
-    .values({
-      userId: input.userId,
-      provider: input.provider,
-      status: "connected",
-      accountEmail,
-      calendarId,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token ?? null,
-      tokenExpiresAt: expiresAt,
-      scope: tokens.scope ?? null,
-    })
-    .returning();
-  return created;
+  // Task #2800 — registrer webhook-kanal så vi får live-notifikasjoner i
+  // stedet for å polle. Fire-and-forget: feiler det, fortsetter vi (polling
+  // som fallback). Eventuell feil logges på raden.
+  void registerWebhookForConnection(result.id).catch((err) =>
+    logger.warn(TAG, "register webhook feilet", {
+      connectionId: result.id,
+      err: err instanceof Error ? err.message : String(err),
+    }),
+  );
+  return result;
 }
 
 export async function disconnectProvider(
@@ -265,6 +288,18 @@ export async function disconnectProvider(
     )
     .limit(1);
   if (!existing) return;
+  // Task #2800 — forsøk å avregistrere webhook-kanalen før vi tømmer tokens.
+  // Feiler det er det greit — Google/Graph utløper kanalen uansett.
+  if (existing.webhookChannelId) {
+    try {
+      await unregisterWebhookForConnectionRow(existing);
+    } catch (err) {
+      logger.warn(TAG, "unregister webhook feilet", {
+        connectionId: existing.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   await db
     .update(staffCalendarConnections)
     .set({
@@ -272,6 +307,11 @@ export async function disconnectProvider(
       accessToken: null,
       refreshToken: null,
       tokenExpiresAt: null,
+      webhookChannelId: null,
+      webhookResourceId: null,
+      webhookClientToken: null,
+      webhookExpiresAt: null,
+      webhookError: null,
       disconnectedAt: new Date(),
       updatedAt: new Date(),
     })
@@ -777,4 +817,392 @@ export async function loadBusyBlocksForResources(
     out.set(r.resourceId, arr);
   }
   return out;
+}
+
+// =====================================================================
+// Task #2800 — Live-webhook (push) i stedet for polling.
+//
+// Google Calendar: vi POST'er til /calendars/{id}/events/watch og får
+//   tilbake `{ id, resourceId, expiration }`. Google sender da en
+//   HTTP POST til vår `address` for hver endring. Sluttdato maks
+//   30 dager. Vi fornyer ved < 24 timer igjen.
+//
+// Microsoft Graph: vi POST'er til /subscriptions med
+//   resource='me/events' og får en subscription. Maks levetid for
+//   /me/events er ~70 timer; vi velger 60 timer og fornyer ved < 12
+//   timer igjen. Microsoft krever validation-handshake (vi må echo
+//   ?validationToken=… plain-text når subscription opprettes).
+//
+// Webhook-URL bygges fra `STOREFRONT_ADMIN_BASE_URL` ev. `PUBLIC_BASE_URL`.
+// Vi sjekker `webhookClientToken` mot innkommende request — kreves for
+// at en angriper ikke skal kunne forfalske "endret"-notifikasjoner og
+// dermed tvinge oss til å hamre Google/Graph.
+// =====================================================================
+
+function getWebhookBaseUrl(): string | null {
+  const raw =
+    process.env.STOREFRONT_ADMIN_BASE_URL ||
+    process.env.PUBLIC_BASE_URL ||
+    process.env.BASE_URL ||
+    "";
+  if (!raw) return null;
+  return raw.replace(/\/+$/, "");
+}
+
+export function getWebhookCallbackUrl(provider: CalendarProvider): string | null {
+  const base = getWebhookBaseUrl();
+  if (!base) return null;
+  return `${base}/api/webhooks/calendar/${provider}`;
+}
+
+async function googleWatchCalendar(
+  calendarId: string,
+  accessToken: string,
+  channelId: string,
+  callbackUrl: string,
+  clientToken: string,
+  ttlSec: number,
+): Promise<{ resourceId: string; expirationMs: number }> {
+  const body = {
+    id: channelId,
+    type: "web_hook",
+    address: callbackUrl,
+    token: clientToken,
+    params: { ttl: String(ttlSec) },
+  };
+  const res = await fetch(
+    `${GOOGLE_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/watch`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`google_watch_failed: ${res.status} ${text.slice(0, 200)}`);
+  }
+  const data = (await res.json()) as { resourceId?: string; expiration?: string };
+  if (!data.resourceId) throw new Error("google_watch_no_resource_id");
+  const expirationMs = data.expiration
+    ? Number(data.expiration)
+    : Date.now() + ttlSec * 1000;
+  return { resourceId: data.resourceId, expirationMs };
+}
+
+async function googleStopChannel(
+  accessToken: string,
+  channelId: string,
+  resourceId: string,
+): Promise<void> {
+  const res = await fetch(`${GOOGLE_API_BASE}/channels/stop`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ id: channelId, resourceId }),
+  });
+  // 404 = allerede borte; godta som suksess.
+  if (!res.ok && res.status !== 404) {
+    const text = await res.text();
+    throw new Error(`google_stop_failed: ${res.status} ${text.slice(0, 200)}`);
+  }
+}
+
+async function graphCreateSubscription(
+  accessToken: string,
+  callbackUrl: string,
+  clientToken: string,
+  ttlHours: number,
+): Promise<{ subscriptionId: string; expirationMs: number }> {
+  const expiration = new Date(Date.now() + ttlHours * 3600 * 1000);
+  const body = {
+    changeType: "created,updated,deleted",
+    notificationUrl: callbackUrl,
+    resource: "me/events",
+    expirationDateTime: expiration.toISOString(),
+    clientState: clientToken,
+  };
+  const res = await fetch(`${MS_API_BASE}/subscriptions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`graph_subscribe_failed: ${res.status} ${text.slice(0, 200)}`);
+  }
+  const data = (await res.json()) as { id?: string; expirationDateTime?: string };
+  if (!data.id) throw new Error("graph_subscribe_no_id");
+  const expirationMs = data.expirationDateTime
+    ? new Date(data.expirationDateTime).getTime()
+    : expiration.getTime();
+  return { subscriptionId: data.id, expirationMs };
+}
+
+async function graphRenewSubscription(
+  accessToken: string,
+  subscriptionId: string,
+  ttlHours: number,
+): Promise<number> {
+  const expiration = new Date(Date.now() + ttlHours * 3600 * 1000);
+  const res = await fetch(
+    `${MS_API_BASE}/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ expirationDateTime: expiration.toISOString() }),
+    },
+  );
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`graph_renew_failed: ${res.status} ${text.slice(0, 200)}`);
+  }
+  const data = (await res.json()) as { expirationDateTime?: string };
+  return data.expirationDateTime
+    ? new Date(data.expirationDateTime).getTime()
+    : expiration.getTime();
+}
+
+async function graphDeleteSubscription(
+  accessToken: string,
+  subscriptionId: string,
+): Promise<void> {
+  const res = await fetch(
+    `${MS_API_BASE}/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!res.ok && res.status !== 404) {
+    const text = await res.text();
+    throw new Error(`graph_delete_failed: ${res.status} ${text.slice(0, 200)}`);
+  }
+}
+
+async function markWebhookError(connectionId: string, message: string): Promise<void> {
+  await db
+    .update(staffCalendarConnections)
+    .set({ webhookError: message.slice(0, 500), updatedAt: new Date() })
+    .where(eq(staffCalendarConnections.id, connectionId));
+}
+
+/** Registrer (eller re-registrer) en webhook-kanal for en tilkobling.
+ *  Idempotent: hvis en eksisterende kanal er registrert blir den
+ *  stoppet/slettet før den nye opprettes. */
+export async function registerWebhookForConnection(
+  connectionId: string,
+): Promise<{ registered: boolean; reason?: string }> {
+  const [conn] = await db
+    .select()
+    .from(staffCalendarConnections)
+    .where(eq(staffCalendarConnections.id, connectionId))
+    .limit(1);
+  if (!conn || conn.status !== "connected") {
+    return { registered: false, reason: "not_connected" };
+  }
+  const callbackUrl = getWebhookCallbackUrl(conn.provider as CalendarProvider);
+  if (!callbackUrl) {
+    return { registered: false, reason: "no_public_base_url" };
+  }
+  const fresh = await ensureFreshAccessToken(conn);
+  if (!fresh) return { registered: false, reason: "no_access_token" };
+
+  // Stopp eksisterende kanal hvis det finnes (idempotent).
+  if (conn.webhookChannelId) {
+    try {
+      await unregisterWebhookForConnectionRow(conn);
+    } catch (err) {
+      logger.warn(TAG, "stop gammel webhook feilet", {
+        connectionId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  const clientToken = randomBytes(32).toString("hex");
+  try {
+    if (conn.provider === "google") {
+      const channelId = randomUUID();
+      const { resourceId, expirationMs } = await googleWatchCalendar(
+        conn.calendarId ?? "primary",
+        fresh.accessToken,
+        channelId,
+        callbackUrl,
+        clientToken,
+        GOOGLE_WATCH_TTL_SEC,
+      );
+      await db
+        .update(staffCalendarConnections)
+        .set({
+          webhookChannelId: channelId,
+          webhookResourceId: resourceId,
+          webhookClientToken: clientToken,
+          webhookExpiresAt: new Date(expirationMs),
+          webhookError: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(staffCalendarConnections.id, connectionId));
+    } else {
+      const { subscriptionId, expirationMs } = await graphCreateSubscription(
+        fresh.accessToken,
+        callbackUrl,
+        clientToken,
+        GRAPH_SUBSCRIPTION_TTL_HOURS,
+      );
+      await db
+        .update(staffCalendarConnections)
+        .set({
+          webhookChannelId: subscriptionId,
+          webhookResourceId: null,
+          webhookClientToken: clientToken,
+          webhookExpiresAt: new Date(expirationMs),
+          webhookError: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(staffCalendarConnections.id, connectionId));
+    }
+    return { registered: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await markWebhookError(connectionId, msg);
+    return { registered: false, reason: msg };
+  }
+}
+
+async function unregisterWebhookForConnectionRow(
+  conn: StaffCalendarConnection,
+): Promise<void> {
+  if (!conn.webhookChannelId) return;
+  const fresh = await ensureFreshAccessToken(conn);
+  if (!fresh) return;
+  if (conn.provider === "google") {
+    if (!conn.webhookResourceId) return;
+    await googleStopChannel(fresh.accessToken, conn.webhookChannelId, conn.webhookResourceId);
+  } else {
+    await graphDeleteSubscription(fresh.accessToken, conn.webhookChannelId);
+  }
+}
+
+/** Forny webhook-kanaler som nærmer seg utløp. Kalt fra scheduler.
+ *  Google: forny ved < 24t igjen. Graph: < 12t igjen. Re-registrerer
+ *  ved utløp (stop + nytt watch) for Google siden watch ikke kan patches. */
+export async function renewExpiringWebhooks(): Promise<{
+  scanned: number;
+  renewed: number;
+  reregistered: number;
+  failed: number;
+}> {
+  const now = new Date();
+  const horizon = new Date(now.getTime() + Math.max(RENEW_BEFORE_GOOGLE_MS, RENEW_BEFORE_GRAPH_MS));
+  const rows = await db
+    .select()
+    .from(staffCalendarConnections)
+    .where(
+      and(
+        eq(staffCalendarConnections.status, "connected"),
+        isNotNull(staffCalendarConnections.webhookChannelId),
+        // Utløpt eller utløper innen renew-vinduet. Rader uten
+        // `webhookExpiresAt` filtreres bort her — burde aldri skje når
+        // `webhookChannelId` finnes, men er defensivt riktig.
+        lte(staffCalendarConnections.webhookExpiresAt, horizon),
+      ),
+    );
+
+  let renewed = 0;
+  let reregistered = 0;
+  let failed = 0;
+  for (const conn of rows) {
+    const expMs = conn.webhookExpiresAt ? conn.webhookExpiresAt.getTime() : 0;
+    const buffer = conn.provider === "google" ? RENEW_BEFORE_GOOGLE_MS : RENEW_BEFORE_GRAPH_MS;
+    if (expMs - now.getTime() > buffer) continue;
+
+    if (conn.provider === "outlook" && expMs > now.getTime()) {
+      // Graph støtter PATCH for å forlenge — gjør det først, fall til
+      // re-create ved feil.
+      const fresh = await ensureFreshAccessToken(conn);
+      if (!fresh) {
+        failed += 1;
+        continue;
+      }
+      try {
+        const newExp = await graphRenewSubscription(
+          fresh.accessToken,
+          conn.webhookChannelId!,
+          GRAPH_SUBSCRIPTION_TTL_HOURS,
+        );
+        await db
+          .update(staffCalendarConnections)
+          .set({
+            webhookExpiresAt: new Date(newExp),
+            webhookError: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(staffCalendarConnections.id, conn.id));
+        renewed += 1;
+        continue;
+      } catch (err) {
+        logger.warn(TAG, "graph renew feilet — re-registrerer", {
+          connectionId: conn.id,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    // Google støtter ikke renew — vi må stoppe og lage ny kanal. Samme
+    // fallback hvis Graph PATCH feiler eller subscription har utløpt.
+    const res = await registerWebhookForConnection(conn.id);
+    if (res.registered) {
+      reregistered += 1;
+    } else {
+      failed += 1;
+    }
+  }
+  return { scanned: rows.length, renewed, reregistered, failed };
+}
+
+/** Hentes av webhook-routene for å verifisere innkommende notifikasjon
+ *  og trigge pull. Tar både Google channel-id og Graph subscription-id.
+ *  Returnerer false ved ukjent kanal eller feil client-token. */
+export async function handleIncomingCalendarNotification(input: {
+  provider: CalendarProvider;
+  channelId: string;
+  clientToken: string | null;
+}): Promise<boolean> {
+  const [conn] = await db
+    .select()
+    .from(staffCalendarConnections)
+    .where(
+      and(
+        eq(staffCalendarConnections.provider, input.provider),
+        eq(staffCalendarConnections.webhookChannelId, input.channelId),
+      ),
+    )
+    .limit(1);
+  if (!conn) return false;
+  if (
+    !conn.webhookClientToken ||
+    input.clientToken !== conn.webhookClientToken
+  ) {
+    logger.warn(TAG, "webhook client-token mismatch", {
+      connectionId: conn.id,
+      provider: input.provider,
+    });
+    return false;
+  }
+  // Fire-and-forget pull — vi vil svare 200 raskt for å unngå retry-storm.
+  void pullExternalBusyForConnection(conn.id).catch((err) =>
+    logger.warn(TAG, "webhook-trigget pull feilet", {
+      connectionId: conn.id,
+      err: err instanceof Error ? err.message : String(err),
+    }),
+  );
+  return true;
 }

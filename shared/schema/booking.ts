@@ -455,6 +455,16 @@ export const staffCalendarConnections = pgTable(
     scope: text("scope"),
     lastSyncAt: timestamp("last_sync_at"),
     lastSyncError: text("last_sync_error"),
+    // Task #2800 — live-webhook (push) i stedet for polling.
+    // Google: webhookChannelId = channel id (UUID vi velger),
+    //         webhookResourceId = id Google returnerer (kreves for stop)
+    // Outlook/Graph: webhookChannelId = subscription-id, resource-id ubrukt
+    // webhookClientToken = delt secret vi sjekker på innkommende notifikasjoner.
+    webhookChannelId: text("webhook_channel_id"),
+    webhookResourceId: text("webhook_resource_id"),
+    webhookClientToken: text("webhook_client_token"),
+    webhookExpiresAt: timestamp("webhook_expires_at"),
+    webhookError: text("webhook_error"),
     connectedAt: timestamp("connected_at").defaultNow().notNull(),
     disconnectedAt: timestamp("disconnected_at"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -462,6 +472,8 @@ export const staffCalendarConnections = pgTable(
   (t) => [
     uniqueIndex("staff_cal_conn_user_provider_uq").on(t.userId, t.provider),
     index("staff_cal_conn_status_idx").on(t.status),
+    index("staff_cal_conn_webhook_channel_idx").on(t.webhookChannelId),
+    index("staff_cal_conn_webhook_expires_idx").on(t.webhookExpiresAt),
   ],
 );
 export const insertStaffCalendarConnectionSchema = createInsertSchema(

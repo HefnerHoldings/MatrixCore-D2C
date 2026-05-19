@@ -190,6 +190,7 @@ import { registerAdminBookingRoutes } from "./routes/admin-booking";
 import { registerAdminRestaurantKitchenRoutes } from "./routes/admin-restaurant-kitchen";
 import { registerAdminBookingAutoRefundsRoutes } from "./routes/admin-booking-auto-refunds";
 import { registerAdminCalendarSyncRoutes } from "./routes/admin-calendar-sync";
+import { registerCalendarSyncWebhookRoutes } from "./routes/calendar-sync-webhook";
 import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
 import { registerWellKnownAppLinksRoutes } from "./routes/well-known-app-links";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
@@ -1379,6 +1380,8 @@ export async function registerRoutes(
   registerAdminBookingAutoRefundsRoutes(app);
   // Task #2765 — Ansatte kobler egen Google/Outlook-kalender til booking.
   registerAdminCalendarSyncRoutes(app);
+  // Task #2800 — Live-push fra Google/Graph i stedet for polling.
+  registerCalendarSyncWebhookRoutes(app);
   // Task #2491 — Mobile-app-backend MVP-1.
   registerAdminMobileAppRoutes(app);
   registerWellKnownAppLinksRoutes(app);

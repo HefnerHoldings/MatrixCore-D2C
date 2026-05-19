@@ -52,6 +52,9 @@ function publicShape(row: {
   scope: string | null;
   lastSyncAt: Date | null;
   lastSyncError: string | null;
+  webhookExpiresAt?: Date | null;
+  webhookError?: string | null;
+  webhookChannelId?: string | null;
   connectedAt: Date;
   disconnectedAt: Date | null;
 }) {
@@ -64,6 +67,10 @@ function publicShape(row: {
     scope: row.scope,
     lastSyncAt: row.lastSyncAt,
     lastSyncError: row.lastSyncError,
+    // Task #2800 — vis push-status så admin ser at live-sync er aktiv.
+    webhookActive: !!row.webhookChannelId,
+    webhookExpiresAt: row.webhookExpiresAt ?? null,
+    webhookError: row.webhookError ?? null,
     connectedAt: row.connectedAt,
     disconnectedAt: row.disconnectedAt,
   };
