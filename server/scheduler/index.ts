@@ -476,6 +476,10 @@ async function runHourlyTasks(): Promise<void> {
     // fange avvisninger som skjer etter at feeden er pollet (brutt
     // landingsside, policy-brudd, prismismatch, …).
     const { processGoogleMerchantStatusPoll } = await import("./google-merchant-status-poll");
+    // Task #2672 — daglig sammendrag av avviste produkter på tvers av
+    // kanaler. Jobben gates internt til Oslo-time === 7 og lager én rad
+    // pr. (tenant, Oslo-dato) i automation_runs, så hourly cadence er trygt.
+    const { processChannelRejectionsDailySummary } = await import("./channel-rejections-daily-summary");
     // Task #2501 — Ukentlig kundeservice-rapport. Ligger i hourly slik
     // at vi treffer mandag-07-vinduet uavhengig av når runDailyTasks
     // (UTC-basert) faktisk fyrer. Funksjonen no-op'er utenfor vinduet.
@@ -519,6 +523,7 @@ async function runHourlyTasks(): Promise<void> {
       (await import("../services/cdp/reverse-etl")).runAllScheduledSyncs("hourly"),
       processChannelHourlySync(),
       processGoogleMerchantStatusPoll(),
+      processChannelRejectionsDailySummary(),
       // Task #2496 — DAM rights-management: 30-dagers varsel + auto-hide.
       (await import("./dam-license-expiry")).processDamLicenseExpiryJob(),
       runHelpdeskWeeklyReport({ trigger: "scheduler" }),
@@ -529,7 +534,7 @@ async function runHourlyTasks(): Promise<void> {
       runDwhParquetUpload(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
