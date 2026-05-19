@@ -275,6 +275,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "booking-kalender", label: "Booking-kalender", icon: <span>▤</span>, active: isActive("booking-kalender") },
         { id: "booking-tjenester", label: "Tjenester", icon: <span>◇</span>, active: isActive("booking-tjenester") },
         { id: "booking-no-show", label: "No-show-policy", icon: <span>◔</span>, active: isActive("booking-no-show") },
+        // Task #2765 — Hver ansatt kobler sin Google/Outlook hit.
+        { id: "booking-kalender-sync", label: "Kalender-sync", icon: <span>↻</span>, active: isActive("booking-kalender-sync") },
         { id: "events", label: "Events", icon: <span>♪</span>, active: isActive("events") },
         { id: "event-scan", label: "Billett-scan", icon: <span>⌖</span>, active: isActive("event-scan") },
       ],

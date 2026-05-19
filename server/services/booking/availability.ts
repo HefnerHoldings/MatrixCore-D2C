@@ -27,6 +27,9 @@ import {
   bookingResourceAllocations,
 } from "@shared/schema";
 import { logger } from "../../logger";
+// Task #2765 — kalender-sync. Ekstern-kalender busy-blocks fra
+// ansattes Google/Outlook teller som "opptatt" i slot-utregningen.
+import { loadBusyBlocksForResources } from "./calendar-sync";
 
 const TAG = "BookingAvailability";
 
@@ -308,6 +311,14 @@ async function computeForDate(ctx: DayCtx): Promise<AvailableSlot[]> {
     allocsByResource.set(a.resourceId, arr);
   }
 
+  // Task #2765 — Trekk inn ekstern-kalender busy-blocks for staff-
+  // ressurser. Disse behandles som "fullt belagt" (overstyrer capacity).
+  const busyByResource = await loadBusyBlocksForResources(
+    resourceIds,
+    dayStartMs - 3600 * 1000,
+    dayEndMs + 3600 * 1000,
+  );
+
   // For hver kandidat slot-start (step minutter), sjekk om vi får
   // allokert N ressurser pr type i hele tjenestens varighet (+ buffere).
   const durationMs = service.durationMinutes * 60 * 1000;
@@ -347,6 +358,14 @@ async function computeForDate(ctx: DayCtx): Promise<AvailableSlot[]> {
             a.allocatedTo.getTime() > occupyFrom,
         ).length;
         if (concurrent >= (r.capacity ?? 1)) continue;
+        // Task #2765 — ekstern-kalender (Google/Outlook) opptatt-blokk
+        // overstyrer capacity for staff-ressurser. Selv kapasitet > 1
+        // hjelper ikke når den ansatte er på et eksternt møte.
+        const busy = busyByResource.get(r.id) ?? [];
+        const conflictExt = busy.some(
+          (b) => b.from < occupyTo && b.to > occupyFrom,
+        );
+        if (conflictExt) continue;
         picked.push(r.id);
         found++;
       }

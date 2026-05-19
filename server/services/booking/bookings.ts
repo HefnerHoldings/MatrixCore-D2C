@@ -20,6 +20,9 @@ import {
   pickResourcesForSlot,
 } from "./availability";
 import { verifyPaymentIntent } from "./payments";
+// Task #2765 — Push/cancel mot ansattes Google/Outlook-kalendere.
+// Fire-and-forget — feiler ikke selve booking-flyten ved kalender-feil.
+import { pushBookingToCalendars, removeBookingFromCalendars } from "./calendar-sync";
 
 const TAG = "Bookings";
 
@@ -145,6 +148,13 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     serviceId: input.serviceId,
     startsAt: input.startsAt.toISOString(),
   });
+  // Task #2765 — Fire-and-forget push til ansattes eksterne kalendere.
+  void pushBookingToCalendars(created.id).catch((err) => {
+    logger.warn(TAG, "pushBookingToCalendars feilet", {
+      bookingId: created.id,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  });
   return created;
 }
 
@@ -178,6 +188,15 @@ export async function cancelBooking(
     })
     .where(eq(bookings.id, bookingId))
     .returning();
+  // Task #2765 — Slett pushede kalender-events FØR vi dropper
+  // allokeringene, slik at vi fortsatt vet hvilke ressurser/ansatte
+  // som hadde bookingen.
+  void removeBookingFromCalendars(bookingId).catch((err) => {
+    logger.warn(TAG, "removeBookingFromCalendars feilet", {
+      bookingId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  });
   // Frigjør allokering så slot blir bookbart igjen.
   await db.delete(bookingResourceAllocations).where(eq(bookingResourceAllocations.bookingId, bookingId));
   invalidateAvailabilityCache({ serviceId: existing.serviceId });

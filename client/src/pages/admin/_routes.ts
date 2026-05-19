@@ -262,6 +262,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "booking-kalender": "BookingKalender",
       "booking-tjenester": "BookingTjenester",
       "booking-no-show": "BookingNoShow",
+      // Task #2765 — Ansatte kobler egen Google/Outlook-kalender.
+      "booking-kalender-sync": "BookingKalenderSync",
       events: "Events",
       "event-scan": "EventScan",
       // Task #2491 — Mobile-app-backend MVP-1.

@@ -46,6 +46,11 @@ export const resources = pgTable(
     capacity: integer("capacity").notNull().default(1),
     timezone: text("timezone").notNull().default("Europe/Oslo"),
     isActive: boolean("is_active").notNull().default(true),
+    // Task #2765 — Når `type='staff'` kan ressursen kobles til en admin-
+    // bruker. Det er denne brukeren som kan koble sin Google/Outlook-
+    // kalender og dytte bookinger inn der + få ekstern-events som
+    // blokker tilbake i tilgjengelighets-motoren.
+    userId: varchar("user_id"),
     settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -54,6 +59,7 @@ export const resources = pgTable(
     index("resources_tenant_idx").on(t.tenantId),
     index("resources_front_idx").on(t.frontId),
     index("resources_type_idx").on(t.type),
+    index("resources_user_idx").on(t.userId),
   ],
 );
 export const insertResourceSchema = createInsertSchema(resources).omit({
@@ -412,3 +418,117 @@ export const insertBookingAutoRefundSchema = createInsertSchema(bookingAutoRefun
 });
 export type InsertBookingAutoRefund = z.infer<typeof insertBookingAutoRefundSchema>;
 export type BookingAutoRefund = typeof bookingAutoRefunds.$inferSelect;
+
+// =====================================================================
+// Task #2765 — staff_calendar_connections: én rad per (userId, provider).
+// Lagrer OAuth-tokens for ansatte som har koblet sin Google Calendar
+// eller Outlook (Microsoft Graph). `accessToken`/`refreshToken` lagres
+// her direkte (ikke i `connector_secrets` siden disse er pr admin-bruker,
+// ikke pr tenant-connector). Token-rotering oppdaterer raden i stedet
+// for å sette inn ny.
+//
+// `status`:
+//   - 'connected'    — gyldig kobling, sync aktiv
+//   - 'disconnected' — bruker har koblet fra; vi beholder raden så
+//                       historiske pushed-events ikke slettes utilsiktet
+//   - 'error'        — token er ugyldig / revoked; sync er paused
+// =====================================================================
+export const staffCalendarConnections = pgTable(
+  "staff_calendar_connections",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    userId: varchar("user_id").notNull(),
+    provider: text("provider").notNull(), // 'google' | 'outlook'
+    status: text("status").notNull().default("connected"),
+    accountEmail: text("account_email"),
+    calendarId: text("calendar_id"), // ekstern id (Google: 'primary' eller calendar-id; Outlook: id)
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    tokenExpiresAt: timestamp("token_expires_at"),
+    scope: text("scope"),
+    lastSyncAt: timestamp("last_sync_at"),
+    lastSyncError: text("last_sync_error"),
+    connectedAt: timestamp("connected_at").defaultNow().notNull(),
+    disconnectedAt: timestamp("disconnected_at"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("staff_cal_conn_user_provider_uq").on(t.userId, t.provider),
+    index("staff_cal_conn_status_idx").on(t.status),
+  ],
+);
+export const insertStaffCalendarConnectionSchema = createInsertSchema(
+  staffCalendarConnections,
+).omit({ id: true, connectedAt: true, updatedAt: true });
+export type InsertStaffCalendarConnection = z.infer<typeof insertStaffCalendarConnectionSchema>;
+export type StaffCalendarConnection = typeof staffCalendarConnections.$inferSelect;
+
+// =====================================================================
+// Task #2765 — booking_calendar_events: idempotens-tabell for events vi
+// har pushet ut til en ekstern kalender. Brukes for å unngå duplikater
+// ved re-sync og for å kunne slette/oppdatere riktig event ved
+// cancel/reschedule. Avkobling fjerner IKKE historiske rader (per
+// task-krav: "Avkobling fjerner sync uten å slette historiske events").
+// =====================================================================
+export const bookingCalendarEvents = pgTable(
+  "booking_calendar_events",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    bookingId: varchar("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    connectionId: varchar("connection_id").notNull(), // -> staff_calendar_connections.id
+    provider: text("provider").notNull(), // 'google' | 'outlook'
+    externalEventId: text("external_event_id").notNull(),
+    status: text("status").notNull().default("active"), // 'active' | 'cancelled' | 'failed'
+    lastPushedAt: timestamp("last_pushed_at").defaultNow().notNull(),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    uniqueIndex("booking_cal_event_booking_connection_uq").on(t.bookingId, t.connectionId),
+    index("booking_cal_event_connection_idx").on(t.connectionId),
+  ],
+);
+export const insertBookingCalendarEventSchema = createInsertSchema(bookingCalendarEvents).omit({
+  id: true,
+  lastPushedAt: true,
+});
+export type InsertBookingCalendarEvent = z.infer<typeof insertBookingCalendarEventSchema>;
+export type BookingCalendarEvent = typeof bookingCalendarEvents.$inferSelect;
+
+// =====================================================================
+// Task #2765 — external_calendar_busy_blocks: pull-resultat fra ansattes
+// eksterne kalendere (Google/Outlook). Hver rad er ett "opptatt"-vindu
+// som tilgjengelighets-motoren behandler som blokkering for resursen
+// som hører til brukeren. Vi pull-er ved manuell sync + bakgrunnsjobb.
+//
+// Vi sletter ALLE rader for en (connectionId) ved hvert pull og setter
+// inn nye — det er enklere enn å diffe per externalEventId og er
+// trygt fordi tabellen kun brukes til read-only blokk-sjekk.
+// =====================================================================
+export const externalCalendarBusyBlocks = pgTable(
+  "external_calendar_busy_blocks",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    connectionId: varchar("connection_id").notNull(),
+    resourceId: varchar("resource_id")
+      .notNull()
+      .references(() => resources.id, { onDelete: "cascade" }),
+    externalEventId: text("external_event_id").notNull(),
+    summary: text("summary"),
+    busyFrom: timestamp("busy_from").notNull(),
+    busyTo: timestamp("busy_to").notNull(),
+    fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("ext_cal_busy_resource_window_idx").on(t.resourceId, t.busyFrom, t.busyTo),
+    index("ext_cal_busy_connection_idx").on(t.connectionId),
+  ],
+);
+export const insertExternalCalendarBusyBlockSchema = createInsertSchema(
+  externalCalendarBusyBlocks,
+).omit({ id: true, fetchedAt: true });
+export type InsertExternalCalendarBusyBlock = z.infer<
+  typeof insertExternalCalendarBusyBlockSchema
+>;
+export type ExternalCalendarBusyBlock = typeof externalCalendarBusyBlocks.$inferSelect;
