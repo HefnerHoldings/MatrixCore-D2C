@@ -185,7 +185,13 @@ export default function CookieBannerEditor() {
         placement: draft.placement,
         privacyPolicyUrl: draft.privacyPolicyUrl ?? null,
         isActive: draft.isActive,
-        purposes: draft.purposes,
+        // Task #2779 — trim + drop tomme rader før save så server-Zod
+        // (https-only refine) ikke avviser pga. trailing whitespace eller
+        // ubrukte "+ Legg til"-rader redaktøren ikke fylte ut.
+        purposes: draft.purposes.map((p) => ({
+          ...p,
+          scriptTags: p.scriptTags.map((s) => s.trim()).filter((s) => s.length > 0),
+        })),
         updatedBy: "admin",
       };
       const isExisting = currentConfig?.id;
@@ -226,10 +232,51 @@ export default function CookieBannerEditor() {
       purposes: d.purposes.filter((_, i) => i !== index),
     }));
   }
-  function updateScriptTags(index: number, raw: string) {
-    const tags = raw.split("\n").map((s) => s.trim()).filter(Boolean);
-    updatePurpose(index, { scriptTags: tags });
+  // Task #2779 — script-URL-er pr. kategori redigeres som en liste med
+  // én input pr. URL + eksplisitte "legg til"/"fjern"-knapper. Vi
+  // validerer https:// både i UI-en (inline-rød markering) og på server
+  // (Zod refine i upsert-skjemaet) slik at fronten aldri ser plaintext-
+  // tags som ville blitt blokkert av mixed-content.
+  function isHttpsScriptUrl(s: string): boolean {
+    if (!s) return false;
+    try {
+      return new URL(s).protocol === "https:";
+    } catch {
+      return false;
+    }
   }
+  function updateScriptTagAt(purposeIndex: number, tagIndex: number, value: string) {
+    setDraft((d) => ({
+      ...d,
+      purposes: d.purposes.map((p, i) =>
+        i === purposeIndex
+          ? { ...p, scriptTags: p.scriptTags.map((t, ti) => (ti === tagIndex ? value : t)) }
+          : p,
+      ),
+    }));
+  }
+  function addScriptTag(purposeIndex: number) {
+    setDraft((d) => ({
+      ...d,
+      purposes: d.purposes.map((p, i) =>
+        i === purposeIndex ? { ...p, scriptTags: [...p.scriptTags, ""] } : p,
+      ),
+    }));
+  }
+  function removeScriptTag(purposeIndex: number, tagIndex: number) {
+    setDraft((d) => ({
+      ...d,
+      purposes: d.purposes.map((p, i) =>
+        i === purposeIndex
+          ? { ...p, scriptTags: p.scriptTags.filter((_, ti) => ti !== tagIndex) }
+          : p,
+      ),
+    }));
+  }
+
+  const hasInvalidScriptUrl = draft.purposes.some((p) =>
+    p.scriptTags.some((t) => t.trim().length > 0 && !isHttpsScriptUrl(t.trim())),
+  );
 
   const consents = consentsQ.data?.consents ?? [];
 
@@ -342,8 +389,56 @@ export default function CookieBannerEditor() {
                 <Textarea rows={2} value={p.description} onChange={(e) => updatePurpose(i, { description: e.target.value })} className="mt-1" data-testid={`input-purpose-desc-${i}`} />
               </div>
               <div>
-                <Label className="text-xs">{"Script-tagger (én per linje, lastes når kategori er på)"}</Label>
-                <Textarea rows={3} value={p.scriptTags.join("\n")} onChange={(e) => updateScriptTags(i, e.target.value)} className="mt-1 font-mono text-[11px]" placeholder="https://www.googletagmanager.com/gtag/js?id=G-XXXXX" data-testid={`input-purpose-scripts-${i}`} />
+                <Label className="text-xs">{"Script-URL-er (lastes når kategori er på — kun https://)"}</Label>
+                <div className="mt-1 space-y-1.5" data-testid={`list-purpose-scripts-${i}`}>
+                  {p.scriptTags.length === 0 && (
+                    <div className="text-[11px] text-slate-400 italic" data-testid={`text-purpose-scripts-empty-${i}`}>
+                      Ingen skript-URL-er — klikk "+ Legg til" for å koble en tag til denne kategorien.
+                    </div>
+                  )}
+                  {p.scriptTags.map((tag, ti) => {
+                    const trimmed = tag.trim();
+                    const invalid = trimmed.length > 0 && !isHttpsScriptUrl(trimmed);
+                    return (
+                      <div key={ti} className="flex items-start gap-2" data-testid={`row-purpose-script-${i}-${ti}`}>
+                        <div className="flex-1">
+                          <Input
+                            value={tag}
+                            onChange={(e) => updateScriptTagAt(i, ti, e.target.value)}
+                            placeholder="https://www.googletagmanager.com/gtag/js?id=G-XXXXX"
+                            className={`font-mono text-[11px] ${invalid ? "border-red-400 focus-visible:ring-red-200" : ""}`}
+                            data-testid={`input-purpose-script-${i}-${ti}`}
+                            aria-invalid={invalid || undefined}
+                          />
+                          {invalid && (
+                            <div
+                              className="text-[10px] text-red-600 mt-0.5"
+                              data-testid={`text-purpose-script-error-${i}-${ti}`}
+                            >
+                              Må starte med https://
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeScriptTag(i, ti)}
+                          className="text-[11px] text-red-600 hover:underline mt-2"
+                          data-testid={`btn-remove-purpose-script-${i}-${ti}`}
+                        >
+                          Fjern
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => addScriptTag(i)}
+                    className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline"
+                    data-testid={`btn-add-purpose-script-${i}`}
+                  >
+                    + Legg til skript-URL
+                  </button>
+                </div>
               </div>
               <div className="flex items-center gap-3 text-sm">
                 <label className="flex items-center gap-1.5">
@@ -365,10 +460,21 @@ export default function CookieBannerEditor() {
       </Card>
 
       <div className="flex items-center gap-2">
-        <Button onClick={() => saveMut.mutate()} disabled={saveMut.isPending} className={`${accent.bg} text-white hover:opacity-90`} data-testid="btn-save-cmp">
+        <Button
+          onClick={() => saveMut.mutate()}
+          disabled={saveMut.isPending || hasInvalidScriptUrl}
+          className={`${accent.bg} text-white hover:opacity-90`}
+          data-testid="btn-save-cmp"
+          title={hasInvalidScriptUrl ? "Rett opp ugyldige skript-URL-er først (kun https:// godtas)" : undefined}
+        >
           {saveMut.isPending ? "Lagrer…" : currentConfig ? `Oppdater (v${currentConfig.version + 1})` : "Opprett config"}
         </Button>
-        {currentConfig && (
+        {hasInvalidScriptUrl && (
+          <span className="text-[12px] text-red-600" data-testid="text-cmp-invalid-scripts">
+            Én eller flere skript-URL-er er ugyldige — kun https:// aksepteres.
+          </span>
+        )}
+        {!hasInvalidScriptUrl && currentConfig && (
           <span className="text-[12px] text-slate-500">Endringer bumper version-nummer slik at consent_log kan referere riktig variant.</span>
         )}
       </div>
