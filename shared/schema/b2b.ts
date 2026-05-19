@@ -157,12 +157,17 @@ export const businessUserInvitations = pgTable("business_user_invitations", {
   invitedByCustomerId: varchar("invited_by_customer_id"),
   acceptedCustomerId: varchar("accepted_customer_id"),
   acceptedAt: timestamp("accepted_at"),
+  // Task #2699 — idempotens-markør for daglig påminnelses-jobb. Settes
+  // når reminder-mail er sendt vellykket, så vi ikke spammer samme
+  // mottaker. NULL = ingen påminnelse sendt enda.
+  reminderSentAt: timestamp("reminder_sent_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("business_user_invitations_token_uq").on(t.tokenHash),
   index("business_user_invitations_account_idx").on(t.businessAccountId),
   index("business_user_invitations_email_idx").on(t.email),
   index("business_user_invitations_status_idx").on(t.status),
+  index("business_user_invitations_expires_idx").on(t.expiresAt),
 ]);
 
 export const insertBusinessUserInvitationSchema = createInsertSchema(businessUserInvitations).omit({

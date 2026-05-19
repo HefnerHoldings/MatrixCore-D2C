@@ -783,6 +783,10 @@ async function runDailyTasks(): Promise<void> {
     //    `orders.metadata.b2b_dunning_steps_sent` så vi ikke spammer.
     const { recomputeContractVolumes } = await import("../services/b2b/volume-tracking");
     const { processB2bDunningTick } = await import("./b2b-dunning-tick");
+    // Task #2699 — sender påminnelses-mail til mottakere av B2B-invitasjoner
+    // som utløper innen 48 timer. Markerer i tillegg pending-rader hvor
+    // expiresAt < now som status='expired'. Idempotent via reminder_sent_at.
+    const { processB2bInvitationReminders } = await import("./b2b-invitation-reminders");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -865,6 +869,7 @@ async function runDailyTasks(): Promise<void> {
         return { updated: 0 };
       }),
       processB2bDunningTick(),
+      processB2bInvitationReminders(),
     ]);
 
     const tasks = [
@@ -927,6 +932,7 @@ async function runDailyTasks(): Promise<void> {
       "HelpdeskCsatReminder",
       "B2bContractVolumes",
       "B2bDunningTick",
+      "B2bInvitationReminders",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
