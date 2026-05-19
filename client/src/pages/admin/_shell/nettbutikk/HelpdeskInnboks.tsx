@@ -33,12 +33,23 @@ interface HelpdeskTicket {
   sla?: { breached: boolean; minutesRemaining: number | null };
 }
 
+interface DispatchMeta {
+  ok: boolean;
+  dryRun?: boolean;
+  externalMessageId?: string | null;
+  error?: string | null;
+}
+
 interface TicketMessage {
   id: string;
   authorKind: "customer" | "agent" | "orb" | "system";
   bodyText: string;
   isInternalNote: boolean;
   sentAt: string;
+  // Task #2828 — outbound dispatch-resultat for agent-svar via DM-kanaler.
+  // `dryRun: true` betyr at credentialen sto i test-modus og payloaden
+  // ikke ble levert til kunden.
+  dispatchMeta?: DispatchMeta | null;
 }
 
 interface Macro { id: string; name: string; bodyTemplate: string }
@@ -851,6 +862,25 @@ function TicketDetail({
   const qc = useQueryClient();
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
+  // Task #2828 — la agenten skille reelle svar fra dry-run-loggede svar.
+  // "all": alle, "real": skjul dry-run, "dryRun": kun dry-run.
+  const [dispatchFilter, setDispatchFilter] = useState<"all" | "real" | "dryRun">("all");
+
+  const visibleMessages = useMemo(() => {
+    if (dispatchFilter === "all") return messages;
+    return messages.filter((m) => {
+      const isDryRun = m.dispatchMeta?.dryRun === true;
+      // Meldinger uten dispatch (kunde-meldinger, internt notat, orb,
+      // e-post-svar uten DM-dispatch) regnes som "reelle" — de er ikke
+      // logget som dry-run.
+      if (dispatchFilter === "dryRun") return isDryRun;
+      return !isDryRun;
+    });
+  }, [messages, dispatchFilter]);
+  const dryRunCount = useMemo(
+    () => messages.filter((m) => m.dispatchMeta?.dryRun === true).length,
+    [messages],
+  );
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/tickets", ticket.id] });
@@ -982,24 +1012,75 @@ function TicketDetail({
           <div className="whitespace-pre-wrap">{csat.comment}</div>
         </div>
       )}
+      {dryRunCount > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-2 mb-2 text-xs"
+          data-testid="ticket-dispatch-filter"
+        >
+          <span className="text-amber-200/60">Dispatch:</span>
+          {(["all", "real", "dryRun"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              data-testid={`button-dispatch-filter-${f}`}
+              onClick={() => setDispatchFilter(f)}
+              className={`px-2 py-0.5 rounded border ${
+                dispatchFilter === f
+                  ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                  : "border-amber-700/30 bg-black/20 text-amber-200/70 hover:bg-black/30"
+              }`}
+            >
+              {f === "all" ? `Alle (${messages.length})`
+                : f === "real" ? `Kun reelle (${messages.length - dryRunCount})`
+                : `Kun dry-run (${dryRunCount})`}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="space-y-2 max-h-[40vh] overflow-y-auto mb-3 pr-1">
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            data-testid={`message-${m.id}`}
-            className={`rounded p-2 text-sm ${
-              m.authorKind === "customer" ? "bg-black/30" :
-              m.authorKind === "orb" ? "bg-amber-500/10 border-l-2 border-amber-500/60" :
-              m.isInternalNote ? "bg-yellow-900/30 border-l-2 border-yellow-500/60" :
-              "bg-amber-500/5 border-l-2 border-amber-300/40"
-            }`}
-          >
-            <div className="text-xs text-amber-200/60 mb-1">
-              {m.authorKind === "customer" ? "Kunde" : m.authorKind === "orb" ? "Orb" : m.isInternalNote ? "Internt notat" : "Agent"} · {fmtTime(m.sentAt)}
+        {visibleMessages.map((m) => {
+          const isDryRun = m.dispatchMeta?.dryRun === true;
+          const dispatchFailed = m.dispatchMeta && m.dispatchMeta.ok === false;
+          return (
+            <div
+              key={m.id}
+              data-testid={`message-${m.id}`}
+              data-dry-run={isDryRun ? "true" : undefined}
+              className={`rounded p-2 text-sm ${
+                m.authorKind === "customer" ? "bg-black/30" :
+                m.authorKind === "orb" ? "bg-amber-500/10 border-l-2 border-amber-500/60" :
+                m.isInternalNote ? "bg-yellow-900/30 border-l-2 border-yellow-500/60" :
+                isDryRun ? "bg-sky-500/5 border-l-2 border-sky-400/60" :
+                "bg-amber-500/5 border-l-2 border-amber-300/40"
+              }`}
+            >
+              <div className="text-xs text-amber-200/60 mb-1 flex flex-wrap items-center gap-1.5">
+                <span>
+                  {m.authorKind === "customer" ? "Kunde" : m.authorKind === "orb" ? "Orb" : m.isInternalNote ? "Internt notat" : "Agent"} · {fmtTime(m.sentAt)}
+                </span>
+                {isDryRun && (
+                  <span
+                    data-testid={`badge-dry-run-${m.id}`}
+                    title="Credentialen står i test-modus — meldingen ble logget, ikke sendt til kunden."
+                    className="px-1.5 py-0.5 rounded border border-sky-400/60 bg-sky-500/15 text-sky-100 text-[10px] uppercase tracking-wide font-semibold"
+                  >
+                    Dry-run — ikke sendt
+                  </span>
+                )}
+                {dispatchFailed && !isDryRun && (
+                  <span
+                    data-testid={`badge-dispatch-failed-${m.id}`}
+                    title={m.dispatchMeta?.error ?? "Dispatch feilet"}
+                    className="px-1.5 py-0.5 rounded border border-rose-500/60 bg-rose-500/15 text-rose-100 text-[10px] uppercase tracking-wide font-semibold"
+                  >
+                    Send-feil
+                  </span>
+                )}
+              </div>
+              <div className="whitespace-pre-wrap">{m.bodyText}</div>
             </div>
-            <div className="whitespace-pre-wrap">{m.bodyText}</div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <div className="border-t border-amber-700/20 pt-3">
         <textarea

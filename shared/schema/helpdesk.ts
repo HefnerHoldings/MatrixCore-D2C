@@ -64,6 +64,11 @@ export const helpdeskTicketMessages = pgTable("helpdesk_ticket_messages", {
   channelMessageId: text("channel_message_id"),
   isInternalNote: boolean("is_internal_note").notNull().default(false),
   orbMeta: jsonb("orb_meta"),
+  // Task #2828 — Resultat fra outbound dispatch (DM/email): { ok, dryRun,
+  // externalMessageId, error }. Settes for agent-meldinger som sendes
+  // gjennom en ekstern kanal. `dryRun: true` betyr at credentialen står i
+  // test-modus og payloaden ikke ble levert til kunden.
+  dispatchMeta: jsonb("dispatch_meta"),
   sentAt: timestamp("sent_at").defaultNow().notNull(),
 }, (t) => [
   index("helpdesk_ticket_messages_ticket_idx").on(t.ticketId, t.sentAt),

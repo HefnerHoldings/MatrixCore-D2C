@@ -194,19 +194,15 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
     const data = await getTicketWithMessages(t, req.params.id);
     if (!data) return res.status(404).json({ error: "ikke funnet" });
-    const msg = await appendMessage({
-      tenantId: t,
-      ticketId: data.ticket.id,
-      authorKind: "agent",
-      authorUserId: req.session?.userId ?? null,
-      bodyText: parsed.data.bodyText,
-      isInternalNote: parsed.data.isInternalNote ?? false,
-    });
+    const isInternal = parsed.data.isInternalNote ?? false;
 
-    // Outbound dispatch for sosiale DM-kanaler (task #2501).
+    // Outbound dispatch for sosiale DM-kanaler (task #2501). Vi gjør dette
+    // FØR vi persisterer meldingen slik at dispatch-resultatet (inkl.
+    // dryRun-flagget fra test-modus, task #2828) kan lagres på selve
+    // ticket-meldingen og vises i ticket-tråden.
     let dispatch: { ok: boolean; error?: string; externalMessageId?: string; dryRun?: boolean } | null = null;
     const ch = data.ticket.channel;
-    if (!msg.isInternalNote && (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm")) {
+    if (!isInternal && (ch === "instagram_dm" || ch === "facebook_dm" || ch === "tiktok_dm")) {
       const meta = (data.ticket.metadata ?? {}) as { externalAccountId?: string };
       const externalAccountId = meta.externalAccountId;
       const conversationId = data.ticket.channelExternalId;
@@ -226,6 +222,24 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
         logger.warn(TAG, "DM-dispatch feilet", { ticketId: data.ticket.id, channel: ch, error: dispatch?.error });
       }
     }
+
+    const msg = await appendMessage({
+      tenantId: t,
+      ticketId: data.ticket.id,
+      authorKind: "agent",
+      authorUserId: req.session?.userId ?? null,
+      bodyText: parsed.data.bodyText,
+      isInternalNote: isInternal,
+      channelMessageId: dispatch?.externalMessageId ?? null,
+      dispatchMeta: dispatch
+        ? {
+            ok: dispatch.ok,
+            dryRun: dispatch.dryRun ?? false,
+            externalMessageId: dispatch.externalMessageId ?? null,
+            error: dispatch.error ?? null,
+          }
+        : null,
+    });
 
     await logAudit(req, "helpdesk_ticket_reply", "helpdesk_ticket", data.ticket.id, {
       internal: msg.isInternalNote,
