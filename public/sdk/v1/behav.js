@@ -259,8 +259,31 @@
    * @param {Object} opts.context        { amount?, currency?, payment_method? }
    * @returns {Promise<Object>} engine-respons (eller fail-open default ved feil)
    */
+  // Task #2887 — leser samtykke-snapshot fra MatrixConsent (drop-in
+  // `consent.js` eller React-bridgen). Lar motoren se hvilken banner-
+  // versjon kunden så og hvilke kategorier som var aktive, slik at
+  // tracking-events kan dedupliseres + revisor kan koble en motorscore
+  // til samtykket den ble beregnet under. Returnerer null hvis ingen
+  // bridge er installert (= fronten har ikke lastet consent.js).
+  function readConsentSnapshot() {
+    try {
+      var mc = window.MatrixConsent;
+      if (mc && typeof mc.getSnapshot === "function") {
+        var s = mc.getSnapshot();
+        return {
+          banner_version: typeof s.bannerVersion === "number" ? s.bannerVersion : null,
+          config_version: typeof s.configVersion === "string" ? s.configVersion : null,
+          categories: s.categories && typeof s.categories === "object" ? s.categories : {},
+          choice: typeof s.choice === "string" ? s.choice : null,
+        };
+      }
+    } catch (e) { /* noop */ }
+    return null;
+  }
+
   function check(opts) {
     opts = opts || {};
+    var consent = readConsentSnapshot();
     var payload = {
       schema_version: "1.0",
       visitor_id: visitorId,
@@ -269,6 +292,7 @@
       contact_hashes: opts.contactHashes || {},
       behavior_metrics: buildBehaviorMetrics(),
       context: opts.context || {},
+      consent: consent, // null hvis fronten ikke har lastet consent.js
     };
 
     var url = (opts.endpoint || ENDPOINT_BASE) + "/v1/check";

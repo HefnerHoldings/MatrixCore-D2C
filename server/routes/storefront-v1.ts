@@ -3083,6 +3083,9 @@ export function registerStorefrontV1Routes(app: Express): void {
         // rapportere "video_review" som kilde for forlatte uploads.
         const uploadUrl = await svc.getObjectEntityUploadURL("video_review");
         const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+        // Task #2866 — Storage-cost emittes POST-upload via canonical
+        // ACL-finalize, ikke her. Forhindrer over-attribusjon av
+        // forlatte uploads.
         // Vi returnerer KUN objectPath — server resolverer kanonisk
         // public-URL ved persist (slik at klient ikke trenger å vite
         // hvilken origin som serverer /objects).
@@ -3332,6 +3335,27 @@ export function registerStorefrontV1Routes(app: Express): void {
         // ffmpeg-genererte fallback-en. Server-thumbnailen brukes når
         // klienten ikke sendte noen.
         const effectiveThumbnailPath = clientThumbnailPath ?? thumbnailObjectPath;
+        // Task #2866 — Post-upload confirmed: klienten har fullført PUT
+        // og refererer her til reelle objekter. Emitter storage-cost
+        // basert på faktisk filstørrelse fra GCS. Idempotent via refId.
+        try {
+          const { recordObjectStorageCostByPathBestEffort } = await import(
+            "../services/observability/tenant-cost-emitter"
+          );
+          const vrTenantId = (req.front?.front as { tenantId?: string | null } | undefined)?.tenantId ?? null;
+          const vrFrontId = (req.front?.front as { id?: string } | undefined)?.id ?? null;
+          const vrOrgId = (req.front?.front as { organizationId?: string | null } | undefined)?.organizationId ?? null;
+          void recordObjectStorageCostByPathBestEffort({
+            tenantId: vrTenantId, frontId: vrFrontId, organizationId: vrOrgId,
+            objectPath: v.videoPath, subCategory: "video_review",
+          });
+          if (effectiveThumbnailPath) {
+            void recordObjectStorageCostByPathBestEffort({
+              tenantId: vrTenantId, frontId: vrFrontId, organizationId: vrOrgId,
+              objectPath: effectiveThumbnailPath, subCategory: "video_review_thumb",
+            });
+          }
+        } catch { /* best-effort */ }
         const videoUrl = resolveObjectPublicUrl(req, v.videoPath);
         const thumbnailUrl = effectiveThumbnailPath ? resolveObjectPublicUrl(req, effectiveThumbnailPath) : undefined;
         const created = await storage.createVideoReview({
@@ -3495,12 +3519,22 @@ export function registerStorefrontV1Routes(app: Express): void {
       ?? req.ip
       ?? null;
     try {
+      // Task #2887 — for kind="cookies" sender CMP-banneret med hele
+      // per-kategori-state + admin-bumpet bannerVersion. Vi fletter da
+      // ALLE kategoriene inn i purposes (slik at å avvise marketing
+      // overstyrer en tidligere accept) i stedet for bare "cookies".
+      // For andre kinds beholder vi den klassiske { [kind]: granted }-
+      // semantikken.
+      const purposes: Record<string, boolean> = v.kind === "cookies" && v.categories
+        ? { ...v.categories }
+        : { [v.kind]: v.granted };
       const result = await recordConsent({
         customerId: v.customerId ?? null,
         visitorHash,
         frontId: req.front?.front?.id ?? null,
-        purposes: { [v.kind]: v.granted },
-        source: "api",
+        purposes,
+        source: v.kind === "cookies" && v.categories ? "banner" : "api",
+        bannerVersion: v.bannerVersion ?? null,
         ip,
         userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
       });
@@ -4236,6 +4270,9 @@ export function registerStorefrontV1Routes(app: Express): void {
       );
       const uploadUrl = await svc.getObjectEntityUploadURL("returns_storefront");
       const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+      // Task #2866 — Storage-cost emittes POST-upload via canonical
+      // ACL-finalize, ikke her. Forhindrer over-attribusjon av forlatte
+      // uploads.
       res.json({
         uploadUrl,
         objectPath,
@@ -4320,6 +4357,20 @@ export function registerStorefrontV1Routes(app: Express): void {
         if (!imgResult.ok) {
           return res.status(400).json({ error: "invalid_photo", message: imgResult.message });
         }
+        // Task #2866 — post-upload confirmed cost-emit (idempotent).
+        try {
+          const { recordObjectStorageCostByPathBestEffort } = await import(
+            "../services/observability/tenant-cost-emitter"
+          );
+          const retTenantId = (req.front?.front as { tenantId?: string | null } | undefined)?.tenantId ?? null;
+          void recordObjectStorageCostByPathBestEffort({
+            tenantId: retTenantId,
+            frontId: (req.front?.front as { id?: string } | undefined)?.id ?? null,
+            organizationId: (req.front?.front as { organizationId?: string | null } | undefined)?.organizationId ?? null,
+            objectPath: body.customerPhotoPath,
+            subCategory: "returns_storefront",
+          });
+        } catch { /* best-effort */ }
       }
 
       const [terms] = await db.select().from(termsVersions)

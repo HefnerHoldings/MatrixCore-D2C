@@ -10,6 +10,198 @@ import {
   type FrontCapabilities,
 } from "@matrixcore/storefront-sdk";
 
+// Task #2865 — GDPR DSR-selvbetjening i Portal.
+// Kunden kan be om eksport av egne data, be om sletting av konto (med
+// 30-dagers grace-periode hvor det kan kanselleres), og laste ned ferdig-
+// generert eksport-pakke. Bruker `portalFetch` så samme session/CSRF-
+// håndtering som resten av portalen.
+interface PortalDsrRequest {
+  id: string;
+  kind: "export" | "delete";
+  status: "pending" | "in_progress" | "completed" | "cancelled" | "rejected";
+  requestedAt: string;
+  slaDeadline: string;
+  scheduledDeleteAt: string | null;
+  completedAt: string | null;
+  exportDocumentId: string | null;
+  rejectReason: string | null;
+}
+
+function PortalDsr() {
+  const [reqs, setReqs] = useState<PortalDsrRequest[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"export" | "delete" | string | null>(null);
+  const [confirm, setConfirm] = useState<"delete" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const reload = () => {
+    portalFetch("/api/customer-portal/dsar")
+      .then(async (r) => {
+        if (r.status === 401) { setError("not_logged_in"); return null; }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => { if (data) setReqs(data.requests ?? []); })
+      .catch((e) => setError(String(e)));
+  };
+  useEffect(() => { reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  if (error === "not_logged_in")
+    return <p data-testid="text-dsr-need-login"><em>Logg inn for å håndtere dine personopplysninger.</em></p>;
+  if (error)
+    return <p data-testid="text-dsr-error">Klarte ikke å hente forespørsler ({error}).</p>;
+  if (reqs === null)
+    return <p data-testid="text-dsr-loading">Laster …</p>;
+
+  const activeExport = reqs.find((r) => r.kind === "export" && (r.status === "pending" || r.status === "in_progress"));
+  const activeDelete = reqs.find((r) => r.kind === "delete" && (r.status === "pending" || r.status === "in_progress"));
+  const lastCompletedExport = reqs.find((r) => r.kind === "export" && r.status === "completed");
+
+  const submit = async (kind: "export" | "delete") => {
+    setBusy(kind); setMsg(null);
+    try {
+      const res = await portalFetch("/api/customer-portal/dsar", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+      setMsg(kind === "export"
+        ? "Eksport-forespørsel registrert. Du får e-post når pakken er klar (vanligvis innen 24 timer)."
+        : "Sletting registrert. Kontoen anonymiseres etter 30 dager — du kan trekke tilbake når som helst i denne perioden.");
+      setConfirm(null);
+      reload();
+    } catch (e) {
+      setMsg(`Kunne ikke sende forespørsel: ${(e as Error).message}`);
+    } finally { setBusy(null); }
+  };
+
+  const cancel = async (id: string) => {
+    setBusy(id); setMsg(null);
+    try {
+      const res = await portalFetch(`/api/customer-portal/dsar/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+      setMsg("Forespørselen er trukket tilbake.");
+      reload();
+    } catch (e) {
+      setMsg(`Kunne ikke trekke tilbake: ${(e as Error).message}`);
+    } finally { setBusy(null); }
+  };
+
+  const download = async (id: string) => {
+    setBusy(id); setMsg(null);
+    try {
+      const res = await portalFetch(`/api/customer-portal/dsar/${encodeURIComponent(id)}/download`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      if (!body.downloadUrl) throw new Error("Mangler nedlastings-lenke");
+      window.location.href = body.downloadUrl;
+    } catch (e) {
+      setMsg(`Nedlasting feilet: ${(e as Error).message}`);
+    } finally { setBusy(null); }
+  };
+
+  const card: React.CSSProperties = { border: "1px solid #e5e5e5", borderRadius: 6, padding: 12, marginBottom: 8 };
+  const btn: React.CSSProperties = { padding: "8px 14px", borderRadius: 6, fontSize: 13, cursor: "pointer", border: "1px solid #d6d2cb", background: "white" };
+  const btnPrimary: React.CSSProperties = { ...btn, background: "#1c4f3a", color: "white", border: "1px solid #1c4f3a" };
+  const btnDanger: React.CSSProperties = { ...btn, background: "#7a3a3a", color: "white", border: "1px solid #7a3a3a" };
+
+  return (
+    <div data-testid="panel-portal-dsr">
+      <p style={{ fontSize: 13, color: "#444" }}>
+        I tråd med personvernforordningen (GDPR) kan du når som helst be om en
+        kopi av alle data vi har om deg, eller be om at vi sletter kontoen din.
+      </p>
+
+      <div style={card}>
+        <strong>Last ned mine data</strong>
+        <p style={{ fontSize: 12, color: "#666", margin: "4px 0 8px" }}>
+          Du får en ZIP med JSON- og CSV-filer (profil, ordrer, kommunikasjon,
+          samtykker, atferd). Lenken er gyldig i 7 dager.
+        </p>
+        {activeExport ? (
+          <div data-testid="state-dsr-export-pending" style={{ fontSize: 13, color: "#1c4f3a" }}>
+            Eksport-forespørsel registrert {new Date(activeExport.requestedAt).toLocaleDateString("nb-NO")} — under arbeid.
+            <button type="button" onClick={() => cancel(activeExport.id)} disabled={busy === activeExport.id} style={{ ...btn, marginLeft: 8 }} data-testid="button-dsr-export-cancel">
+              Trekk tilbake
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => submit("export")} disabled={busy === "export"} style={btnPrimary} data-testid="button-dsr-export">
+            {busy === "export" ? "Sender …" : "Last ned mine data"}
+          </button>
+        )}
+        {lastCompletedExport && (
+          <div style={{ marginTop: 8, fontSize: 13 }}>
+            Forrige eksport ferdig {lastCompletedExport.completedAt ? new Date(lastCompletedExport.completedAt).toLocaleDateString("nb-NO") : "—"}.{" "}
+            <button type="button" onClick={() => download(lastCompletedExport.id)} disabled={busy === lastCompletedExport.id} style={{ ...btn, fontSize: 12 }} data-testid="button-dsr-download">
+              Last ned ZIP
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div style={card}>
+        <strong>Slett min konto</strong>
+        <p style={{ fontSize: 12, color: "#666", margin: "4px 0 8px" }}>
+          Vi anonymiserer alle dine personopplysninger 30 dager etter forespørselen.
+          Ordre- og fakturaopplysninger beholdes anonymisert i 5 år som påkrevd av
+          regnskapsloven. Du kan trekke tilbake forespørselen når som helst i grace-perioden.
+        </p>
+        {activeDelete ? (
+          <div data-testid="state-dsr-delete-pending">
+            <div style={{ fontSize: 13, color: "#7a3a3a" }}>
+              Sletting er bestilt {new Date(activeDelete.requestedAt).toLocaleDateString("nb-NO")}.
+              Kontoen anonymiseres {activeDelete.scheduledDeleteAt
+                ? new Date(activeDelete.scheduledDeleteAt).toLocaleDateString("nb-NO")
+                : "innen 30 dager"}.
+            </div>
+            <button type="button" onClick={() => cancel(activeDelete.id)} disabled={busy === activeDelete.id} style={{ ...btn, marginTop: 8 }} data-testid="button-dsr-delete-cancel">
+              Trekk tilbake sletting
+            </button>
+          </div>
+        ) : confirm === "delete" ? (
+          <div data-testid="state-dsr-delete-confirm">
+            <p style={{ fontSize: 13, color: "#7a3a3a", margin: "4px 0 8px" }}>
+              Er du sikker? Etter 30 dager kan dette ikke reverseres.
+            </p>
+            <button type="button" onClick={() => submit("delete")} disabled={busy === "delete"} style={btnDanger} data-testid="button-dsr-delete-confirm">
+              {busy === "delete" ? "Sender …" : "Ja, slett kontoen min"}
+            </button>
+            <button type="button" onClick={() => setConfirm(null)} style={{ ...btn, marginLeft: 8 }} data-testid="button-dsr-delete-back">
+              Avbryt
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setConfirm("delete")} style={btn} data-testid="button-dsr-delete">
+            Slett min konto …
+          </button>
+        )}
+      </div>
+
+      {msg && <div data-testid="text-dsr-msg" style={{ marginTop: 8, fontSize: 13, color: "#444" }}>{msg}</div>}
+
+      {reqs.length > 0 && (
+        <details style={{ marginTop: 12 }}>
+          <summary style={{ cursor: "pointer", fontSize: 12, color: "#666" }}>Historikk ({reqs.length})</summary>
+          <ul data-testid="list-dsr-history" style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
+            {reqs.map((r) => (
+              <li key={r.id} data-testid={`item-dsr-${r.id}`} style={{ fontSize: 12, color: "#555", padding: "4px 0", borderBottom: "1px solid #f0f0f0" }}>
+                {r.kind === "export" ? "Eksport" : "Sletting"} — {r.status} — {new Date(r.requestedAt).toLocaleDateString("nb-NO")}
+                {r.rejectReason ? ` — ${r.rejectReason}` : ""}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export default function Portal() {
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const [capsError, setCapsError] = useState<string | null>(null);
@@ -94,6 +286,11 @@ export default function Portal() {
       <DesignSlot id="portal-notifications" label="Varsler" hint="La kunden skru av proaktive sporings-e-poster (Task #1046).">
         <h2>Varsler</h2>
         <PortalNotificationPreferences />
+      </DesignSlot>
+
+      <DesignSlot id="portal-dsr" label="Mine data (GDPR)" hint="GDPR-selvbetjening: last ned alle dine data eller be om sletting av konto.">
+        <h2>Mine data</h2>
+        <PortalDsr />
       </DesignSlot>
     </section>
     </DesignSlotsProvider>

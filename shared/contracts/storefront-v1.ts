@@ -713,6 +713,12 @@ export const consentRequest = z.object({
     "cookies",
   ]),
   granted: z.boolean(),
+  // Task #2887 — for cookie-samtykker sender CMP-banneret med den
+  // admin-bumpede banner-versjonen og hele per-kategori-mappet, slik at
+  // consent_log kan dedupliseres + revisor ser hvilket oppsett kunden
+  // faktisk så. Ignoreres for andre `kind`-verdier.
+  bannerVersion: z.number().int().nonnegative().nullable().optional(),
+  categories: z.record(z.string().min(1).max(50), z.boolean()).optional(),
 });
 export type ConsentRequest = z.infer<typeof consentRequest>;
 
@@ -766,6 +772,10 @@ export type LandingPage = z.infer<typeof landingPage>;
 // ---------------------------------------------------------------------
 export const cookieBannerConfig = z.object({
   enabled: z.boolean(),
+  // Task #2887 — admin-bumpet banner-versjon, brukes som `bannerVersion`
+  // i `recordCookieConsent`-skrivene slik at consent_log kan koble
+  // hvert klikk til det oppsettet kunden faktisk så.
+  version: z.number().int().nonnegative().optional(),
   position: z.enum(["bottom", "top", "modal"]).default("bottom"),
   acceptAllLabel: z.string().default("Godta alle"),
   rejectAllLabel: z.string().default("Avvis"),
@@ -1869,3 +1879,23 @@ export const restaurantBookingInput = z.object({
   menuPreorders: z.array(bookingMenuPreorderInput).max(50).default([]),
 });
 export type RestaurantBookingInput = z.infer<typeof restaurantBookingInput>;
+
+// Task #2875 — Bransje-template intake-felter. En tjeneste kan deklarere
+// hvilke ekstra spørsmål kunden må svare på i `services.intakeFields`.
+// Hvert felt har en `id` (lagres som key i `bookings.intakeData`) og en
+// `type` som styrer rendering på storefront.
+export const intakeFieldDef = z.object({
+  id: z.string().min(1).max(60),
+  label: z.string().min(1).max(200),
+  type: z.enum(["text", "textarea", "select", "checkbox", "number"]),
+  required: z.boolean().optional(),
+  placeholder: z.string().max(200).optional(),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).max(50).optional(),
+  helpText: z.string().max(500).optional(),
+});
+export type IntakeFieldDef = z.infer<typeof intakeFieldDef>;
+
+// Intake-svar fra kunden — vi tillater string/number/boolean. Selve
+// felt-definisjonen i `intakeFields` styrer hva som faktisk forventes.
+export const intakeData = z.record(z.union([z.string(), z.number(), z.boolean(), z.null()]));
+export type IntakeData = z.infer<typeof intakeData>;

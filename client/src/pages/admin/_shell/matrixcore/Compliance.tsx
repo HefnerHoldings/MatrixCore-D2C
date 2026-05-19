@@ -67,6 +67,13 @@ interface AlertSettingsResponse {
   frontId: string;
   wcag: WcagAlertCfg;
 }
+interface DpaDocument {
+  tenantId: string;
+  generatedAt: string;
+  region: string;
+  markdown: string;
+  providerCount: number;
+}
 interface Summary {
   tenantId: string | null;
   residency: "EU" | "US" | "global";
@@ -105,6 +112,10 @@ export default function Compliance() {
     queryKey: ["/api/admin/compliance/blocked-activations"],
     queryFn: () => fetchJson<{ blocked: BlockedActivation[] }>("/api/admin/compliance/blocked-activations"),
     refetchInterval: 15_000,
+  });
+  const dpaDocQ = useQuery<DpaDocument>({
+    queryKey: ["/api/admin/compliance/dpa-document"],
+    queryFn: () => fetchJson<DpaDocument>("/api/admin/compliance/dpa-document"),
   });
   const runsUrl = selectedRunsFront
     ? `/api/admin/compliance/wcag-runs?frontId=${encodeURIComponent(selectedRunsFront)}`
@@ -146,6 +157,7 @@ export default function Compliance() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/compliance/dpa-acceptances"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/compliance/summary"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/compliance/dpa-document"] });
       toast({ title: "DPA signert" });
     },
     onError: (e: Error) => toast({ title: "Signering feilet", description: e.message, variant: "destructive" }),
@@ -261,6 +273,72 @@ export default function Compliance() {
           </div>
         </Card>
       )}
+
+      <Card
+        title="Tenantens DPA-pakke"
+        subtitle="Samlet databehandleravtale med alle leverandører + tenant-detaljer. Auto-genereres ved onboarding og oppdateres når en ny DPA signeres."
+      >
+        {dpaDocQ.isLoading && <div className="text-[12px] text-slate-500">Genererer DPA…</div>}
+        {dpaDocQ.isError && (
+          <div className="text-[12px] text-rose-700" data-testid="text-dpa-doc-error">
+            Feil: {(dpaDocQ.error as Error).message}
+          </div>
+        )}
+        {dpaDocQ.data && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="border border-slate-200 rounded p-3">
+                <div className="text-[10px] uppercase tracking-wider text-slate-500">Leverandører</div>
+                <div className="text-lg font-medium" data-testid="text-dpa-doc-provider-count">
+                  {dpaDocQ.data.providerCount}
+                </div>
+              </div>
+              <div className="border border-slate-200 rounded p-3">
+                <div className="text-[10px] uppercase tracking-wider text-slate-500">Region</div>
+                <div className="text-lg font-medium" data-testid="text-dpa-doc-region">
+                  {dpaDocQ.data.region}
+                </div>
+              </div>
+              <div className="border border-slate-200 rounded p-3">
+                <div className="text-[10px] uppercase tracking-wider text-slate-500">Generert</div>
+                <div className="text-sm" data-testid="text-dpa-doc-generated-at">
+                  {new Date(dpaDocQ.data.generatedAt).toLocaleString("nb-NO")}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href="/api/admin/compliance/dpa-document?format=markdown"
+                download={`dpa-${dpaDocQ.data.tenantId.slice(0, 8)}.md`}
+                className={`${accent.bg} text-white text-[12px] px-3 py-1.5 rounded hover:opacity-90`}
+                data-testid="link-download-dpa-md"
+              >
+                Last ned .md
+              </a>
+              <button
+                type="button"
+                onClick={() => dpaDocQ.refetch()}
+                disabled={dpaDocQ.isFetching}
+                className="text-[12px] border border-slate-200 px-3 py-1.5 rounded hover:bg-slate-50 disabled:opacity-50"
+                data-testid="btn-dpa-doc-refresh"
+              >
+                {dpaDocQ.isFetching ? "Oppdaterer…" : "Generer på nytt"}
+              </button>
+            </div>
+            <details>
+              <summary className="text-[11px] text-slate-600 cursor-pointer" data-testid="summary-dpa-doc-preview">
+                Forhåndsvis avtaletekst
+              </summary>
+              <pre
+                className="text-[11px] whitespace-pre-wrap mt-2 bg-slate-50 p-3 rounded border border-slate-100 max-h-96 overflow-auto"
+                data-testid="text-dpa-doc-markdown"
+              >
+                {dpaDocQ.data.markdown}
+              </pre>
+            </details>
+          </div>
+        )}
+      </Card>
 
       <Card title="DPA — databehandleravtaler" subtitle="Signér én gang pr. integrasjon. Connector-aktivering blokkeres uten gyldig signatur.">
         {templatesQ.isLoading && <div className="text-[12px] text-slate-500">Henter maler…</div>}

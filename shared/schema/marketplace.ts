@@ -64,6 +64,16 @@ export const vendors = pgTable("vendors", {
   payoutCurrency: text("payout_currency").notNull().default("NOK"),
   status: text("status").notNull().default("pending"),
   rejectedReason: text("rejected_reason"),
+  // Task #2873 — katalog-publisering: vendor selv kan presentere seg i
+  // butikken. `kycCompletedAt` settes første gang alle påkrevde KYC-docs
+  // er approved + Stripe payouts_enabled — brukes som blokk-gate i payout.
+  description: text("description"),
+  logoUrl: text("logo_url"),
+  bannerUrl: text("banner_url"),
+  shippingPolicy: text("shipping_policy"),
+  returnPolicy: text("return_policy"),
+  kycCompletedAt: timestamp("kyc_completed_at"),
+  payoutHoldReason: text("payout_hold_reason"),
   metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -158,7 +168,15 @@ export const vendorCommissionRules = pgTable("vendor_commission_rules", {
   vendorId: varchar("vendor_id").notNull().references(() => vendors.id, { onDelete: "cascade" }),
   // NULL = gjelder alle kategorier for denne vendoren.
   categorySlug: text("category_slug"),
+  // Task #2873 — produkt-spesifikk regel; NULL = alle produkter.
+  // Mest spesifikk vinner: product > category > vendor_default.
+  productId: varchar("product_id"),
   commissionBps: integer("commission_bps").notNull(),
+  // Minimums-plattform-kommisjon i øre (gulv pr. linje). 0 = ingen gulv.
+  minAmountOre: integer("min_amount_ore").notNull().default(0),
+  // Staffing: [{ thresholdOre: 0, bps: 1500 }, { thresholdOre: 1000000, bps: 1000 }]
+  // — sortert; bps som matcher høyeste threshold<=lineTotal velges.
+  tierRules: jsonb("tier_rules"),
   notes: text("notes"),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -167,6 +185,7 @@ export const vendorCommissionRules = pgTable("vendor_commission_rules", {
   index("vendor_commission_rules_tenant_idx").on(t.tenantId),
   index("vendor_commission_rules_vendor_idx").on(t.vendorId),
   uniqueIndex("vendor_commission_rules_vendor_category_uq").on(t.vendorId, t.categorySlug),
+  index("vendor_commission_rules_product_idx").on(t.productId),
 ]);
 
 export const insertVendorCommissionRuleSchema = createInsertSchema(vendorCommissionRules).omit({
@@ -209,6 +228,9 @@ export const vendorPayouts = pgTable("vendor_payouts", {
   triggeredAt: timestamp("triggered_at"),
   paidAt: timestamp("paid_at"),
   reportPdfKey: text("report_pdf_key"),
+  // Task #2873 — maskinlesbar CSV-rapport (regnskap-import). Lagret i
+  // samme PRIVATE_OBJECT_DIR som PDF, signert URL via egen endpoint.
+  reportCsvKey: text("report_csv_key"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
@@ -312,3 +334,40 @@ export const vendorFulfillmentItems = pgTable("vendor_fulfillment_items", {
 ]);
 
 export type VendorFulfillmentItem = typeof vendorFulfillmentItems.$inferSelect;
+
+// =====================================================================
+// Task #2873 — marketplace_payout_audit_log: revisjons-spor for alle
+// payout-livshendelser (aggregert, trigget, transferert, blokkert,
+// rapport-generert). Brukes både for Modul M (vendor) og Modul N (app
+// developer) — diskriminert via `subjectKind`.
+// =====================================================================
+export const PAYOUT_AUDIT_SUBJECT_KINDS = ["vendor", "app_developer"] as const;
+export type PayoutAuditSubjectKind = (typeof PAYOUT_AUDIT_SUBJECT_KINDS)[number];
+
+export const PAYOUT_AUDIT_ACTIONS = [
+  "aggregated", "triggered", "transferred", "blocked_kyc",
+  "blocked_missing_account", "failed", "report_generated",
+  "manual_override", "status_changed",
+] as const;
+export type PayoutAuditAction = (typeof PAYOUT_AUDIT_ACTIONS)[number];
+
+export const marketplacePayoutAuditLog = pgTable("marketplace_payout_audit_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  subjectKind: text("subject_kind").notNull(),
+  subjectId: varchar("subject_id").notNull(),
+  payoutId: varchar("payout_id"),
+  action: text("action").notNull(),
+  actorId: varchar("actor_id"),
+  amountOre: integer("amount_ore"),
+  currency: text("currency"),
+  reason: text("reason"),
+  details: jsonb("details"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("marketplace_payout_audit_tenant_idx").on(t.tenantId),
+  index("marketplace_payout_audit_subject_idx").on(t.subjectKind, t.subjectId),
+  index("marketplace_payout_audit_payout_idx").on(t.payoutId),
+]);
+
+export type MarketplacePayoutAudit = typeof marketplacePayoutAuditLog.$inferSelect;

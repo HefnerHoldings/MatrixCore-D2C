@@ -32,6 +32,7 @@ import {
 } from "@matrixcore/storefront-sdk";
 import {
   deriveCookieConsentVersion,
+  installConsentBridge,
   loadCookieConsent,
   saveCookieConsent,
 } from "@/lib/cookie-consent";
@@ -89,6 +90,16 @@ export function CookieBanner({ previewDisabled, disabledTitle, disabledDescripti
         } else {
           setSelection(defaultsFor(config));
         }
+        // Task #2887 — eksponer `window.MatrixConsent` så drop-in-pixels
+        // (Meta/GA/TikTok) kan early-returne uten samtykke. Vi gjør det
+        // her selv om kunden ikke har klikket ennå — `hasConsent(cat)`
+        // returnerer da `false` for ikke-required kategorier, som er
+        // riktig "ikke samtykket"-default.
+        installConsentBridge({
+          categories: config.categories,
+          bannerVersion: (config as { version?: number | null }).version ?? null,
+          stored: stored ?? null,
+        });
       })
       .catch((e) => {
         if (cancelled) return;
@@ -113,13 +124,31 @@ export function CookieBanner({ previewDisabled, disabledTitle, disabledDescripti
 
   function persist(choice: "accepted" | "rejected" | "customized", categories: Record<string, boolean>) {
     if (!config) return;
-    saveCookieConsent({ choice, categories, version });
+    const bannerVersionForStore = (config as { version?: number | null }).version ?? null;
+    const stored = saveCookieConsent({
+      choice,
+      categories,
+      version,
+      bannerVersion: bannerVersionForStore,
+    });
     setDismissed(true);
     setShowCustomize(false);
     const accepted = config.categories.some((c) => !c.required && categories[c.key]);
+    const bannerVersion = bannerVersionForStore;
+    // Task #2887 — oppdater bridgen så pixels skrudd av tidligere blir
+    // skrudd på umiddelbart (og motsatt) uten å vente på server-svar.
+    installConsentBridge({
+      categories: config.categories,
+      bannerVersion,
+      stored,
+    });
     // Fire-and-forget — front-en skal aldri henge på consent-loggingen.
     sdk
-      .recordCookieConsent({ accepted: choice === "accepted" ? true : accepted, categories })
+      .recordCookieConsent({
+        accepted: choice === "accepted" ? true : accepted,
+        categories,
+        bannerVersion,
+      })
       .catch((err) => {
         console.warn("recordCookieConsent failed", err);
       });

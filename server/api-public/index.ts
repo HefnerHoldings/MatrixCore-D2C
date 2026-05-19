@@ -12,6 +12,7 @@ import { registerInventoryV1 } from "./routes/inventory";
 import { registerWebhooksV1 } from "./routes/webhooks";
 import { registerDevicesV1 } from "./routes/devices";
 import { registerAppConfigV1 } from "./routes/app-config";
+import { registerAppVersionV1 } from "./routes/app-version";
 import { registerIapV1 } from "./routes/iap";
 import { registerOpenApiAndDocs } from "./openapi";
 import { registerOauthV1 } from "./oauth";
@@ -56,6 +57,8 @@ export function registerApiPublicV1(app: Express): void {
   // Task #2491 — Mobile-app-backend MVP-1.
   registerDevicesV1(app);
   registerAppConfigV1(app);
+  // Task #2871 — app-versjon-policy + native-SDK.
+  registerAppVersionV1(app);
   registerIapV1(app);
   registerGraphqlV1(app);
   registerRealtimeV1(app);

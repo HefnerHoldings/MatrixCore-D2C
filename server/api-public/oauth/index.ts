@@ -24,6 +24,38 @@ import {
   sha256Hex, verifyPkce, timingSafeEqualHex,
 } from "./tokens";
 import { sendProblem } from "../middleware/problem-details";
+import { logAuditSystem } from "../../audit";
+
+// Task #2860 — Audit-logg for OAuth-grants. Hvert grant/refresh/revoke
+// skrives til `audit_logs` så tenant-admin kan spore hvem som ga hvilken
+// app tilgang og når. Aktør-strengen er enten "user:<id>" (når grantet er
+// utstedt på vegne av en innlogget bruker via authorization_code) eller
+// "client:<clientId>" (client_credentials).
+async function logOauthAudit(args: {
+  action: "oauth_grant_code" | "oauth_token_issued" | "oauth_refresh_rotated"
+        | "oauth_refresh_replay" | "oauth_token_revoked";
+  tenantId: string;
+  clientDbId: string;
+  clientPublicId: string;
+  userId?: string | null;
+  details?: Record<string, unknown>;
+  ipAddress?: string | null;
+}) {
+  const actor = args.userId ? `user:${args.userId}` : `client:${args.clientPublicId}`;
+  await logAuditSystem({
+    actor,
+    action: args.action,
+    entityType: "baas_oauth_client",
+    entityId: args.clientDbId,
+    details: { tenantId: args.tenantId, clientId: args.clientPublicId, ...(args.details ?? {}) },
+    ipAddress: args.ipAddress ?? null,
+  });
+}
+
+function getClientIp(req: Request): string | null {
+  const xf = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim();
+  return xf || req.socket?.remoteAddress || null;
+}
 
 // OAuth-feil følger RFC 6749 sin egen JSON-form ({error, error_description}).
 function tokenError(res: Response, status: number, error: string, description?: string) {
@@ -187,6 +219,15 @@ ul{padding-left:18px}button{padding:10px 16px;border-radius:6px;border:0;cursor:
       redirectUri,
       expiresAt: new Date(Date.now() + AUTH_CODE_TTL_S * 1000),
     } as never);
+    await logOauthAudit({
+      action: "oauth_grant_code",
+      tenantId: client.tenantId,
+      clientDbId: client.id,
+      clientPublicId: client.clientId,
+      userId,
+      details: { scopes: requested, redirectUri },
+      ipAddress: getClientIp(req),
+    });
     url.searchParams.set("code", code);
     if (state) url.searchParams.set("state", state);
     res.redirect(302, url.toString());
@@ -255,6 +296,15 @@ ul{padding-left:18px}button{padding:10px 16px;border-radius:6px;border:0;cursor:
         expiresAt: new Date(Date.now() + ACCESS_TOKEN_TTL_S * 1000),
         refreshExpiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_S * 1000),
       } as never).returning();
+      await logOauthAudit({
+        action: "oauth_token_issued",
+        tenantId: client.tenantId,
+        clientDbId: client.id,
+        clientPublicId: client.clientId,
+        userId: authz.userId,
+        details: { grantType: "authorization_code", scopes: authz.scopes, tokenId: inserted[0].id },
+        ipAddress: getClientIp(req),
+      });
       return res.json({
         access_token: at.raw,
         refresh_token: rt.raw,
@@ -278,6 +328,15 @@ ul{padding-left:18px}button{padding:10px 16px;border-radius:6px;border:0;cursor:
       if (existing.revokedAt) {
         // Replay-detection: revoker hele chainet.
         await revokeChain(existing.id);
+        await logOauthAudit({
+          action: "oauth_refresh_replay",
+          tenantId: client.tenantId,
+          clientDbId: client.id,
+          clientPublicId: client.clientId,
+          userId: existing.userId,
+          details: { replayedTokenId: existing.id },
+          ipAddress: getClientIp(req),
+        });
         return tokenError(res, 400, "invalid_grant", "Refresh revoked (chain killed)");
       }
       if (existing.refreshExpiresAt && existing.refreshExpiresAt < new Date()) {
@@ -306,6 +365,15 @@ ul{padding-left:18px}button{padding:10px 16px;border-radius:6px;border:0;cursor:
         refreshExpiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_S * 1000),
       } as never).returning();
       await db.execute(sql`UPDATE baas_oauth_tokens SET revoked_at = NOW() WHERE id = ${existing.id}`);
+      await logOauthAudit({
+        action: "oauth_refresh_rotated",
+        tenantId: client.tenantId,
+        clientDbId: client.id,
+        clientPublicId: client.clientId,
+        userId: existing.userId,
+        details: { parentTokenId: existing.id, newTokenId: inserted[0].id, scopes: requestedScopes },
+        ipAddress: getClientIp(req),
+      });
       return res.json({
         access_token: at.raw,
         refresh_token: rt.raw,
@@ -337,6 +405,15 @@ ul{padding-left:18px}button{padding:10px 16px;border-radius:6px;border:0;cursor:
         grantType: "client_credentials",
         expiresAt: new Date(Date.now() + ACCESS_TOKEN_TTL_S * 1000),
       } as never).returning();
+      await logOauthAudit({
+        action: "oauth_token_issued",
+        tenantId: client.tenantId,
+        clientDbId: client.id,
+        clientPublicId: client.clientId,
+        userId: null,
+        details: { grantType: "client_credentials", scopes: requestedScopes, tokenId: inserted[0].id },
+        ipAddress: getClientIp(req),
+      });
       return res.json({
         access_token: at.raw,
         token_type: "Bearer",
@@ -387,12 +464,25 @@ ul{padding-left:18px}button{padding:10px 16px;border-radius:6px;border:0;cursor:
     const token = String(req.body?.token ?? "");
     if (!token) return res.status(200).end();
     const hash = sha256Hex(token);
-    await db.execute(sql`
+    const revoked = await db.execute(sql`
       UPDATE baas_oauth_tokens SET revoked_at = NOW()
       WHERE client_id = ${auth.client.id}
         AND (access_token_hash = ${hash} OR refresh_token_hash = ${hash})
         AND revoked_at IS NULL
+      RETURNING id, user_id
     `);
+    const revRows = (revoked as unknown as { rows?: Array<{ id: string; user_id: string | null }> }).rows ?? [];
+    for (const r of revRows) {
+      await logOauthAudit({
+        action: "oauth_token_revoked",
+        tenantId: auth.client.tenantId,
+        clientDbId: auth.client.id,
+        clientPublicId: auth.client.clientId,
+        userId: r.user_id,
+        details: { tokenId: r.id, revokedBy: "client" },
+        ipAddress: getClientIp(req),
+      });
+    }
     return res.status(200).end();
   });
 }

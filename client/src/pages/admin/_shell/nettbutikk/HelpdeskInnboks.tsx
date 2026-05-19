@@ -4,6 +4,7 @@
 // brukes kun som fallback (60 s) hvis WS-koblingen ikke er åpen.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { ACCENTS, NerveShell, Card, nettbutikkNav } from "../shared/_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
@@ -31,6 +32,22 @@ interface HelpdeskTicket {
   createdAt: string;
   updatedAt: string;
   sla?: { breached: boolean; minutesRemaining: number | null };
+  // Task #2868 — true når besøkende har aktivitet i web-chat-widgeten
+  // siste 90 sek (kun web_chat-kanal).
+  chatLive?: boolean;
+  // Task #2853 — kompakt dispatch-status fra siste agent-svar med dispatchMeta,
+  // så kø-listen kan vise retry-/manuell-oppfølging-badger uten å laste hver sak.
+  dispatchStatus?: {
+    ok: boolean;
+    dryRun: boolean;
+    reason: string | null;
+    error: string | null;
+    retryAttempts: number;
+    manualFollowupRequired: boolean;
+    willRetry: boolean;
+    lastRetryAt: string | null;
+    sentAt: string;
+  } | null;
 }
 
 interface DispatchHistoryEntry {
@@ -325,6 +342,12 @@ export default function HelpdeskInnboks() {
         />
       ) : (
       <div className="grid grid-cols-12 gap-4">
+        {/* Task #2850 — Banner som varsler agenten når en eller flere DM-
+            kanaler har permanent feilet siste 24 t, slik at token kan
+            roteres før flere DM-er feiler. */}
+        <div className="col-span-12">
+          <DmTokenFailureBanner />
+        </div>
         {/* Task #2485 — Lav-CSAT-widget. Vises over køen så agenten
             ikke mister oversikten over åpne 1–2-svar selv om bell-
             notifikasjonen er lest bort. */}
@@ -466,6 +489,16 @@ export default function HelpdeskInnboks() {
                     >
                       <ChannelIcon channel={t.channel} />
                       #{t.ticketNumber} · {CHANNEL_LABEL[t.channel] ?? t.channel}
+                      {t.chatLive && (
+                        <span
+                          data-testid={`badge-chat-live-${t.id}`}
+                          title="Besøkende er aktiv i widgeten nå"
+                          className="ml-1 inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-emerald-200"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          Live
+                        </span>
+                      )}
                     </span>
                     <span>{STATUS_LABEL[t.status] ?? t.status}</span>
                   </div>
@@ -476,6 +509,36 @@ export default function HelpdeskInnboks() {
                   {t.sla?.breached && <div className="text-xs text-rose-400 mt-0.5">SLA brutt</div>}
                   {t.handoffReason && (
                     <div className="text-xs text-amber-300/80 mt-0.5">Eskalert: {t.handoffReason}</div>
+                  )}
+                  {/* Task #2853 — retry-/manuell-oppfølging-badger fra siste
+                      agent-svar, så agenten ser status uten å åpne saken. */}
+                  {t.dispatchStatus?.manualFollowupRequired && (
+                    <div
+                      data-testid={`badge-queue-dispatch-manual-${t.id}`}
+                      title={
+                        t.dispatchStatus.error
+                          ? `Gitt opp etter ${Math.max(t.dispatchStatus.retryAttempts, 1)} forsøk — siste feil: ${t.dispatchStatus.error}`
+                          : `Gitt opp etter ${Math.max(t.dispatchStatus.retryAttempts, 1)} forsøk — trenger manuell oppfølging`
+                      }
+                      className="mt-0.5 inline-flex items-center gap-1 rounded border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-rose-200"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                      Manuell oppfølging
+                    </div>
+                  )}
+                  {!t.dispatchStatus?.manualFollowupRequired && t.dispatchStatus?.willRetry && (
+                    <div
+                      data-testid={`badge-queue-dispatch-retry-${t.id}`}
+                      title={
+                        t.dispatchStatus.error
+                          ? `Auto-retry pågår (forsøk ${t.dispatchStatus.retryAttempts + 1}/6) — siste feil: ${t.dispatchStatus.error}`
+                          : `Auto-retry pågår (forsøk ${t.dispatchStatus.retryAttempts + 1}/6)`
+                      }
+                      className="mt-0.5 inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-200/80"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
+                      Prøver på nytt
+                    </div>
                   )}
                 </li>
               ))}
@@ -500,6 +563,148 @@ export default function HelpdeskInnboks() {
       </div>
       )}
     </NerveShell>
+  );
+}
+
+// Task #2850 — Permanent DM-token-feil siste 24 t. Polling hvert 60 s
+// så agenten ser feilen kort tid etter at retry-scheduleren har gitt
+// opp, uten å trenge WS-event.
+interface DmFailure {
+  provider: "instagram_dm" | "facebook_dm" | "tiktok_dm" | string;
+  count: number;
+  sampleAccountId: string | null;
+  sampleError: string | null;
+  lastAt: string | null;
+}
+
+const DM_PROVIDER_LABEL: Record<string, string> = {
+  instagram_dm: "Instagram DM",
+  facebook_dm: "Facebook Messenger",
+  tiktok_dm: "TikTok DM",
+};
+
+// Task #2854 — proaktivt varsel om DM-credentials som utløper innen 7
+// dager, så agenten kan rotere før retry-scheduleren gir opp og det
+// permanente feil-bannerét slår inn. Bruker samme channel-credentials-
+// endepunktet som eskaleringer-fanen.
+interface DmCredential {
+  id: string;
+  provider: string;
+  externalAccountId: string;
+  displayName: string | null;
+  isActive: boolean;
+  tokenExpiresAt: string | null;
+}
+
+function DmTokenFailureBanner() {
+  const failQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/dm-permanent-failures"],
+    queryFn: () => fetchJson<{ failures: DmFailure[]; total: number; windowHours: number }>(
+      "/api/admin/helpdesk/dm-permanent-failures",
+    ),
+    refetchInterval: 60000,
+  });
+  const credQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/channel-credentials"],
+    queryFn: () => fetchJson<{ credentials: DmCredential[] }>(
+      "/api/admin/helpdesk/channel-credentials",
+    ),
+    refetchInterval: 5 * 60_000,
+  });
+
+  const data = failQ.data;
+  const hasFailures = !!data && data.total > 0;
+
+  const now = Date.now();
+  const expiringSoon = (credQ.data?.credentials ?? []).filter((c) => {
+    if (!c.isActive || !c.tokenExpiresAt) return false;
+    const t = new Date(c.tokenExpiresAt).getTime();
+    if (!Number.isFinite(t)) return false;
+    return t - now < 7 * 86_400_000;
+  });
+  const hasExpiring = expiringSoon.length > 0;
+
+  if (!hasFailures && !hasExpiring) return null;
+
+  return (
+    <div
+      data-testid="banner-dm-token-failures"
+      role="alert"
+      className="rounded border border-rose-500/60 bg-rose-500/10 px-3 py-2 text-sm text-rose-100"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="font-semibold uppercase tracking-wide text-[11px] text-rose-200">
+          DM-token trenger oppmerksomhet{data?.windowHours ? ` · siste ${data.windowHours} t` : ""}
+        </div>
+        <Link
+          href="/admin/nettbutikk/helpdesk-eskaleringer"
+          data-testid="link-dm-token-failures-fix"
+          className="text-xs underline text-rose-100 hover:text-white"
+        >
+          Åpne kanal-credentials →
+        </Link>
+      </div>
+      {hasFailures && data && (
+        <>
+          <div className="mt-1 text-rose-100/90">
+            Auto-retry har gitt opp på {data.total}{" "}
+            {data.total === 1 ? "DM-svar" : "DM-svar"} — token er sannsynligvis
+            ugyldig og må roteres før flere meldinger feiler.
+          </div>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {data.failures.map((f) => (
+              <li
+                key={f.provider}
+                data-testid={`dm-failure-${f.provider}`}
+                title={[
+                  f.sampleAccountId ? `Konto: ${f.sampleAccountId}` : null,
+                  f.sampleError ? `Feil: ${f.sampleError}` : null,
+                  f.lastAt ? `Sist forsøk: ${fmtTime(f.lastAt)}` : null,
+                ].filter(Boolean).join("\n") || undefined}
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-2 py-0.5 text-[11px]"
+              >
+                <ChannelIcon channel={f.provider} />
+                <span>{DM_PROVIDER_LABEL[f.provider] ?? f.provider}</span>
+                <span
+                  data-testid={`dm-failure-count-${f.provider}`}
+                  className="font-semibold"
+                >· {f.count}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {hasExpiring && (
+        <div data-testid="dm-token-expiring-field" className="mt-2 border-t border-rose-400/30 pt-2">
+          <div className="text-[11px] uppercase tracking-wide text-rose-200/90">
+            Roter proaktivt — utløper innen 7 dager
+          </div>
+          <ul className="mt-1 flex flex-wrap gap-2">
+            {expiringSoon.map((c) => {
+              const ts = new Date(c.tokenExpiresAt!).getTime();
+              const daysLeft = Math.floor((ts - now) / 86_400_000);
+              const label = daysLeft < 0
+                ? `utløpt for ${Math.abs(daysLeft)} d siden`
+                : daysLeft === 0
+                  ? "utløper i dag"
+                  : `${daysLeft} d igjen`;
+              return (
+                <li
+                  key={c.id}
+                  data-testid={`dm-token-expiring-${c.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-2 py-0.5 text-[11px]"
+                  title={`${c.externalAccountId} · ${new Date(c.tokenExpiresAt!).toLocaleString("nb-NO")}`}
+                >
+                  <ChannelIcon channel={c.provider} />
+                  <span>{DM_PROVIDER_LABEL[c.provider] ?? c.provider}</span>
+                  <span className="font-semibold">· {label}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1203,6 +1408,18 @@ function TicketDetail({
                     {nextRetryLabel ? `, neste kl. ${nextRetryLabel}` : ""})
                   </span>
                 )}
+                {/* Task #2849 — Når retry-scheduleren (DM eller e-post) til slutt
+                    fikk levert meldingen viser vi hvor mange forsøk som var
+                    nødvendige. Vises kun når ingen aktiv retry-badge står på. */}
+                {!willRetry && !manualFollowup && retryAttempts > 0 && meta?.ok === true && (
+                  <span
+                    data-testid={`badge-dispatch-retried-${m.id}`}
+                    title={historyTip ?? `Levert etter ${retryAttempts} ${retryAttempts === 1 ? "forsøk" : "forsøk"}`}
+                    className="px-1.5 py-0.5 rounded border border-emerald-500/50 bg-emerald-500/15 text-emerald-100 text-[10px] uppercase tracking-wide font-semibold"
+                  >
+                    Prøvd {retryAttempts} {retryAttempts === 1 ? "gang" : "ganger"}
+                  </span>
+                )}
                 {manualFollowup && (
                   <>
                     <span
@@ -1210,7 +1427,7 @@ function TicketDetail({
                       title={historyTip ?? "Auto-retry uttømt — manuell oppfølging kreves"}
                       className="px-1.5 py-0.5 rounded border border-rose-400/70 bg-rose-500/20 text-rose-100 text-[10px] uppercase tracking-wide font-semibold"
                     >
-                      Trenger manuell oppfølging
+                      Gitt opp etter {Math.max(retryAttempts, 1)} {Math.max(retryAttempts, 1) === 1 ? "forsøk" : "forsøk"} — trenger manuell oppfølging
                     </span>
                     <button
                       type="button"

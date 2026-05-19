@@ -229,6 +229,7 @@ describe("<CookieBanner /> — persistens av samtykke (Task #862)", () => {
     expect(recordCookieConsentMock).toHaveBeenCalledWith({
       accepted: true,
       categories: { necessary: true, marketing: true },
+      bannerVersion: null,
     });
   });
 
@@ -247,6 +248,7 @@ describe("<CookieBanner /> — persistens av samtykke (Task #862)", () => {
     expect(recordCookieConsentMock).toHaveBeenCalledWith({
       accepted: false,
       categories: { necessary: true, marketing: false },
+      bannerVersion: null,
     });
   });
 
@@ -274,6 +276,7 @@ describe("<CookieBanner /> — persistens av samtykke (Task #862)", () => {
     expect(recordCookieConsentMock).toHaveBeenCalledWith({
       accepted: true,
       categories: { necessary: true, marketing: true },
+      bannerVersion: null,
     });
   });
 

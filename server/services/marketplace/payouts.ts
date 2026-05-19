@@ -22,6 +22,8 @@ import {
   type VendorPayout,
 } from "@shared/schema";
 import { transferToVendor } from "./stripe-connect";
+import { recordPayoutAudit } from "./audit";
+import { checkVendorKyc } from "./kyc-gate";
 import { logger } from "../../logger";
 
 interface AggregateInput {
@@ -29,6 +31,12 @@ interface AggregateInput {
   periodStart: Date;
   periodEnd: Date;
   triggeredBy?: string;
+  /**
+   * Task #2873 — hvis satt, aggregeres KUN vendors hvis
+   * `payout_schedule` matcher. Brukes av scheduler for å unngå at
+   * monthly-vendors får daglige payout-rader.
+   */
+  schedule?: "daily" | "weekly" | "monthly";
 }
 
 export interface AggregateResult {
@@ -97,6 +105,10 @@ export async function aggregateVendorPayouts(input: AggregateInput): Promise<Agg
     const vRows = await db.select().from(vendors).where(eq(vendors.id, vendorId)).limit(1);
     const vendor = vRows[0];
     if (!vendor || vendor.tenantId !== tenantId) continue;
+    // Task #2873 — schedule-gate: hopp over vendors hvis payout_schedule
+    // ikke matcher den schedulen scheduler kjører for. Hindrer at
+    // monthly-vendors får daglige payout-rader.
+    if (input.schedule && vendor.payoutSchedule !== input.schedule) continue;
 
     // Akkonto-modell:
     //   gross = total fakturert kunde for vendor-linjer (vendor + commission)
@@ -162,6 +174,20 @@ export async function aggregateVendorPayouts(input: AggregateInput): Promise<Agg
     logger.info("marketplace/payouts", `aggregated tenant=${tenantId} period=${periodStart.toISOString()}..${periodEnd.toISOString()} count=${created.length} by=${triggeredBy}`);
   }
 
+  for (const p of created) {
+    await recordPayoutAudit({
+      tenantId,
+      subjectKind: "vendor",
+      subjectId: p.vendorId,
+      payoutId: p.id,
+      action: "aggregated",
+      actorId: triggeredBy ?? null,
+      amountOre: p.netOre,
+      currency: p.currency,
+      details: { lineCount: p.lineCount, periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
+    });
+  }
+
   return { payouts: created };
 }
 
@@ -192,12 +218,21 @@ export async function triggerVendorPayout(
   const vRows = await db.select().from(vendors).where(eq(vendors.id, payout.vendorId)).limit(1);
   const vendor = vRows[0];
   if (!vendor) return null;
-  if (!vendor.stripeAccountId) {
-    const [failed] = await db.update(vendorPayouts).set({
-      status: "failed", failureReason: "Vendor mangler Stripe Connect-konto",
+
+  // Task #2873 — KYC-gate blokkerer alle ikke-godkjente vendors.
+  const kyc = await checkVendorKyc(vendor);
+  if (!kyc.ok) {
+    const [blocked] = await db.update(vendorPayouts).set({
+      status: "failed", failureReason: kyc.reason ?? "KYC ikke fullført",
       updatedAt: new Date(),
     }).where(eq(vendorPayouts.id, payoutId)).returning();
-    return failed;
+    await recordPayoutAudit({
+      tenantId, subjectKind: "vendor", subjectId: vendor.id, payoutId: payout.id,
+      action: vendor.stripeAccountId ? "blocked_kyc" : "blocked_missing_account",
+      actorId: triggeredBy ?? null, amountOre: payout.netOre, currency: payout.currency,
+      reason: kyc.reason ?? null, details: { missing: kyc.missing ?? null },
+    });
+    return blocked;
   }
 
   // Mark processing før transfer for å hindre race med re-trigger.
@@ -225,6 +260,14 @@ export async function triggerVendorPayout(
   }).where(eq(vendorPayouts.id, payoutId)).returning();
 
   logger.info("marketplace/payouts", `triggered payout=${payoutId} vendor=${vendor.id} status=${updated.status} mock=${result.mock} by=${triggeredBy ?? "scheduler"}`);
+
+  await recordPayoutAudit({
+    tenantId, subjectKind: "vendor", subjectId: vendor.id, payoutId: payout.id,
+    action: result.status === "paid" ? "transferred" : result.status === "failed" ? "failed" : "triggered",
+    actorId: triggeredBy ?? null, amountOre: payout.netOre, currency: payout.currency,
+    reason: result.failureReason ?? null,
+    details: { stripeTransferId: result.stripeTransferId, mock: result.mock, idempotencyKey: idem },
+  });
 
   return updated;
 }

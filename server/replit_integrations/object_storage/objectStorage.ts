@@ -281,9 +281,23 @@ export class ObjectStorageService {
   }
 
   // Tries to set the ACL policy for the object entity and return the normalized path.
+  //
+  // Task #2866 — Når caller har tenant-kontekst kan vi i tillegg
+  // emittere en `storage`-cost-event for opplastingens størrelse. Best-
+  // effort: feiler aldri ACL-settingen, og hopper over hvis tenantId
+  // ikke er gitt. Vi gjenbruker file-handle fra ACL-settingen for å
+  // unngå ekstra GCS-rundtur.
   async trySetObjectEntityAclPolicy(
     rawPath: string,
-    aclPolicy: ObjectAclPolicy
+    aclPolicy: ObjectAclPolicy,
+    costContext?: {
+      tenantId?: string | null;
+      organizationId?: string | null;
+      frontId?: string | null;
+      refType?: string | null;
+      refId?: string | null;
+      subCategory?: string | null;
+    },
   ): Promise<string> {
     const normalizedPath = this.normalizeObjectEntityPath(rawPath);
     if (!normalizedPath.startsWith("/")) {
@@ -292,6 +306,28 @@ export class ObjectStorageService {
 
     const objectFile = await this.getObjectEntityFile(normalizedPath);
     await setObjectAclPolicy(objectFile, aclPolicy);
+
+    if (costContext?.tenantId) {
+      try {
+        const [meta] = await objectFile.getMetadata();
+        const sizeRaw = (meta as { size?: string | number }).size;
+        const sizeBytes = typeof sizeRaw === "string" ? Number(sizeRaw) : sizeRaw ?? 0;
+        const { recordObjectUploadCostBestEffort } = await import(
+          "../../services/observability/tenant-cost-emitter"
+        );
+        await recordObjectUploadCostBestEffort({
+          tenantId: costContext.tenantId,
+          organizationId: costContext.organizationId ?? null,
+          frontId: costContext.frontId ?? null,
+          fileSizeBytes: Number(sizeBytes) || 0,
+          refType: costContext.refType ?? "object_upload",
+          refId: costContext.refId ?? normalizedPath,
+          subCategory: costContext.subCategory ?? null,
+        });
+      } catch {
+        // Best-effort — aldri blokker ACL-flyten.
+      }
+    }
     return normalizedPath;
   }
 

@@ -351,4 +351,32 @@ export function registerAdminComplianceRoutes(app: Express): void {
       res.status(500).json({ error: "internal_error" });
     }
   });
+
+  // Task #2865 — Per-tenant DPA-dokument. Renderer en samlet DPA med
+  // alle leverandører + tenant-detaljer. Brukes av Compliance-skjermen
+  // for å laste ned eller forhåndsvise tenantens DPA-pakke.
+  app.get("/api/admin/compliance/dpa-document", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const tenantId = resolveTenantId(req);
+      if (!tenantId) {
+        res.status(400).json({ error: "tenant_id_required" });
+        return;
+      }
+      const { renderTenantDpa, persistTenantDpaDocument } = await import("../services/compliance/dpa-generator");
+      const doc = await renderTenantDpa(tenantId);
+      await persistTenantDpaDocument(tenantId, doc).catch((e) =>
+        logger.warn(TAG, "dpa persist failed", { tenantId, error: String(e) }),
+      );
+      if (req.query.format === "markdown") {
+        res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="dpa-${tenantId.slice(0, 8)}.md"`);
+        res.send(doc.markdown);
+        return;
+      }
+      res.json(doc);
+    } catch (err) {
+      logger.error(TAG, "dpa-document failed", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
 }

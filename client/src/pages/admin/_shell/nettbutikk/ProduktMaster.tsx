@@ -477,6 +477,63 @@ function VariantBulkEditor({ variants, productId, toast, qc }: {
     setConflicts(m);
   }
 
+  // Task #2870 — CSV/TSV-paste fra Excel. Hver rad mappes til neste
+  // variant i tabellen (rad-rekkefølge). Kolonne-rekkefølge:
+  // SKU, EAN, Pris (kr), Lager. Tomme celler hopper over feltet
+  // (eksisterende draft-verdi beholdes). Aksepterer tab- og semikolon-
+  // separator. Header-rad (starter med "sku") hoppes over.
+  const [pasteText, setPasteText] = useState("");
+  const [pasteSummary, setPasteSummary] = useState<string | null>(null);
+  const applyPaste = (raw: string) => {
+    const text = raw.replace(/\r\n?/g, "\n").trim();
+    if (!text) return;
+    const lines = text.split("\n").filter((l) => l.length > 0);
+    if (lines.length === 0) return;
+    const sep = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : ",";
+    let startIdx = 0;
+    const firstCol = lines[0].split(sep)[0]?.trim().toLowerCase() ?? "";
+    if (firstCol === "sku" || firstCol === "variant" || firstCol === "id") startIdx = 1;
+    // Beregn patches utenfor setDrafts så tellerne er deterministiske
+    // (uavhengig av React strict-mode dobbel-kjøring av updaters).
+    const patches: Array<{ id: string; patch: Partial<DraftRow> }> = [];
+    let skipped = 0;
+    for (let i = startIdx; i < lines.length; i++) {
+      const targetVariant = variants[i - startIdx];
+      if (!targetVariant) { skipped++; continue; }
+      const cur = drafts.get(targetVariant.id);
+      if (!cur) { skipped++; continue; }
+      const cells = lines[i].split(sep).map((c) => c.trim());
+      const [sku, ean, price, stock] = cells;
+      const patch: Partial<DraftRow> = {};
+      if (sku !== undefined && sku !== "") patch.sku = sku;
+      if (ean !== undefined && ean !== "") patch.ean = ean;
+      if (price !== undefined && price !== "") {
+        const normalized = price.replace(/\s/g, "").replace(",", ".");
+        if (!Number.isNaN(parseFloat(normalized))) patch.price = normalized;
+      }
+      if (stock !== undefined && stock !== "") {
+        const n = parseInt(stock.replace(/\s/g, ""), 10);
+        if (!Number.isNaN(n)) patch.stock = String(n);
+      }
+      if (Object.keys(patch).length > 0) patches.push({ id: targetVariant.id, patch });
+      else skipped++;
+    }
+    const applied = patches.length;
+    if (applied > 0) {
+      setDrafts((prev) => {
+        const next = new Map(prev);
+        for (const { id, patch } of patches) {
+          const cur = next.get(id);
+          if (cur) next.set(id, { ...cur, ...patch });
+        }
+        return next;
+      });
+    }
+    setConflicts(new Map());
+    setPasteSummary(`Bulk-paste: ${applied} rad(er) oppdatert${skipped > 0 ? `, ${skipped} hoppet over` : ""}.`);
+    setPasteText("");
+  };
+
   const resetAll = () => {
     const m = new Map<string, DraftRow>();
     for (const v of variants) {
@@ -517,6 +574,34 @@ function VariantBulkEditor({ variants, productId, toast, qc }: {
           >Lagre alle endringer</button>
         </div>
       </div>
+      <details className="border border-stone-200 rounded bg-stone-50/50" data-testid="details-bulk-paste">
+        <summary className="cursor-pointer text-xs px-2 py-1.5 text-stone-600 hover:text-stone-900 select-none">
+          Lim inn fra Excel/CSV (SKU, EAN, Pris, Lager — én rad pr. variant)
+        </summary>
+        <div className="p-2 space-y-2">
+          <textarea
+            className="w-full border border-stone-300 rounded px-2 py-1 text-xs font-mono"
+            rows={4}
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            placeholder={"sku\tean\tpris\tlager\nABC-S\t7012345678901\t199,00\t10\nABC-M\t7012345678902\t199,00\t8"}
+            data-testid="textarea-bulk-paste"
+          />
+          <div className="flex gap-2 items-center">
+            <button
+              className="px-2 py-1 text-xs rounded bg-stone-200 hover:bg-stone-300 disabled:opacity-50"
+              disabled={!pasteText.trim()}
+              onClick={() => applyPaste(pasteText)}
+              data-testid="button-apply-bulk-paste"
+            >Bruk paste</button>
+            {pasteSummary && <span className="text-xs text-stone-600" data-testid="text-paste-summary">{pasteSummary}</span>}
+          </div>
+          <p className="text-[10px] text-stone-500">
+            Aksepterer tab- eller semikolon-separator. Tom celle beholder eksisterende verdi. Komma og punktum godtas som desimal.
+            Paste mapper rad-for-rad mot listen under — sjekk SKU-konflikter etterpå før du lagrer.
+          </p>
+        </div>
+      </details>
       <div className="max-h-[45vh] overflow-y-auto border border-stone-200 rounded">
         <table className="w-full text-xs">
           <thead className="text-stone-500 bg-stone-50 sticky top-0">

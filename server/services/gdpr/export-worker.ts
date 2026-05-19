@@ -146,6 +146,39 @@ function buildManifest(dsrId: string, customerId: string, files: FileEntry[]): F
   };
 }
 
+// Task #2865 — CSV-pakke ved siden av JSON. Den flate CSV-en er trivielt
+// importerbar for kunder uten utvikler-bakgrunn (Excel/Google Sheets).
+// Vi konverterer kun array-payloads — objekt-payloads (f.eks. profile)
+// flates til én rad. Verdier som er objekter/arrays serialiseres som JSON
+// for å bevare informasjon uten å eksplodere kolonne-listen.
+function csvEscape(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  let s: string;
+  if (typeof v === "object") s = JSON.stringify(v);
+  else if (v instanceof Date) s = v.toISOString();
+  else s = String(v);
+  // CSV-injection-vern (samme som cookie-banner CSV-eksport).
+  if (/^[=+\-@\t\r\n]/.test(s)) s = `\t${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function jsonToCsv(payload: unknown): string | null {
+  const rows: Record<string, unknown>[] = Array.isArray(payload)
+    ? (payload as Record<string, unknown>[])
+    : payload && typeof payload === "object"
+      ? [payload as Record<string, unknown>]
+      : [];
+  if (rows.length === 0) return null;
+  const cols = new Set<string>();
+  for (const r of rows) {
+    if (r && typeof r === "object") for (const k of Object.keys(r)) cols.add(k);
+  }
+  const header = Array.from(cols);
+  const lines = [header.map(csvEscape).join(",")];
+  for (const r of rows) lines.push(header.map((c) => csvEscape((r as Record<string, unknown>)[c])).join(","));
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
+}
+
 async function streamZipToBuffer(files: FileEntry[]): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -160,6 +193,10 @@ async function streamZipToBuffer(files: FileEntry[]): Promise<Buffer> {
 
     for (const f of files) {
       zip.append(JSON.stringify(f.json, null, 2), { name: f.name });
+      if (f.name.endsWith(".json") && f.name !== "manifest.json") {
+        const csv = jsonToCsv(f.json);
+        if (csv) zip.append(csv, { name: f.name.replace(/\.json$/, ".csv") });
+      }
     }
     zip.finalize().catch(reject);
   });
@@ -220,8 +257,13 @@ export async function buildExport(dsrId: string): Promise<BuildExportResult> {
   return { objectPath, expiresAt, sizeBytes: zipBuf.byteLength, sha256: sha };
 }
 
-// Kortlivet signed download-URL (15 min) for kunden eller admin.
-// Returnerer null i dev/test uten PRIVATE_OBJECT_DIR.
+// Task #2865 — Signed download-URL med 7-dagers TTL (GDPR DSR spec).
+// V4-signaturen er kapret til maks 7 dager hos GCS — det er også vår
+// kontrakt: kunden får en lenke som er gyldig hele uka og kan deles til
+// egen revisor uten å logge inn på nytt. Objektet i seg selv beholdes i
+// 30 dager (EXPORT_TTL_DAYS) for å gi rom til re-signering hvis lenken
+// utløper.
+const SIGNED_URL_TTL_DAYS = 7;
 export async function signDownloadUrl(objectPath: string): Promise<string | null> {
   if (!process.env.PRIVATE_OBJECT_DIR) return null;
   if (!objectPath.startsWith("/objects/")) return null;
@@ -236,7 +278,7 @@ export async function signDownloadUrl(objectPath: string): Promise<string | null
     const file = bucket.file(trimmed.slice(slash + 1));
     const [url] = await file.getSignedUrl({
       action: "read",
-      expires: Date.now() + 15 * 60 * 1000,
+      expires: Date.now() + SIGNED_URL_TTL_DAYS * 86400_000,
       version: "v4",
     });
     return url;

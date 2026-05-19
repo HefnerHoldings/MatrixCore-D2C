@@ -2847,22 +2847,30 @@ export function registerCustomerPortalRoutes(app: Express) {
     return res.json({ id: updated.id, status: updated.status });
   });
 
-  // Last ned ferdig generert eksport-fil (kunden henter etter at admin har
-  // godkjent og generert filen — fil ligger i customer_documents).
+  // Task #2865 — Last ned ferdig generert eksport-pakke (ZIP). Kunden
+  // får en 7-dagers signed URL mot object-storage, generert on-demand så
+  // den ikke ligger og slenger i DB. Hvis selve objektet er utløpt
+  // (>30 d) returnerer vi 410 Gone — kunden må sende ny eksport-request.
   app.get("/api/customer-portal/dsar/:id/download", requireCustomerSession, async (req, res) => {
-    const { dsarRequests, customerDocuments } = await import("@shared/schema");
+    const { dsarRequests } = await import("@shared/schema");
     const [row] = await db.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
     if (!row || row.customerId !== req.session.customerId) {
       return res.status(404).json({ error: "Forespørselen finnes ikke" });
     }
-    if (row.kind !== "export" || row.status !== "completed" || !row.exportDocumentId) {
+    if (row.kind !== "export" || row.status !== "completed" || !row.exportObjectPath) {
       return res.status(400).json({ error: "Eksport ikke klar" });
     }
-    const [doc] = await db.select().from(customerDocuments).where(eq(customerDocuments.id, row.exportDocumentId)).limit(1);
-    if (!doc) return res.status(404).json({ error: "Dokument finnes ikke" });
-    // Returner JSON-payload direkte fra audit_payload (vi lagrer eksporten der
-    // i admin-flyten) — fallback for når pdfPath ikke er en faktisk fil.
-    return res.json(row.auditPayload ?? {});
+    if (row.exportExpiresAt && new Date(row.exportExpiresAt).getTime() < Date.now()) {
+      return res.status(410).json({ error: "Eksport-pakken er utløpt. Send en ny forespørsel." });
+    }
+    const { signDownloadUrl } = await import("../services/gdpr/export-worker");
+    const url = await signDownloadUrl(row.exportObjectPath);
+    if (!url) return res.status(503).json({ error: "Klarte ikke å generere nedlastings-lenke. Prøv igjen om et øyeblikk." });
+    return res.json({
+      downloadUrl: url,
+      expiresAt: row.exportExpiresAt,
+      kind: "zip",
+    });
   });
 
   // Task #449 — kunde-side opplasting av bilde til retur (defekt-bevis).

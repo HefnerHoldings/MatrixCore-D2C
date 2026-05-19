@@ -12,6 +12,7 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db } from "../db";
+import { withTenantScope, PLATFORM_SUPERADMIN_TENANT_SENTINEL } from "../db-scope";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   dsarRequests,
@@ -44,23 +45,33 @@ export function registerDsarAdminRoutes(app: Express): void {
       // andre admins MÅ ha både tenantContext og tenantId — ellers nektes
       // tilgang. Dette hindrer cross-tenant-lekkasje hvis en route
       // glemmer å sette tenantContext.
+      //
+      // Task #2867: kjør i `withTenantScope` slik at også Postgres
+      // RLS-policy på dsar_requests/customers håndhever isolasjon når
+      // RLS_ENFORCED=true.
       const ctx = req.tenantContext ?? null;
       const isPlatformSuper = ctx?.roles.includes("platform_super_admin") ?? false;
-      if (!isPlatformSuper) {
+      let scopeTenant: string;
+      if (isPlatformSuper) {
+        scopeTenant = PLATFORM_SUPERADMIN_TENANT_SENTINEL;
+      } else {
         if (!ctx || !ctx.tenantId) {
           res.status(403).json({ error: "tenant_context_required" });
           return;
         }
+        scopeTenant = ctx.tenantId;
         conds.push(eq(dsarRequests.tenantId, ctx.tenantId));
       }
 
-      const rows = await db
-        .select({ dsar: dsarRequests, customer: customers })
-        .from(dsarRequests)
-        .leftJoin(customers, eq(customers.id, dsarRequests.customerId))
-        .where(conds.length > 0 ? and(...conds) : undefined)
-        .orderBy(desc(dsarRequests.requestedAt))
-        .limit(limit);
+      const rows = await withTenantScope(scopeTenant, (tx) =>
+        tx
+          .select({ dsar: dsarRequests, customer: customers })
+          .from(dsarRequests)
+          .leftJoin(customers, eq(customers.id, dsarRequests.customerId))
+          .where(conds.length > 0 ? and(...conds) : undefined)
+          .orderBy(desc(dsarRequests.requestedAt))
+          .limit(limit),
+      );
 
       res.json({ requests: rows });
     } catch (err) {
@@ -73,26 +84,42 @@ export function registerDsarAdminRoutes(app: Express): void {
   // signed download-URL for ZIP når eksporten er klar (Task #2488).
   app.get("/api/admin/dsar/:id", requireAdmin, async (req, res) => {
     try {
-      const [row] = await db.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
-      if (!row) { res.status(404).json({ error: "not found" }); return; }
+      // Task #2867: fail-closed tenant-resolusjon FØR vi rører DB.
       const ctx = req.tenantContext ?? null;
       const isPlatformSuper = ctx?.roles.includes("platform_super_admin") ?? false;
-      if (!isPlatformSuper) {
+      let scopeTenant: string;
+      if (isPlatformSuper) {
+        scopeTenant = PLATFORM_SUPERADMIN_TENANT_SENTINEL;
+      } else {
         if (!ctx || !ctx.tenantId) {
           res.status(403).json({ error: "tenant_context_required" });
           return;
         }
-        if (!row.tenantId || row.tenantId !== ctx.tenantId) {
-          res.status(403).json({ error: "cross_tenant_denied" });
-          return;
-        }
+        scopeTenant = ctx.tenantId;
       }
-      const customer = row.customerId
-        ? (await db.select().from(customers).where(eq(customers.id, row.customerId)).limit(1))[0]
-        : null;
-      const exportDoc = row.exportDocumentId
-        ? (await db.select().from(customerDocuments).where(eq(customerDocuments.id, row.exportDocumentId)).limit(1))[0]
-        : null;
+
+      const result = await withTenantScope(scopeTenant, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(dsarRequests)
+          .where(eq(dsarRequests.id, req.params.id))
+          .limit(1);
+        if (!row) return { status: 404 as const };
+        if (!isPlatformSuper && (!row.tenantId || row.tenantId !== ctx!.tenantId)) {
+          return { status: 403 as const, error: "cross_tenant_denied" };
+        }
+        const customer = row.customerId
+          ? (await tx.select().from(customers).where(eq(customers.id, row.customerId)).limit(1))[0]
+          : null;
+        const exportDoc = row.exportDocumentId
+          ? (await tx.select().from(customerDocuments).where(eq(customerDocuments.id, row.exportDocumentId)).limit(1))[0]
+          : null;
+        return { status: 200 as const, row, customer, exportDoc };
+      });
+
+      if (result.status === 404) { res.status(404).json({ error: "not found" }); return; }
+      if (result.status === 403) { res.status(403).json({ error: result.error }); return; }
+      const { row, customer, exportDoc } = result;
       let downloadUrl: string | null = null;
       if (row.exportObjectPath && row.status === "completed") {
         downloadUrl = await signDownloadUrl(row.exportObjectPath);
@@ -126,20 +153,32 @@ export function registerDsarAdminRoutes(app: Express): void {
         return;
       }
 
-      const [row] = await db.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
-      if (!row) { res.status(404).json({ error: "not found" }); return; }
-
+      // Task #2867: fail-closed scope FØR DB-tilgang.
       const ctx = req.tenantContext ?? null;
       const isPlatformSuper = ctx?.roles.includes("platform_super_admin") ?? false;
-      if (!isPlatformSuper) {
+      let scopeTenant: string;
+      if (isPlatformSuper) {
+        scopeTenant = PLATFORM_SUPERADMIN_TENANT_SENTINEL;
+      } else {
         if (!ctx || !ctx.tenantId) {
           res.status(403).json({ error: "tenant_context_required" });
           return;
         }
-        if (!row.tenantId || row.tenantId !== ctx.tenantId) {
-          res.status(403).json({ error: "cross_tenant_denied" });
-          return;
-        }
+        scopeTenant = ctx.tenantId;
+      }
+
+      const row = await withTenantScope(scopeTenant, async (tx) => {
+        const [r] = await tx
+          .select()
+          .from(dsarRequests)
+          .where(eq(dsarRequests.id, req.params.id))
+          .limit(1);
+        return r ?? null;
+      });
+      if (!row) { res.status(404).json({ error: "not found" }); return; }
+      if (!isPlatformSuper && (!row.tenantId || row.tenantId !== ctx!.tenantId)) {
+        res.status(403).json({ error: "cross_tenant_denied" });
+        return;
       }
 
       const actor = req.session?.userId ?? parsed.data.processedBy ?? "admin";
@@ -220,7 +259,9 @@ export function registerDsarAdminRoutes(app: Express): void {
         // Kun notat — ingen statusendring.
       }
 
-      const [updated] = await db.update(dsarRequests).set(updates).where(eq(dsarRequests.id, row.id)).returning();
+      const [updated] = await withTenantScope(scopeTenant, (tx) =>
+        tx.update(dsarRequests).set(updates).where(eq(dsarRequests.id, row.id)).returning(),
+      );
 
       // Audit-logg — hver state-overgang.
       try {

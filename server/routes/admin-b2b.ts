@@ -7,7 +7,7 @@
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
@@ -58,7 +58,14 @@ import {
   createOrderForApprovedApproval,
 } from "../services/b2b/purchase-approvals";
 import { resolvePrice } from "../services/b2b/price-resolver";
-import { buildDunningActions, actionsToCollectionsCsv } from "../services/b2b/dunning";
+import {
+  buildDunningActions,
+  actionsToCollectionsCsv,
+  actionsToPartnerCsv,
+  INKASSO_PARTNER_FORMATS,
+  type InkassoPartnerFormat,
+  type PartnerCollectionsRow,
+} from "../services/b2b/dunning";
 import { getRunStatuses } from "../scheduler/run-status";
 import { ensureB2BTables } from "../services/b2b-ensure";
 
@@ -856,10 +863,87 @@ export function registerAdminB2BRoutes(app: Express) {
   });
 
   app.get("/api/admin/b2b/dunning/collections.csv", requireAdmin, async (req, res) => {
-    const actions = await buildDunningActions(tenantIdFor(req));
-    const csv = actionsToCollectionsCsv(actions);
+    const tenantId = tenantIdFor(req);
+    const actions = await buildDunningActions(tenantId);
+    // Task #2874 — partner-spesifikt format via ?format=kredinor|lindorff|
+    // sergel|visma. Default = legacy "generic" så eksisterende kallere
+    // ikke brytes.
+    const formatRaw = typeof req.query.format === "string" ? req.query.format.toLowerCase() : "generic";
+    const format: InkassoPartnerFormat = (INKASSO_PARTNER_FORMATS as readonly string[]).includes(formatRaw)
+      ? (formatRaw as InkassoPartnerFormat)
+      : "generic";
+
+    let csv: string;
+    if (format === "generic") {
+      csv = actionsToCollectionsCsv(actions);
+    } else {
+      // Berik action-radene med kunde-/bedrifts-/faktura-data så CSV-en
+      // blir umiddelbart importerbar hos byrået. Vi gjør én batch-spørring
+      // pr tabell for å unngå N+1.
+      const collectionActions = actions.filter((a) => a.step === "collections");
+      const customerIds = Array.from(new Set(collectionActions.map((a) => a.customerId).filter((v): v is string => !!v)));
+      const accountIds = Array.from(new Set(collectionActions.map((a) => a.businessAccountId).filter((v): v is string => !!v)));
+      const orderIds = collectionActions.map((a) => a.orderId);
+
+      const [customerRows, accountRows, orderRows] = await Promise.all([
+        customerIds.length > 0
+          ? db.execute<{ id: string; email: string | null; phone: string | null; first_name: string | null; last_name: string | null }>(sql`
+              SELECT id, email, phone, first_name, last_name
+              FROM customers WHERE id IN ${sql.raw(`(${customerIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")})`)}
+            `).then((r) => r.rows ?? [])
+          : Promise.resolve([]),
+        accountIds.length > 0
+          ? db.select({
+              id: businessAccounts.id,
+              name: businessAccounts.name,
+              orgNumber: businessAccounts.orgNumber,
+              countryCode: businessAccounts.countryCode,
+              billingEmail: businessAccounts.billingEmail,
+              billingAddress: businessAccounts.billingAddress,
+            }).from(businessAccounts).where(inArray(businessAccounts.id, accountIds))
+          : Promise.resolve([]),
+        orderIds.length > 0
+          ? db.execute<{ id: string; invoice_due_date: Date | null; created_at: Date | null }>(sql`
+              SELECT id, invoice_due_date, created_at FROM orders
+              WHERE id IN ${sql.raw(`(${orderIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")})`)}
+            `).then((r) => r.rows ?? [])
+          : Promise.resolve([]),
+      ]);
+
+      const customerById = new Map(customerRows.map((c) => [c.id, c]));
+      const accountById = new Map(accountRows.map((a) => [a.id, a]));
+      const orderById = new Map(orderRows.map((o) => [o.id, o]));
+
+      const enriched: PartnerCollectionsRow[] = collectionActions.map((a) => {
+        const c = a.customerId ? customerById.get(a.customerId) : null;
+        const acc = a.businessAccountId ? accountById.get(a.businessAccountId) : null;
+        const order = orderById.get(a.orderId);
+        const addr = (acc?.billingAddress as Record<string, unknown> | null) ?? {};
+        const customerName = acc?.name
+          ?? (c ? `${c.first_name ?? ""} ${c.last_name ?? ""}`.trim() || null : null);
+        return {
+          ...a,
+          lookup: {
+            customerId: a.customerId,
+            businessAccountId: a.businessAccountId,
+            orgNumber: acc?.orgNumber ?? null,
+            customerName,
+            email: acc?.billingEmail ?? c?.email ?? null,
+            phone: c?.phone ?? null,
+            address: typeof addr.street === "string" ? addr.street : (typeof addr.address === "string" ? addr.address : null),
+            postalCode: typeof addr.postalCode === "string" ? addr.postalCode : (typeof addr.zip === "string" ? addr.zip : null),
+            city: typeof addr.city === "string" ? addr.city : null,
+            countryCode: acc?.countryCode ?? "NO",
+            invoiceDate: order?.created_at ? new Date(order.created_at).toISOString().slice(0, 10) : null,
+            dueDate: order?.invoice_due_date ? new Date(order.invoice_due_date).toISOString().slice(0, 10) : null,
+          },
+        };
+      });
+      csv = actionsToPartnerCsv(enriched, format);
+    }
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="inkasso-${new Date().toISOString().slice(0, 10)}.csv"`);
+    const suffix = format === "generic" ? "" : `-${format}`;
+    res.setHeader("Content-Disposition", `attachment; filename="inkasso${suffix}-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(csv);
   });
 }

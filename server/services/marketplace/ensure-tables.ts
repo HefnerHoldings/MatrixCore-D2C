@@ -197,6 +197,44 @@ export async function ensureMarketplaceTables(): Promise<void> {
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS vendor_fulfillment_items_order_idx ON vendor_fulfillment_items (fulfillment_order_id)`);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS vendor_fulfillment_items_orderitem_uq ON vendor_fulfillment_items (order_item_id)`);
+
+      // Task #2873 — Marketplace vendor-onboarding utvidelser (Modul M).
+      await db.execute(sql`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS description TEXT`);
+      await db.execute(sql`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS logo_url TEXT`);
+      await db.execute(sql`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS banner_url TEXT`);
+      await db.execute(sql`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS shipping_policy TEXT`);
+      await db.execute(sql`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS return_policy TEXT`);
+      await db.execute(sql`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS kyc_completed_at TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE vendors ADD COLUMN IF NOT EXISTS payout_hold_reason TEXT`);
+
+      await db.execute(sql`ALTER TABLE vendor_commission_rules ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE vendor_commission_rules ADD COLUMN IF NOT EXISTS min_amount_ore INTEGER NOT NULL DEFAULT 0`);
+      await db.execute(sql`ALTER TABLE vendor_commission_rules ADD COLUMN IF NOT EXISTS tier_rules JSONB`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS vendor_commission_rules_product_idx ON vendor_commission_rules (product_id)`);
+
+      await db.execute(sql`ALTER TABLE vendor_payouts ADD COLUMN IF NOT EXISTS report_csv_key TEXT`);
+
+      // Felles payout-audit-log brukes også av app-marketplace (Modul N)
+      // via subject_kind-diskriminatoren ("vendor" | "app_developer").
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS marketplace_payout_audit_log (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id VARCHAR NOT NULL,
+          subject_kind TEXT NOT NULL,
+          subject_id VARCHAR NOT NULL,
+          payout_id VARCHAR,
+          action TEXT NOT NULL,
+          actor_id VARCHAR,
+          amount_ore INTEGER,
+          currency TEXT,
+          reason TEXT,
+          details JSONB,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS marketplace_payout_audit_tenant_idx ON marketplace_payout_audit_log (tenant_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS marketplace_payout_audit_subject_idx ON marketplace_payout_audit_log (subject_kind, subject_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS marketplace_payout_audit_payout_idx ON marketplace_payout_audit_log (payout_id)`);
     } catch (err) {
       logger.warn("marketplace/ensure", "" + (err as Error).message);
       throw err;

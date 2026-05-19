@@ -61,7 +61,9 @@ import {
   confirmBooking,
   getOrCreateNoShowPolicy,
   updateNoShowPolicy,
+  rescheduleBooking,
 } from "../services/booking/bookings";
+import { holdOrCancelPaymentIntent } from "../services/booking/payments";
 
 // Tenant-scope-vakter — verifiserer at en ID hører til samme tenant som
 // den innloggede admin-brukeren før vi tillater mutasjon. Returnerer
@@ -452,11 +454,186 @@ export function registerAdminBookingRoutes(app: Express): void {
         return res.status(404).json({ error: "not_found" });
       }
       try {
+        // Task #2875 — Hvis bookingen er knyttet til en holdt
+        // Stripe-intent (manual_capture), capture beløpet som
+        // no-show-gebyr. Hvis det IKKE er en hold (vanlig betaling
+        // eller ingen intent), hopper vi over og lar markNoShow gå
+        // som før. `captureHold=false` lar admin manuelt overstyre.
+        const [b] = await db
+          .select({
+            stripePaymentIntentId: bookings.stripePaymentIntentId,
+            serviceId: bookings.serviceId,
+          })
+          .from(bookings)
+          .where(eq(bookings.id, req.params.id))
+          .limit(1);
+        let holdResult: { ok: boolean; status: string; amountOre?: number; error?: string } | null = null;
+        const captureHold = req.body?.captureHold !== false;
+        if (captureHold && b?.stripePaymentIntentId && b.serviceId) {
+          const [svc] = await db
+            .select({ holdCardForNoShow: services.holdCardForNoShow })
+            .from(services)
+            .where(eq(services.id, b.serviceId))
+            .limit(1);
+          if (svc?.holdCardForNoShow) {
+            holdResult = await holdOrCancelPaymentIntent(b.stripePaymentIntentId, "capture", {
+              reason: "no_show",
+            });
+            logger.info(TAG, "No-show hold captured", {
+              bookingId: req.params.id,
+              result: holdResult,
+            });
+          }
+        }
         const updated = await markNoShow(req.params.id);
+        res.json({ booking: updated, hold: holdResult });
+      } catch (err: unknown) {
+        res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+      }
+    }),
+  );
+
+  // Task #2875 — Admin reschedule: bypass kunde-frist.
+  const adminRescheduleSchema = z.object({ newStartsAt: z.string().min(1) });
+  app.post(
+    "/api/admin/booking/bookings/:id/reschedule",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId || !(await assertBookingTenant(req.params.id, tenantId))) {
+        return res.status(404).json({ error: "not_found" });
+      }
+      try {
+        const body = adminRescheduleSchema.parse(req.body);
+        const newDate = new Date(body.newStartsAt);
+        if (Number.isNaN(newDate.getTime())) throw new Error("invalid_date");
+        const updated = await rescheduleBooking({
+          bookingId: req.params.id,
+          newStartsAt: newDate,
+          enforceTenantId: tenantId,
+          bypassDeadline: true,
+        });
         res.json({ booking: updated });
       } catch (err: unknown) {
         res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
       }
+    }),
+  );
+
+  // Task #2875 — Bransje-template-seed: scaffold tre eksempler så admin
+  // ser hva slags konfigurasjon hver bransje innebærer (intake-felter,
+  // hold-på-kort, frister osv.). Idempotent på slug pr tenant.
+  app.post(
+    "/api/admin/booking/templates/seed",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const tenantId = await resolveTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant" });
+      const frontId = String(req.body?.frontId || "").trim();
+      if (!frontId) return res.status(400).json({ error: "frontId_required" });
+
+      const templates = [
+        {
+          slug: "restaurant-bord",
+          name: "Bord-reservasjon",
+          description: "2-retters middag, 90 min.",
+          category: "restaurant" as const,
+          durationMinutes: 90,
+          priceOre: 0,
+          depositOre: 20000,
+          paymentMode: "deposit" as const,
+          cancelDeadlineHours: 4,
+          holdCardForNoShow: true,
+          memberDiscountPct: 10,
+          intakeFields: [
+            { id: "allergies", label: "Allergier/dietter", type: "textarea", required: false },
+            { id: "occasion", label: "Anledning", type: "select", required: false,
+              options: [
+                { value: "ingen", label: "Ingen spesiell" },
+                { value: "bursdag", label: "Bursdag" },
+                { value: "jubileum", label: "Jubileum" },
+                { value: "forretning", label: "Forretningsmiddag" },
+              ] },
+          ],
+        },
+        {
+          slug: "salong-klipp",
+          name: "Hårklipp & styling",
+          description: "Klipp, vask og styling — 60 min.",
+          category: "salon" as const,
+          durationMinutes: 60,
+          priceOre: 65000,
+          depositOre: 0,
+          paymentMode: "full" as const,
+          cancelDeadlineHours: 24,
+          holdCardForNoShow: false,
+          memberDiscountPct: 15,
+          intakeFields: [
+            { id: "hair_length", label: "Hårlengde", type: "select", required: true,
+              options: [
+                { value: "kort", label: "Kort" },
+                { value: "medium", label: "Medium" },
+                { value: "lang", label: "Lang" },
+              ] },
+            { id: "color_treatment", label: "Ønsker farge-behandling i tillegg?", type: "checkbox", required: false },
+            { id: "previous_stylist", label: "Stylist fra forrige besøk (valgfritt)", type: "text", required: false },
+          ],
+        },
+        {
+          slug: "klinikk-konsultasjon",
+          name: "Lege-konsultasjon",
+          description: "30 min konsultasjon, betaling på sted.",
+          category: "clinic" as const,
+          durationMinutes: 30,
+          priceOre: 0,
+          depositOre: 0,
+          paymentMode: "on_site" as const,
+          cancelDeadlineHours: 12,
+          holdCardForNoShow: false,
+          memberDiscountPct: 0,
+          intakeFields: [
+            { id: "reason", label: "Beskrivelse av plagene", type: "textarea", required: true,
+              helpText: "Hjelper legen forberede konsultasjonen." },
+            { id: "duration", label: "Hvor lenge har du hatt plagene?", type: "text", required: false },
+            { id: "medication", label: "Tar du medisiner i dag?", type: "checkbox", required: false },
+          ],
+        },
+      ];
+
+      const seeded: Array<{ id: string; slug: string; created: boolean }> = [];
+      for (const tpl of templates) {
+        const [existing] = await db
+          .select({ id: services.id })
+          .from(services)
+          .where(and(eq(services.tenantId, tenantId), eq(services.slug, tpl.slug)))
+          .limit(1);
+        if (existing) {
+          seeded.push({ id: existing.id, slug: tpl.slug, created: false });
+          continue;
+        }
+        const [row] = await db
+          .insert(services)
+          .values({
+            tenantId,
+            frontId,
+            slug: tpl.slug,
+            name: tpl.name,
+            description: tpl.description,
+            category: tpl.category,
+            durationMinutes: tpl.durationMinutes,
+            priceOre: tpl.priceOre,
+            depositOre: tpl.depositOre,
+            paymentMode: tpl.paymentMode,
+            cancelDeadlineHours: tpl.cancelDeadlineHours,
+            holdCardForNoShow: tpl.holdCardForNoShow,
+            memberDiscountPct: tpl.memberDiscountPct,
+            intakeFields: tpl.intakeFields,
+            isActive: true,
+          })
+          .returning({ id: services.id });
+        seeded.push({ id: row.id, slug: tpl.slug, created: true });
+      }
+      res.json({ seeded });
     }),
   );
 

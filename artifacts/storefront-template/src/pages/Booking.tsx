@@ -10,6 +10,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { StripePay, fetchStripeConfig } from "./StripePay";
 
+interface IntakeFieldDef {
+  id: string;
+  label: string;
+  type: "text" | "textarea" | "select" | "checkbox" | "number";
+  required?: boolean;
+  placeholder?: string;
+  options?: Array<{ value: string; label: string }>;
+  helpText?: string;
+}
+
 interface Service {
   id: string;
   slug: string;
@@ -19,6 +29,8 @@ interface Service {
   priceOre: number;
   depositOre: number | null;
   paymentMode: "on_site" | "deposit" | "full";
+  category?: "generic" | "restaurant" | "salon" | "clinic";
+  intakeFields?: IntakeFieldDef[];
 }
 
 interface Slot {
@@ -77,6 +89,15 @@ export default function BookingPage() {
   const [tableId, setTableId] = useState<string>("");
   const [partySize, setPartySize] = useState<number>(2);
   const [preorders, setPreorders] = useState<Record<string, { qty: number; note: string }>>({});
+  // Task #2875 — Intake-svar (bransje-template-felter).
+  const [intake, setIntake] = useState<Record<string, string | number | boolean>>({});
+  // Task #2875 — Tokens vi får tilbake fra POST /api/v1/bookings, brukes
+  // til å bygge .ics- og endre-tid-lenker etter bestilling.
+  const [bookingResult, setBookingResult] = useState<{
+    id: string;
+    confirmToken: string | null;
+    rescheduleToken: string | null;
+  } | null>(null);
 
   const frontId = frontIdParam();
   const selected = useMemo(() => services.find((s) => s.id === serviceId), [services, serviceId]);
@@ -219,6 +240,7 @@ export default function BookingPage() {
           contactPhone: phone || null,
           stripePaymentIntentId,
           restaurant: buildRestaurantPayload(),
+          intakeData: Object.keys(intake).length > 0 ? intake : undefined,
         }),
       });
       const data = await res.json();
@@ -237,6 +259,13 @@ export default function BookingPage() {
         throw new Error(data.error || "feil");
       }
       setStatus("ok");
+      if (data?.booking?.id) {
+        setBookingResult({
+          id: data.booking.id,
+          confirmToken: data.booking.confirmToken ?? null,
+          rescheduleToken: data.booking.rescheduleToken ?? null,
+        });
+      }
       if (stripePaymentIntentId) {
         setPaidOre(prepayAmountOre);
         const label = selected?.paymentMode === "deposit" ? "depositum" : "betalt";
@@ -506,6 +535,89 @@ export default function BookingPage() {
           <input data-testid="input-name" placeholder="Navn" value={name} onChange={(e) => setName(e.target.value)} />
           <input data-testid="input-email" type="email" placeholder="E-post" value={email} onChange={(e) => setEmail(e.target.value)} />
           <input data-testid="input-phone" placeholder="Mobil (for SMS-reminder)" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          {(selected?.intakeFields ?? []).map((f) => {
+            const val = intake[f.id];
+            const setVal = (v: string | number | boolean) =>
+              setIntake((prev) => ({ ...prev, [f.id]: v }));
+            if (f.type === "textarea") {
+              return (
+                <label key={f.id} style={{ display: "grid", gap: 4 }}>
+                  <span>{f.label}{f.required ? " *" : ""}</span>
+                  <textarea
+                    data-testid={`input-intake-${f.id}`}
+                    placeholder={f.placeholder}
+                    required={f.required}
+                    value={typeof val === "string" ? val : ""}
+                    onChange={(e) => setVal(e.target.value)}
+                    rows={3}
+                  />
+                  {f.helpText && <small style={{ color: "#666" }}>{f.helpText}</small>}
+                </label>
+              );
+            }
+            if (f.type === "select") {
+              return (
+                <label key={f.id} style={{ display: "grid", gap: 4 }}>
+                  <span>{f.label}{f.required ? " *" : ""}</span>
+                  <select
+                    data-testid={`input-intake-${f.id}`}
+                    required={f.required}
+                    value={typeof val === "string" ? val : ""}
+                    onChange={(e) => setVal(e.target.value)}
+                  >
+                    <option value="">— velg —</option>
+                    {(f.options ?? []).map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
+                    ))}
+                  </select>
+                  {f.helpText && <small style={{ color: "#666" }}>{f.helpText}</small>}
+                </label>
+              );
+            }
+            if (f.type === "checkbox") {
+              return (
+                <label key={f.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input
+                    data-testid={`input-intake-${f.id}`}
+                    type="checkbox"
+                    checked={val === true}
+                    onChange={(e) => setVal(e.target.checked)}
+                  />
+                  <span>{f.label}{f.required ? " *" : ""}</span>
+                </label>
+              );
+            }
+            if (f.type === "number") {
+              return (
+                <label key={f.id} style={{ display: "grid", gap: 4 }}>
+                  <span>{f.label}{f.required ? " *" : ""}</span>
+                  <input
+                    data-testid={`input-intake-${f.id}`}
+                    type="number"
+                    placeholder={f.placeholder}
+                    required={f.required}
+                    value={typeof val === "number" ? val : ""}
+                    onChange={(e) => setVal(Number(e.target.value))}
+                  />
+                  {f.helpText && <small style={{ color: "#666" }}>{f.helpText}</small>}
+                </label>
+              );
+            }
+            return (
+              <label key={f.id} style={{ display: "grid", gap: 4 }}>
+                <span>{f.label}{f.required ? " *" : ""}</span>
+                <input
+                  data-testid={`input-intake-${f.id}`}
+                  type="text"
+                  placeholder={f.placeholder}
+                  required={f.required}
+                  value={typeof val === "string" ? val : ""}
+                  onChange={(e) => setVal(e.target.value)}
+                />
+                {f.helpText && <small style={{ color: "#666" }}>{f.helpText}</small>}
+              </label>
+            );
+          })}
           {requiresPrepay && !clientSecret && (
             <button
               type="submit"
@@ -540,6 +652,26 @@ export default function BookingPage() {
       {status === "ok" && <p data-testid="text-booking-ok">{message}</p>}
       {status === "ok" && paidOre !== null && (
         <p data-testid="text-booking-paid">Betalt: {paidOre / 100} kr</p>
+      )}
+      {status === "ok" && bookingResult && (
+        <p style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+          {bookingResult.confirmToken && (
+            <a
+              data-testid="link-ics"
+              href={`/api/v1/bookings/${bookingResult.id}/ics?token=${encodeURIComponent(bookingResult.confirmToken)}`}
+            >
+              Legg til i kalender (.ics)
+            </a>
+          )}
+          {bookingResult.rescheduleToken && (
+            <a
+              data-testid="link-reschedule"
+              href={`/booking/endre?booking=${encodeURIComponent(bookingResult.id)}&token=${encodeURIComponent(bookingResult.rescheduleToken)}`}
+            >
+              Endre tidspunkt
+            </a>
+          )}
+        </p>
       )}
       {status === "error" && <p data-testid="text-booking-error" style={{ color: "crimson" }}>{message}</p>}
     </section>

@@ -530,6 +530,9 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       categories?: Record<string, boolean>;
       customerId?: string | null;
       orderId?: string | null;
+      /** Task #2887 — admin-bumpet banner-versjon kunden så. Lar
+       *  back-end logge nøyaktig hvilket oppsett samtykket gjelder. */
+      bannerVersion?: number | null;
     }) =>
       post(
         STOREFRONT_ROUTES.consentSubmit.path,
@@ -538,6 +541,8 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
           granted: input.accepted,
           customerId: input.customerId ?? null,
           orderId: input.orderId ?? null,
+          bannerVersion: input.bannerVersion ?? null,
+          categories: input.categories,
         },
         consentRequest,
         z.unknown(),

@@ -36,6 +36,14 @@ export function convertMinor(opts: ConvertOptions): number | null {
   return Math.round(opts.amountMinor * rate);
 }
 
+// Task #2872 — Task-spec'et alias for storefront-laget. `convertOre`
+// matcher domene-vokabularet i checkout-pipeline (alle pris-felter med
+// `_ore`-suffiks) og er en tynn wrapper rundt `convertMinor`. Returnerer
+// null hvis kursen mangler — kallere skal da falle tilbake til base-valuta.
+export function convertOre(amountOre: number, from: string, to: string, rates: RatesTable): number | null {
+  return convertMinor({ amountMinor: amountOre, fromCurrency: from, toCurrency: to, rates });
+}
+
 export interface FormatPriceOptions {
   amountMinor: number;
   currency: string;

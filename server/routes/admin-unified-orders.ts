@@ -9,6 +9,7 @@
 import type { Express, Request, Response } from "express";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "../db";
+import { withTenantScope, PLATFORM_SUPERADMIN_TENANT_SENTINEL } from "../db-scope";
 import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import {
@@ -18,7 +19,6 @@ import {
   tickets,
   ticketTypes,
   events,
-  tenants,
 } from "@shared/schema";
 
 export type UnifiedOrderKind = "product" | "booking" | "ticket";
@@ -39,11 +39,22 @@ export interface UnifiedOrderRow {
   frontId?: string | null;
 }
 
-async function resolveTenantId(req: Request): Promise<string | null> {
-  const fromCtx = req.tenantContext?.tenantId;
-  if (fromCtx) return fromCtx;
-  const [t] = await db.select({ id: tenants.id }).from(tenants).orderBy(asc(tenants.createdAt)).limit(1);
-  return t?.id ?? null;
+// Task #2867 — Fail-closed tenant-resolver. Krever `req.tenantContext`
+// med tenantId (eller platform-superadmin-rolle). Tidligere fallback
+// til "første tenant i DB" var fail-open og kunne lekke cross-tenant
+// data hvis kontekst-middleware feilet.
+interface ResolvedScope {
+  filterTenantId: string | null; // null = ingen WHERE-filter (superadmin)
+  scopeTenant: string;            // GUC-verdi
+}
+function resolveScope(req: Request): ResolvedScope | null {
+  const ctx = req.tenantContext ?? null;
+  const isSuper = ctx?.roles?.includes("platform_super_admin") ?? false;
+  if (isSuper) {
+    return { filterTenantId: null, scopeTenant: PLATFORM_SUPERADMIN_TENANT_SENTINEL };
+  }
+  if (!ctx?.tenantId) return null;
+  return { filterTenantId: ctx.tenantId, scopeTenant: ctx.tenantId };
 }
 
 export function registerAdminUnifiedOrdersRoutes(app: Express): void {
@@ -51,36 +62,49 @@ export function registerAdminUnifiedOrdersRoutes(app: Express): void {
     "/api/admin/orders/unified",
     requireAdmin,
     asyncHandler(async (req: Request, res: Response) => {
-      const tenantId = await resolveTenantId(req);
-      if (!tenantId) return res.json({ items: [] });
+      const scope = resolveScope(req);
+      if (!scope) {
+        res.status(403).json({ error: "tenant_context_required" });
+        return;
+      }
+      const { filterTenantId, scopeTenant } = scope;
       const limit = Math.min(Number(req.query.limit ?? 100) || 100, 500);
 
-      // Vare-ordre.
-      const productRows = await db
-        .select()
-        .from(orders)
-        .where(eq(orders.tenantId, tenantId))
-        .orderBy(desc(orders.createdAt))
-        .limit(limit);
+      // Task #2867 — Kjør alle queries innenfor `withTenantScope` slik at
+      // Postgres RLS-policy på orders/customers håndhever isolasjon når
+      // RLS_ENFORCED=true. Den manuelle `eq(*.tenantId, …)`-en beholdes
+      // som belt-and-suspenders for tabeller som ikke har policy enda
+      // (bookings/events/tickets), og hoppes over for superadmin.
+      const { productRows, bookingRows, ticketRows } = await withTenantScope(
+        scopeTenant,
+        async (tx) => {
+          const productRows = await tx
+            .select()
+            .from(orders)
+            .where(filterTenantId ? eq(orders.tenantId, filterTenantId) : undefined)
+            .orderBy(desc(orders.createdAt))
+            .limit(limit);
 
-      // Tjeneste-bookinger (join service for navn).
-      const bookingRows = await db
-        .select({ booking: bookings, serviceName: services.name })
-        .from(bookings)
-        .innerJoin(services, eq(services.id, bookings.serviceId))
-        .where(eq(bookings.tenantId, tenantId))
-        .orderBy(desc(bookings.createdAt))
-        .limit(limit);
+          const bookingRows = await tx
+            .select({ booking: bookings, serviceName: services.name })
+            .from(bookings)
+            .innerJoin(services, eq(services.id, bookings.serviceId))
+            .where(filterTenantId ? eq(bookings.tenantId, filterTenantId) : undefined)
+            .orderBy(desc(bookings.createdAt))
+            .limit(limit);
 
-      // Event-billetter (join ticketType + event for navn).
-      const ticketRows = await db
-        .select({ ticket: tickets, type: ticketTypes, event: events })
-        .from(tickets)
-        .innerJoin(ticketTypes, eq(ticketTypes.id, tickets.ticketTypeId))
-        .innerJoin(events, eq(events.id, tickets.eventId))
-        .where(eq(events.tenantId, tenantId))
-        .orderBy(desc(tickets.createdAt))
-        .limit(limit);
+          const ticketRows = await tx
+            .select({ ticket: tickets, type: ticketTypes, event: events })
+            .from(tickets)
+            .innerJoin(ticketTypes, eq(ticketTypes.id, tickets.ticketTypeId))
+            .innerJoin(events, eq(events.id, tickets.eventId))
+            .where(filterTenantId ? eq(events.tenantId, filterTenantId) : undefined)
+            .orderBy(desc(tickets.createdAt))
+            .limit(limit);
+
+          return { productRows, bookingRows, ticketRows };
+        },
+      );
 
       const items: UnifiedOrderRow[] = [];
 

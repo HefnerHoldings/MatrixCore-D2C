@@ -72,13 +72,37 @@ async function sendTwilioMessageWithLog(args: {
   }
   // Task #486 — meter SMS-bruk per front. Tell antall segmenter (fakturert
   // per segment, ikke per melding). Best-effort.
+  const segments = msg.numSegments ? Number(msg.numSegments) : 1;
   if (args.frontId) {
     try {
-      const segs = msg.numSegments ? Number(msg.numSegments) : 1;
       const { recordUsage } = await import("./services/tenant-billing/meters");
-      await recordUsage(args.frontId, "sms", segs > 0 ? segs : 1);
+      await recordUsage(args.frontId, "sms", segments > 0 ? segments : 1);
     } catch { /* ignore */ }
   }
+  // Task #2866 — unified cost-attribution. Best-effort.
+  try {
+    const { recordTenantCost } = await import("./services/observability/tenant-cost-emitter");
+    let tenantId: string | null = null;
+    if (args.frontId) {
+      const { db } = await import("./db");
+      const { fronts } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [row] = await db.select({ tenantId: fronts.tenantId }).from(fronts).where(eq(fronts.id, args.frontId)).limit(1);
+      tenantId = row?.tenantId ?? null;
+    }
+    if (tenantId) {
+      await recordTenantCost({
+        tenantId,
+        frontId: args.frontId ?? null,
+        category: "sms",
+        subCategory: args.type,
+        quantity: segments > 0 ? segments : 1,
+        unit: "segments",
+        refType: "sms_log",
+        refId: msg.sid,
+      });
+    }
+  } catch { /* ignore */ }
   return { sid: msg.sid, status: msg.status ?? "queued" };
 }
 

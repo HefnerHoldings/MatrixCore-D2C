@@ -149,6 +149,26 @@ export async function ensureAppMarketplaceTables(): Promise<void> {
       `);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS marketplace_app_payouts_tenant_app_period_uq ON marketplace_app_payouts (tenant_id, app_id, period_start)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS marketplace_app_payouts_status_idx ON marketplace_app_payouts (status)`);
+
+      // Task #2873 — App-utvikler Stripe Connect (Modul N).
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS one_time_price_ore INTEGER NOT NULL DEFAULT 0`);
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS developer_stripe_account_id TEXT`);
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS developer_country TEXT NOT NULL DEFAULT 'NO'`);
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS developer_charges_enabled BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS developer_payouts_enabled BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS developer_kyc_completed_at TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS payout_currency TEXT NOT NULL DEFAULT 'NOK'`);
+      await db.execute(sql`ALTER TABLE marketplace_apps ADD COLUMN IF NOT EXISTS payout_schedule TEXT NOT NULL DEFAULT 'monthly'`);
+
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS stripe_payout_id TEXT`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS idempotency_key TEXT`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS failure_reason TEXT`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS report_pdf_key TEXT`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS report_csv_key TEXT`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS installation_count INTEGER NOT NULL DEFAULT 0`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS triggered_by VARCHAR`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS triggered_at TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE marketplace_app_payouts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW() NOT NULL`);
     } catch (err) {
       logger.warn("app-marketplace/ensure", "" + (err as Error).message);
       throw err;

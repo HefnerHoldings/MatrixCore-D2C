@@ -146,6 +146,26 @@ export const services = pgTable(
     depositOre: integer("deposit_ore").notNull().default(0),
     paymentMode: text("payment_mode").notNull().default("on_site"), // full | deposit | on_site
     isActive: boolean("is_active").notNull().default(true),
+    // Task #2875 — Bransje-template & sluttbruker-flyt-tillegg.
+    //   category               → bransje-template: 'generic' | 'restaurant'
+    //                            | 'salon' | 'clinic'. Storefront-widgeten
+    //                            renderer intake-felter ut fra denne.
+    //   intakeFields           → liste over ekstra spørsmål kunden må
+    //                            besvare (label + key + required + type).
+    //                            Lagret i bookings.intakeData.
+    //   cancelDeadlineHours    → hvor mange timer før time kunden kan
+    //                            avbestille/endre selv via signert lenke.
+    //                            0 = alltid tillatt, null = bruker policy-default.
+    //   holdCardForNoShow      → når true brukes Stripe manual_capture
+    //                            slik at vi holder kortet uten å belaste
+    //                            og kan trekke ved no-show / ellers cancele.
+    //   memberDiscountPct      → prosent rabatt for medlemmer (0..100).
+    //                            Storefront-widgeten viser begge priser når satt.
+    category: text("category").notNull().default("generic"),
+    intakeFields: jsonb("intake_fields").notNull().default(sql`'[]'::jsonb`),
+    cancelDeadlineHours: integer("cancel_deadline_hours"),
+    holdCardForNoShow: boolean("hold_card_for_no_show").notNull().default(false),
+    memberDiscountPct: integer("member_discount_pct").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -154,6 +174,7 @@ export const services = pgTable(
     index("services_tenant_idx").on(t.tenantId),
     index("services_front_idx").on(t.frontId),
     index("services_active_idx").on(t.isActive),
+    index("services_category_idx").on(t.category),
   ],
 );
 export const insertServiceSchema = createInsertSchema(services).omit({
@@ -164,6 +185,8 @@ export const insertServiceSchema = createInsertSchema(services).omit({
   // Backend håndhever kun disse tre verdiene (full = full forskudd via
   // Stripe, deposit = depositum, on_site = betaling ved oppmøte).
   paymentMode: z.enum(["full", "deposit", "on_site"]).default("on_site"),
+  category: z.enum(["generic", "restaurant", "salon", "clinic"]).default("generic"),
+  memberDiscountPct: z.number().int().min(0).max(100).default(0),
 });
 export type InsertService = z.infer<typeof insertServiceSchema>;
 export type Service = typeof services.$inferSelect;
@@ -224,14 +247,27 @@ export const bookings = pgTable(
     totalPaidOre: integer("total_paid_ore").notNull().default(0),
     confirmToken: text("confirm_token"),
     cancelToken: text("cancel_token"),
+    // Task #2875 — Egen reschedule-token slik at signert «endre tid»-lenke
+    // i e-post ikke kan misbrukes til å avbestille. Genereres samtidig
+    // som confirm/cancel-token.
+    rescheduleToken: text("reschedule_token"),
     confirmedAt: timestamp("confirmed_at"),
     cancelledAt: timestamp("cancelled_at"),
     cancelReason: text("cancel_reason"),
+    // Task #2875 — Antall ganger kunden har flyttet bookingen + siste
+    // flytte-tidspunkt. Brukes til å begrense uendelig re-flyt og som
+    // signal i admin-grensesnittet.
+    rescheduledCount: integer("rescheduled_count").notNull().default(0),
+    rescheduledAt: timestamp("rescheduled_at"),
     noShowAt: timestamp("no_show_at"),
     noShowFeeOre: integer("no_show_fee_ore"),
     noShowChargedAt: timestamp("no_show_charged_at"),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     stripePaymentMethodId: text("stripe_payment_method_id"),
+    // Task #2875 — Intake-svar fra kunden (salong: ønsket ansatt; klinikk:
+    // grunn for besøk, journal-pasient-id; restaurant: allergier osv.).
+    // Skjemaet styres av `services.intakeFields` på booking-tidspunkt.
+    intakeData: jsonb("intake_data").notNull().default(sql`'{}'::jsonb`),
     // Task #2789 — Restaurant-booking: hvilket bord gjesten valgte,
     // antall gjester og ønsket sittetid (minutter). Alle nullable så
     // ikke-restaurant-bookinger (klipp/massasje/kurs) er uendret.

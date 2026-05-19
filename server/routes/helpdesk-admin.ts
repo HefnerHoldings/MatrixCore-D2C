@@ -131,9 +131,81 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       csatAnsweredOnly: csatAnsweredOnly || csatScoreMax !== undefined,
       csatScoreMax,
     });
+    // Task #2853 — eksponer kompakt dispatch-status pr. ticket basert på
+    // siste agent-svar med dispatchMeta. Lar kø-listen vise retry-/manuell-
+    // oppfølging-badger uten at agenten må åpne hver enkelt sak.
+    const ticketIds = data.tickets.map((tk) => tk.id);
+    const dispatchByTicket = new Map<string, {
+      ok: boolean;
+      dryRun: boolean;
+      reason: string | null;
+      error: string | null;
+      retryAttempts: number;
+      manualFollowupRequired: boolean;
+      willRetry: boolean;
+      lastRetryAt: string | null;
+      sentAt: string;
+    }>();
+    if (ticketIds.length > 0) {
+      const RETRY_MAX_ATTEMPTS = 6;
+      const lastAgentRows = await db.execute(sql`
+        SELECT DISTINCT ON (ticket_id) ticket_id, dispatch_meta, sent_at
+        FROM helpdesk_ticket_messages
+        WHERE tenant_id = ${t}
+          AND author_kind = 'agent'
+          AND dispatch_meta IS NOT NULL
+          AND ticket_id IN (${sql.join(ticketIds.map((id) => sql`${id}`), sql`, `)})
+        ORDER BY ticket_id, sent_at DESC
+      `);
+      const rows = (lastAgentRows as unknown as {
+        rows: Array<{ ticket_id: string; dispatch_meta: Record<string, unknown> | null; sent_at: string | Date }>;
+      }).rows ?? [];
+      for (const r of rows) {
+        const meta = (r.dispatch_meta ?? {}) as Record<string, unknown>;
+        const retryAttempts = typeof meta.retryAttempts === "number" ? meta.retryAttempts : 0;
+        const manualFollowupRequired = meta.manualFollowupRequired === true;
+        const ok = meta.ok === true;
+        const dryRun = meta.dryRun === true;
+        const reason = typeof meta.reason === "string" ? meta.reason : null;
+        const error = typeof meta.error === "string" ? meta.error : null;
+        const lastRetryAt = typeof meta.lastRetryAt === "string" ? meta.lastRetryAt : null;
+        const isRetryable = !manualFollowupRequired && (
+          meta.ok === false || (dryRun && reason === "resend_unavailable")
+        );
+        const willRetry = isRetryable && retryAttempts < RETRY_MAX_ATTEMPTS;
+        dispatchByTicket.set(r.ticket_id, {
+          ok, dryRun, reason, error,
+          retryAttempts, manualFollowupRequired, willRetry, lastRetryAt,
+          sentAt: r.sent_at instanceof Date ? r.sent_at.toISOString() : String(r.sent_at),
+        });
+      }
+    }
+    // Task #2868 — Live-indikator: marker tickets der besøkende har en
+    // åpen web-chat-session med aktivitet siste 90 sek. Lar agent se i
+    // kølisten hvem som faktisk sitter i widgeten akkurat nå.
+    const chatActiveTicketIds = new Set<string>();
+    if (ticketIds.length > 0) {
+      const webChatIds = data.tickets
+        .filter((tk) => tk.channel === "web_chat")
+        .map((tk) => tk.id);
+      if (webChatIds.length > 0) {
+        const activeRows = await db.execute(sql`
+          SELECT DISTINCT ticket_id
+          FROM helpdesk_chat_sessions
+          WHERE tenant_id = ${t}
+            AND ticket_id IN (${sql.join(webChatIds.map((id) => sql`${id}`), sql`, `)})
+            AND status <> 'closed'
+            AND last_activity_at > NOW() - INTERVAL '90 seconds'
+        `);
+        const rows = (activeRows as unknown as { rows: Array<{ ticket_id: string }> }).rows ?? [];
+        for (const r of rows) chatActiveTicketIds.add(r.ticket_id);
+      }
+    }
     const enriched = data.tickets.map((tk) => ({
       ...tk,
       sla: evaluateSlaState(tk),
+      dispatchStatus: dispatchByTicket.get(tk.id) ?? null,
+      chatLive: chatActiveTicketIds.has(tk.id),
     }));
     res.json({ tickets: enriched, total: data.total });
   });
@@ -931,5 +1003,59 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     const t = requireTenant(req, res); if (!t) return;
     const rows = await db.select().from(helpdeskTicketChannels).where(eq(helpdeskTicketChannels.tenantId, t));
     res.json({ channels: rows });
+  });
+
+  // Task #2850 — DM-kanaler med permanent feilet token siste 24 t.
+  // Retry-scheduleren markerer agent-melding `manualFollowupRequired=true`
+  // når en DM-kanal får missing_credential / 4xx auth / tiktok business-
+  // feil-koder (se `isPermanentDmError` i helpdesk-dm-reply-retry.ts).
+  // Innboksen bruker dette aggregatet til å vise et banner slik at agenten
+  // kan rotere token før flere DM-er feiler — uten å måtte åpne hver
+  // ticket-tråd og finne feil-badgen.
+  app.get("/api/admin/helpdesk/dm-permanent-failures", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    try {
+      const result = await db.execute(sql`
+        SELECT
+          t.channel AS provider,
+          COUNT(*)::int AS count,
+          MAX((t.metadata->>'externalAccountId')) AS sample_account_id,
+          MAX((m.dispatch_meta->>'error')) AS sample_error,
+          MAX(COALESCE((m.dispatch_meta->>'lastRetryAt')::timestamptz, m.sent_at)) AS last_at
+        FROM helpdesk_ticket_messages m
+        JOIN helpdesk_tickets t ON t.id = m.ticket_id
+        WHERE m.tenant_id = ${t}
+          AND t.channel IN ('instagram_dm', 'facebook_dm', 'tiktok_dm')
+          AND COALESCE((m.dispatch_meta->>'manualFollowupRequired')::boolean, false) = true
+          AND COALESCE((m.dispatch_meta->>'lastRetryAt')::timestamptz, m.sent_at)
+              >= NOW() - INTERVAL '24 hours'
+        GROUP BY t.channel
+      `);
+      const rows = (result as unknown as {
+        rows: Array<{
+          provider: string;
+          count: number;
+          sample_account_id: string | null;
+          sample_error: string | null;
+          last_at: string | Date | null;
+        }>;
+      }).rows ?? [];
+      const failures = rows.map((r) => ({
+        provider: r.provider,
+        count: Number(r.count),
+        sampleAccountId: r.sample_account_id,
+        sampleError: r.sample_error,
+        lastAt: r.last_at
+          ? (r.last_at instanceof Date ? r.last_at.toISOString() : new Date(r.last_at).toISOString())
+          : null,
+      }));
+      const total = failures.reduce((acc, f) => acc + f.count, 0);
+      res.json({ failures, total, windowHours: 24 });
+    } catch (err) {
+      logger.warn(TAG, "dm-permanent-failures spørring feilet", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.json({ failures: [], total: 0, windowHours: 24 });
+    }
   });
 }

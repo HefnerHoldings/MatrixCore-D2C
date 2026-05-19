@@ -63,6 +63,7 @@ import { registerAdminSettingsRoutes } from "./routes/admin-settings";
 import { registerAdminTaxRoutes } from "./routes/admin-tax";
 import { registerAdminActivityRoutes } from "./routes/admin-activity";
 import { registerWooConnectionRoutes } from "./routes/woo-connection";
+import { registerWooPushRoutes } from "./routes/woo-push";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
 import { registerAdminMeRoutes } from "./routes/admin-me";
@@ -193,6 +194,7 @@ import { registerAdminBookingAutoRefundsRoutes } from "./routes/admin-booking-au
 import { registerAdminCalendarSyncRoutes } from "./routes/admin-calendar-sync";
 import { registerCalendarSyncWebhookRoutes } from "./routes/calendar-sync-webhook";
 import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
+import { registerAdminMobileVersionRoutes } from "./routes/admin-mobile-version";
 import { registerWellKnownAppLinksRoutes } from "./routes/well-known-app-links";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
 import { registerStorefrontBookingEventsRoutes } from "./routes/storefront-booking-events";
@@ -604,6 +606,11 @@ export async function registerRoutes(
     const { ensureMultiTenantColumns } = await import("./services/multi-tenant-columns");
     await ensureMultiTenantColumns();
     logger.info("MultiTenant", "Schema columns verified");
+    // Task #2867 — RLS-policy + tenant_id-kolonner på de mest
+    // sensitive tabellene. Kjøres ALLTID, men FORCE-flagget styres
+    // av RLS_ENFORCED-env (default permissive).
+    const { ensureTenantRlsPolicies } = await import("./services/tenant-rls-ensure");
+    await ensureTenantRlsPolicies();
     // Task #2488 — sørg for at nye DSR-felter (tenant_id / acked_at /
     // export_object_path / export_expires_at) finnes før Drizzle-select.
     const { ensureDsrColumns } = await import("./services/gdpr/ensure-columns");
@@ -812,6 +819,11 @@ export async function registerRoutes(
 
   // Per-request front-resolver. Setter `req.front`. Må komme før routes.
   app.use(frontMiddleware);
+  // Task #2866 — Tell API-kall + respons-bytes pr. tenant for
+  // storefront-/CDP-trafikk. Må stå ETTER frontMiddleware slik at
+  // `req.front` er satt før vi sjekker tenantId.
+  const { storefrontApiMeter } = await import("./middleware/storefront-api-meter");
+  app.use(storefrontApiMeter);
 
   // Task #486 — per-front rate-limit (token-bucket / 60s) på admin-API.
   // Returnerer 429 + Retry-After. Hopper over for superadmin (ingen frontId
@@ -1325,6 +1337,7 @@ export async function registerRoutes(
   registerAdminTaxRoutes(app);
   registerAdminActivityRoutes(app);
   registerWooConnectionRoutes(app);
+  registerWooPushRoutes(app);
   registerStoreImportRoutes(app);
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
@@ -1386,6 +1399,7 @@ export async function registerRoutes(
   registerCalendarSyncWebhookRoutes(app);
   // Task #2491 — Mobile-app-backend MVP-1.
   registerAdminMobileAppRoutes(app);
+  registerAdminMobileVersionRoutes(app);
   registerWellKnownAppLinksRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
@@ -1529,6 +1543,8 @@ export async function registerRoutes(
   registerDriftKonsollRoutes(app);
   registerAdminCacheStatsRoutes(app);
   registerObservabilityAdminRoutes(app);
+  const { registerTenantCostAdminRoutes } = await import("./routes/tenant-cost-admin");
+  registerTenantCostAdminRoutes(app);
   registerObservabilityPublicRoutes(app);
   registerAdminI18nTranslateRoutes(app);
   registerAdminStorefrontV1FailuresRoutes(app);

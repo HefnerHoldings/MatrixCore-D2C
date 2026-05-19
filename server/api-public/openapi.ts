@@ -19,6 +19,25 @@ function buildOpenApi(baseUrl: string) {
     components: {
       securitySchemes: {
         ApiKeyBearer: { type: "http", scheme: "bearer", bearerFormat: "mck_live_…" },
+        OAuth2: {
+          type: "oauth2",
+          description:
+            "OAuth 2.0 authorization-code flow med PKCE (RFC 7636) + refresh-rotation " +
+            "(RFC 6749/6750/7009). Client_credentials støttes for confidential klienter. " +
+            "Tokens revokeres ved /api/v1/oauth/revoke. Refresh-token replay revokerer hele chainet.",
+          flows: {
+            authorizationCode: {
+              authorizationUrl: "/api/v1/oauth/authorize",
+              tokenUrl: "/api/v1/oauth/token",
+              refreshUrl: "/api/v1/oauth/token",
+              scopes: Object.fromEntries(BAAS_SCOPES.map((s) => [s, s])),
+            },
+            clientCredentials: {
+              tokenUrl: "/api/v1/oauth/token",
+              scopes: Object.fromEntries(BAAS_SCOPES.map((s) => [s, s])),
+            },
+          },
+        },
       },
       schemas: {
         Problem: {
@@ -142,9 +161,13 @@ function buildOpenApi(baseUrl: string) {
         },
       },
     },
-    security: [{ ApiKeyBearer: [] }],
+    security: [
+      { ApiKeyBearer: [] },
+      { OAuth2: [...BAAS_SCOPES] },
+    ],
     tags: [
-      { name: "Orders" }, { name: "Products" }, { name: "Customers" }, { name: "Inventory" }, { name: "Webhooks" },
+      { name: "Orders" }, { name: "Products" }, { name: "Customers" }, { name: "Inventory" },
+      { name: "Webhooks" }, { name: "OAuth" },
     ],
     paths: {
       "/api/v1/orders": {
@@ -263,6 +286,98 @@ function buildOpenApi(baseUrl: string) {
           responses: { "202": { description: "Delivery enqueued" }, "404": { description: "Endpoint not found" } },
         },
       },
+      "/api/v1/oauth/authorize": {
+        get: {
+          tags: ["OAuth"],
+          summary: "Authorization-code endpoint (RFC 6749 §4.1) med PKCE (RFC 7636)",
+          security: [],
+          description:
+            "Brukeren må være innlogget i admin/min-side. Vis consent-skjerm; ved samtykke " +
+            "redirectes det tilbake til `redirect_uri` med `?code=…&state=…`.",
+          parameters: [
+            { name: "response_type", in: "query", required: true, schema: { type: "string", enum: ["code"] } },
+            { name: "client_id", in: "query", required: true, schema: { type: "string" } },
+            { name: "redirect_uri", in: "query", required: true, schema: { type: "string", format: "uri" } },
+            { name: "scope", in: "query", required: false, schema: { type: "string", description: "Mellomrom-separert scope-liste (default: tom = klientens registrerte scopes)" } },
+            { name: "state", in: "query", required: false, schema: { type: "string" } },
+            { name: "code_challenge", in: "query", required: true, schema: { type: "string" } },
+            { name: "code_challenge_method", in: "query", required: true, schema: { type: "string", enum: ["S256", "plain"] } },
+          ],
+          responses: {
+            "302": { description: "Redirect til redirect_uri med ?code= eller ?error=" },
+            "200": { description: "Consent-skjerm (HTML)" },
+          },
+        },
+      },
+      "/api/v1/oauth/token": {
+        post: {
+          tags: ["OAuth"],
+          summary: "Token endpoint (RFC 6749 §4.1.3 / §4.4 / §6)",
+          security: [],
+          description:
+            "Bytter `code` (authorization_code), `refresh_token` (med rotation), " +
+            "eller utsteder client_credentials-token. Confidential klienter må sende " +
+            "`client_secret` via Basic-auth eller form-body. Refresh-replay revokerer hele chainet.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/x-www-form-urlencoded": {
+                schema: {
+                  type: "object",
+                  required: ["grant_type", "client_id"],
+                  properties: {
+                    grant_type: { type: "string", enum: ["authorization_code", "refresh_token", "client_credentials"] },
+                    code: { type: "string" },
+                    redirect_uri: { type: "string", format: "uri" },
+                    code_verifier: { type: "string" },
+                    refresh_token: { type: "string" },
+                    client_id: { type: "string" },
+                    client_secret: { type: "string" },
+                    scope: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Token utstedt",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      access_token: { type: "string" },
+                      refresh_token: { type: "string" },
+                      token_type: { type: "string", enum: ["Bearer"] },
+                      expires_in: { type: "integer" },
+                      scope: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+            "400": { description: "invalid_grant / invalid_request / unsupported_grant_type" },
+            "401": { description: "invalid_client" },
+          },
+        },
+      },
+      "/api/v1/oauth/introspect": {
+        post: {
+          tags: ["OAuth"],
+          summary: "Token introspection (RFC 7662)",
+          security: [],
+          responses: { "200": { description: "{ active: bool, … }" } },
+        },
+      },
+      "/api/v1/oauth/revoke": {
+        post: {
+          tags: ["OAuth"],
+          summary: "Token revocation (RFC 7009)",
+          security: [],
+          responses: { "200": { description: "Revoked (idempotent)" } },
+        },
+      },
     },
     "x-matrixcore": {
       scopes: BAAS_SCOPES,
@@ -270,7 +385,25 @@ function buildOpenApi(baseUrl: string) {
       keyPrefixes: ["mck_live_", "mck_test_"],
       idempotencyTtlHours: 24,
       defaultRateLimitPerMin: 600,
-      webhookRetrySchedule: ["1m", "5m", "30m", "2h", "12h"],
+      webhookRetrySchedule: ["5m", "30m", "2h", "6h", "16h"],
+      webhookSignature: {
+        header: "X-Matrixcore-Signature",
+        format: "t=<unix-timestamp>,v1=<hex-hmac-sha256>",
+        algorithm: "HMAC-SHA256",
+        signedPayload: "`${t}.${rawRequestBody}`",
+        description:
+          "Verifiser signaturen ved å beregne HMAC-SHA256 av `${t}.${body}` med endpointets secret " +
+          "(returnert KUN ved opprettelse). Avvis requests hvor `t` er mer enn 5 minutter gammelt for å " +
+          "hindre replay. Maks 5 forsøk med backoff 5m → 30m → 2h → 6h → 16h, deretter dead-letter.",
+      },
+      oauth: {
+        accessTokenTtlSeconds: 3600,
+        refreshTokenTtlSeconds: 60 * 60 * 24 * 30,
+        authCodeTtlSeconds: 600,
+        pkce: { required: true, methods: ["S256", "plain"] },
+        refreshRotation: true,
+        replayDetection: "Reuse av et revokert refresh-token revokerer hele token-chainet.",
+      },
     },
   };
 }

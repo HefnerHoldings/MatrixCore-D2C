@@ -19,10 +19,53 @@ export const sites = pgTable("sites", {
   stripePublishableKey: text("stripe_publishable_key"),
   stripeSecretKey: text("stripe_secret_key"),
   stripeWebhookSecret: text("stripe_webhook_secret"),
+  // Task #2861 — To-veis Woo-sync. `consumer` (default) = dagens
+  // oppførsel der Woo eier PIM/lager/pris og vi bare leser. `master`
+  // = MatrixCORE pusher endringer på navn/beskrivelse/pris/lager/bilder
+  // til Woo, og Woo blir presentasjonslag. Per-site valg slik at
+  // SaaS-kunder kan velge "gate"-modus uten å påvirke andre sites.
+  wooSyncMode: text("woo_sync_mode").notNull().default("consumer"),
   isActive: boolean("is_active").default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// Task #2861 — Per-(product, site)-state for outbound Woo-push.
+// En rad opprettes første gang en master-modus-site ser et produkt, og
+// holder rede på siste push-checksum (av det vi sendte), siste observerte
+// Woo-checksum (av det Woo svarte med på neste read) og evt. conflict-
+// snapshot for diff-vieweren i admin. `lastPushedAt` driver delta-jobben
+// (alle produkter endret etter denne tiden plukkes opp).
+export const wooProductSyncState = pgTable("woo_product_sync_state", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  siteId: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  productId: varchar("product_id").notNull(),
+  // Woo-produkt-ID som vi har skrevet til (NULL frem til første POST).
+  wooProductId: text("woo_product_id"),
+  // SHA-256 av JSON-payloaden vi sist sendte, slik at vi kan oppdage
+  // at Woo har blitt endret utenfor MatrixCORE (lokal Woo-override).
+  lastPushedChecksum: text("last_pushed_checksum"),
+  // SHA-256 av Woo-svaret slik vi tolket det sist (samme nøkkelfelter).
+  // Avvik mellom dette og en ny Woo-read = ekstern endring.
+  lastWooChecksum: text("last_woo_checksum"),
+  lastPushedAt: timestamp("last_pushed_at"),
+  lastPushStatus: text("last_push_status"), // pushed | conflict | error | skipped
+  lastPushError: text("last_push_error"),
+  // Konflikt-snapshot. JSON med { ours, theirs, fields: string[] } slik
+  // diff-vieweren kan vise side-by-side. NULL = ingen åpen konflikt.
+  conflictDetectedAt: timestamp("conflict_detected_at"),
+  conflictData: jsonb("conflict_data"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("woo_product_sync_state_site_product_uq").on(table.siteId, table.productId),
+  index("woo_product_sync_state_site_idx").on(table.siteId),
+  index("woo_product_sync_state_pushed_at_idx").on(table.lastPushedAt),
+  index("woo_product_sync_state_conflict_idx").on(table.conflictDetectedAt),
+]);
+
+export type WooProductSyncState = typeof wooProductSyncState.$inferSelect;
+export type InsertWooProductSyncState = typeof wooProductSyncState.$inferInsert;
 
 export const insertSiteSchema = createInsertSchema(sites).omit({
   id: true,

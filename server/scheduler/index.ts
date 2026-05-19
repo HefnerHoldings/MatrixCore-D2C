@@ -4,7 +4,7 @@ import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItem
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync, processGscPageMetricsSync, processGa4ChannelMetricsSync, processResendBackupPull } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders, processBudgetPacingAlerts } from "./marketing-jobs";
-import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts, processTryOnCleanup } from "./ecommerce-jobs";
+import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts, processTryOnCleanup, processWooOutboundSync } from "./ecommerce-jobs";
 import { processScheduledRuns } from "./scheduled-runs";
 
 export { processAutoPipeline } from "./content-pipeline";
@@ -464,6 +464,17 @@ async function runHourlyTasks(): Promise<void> {
     // (TTL 30 min). Idempotent — andre kjøring i samme time finner
     // ingen kandidater og er en no-op.
     const { processAiSuggestionCachePrune } = await import("./ai-suggestion-cache-prune");
+    // Task #2866 — nattlig roll-up av tenant_cost_events → tenant_cost_rollups
+    // og evaluering av tenant-budsjetter (80/100 % varsler).
+    try {
+      const { processTenantCostRollup } = await import("./tenant-cost-rollup");
+      // Hourly: KUN roll-up + budget-evaluering. DB-storage-snapshot
+      // ligger i runDailyTasks for å unngå dobbel-billing.
+      const r = await processTenantCostRollup({ daysBack: 1, includeDbSnapshot: false });
+      logger.info("Scheduler", `TenantCostRollup: ${r.rowsUpserted} rader, ${r.budgetAlertsSent} varsler`);
+    } catch (err: unknown) {
+      logger.warn("Scheduler", "TenantCostRollup feilet", { err: String(err) });
+    }
     // Task #2213 — Hourly snapshot av AI-cache-tellerne for sparkline.
     const { processAiSuggestionCacheSnapshot } = await import("./ai-suggestion-cache-snapshot");
     // Task #2254 — varsler drift når en aktiv front mangler egen email-sender
@@ -504,6 +515,7 @@ async function runHourlyTasks(): Promise<void> {
       processAdSync(),
       processCustomerHistorySync(false),
       processInventorySync(),
+      processWooOutboundSync(),
       processPayoutSync(),
       pollAllShipmentTracking(),
       (await import("./ai-pulse-prewarm")).runAiPulsePrewarm(),
@@ -582,6 +594,16 @@ async function runDailyTasks(): Promise<void> {
       await processNorgesBankDailySync();
     } catch (err: unknown) {
       logger.warn("Scheduler", "NorgesBankSync feilet", { err: String(err) });
+    }
+
+    // Task #2866 — daglig DB-storage-snapshot for tenant-kost-attribusjon.
+    // Idempotent pr. (tenant, table, UTC-dag): hopper over hvis en
+    // snapshot allerede er skrevet i dag.
+    try {
+      const { snapshotTenantDatabaseStorage } = await import("./tenant-cost-rollup");
+      await snapshotTenantDatabaseStorage(new Date());
+    } catch (err: unknown) {
+      logger.warn("Scheduler", "TenantCostDbSnapshot feilet", { err: String(err) });
     }
 
     // Task #2248 — månedlig plattform-fakturering (gated til 1.–3. mot forrige periode).
@@ -895,6 +917,13 @@ async function runDailyTasks(): Promise<void> {
         const { processWcagNightlyScan } = await import("./wcag-nightly");
         return processWcagNightlyScan();
       })(),
+      // Task #2873 — Modul M/N: daglig payout-runner. Gate'r selv
+      // daily/weekly/monthly basert på dagens dato; aggregerer + trigger
+      // pending Stripe Connect-transfers for vendors og app-utviklere.
+      (async () => {
+        const { runMarketplacePayoutsDaily } = await import("./marketplace-payouts");
+        return runMarketplacePayoutsDaily();
+      })(),
     ]);
 
     const tasks = [
@@ -959,6 +988,7 @@ async function runDailyTasks(): Promise<void> {
       "B2bDunningTick",
       "B2bInvitationReminders",
       "WcagNightlyScan",
+      "MarketplacePayoutsDaily",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -1135,6 +1165,11 @@ let isHelpdeskEmailReplyRetryRunning = false;
 // Egen 5-min tick av samme grunn som e-post-jobben.
 let helpdeskDmReplyRetryInterval: NodeJS.Timeout | null = null;
 let isHelpdeskDmReplyRetryRunning = false;
+// Task #2855 — Admin-e-post når DM-token feiler permanent. Hver time
+// holder sjekken seg billig (gruppert aggregat) men sender maks ett
+// varsel per provider per døgn via site_settings-dedupe.
+let helpdeskDmTokenAlertInterval: NodeJS.Timeout | null = null;
+let isHelpdeskDmTokenAlertRunning = false;
 // Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
 // fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
 // trigger fra admin-knapp.
@@ -1278,6 +1313,27 @@ export function startScheduler(intervalMinutes: number = 180): void {
     }
   }, 5 * 60 * 1000);
 
+  // Task #2855 — Admin-e-post når DM-token feiler permanent. Egen
+  // hourly tick siden retry-jobben (#2848) er den som faktisk markerer
+  // `manualFollowupRequired=true` — vi vil ikke kalle alert-jobben fra
+  // samme tick, ellers risikerer vi å sende før retry-en har lagret
+  // flagget. Dedupe per provider per døgn ligger i selve jobben.
+  helpdeskDmTokenAlertInterval = setInterval(async () => {
+    if (isHelpdeskDmTokenAlertRunning) return;
+    isHelpdeskDmTokenAlertRunning = true;
+    try {
+      const { processHelpdeskDmTokenFailureAlerts } = await import("./helpdesk-dm-token-failure-alerts");
+      const res = await processHelpdeskDmTokenFailureAlerts();
+      if (res.alertsSent > 0) {
+        logger.info("Scheduler", "HelpdeskDmTokenFailureAlerts", res);
+      }
+    } catch (err) {
+      logger.warn("Scheduler", "HelpdeskDmTokenFailureAlerts feilet", { error: String(err) });
+    } finally {
+      isHelpdeskDmTokenAlertRunning = false;
+    }
+  }, 60 * 60 * 1000);
+
   // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
   // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
   // som approved (auto via fraud-engine eller manuelt av admin).
@@ -1363,6 +1419,10 @@ export function stopScheduler(): void {
   if (helpdeskDmReplyRetryInterval) {
     clearInterval(helpdeskDmReplyRetryInterval);
     helpdeskDmReplyRetryInterval = null;
+  }
+  if (helpdeskDmTokenAlertInterval) {
+    clearInterval(helpdeskDmTokenAlertInterval);
+    helpdeskDmTokenAlertInterval = null;
   }
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);

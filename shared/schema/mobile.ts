@@ -245,3 +245,46 @@ export type AppStoreMetadata = typeof appStoreMetadata.$inferSelect;
 
 export const APP_STORE_PLATFORMS = ["apple", "google"] as const;
 export type AppStorePlatform = typeof APP_STORE_PLATFORMS[number];
+
+// =====================================================================
+// app_version_policies — Task #2871. Minste støttet app-versjon pr.
+// (tenant, bundle, os). Brukes av native-app ved oppstart for å avgjøre
+// om vi må vise "tving oppgradering"-skjerm, "anbefalt oppgradering"-
+// banner, eller bare fortsette stille.
+// =====================================================================
+// Semver-sammenligning gjøres i app-laget (DB lagrer som tekst). Hvis
+// klient < `minSupportedVersion` → server svarer med `action='block'`
+// og appen viser oppgraderings-skjerm uten "lukk"-knapp. Hvis klient
+// < `latestVersion` → `action='upgrade'` (myk banner). Ellers `ok`.
+export const appVersionPolicies = pgTable("app_version_policies", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  // Bundle-id / package-name. NULL = gjelder alle apper på tenanten.
+  appBundleId: text("app_bundle_id"),
+  // 'ios' | 'android' | 'web'.
+  os: text("os").notNull(),
+  // Klient-versjon under denne er blokkert (force-upgrade).
+  minSupportedVersion: text("min_supported_version").notNull(),
+  // Siste publiserte versjon — under denne vises myk oppgraderings-prompt.
+  latestVersion: text("latest_version"),
+  // URL appen åpner ved upgrade — App Store / Play Store dyplink.
+  upgradeUrl: text("upgrade_url"),
+  // Norsk hverdags-tekst som vises i oppgraderings-skjerm.
+  message: text("message"),
+  isActive: boolean("is_active").notNull().default(true),
+  updatedBy: varchar("updated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("app_version_policies_unq").on(t.tenantId, t.appBundleId, t.os),
+  index("app_version_policies_tenant_idx").on(t.tenantId),
+]);
+
+export const insertAppVersionPolicySchema = createInsertSchema(appVersionPolicies).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertAppVersionPolicy = z.infer<typeof insertAppVersionPolicySchema>;
+export type AppVersionPolicy = typeof appVersionPolicies.$inferSelect;
+
+export const APP_VERSION_ACTIONS = ["ok", "upgrade", "block"] as const;
+export type AppVersionAction = typeof APP_VERSION_ACTIONS[number];

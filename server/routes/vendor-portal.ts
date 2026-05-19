@@ -232,6 +232,7 @@ export function registerVendorPortalRoutes(app: Express) {
   app.patch("/api/vendor/products/:id", requireVendor, async (req, res) => {
     const parsed = z.object({
       name: z.string().min(1).max(255).optional(),
+      description: z.string().max(20000).nullable().optional(),
       basePriceOre: z.number().int().nonnegative().optional(),
       status: z.enum(["active", "draft", "archived"]).optional(),
     }).safeParse(req.body);
@@ -244,6 +245,80 @@ export function registerVendorPortalRoutes(app: Express) {
       .returning();
     if (!row) return bad(res, 404, "Ikke funnet");
     res.json(row);
+  });
+
+  // -----------------------------------------------------------------
+  // Task #2873 — VENDOR PROFILE (storefront-ansikt). Egne presentasjons-
+  // felter (beskrivelse, logo, banner, frakt-/retur-policy). Vendor kan
+  // kun oppdatere sin egen rad — vendorId hentes fra session.
+  // -----------------------------------------------------------------
+  app.get("/api/vendor/profile", requireVendor, async (req, res) => {
+    const rows = await db.select().from(vendors).where(eq(vendors.id, req.session.vendorId!)).limit(1);
+    if (!rows[0]) return bad(res, 404, "Ikke funnet");
+    const v = rows[0];
+    res.json({
+      id: v.id, name: v.name, slug: v.slug,
+      description: v.description, logoUrl: v.logoUrl, bannerUrl: v.bannerUrl,
+      shippingPolicy: v.shippingPolicy, returnPolicy: v.returnPolicy,
+      contactName: v.contactName, contactEmail: v.contactEmail, contactPhone: v.contactPhone,
+      status: v.status, kycCompletedAt: v.kycCompletedAt,
+      payoutsEnabled: v.stripePayoutsEnabled, stripeAccountId: v.stripeAccountId,
+    });
+  });
+
+  app.patch("/api/vendor/profile", requireVendor, async (req, res) => {
+    const parsed = z.object({
+      description: z.string().max(20000).nullable().optional(),
+      logoUrl: z.string().url().nullable().optional(),
+      bannerUrl: z.string().url().nullable().optional(),
+      shippingPolicy: z.string().max(20000).nullable().optional(),
+      returnPolicy: z.string().max(20000).nullable().optional(),
+      contactName: z.string().max(255).nullable().optional(),
+      contactPhone: z.string().max(64).nullable().optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const [row] = await db.update(vendors)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(eq(vendors.id, req.session.vendorId!))
+      .returning();
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  // -----------------------------------------------------------------
+  // Task #2873 — Payout-rapporter (PDF + CSV) i leverandør-portalen.
+  // Vendor kan KUN laste ned rapporter for sine egne payouts.
+  // -----------------------------------------------------------------
+  app.get("/api/vendor/payouts/:id/report.pdf", requireVendor, async (req, res) => {
+    const vendorId = req.session.vendorId!;
+    const rows = await db.select().from(vendorPayouts).where(and(
+      eq(vendorPayouts.id, req.params.id),
+      eq(vendorPayouts.vendorId, vendorId),
+    )).limit(1);
+    if (!rows[0]) return bad(res, 404, "Ikke funnet");
+    const { getPayoutReportUrl, generatePayoutReport } = await import("../services/marketplace/payout-pdf");
+    let url = await getPayoutReportUrl(req.params.id, rows[0].tenantId);
+    if (!url) {
+      await generatePayoutReport(req.params.id, rows[0].tenantId);
+      url = await getPayoutReportUrl(req.params.id, rows[0].tenantId);
+    }
+    if (!url) return bad(res, 500, "Kunne ikke generere PDF");
+    res.json({ url });
+  });
+
+  app.get("/api/vendor/payouts/:id/report.csv", requireVendor, async (req, res) => {
+    const vendorId = req.session.vendorId!;
+    const rows = await db.select().from(vendorPayouts).where(and(
+      eq(vendorPayouts.id, req.params.id),
+      eq(vendorPayouts.vendorId, vendorId),
+    )).limit(1);
+    if (!rows[0]) return bad(res, 404, "Ikke funnet");
+    const { buildPayoutCsvBuffer } = await import("../services/marketplace/payout-csv");
+    const buf = await buildPayoutCsvBuffer(req.params.id, rows[0].tenantId);
+    if (!buf) return bad(res, 404, "Ikke funnet");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="payout-${req.params.id}.csv"`);
+    res.send(buf);
   });
 
   app.get("/api/vendor/payouts/:id", requireVendor, async (req, res) => {

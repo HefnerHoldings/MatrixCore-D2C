@@ -20,6 +20,7 @@ import AngrerettRetur from "./pages/AngrerettRetur";
 import ReturStatus from "./pages/ReturStatus";
 import OrdreTidslinje from "./pages/min-side/ordre/Tidslinje";
 import BookingPage from "./pages/Booking";
+import ReschedulePage from "./pages/Reschedule";
 import BilletterPage from "./pages/Billetter";
 import BillettPage from "./pages/min-side/Billett";
 import { TrackingRoot } from "./components/TrackingRoot";
@@ -74,6 +75,7 @@ export default function App() {
           <Route path="/portal" component={Portal} />
           <Route path="/min-side/ordre/:orderId" component={OrdreTidslinje} />
           <Route path="/booking" component={BookingPage} />
+          <Route path="/booking/endre" component={ReschedulePage} />
           <Route path="/billetter" component={BilletterPage} />
           <Route path="/min-side/billetter/:id" component={BillettPage} />
           <Route path="/vilkar/:kind" component={Vilkar} />

@@ -216,6 +216,27 @@ export async function ensureMultiTenantBootstrap(): Promise<MultiTenantBootstrap
   `);
   const ordersBackfilled = (ordersRes as unknown as { rowCount?: number }).rowCount ?? 0;
 
+  // 8. Task #2865 — Auto-generer DPA-dokument pr. tenant. Idempotent
+  //    (overskriver samme object-key i privat storage). Vi feiler ikke
+  //    bootstrap hvis storage er nede — DPA kan re-rendres on-demand
+  //    fra admin Compliance-skjermen.
+  try {
+    const { ensureTenantDpaDocument } = await import("./compliance/dpa-generator");
+    const allTenants = await db.select({ id: tenants.id }).from(tenants);
+    for (const t of allTenants) {
+      try {
+        await ensureTenantDpaDocument(t.id);
+      } catch (err) {
+        logger.warn("multi-tenant-bootstrap", "dpa-ensure failed", {
+          tenantId: t.id,
+          error: String(err),
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn("multi-tenant-bootstrap", "dpa-generator import failed", { error: String(err) });
+  }
+
   return {
     tenantId: tenant.id,
     organizationId: org.id,

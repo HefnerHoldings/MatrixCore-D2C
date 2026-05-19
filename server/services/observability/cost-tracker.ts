@@ -62,6 +62,27 @@ export async function recordAiCost(input: RecordAiCostInput): Promise<void> {
       errorMessage: input.errorMessage ?? null,
     };
     await db.insert(aiCostEvents).values(row);
+    // Task #2866 — fan ut til unified tenant_cost_events. Best-effort.
+    try {
+      const { recordTenantCost } = await import("./tenant-cost-emitter");
+      await recordTenantCost({
+        tenantId: input.tenantId ?? null,
+        organizationId: input.organizationId ?? null,
+        frontId: input.frontId ?? null,
+        category: "ai",
+        subCategory: input.module,
+        quantity: (input.inputTokens || 0) + (input.outputTokens || 0),
+        unit: "tokens",
+        costUsd: cost,
+        refType: "ai_cost_events",
+        refId: input.requestId ?? null,
+        metadata: { provider: input.provider, model: input.model },
+      });
+    } catch (fanErr) {
+      logger.warn(TAG, "fan-out to tenant_cost_events failed", {
+        error: fanErr instanceof Error ? fanErr.message : String(fanErr),
+      });
+    }
   } catch (err) {
     logger.warn(TAG, "recordAiCost failed", {
       module: input.module,

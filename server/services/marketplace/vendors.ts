@@ -3,7 +3,7 @@
 // må bruke `tenantIdFor(req)` og verifisere at vendor tilhører tenant før
 // mutasjoner.
 
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, isNull } from "drizzle-orm";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { db } from "../../db";
@@ -251,16 +251,53 @@ export async function listCommissionRules(
 export async function upsertCommissionRule(
   input: InsertVendorCommissionRule,
 ): Promise<VendorCommissionRule> {
-  const [row] = await db.insert(vendorCommissionRules).values(input)
-    .onConflictDoUpdate({
-      target: [vendorCommissionRules.vendorId, vendorCommissionRules.categorySlug],
-      set: {
-        commissionBps: input.commissionBps,
-        notes: input.notes,
-        isActive: input.isActive ?? true,
-        updatedAt: new Date(),
-      },
-    }).returning();
+  // Task #2873 — regelen kan være på produkt-, kategori- eller vendor-
+  // default-nivå. Vi finner eksisterende rad manuelt på den mest
+  // spesifikke nøkkelen som er satt, slik at vi ikke krasjer mot
+  // unique-indexen `(vendor_id, category_slug)` som ikke dekker
+  // `product_id`. Manuell upsert er enklere enn å innføre en partial
+  // unique-index på productId her.
+  const baseConds = [
+    eq(vendorCommissionRules.tenantId, input.tenantId),
+    eq(vendorCommissionRules.vendorId, input.vendorId),
+  ];
+  // Scope-presis matching: product-regel matcher KUN på productId,
+  // category-regel matcher KUN på categorySlug, og vendor-default
+  // matcher KUN rader hvor begge er NULL — slik at vi aldri overskriver
+  // en mer-spesifikk regel når brukeren oppretter en bredere.
+  const matchConds = input.productId
+    ? [...baseConds, eq(vendorCommissionRules.productId, input.productId)]
+    : input.categorySlug
+      ? [
+          ...baseConds,
+          isNull(vendorCommissionRules.productId),
+          eq(vendorCommissionRules.categorySlug, input.categorySlug),
+        ]
+      : [
+          ...baseConds,
+          isNull(vendorCommissionRules.productId),
+          isNull(vendorCommissionRules.categorySlug),
+        ];
+  const existing = await db.select().from(vendorCommissionRules)
+    .where(and(...matchConds)).limit(1);
+  const patch = {
+    commissionBps: input.commissionBps,
+    notes: input.notes ?? null,
+    isActive: input.isActive ?? true,
+    productId: input.productId ?? null,
+    categorySlug: input.categorySlug ?? null,
+    minAmountOre: input.minAmountOre ?? 0,
+    tierRules: input.tierRules ?? null,
+    updatedAt: new Date(),
+  };
+  if (existing[0]) {
+    const [row] = await db.update(vendorCommissionRules)
+      .set(patch)
+      .where(eq(vendorCommissionRules.id, existing[0].id))
+      .returning();
+    return row;
+  }
+  const [row] = await db.insert(vendorCommissionRules).values(input).returning();
   return row;
 }
 

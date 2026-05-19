@@ -60,6 +60,11 @@ export interface CreatePaymentIntentInput {
   amountOre: number;
   description: string;
   metadata: Record<string, string>;
+  // Task #2875 — Når true brukes `capture_method: 'manual'` slik at vi
+  // kun «holder» beløpet på kortet og kan kapture det ved no-show eller
+  // cancele uten belastning hvis kunden møter opp. Brukes av tjenester
+  // med `holdCardForNoShow=true`.
+  holdOnly?: boolean;
 }
 
 export interface CreatePaymentIntentResult {
@@ -74,19 +79,66 @@ export async function createBookingPaymentIntent(
   const stripe = await getStripe();
   if (!stripe) throw new Error("stripe_not_configured");
   if (input.amountOre <= 0) throw new Error("amount_must_be_positive");
-  const intent = await stripe.paymentIntents.create({
+  const params: Record<string, unknown> = {
     amount: input.amountOre,
     currency: "nok",
     description: input.description,
     metadata: input.metadata,
     setup_future_usage: "off_session",
     automatic_payment_methods: { enabled: true },
-  });
+  };
+  if (input.holdOnly) {
+    params.capture_method = "manual";
+    // setup_future_usage er ikke gyldig sammen med manual capture på
+    // alle metoder; trygt å droppe — vi har payment_method-ID lagret
+    // i hold-modus uansett.
+    delete params.setup_future_usage;
+  }
+  const intent = await stripe.paymentIntents.create(params);
   return {
     intentId: intent.id,
     clientSecret: intent.client_secret ?? null,
     amountOre: intent.amount,
   };
+}
+
+// Task #2875 — Kapture eller cancel et tidligere holdt beløp (no-show
+// flow). `capture` belaster det fulle hold-beløpet (eller mindre via
+// `amountOre`); `cancel` frigir hold-en uten belastning. Returnerer
+// `{ ok: true }` ved suksess, ellers ufarlig respons med error-streng.
+export interface HoldResult {
+  ok: boolean;
+  status: string;
+  amountOre?: number;
+  error?: string;
+}
+
+export async function holdOrCancelPaymentIntent(
+  intentId: string,
+  action: "capture" | "cancel",
+  opts: { amountOre?: number; reason?: string } = {},
+): Promise<HoldResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { ok: false, status: "stripe_not_configured" };
+  try {
+    if (action === "capture") {
+      const params: Record<string, unknown> = {};
+      if (opts.amountOre) params.amount_to_capture = opts.amountOre;
+      const i = await (stripe.paymentIntents as unknown as {
+        capture: (id: string, p?: Record<string, unknown>) => Promise<StripeIntentLike>;
+      }).capture(intentId, params);
+      logger.info(TAG, "Captured hold", { intentId, amount: i.amount });
+      return { ok: true, status: i.status, amountOre: i.amount };
+    }
+    const i = await stripe.paymentIntents.cancel(intentId, {
+      cancellation_reason: opts.reason ?? "requested_by_customer",
+    });
+    return { ok: true, status: i.status, amountOre: i.amount };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn(TAG, "Hold-handling feilet", { intentId, action, error: msg });
+    return { ok: false, status: "stripe_error", error: msg };
+  }
 }
 
 export interface VerifiedIntent {

@@ -27,6 +27,7 @@ const Sok = lazy(() => import("./pages/Sok"));
 const Medlemskap = lazy(() => import("./pages/Medlemskap"));
 const MinSideMedlemskap = lazy(() => import("./pages/MinSideMedlemskap"));
 const MinSideBedriftMedlemmer = lazy(() => import("./pages/MinSideBedriftMedlemmer"));
+const MinSideBedriftInnstillinger = lazy(() => import("./pages/MinSideBedriftInnstillinger"));
 const MinSideGave = lazy(() => import("./pages/MinSideGave"));
 const MinSideGaveClaim = lazy(() => import("./pages/MinSideGaveClaim"));
 const MinSideOverforingClaim = lazy(() => import("./pages/MinSideOverforingClaim"));
@@ -94,6 +95,7 @@ export default function App() {
             <Route path="/min-side/medlemskap/overforing/:token" component={MinSideOverforingClaim} />
             <Route path="/min-side/medlemskap" component={MinSideMedlemskap} />
             <Route path="/min-side/bedrift/medlemmer" component={MinSideBedriftMedlemmer} />
+            <Route path="/min-side/bedrift/innstillinger" component={MinSideBedriftInnstillinger} />
             <Route path="/min-side/gave" component={MinSideGave} />
             <Route path="/min-side/:rest*" component={MinSide} />
             <Route path="/min-side" component={MinSide} />

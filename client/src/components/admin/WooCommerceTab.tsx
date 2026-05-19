@@ -89,12 +89,47 @@ interface WooCommerceTabProps {
   highlightOrderId?: string;
 }
 
+interface SitePushStatus {
+  siteId: string;
+  siteName: string;
+  wooSyncMode: string;
+  lastPushedAt: string | null;
+  pendingCount: number;
+  conflictCount: number;
+  errorCount: number;
+  pushedTotal: number;
+}
+
+interface ConflictEntry {
+  id: string;
+  siteId: string;
+  productId: string;
+  wooProductId: string | null;
+  conflictDetectedAt: string | null;
+  conflictData: { ours?: Record<string, unknown>; theirs?: Record<string, unknown>; fields?: string[] } | null;
+  productName: string | null;
+  productSlug: string | null;
+}
+
 export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps = {}) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [conversionsPage, setConversionsPage] = useState(1);
   const [syncPage, setSyncPage] = useState(1);
   const [expandedSync, setExpandedSync] = useState<string | null>(null);
+  const [expandedConflict, setExpandedConflict] = useState<string | null>(null);
   const PAGE_SIZE = 20;
+
+  const { data: pushStatus = [] } = useQuery<SitePushStatus[]>({
+    queryKey: ["admin-woo-push-status"],
+    queryFn: () => apiRequest<SitePushStatus[]>("/api/admin/woo/push-status"),
+    refetchInterval: 30000,
+  });
+
+  const { data: conflicts = [] } = useQuery<ConflictEntry[]>({
+    queryKey: ["admin-woo-push-conflicts"],
+    queryFn: () => apiRequest<ConflictEntry[]>("/api/admin/woo/push/conflicts"),
+    refetchInterval: 30000,
+  });
 
   const { data: syncLogs = [], error } = useQuery<WooSyncLog[]>({
     queryKey: ["admin-woo-sync-log"],
@@ -145,6 +180,39 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
     },
   });
 
+  const invalidatePush = () => {
+    queryClient.invalidateQueries({ queryKey: ["admin-woo-push-status"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-woo-push-conflicts"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-woo-sync-log"] });
+  };
+
+  const setModeMutation = useMutation({
+    mutationFn: ({ siteId, mode }: { siteId: string; mode: "consumer" | "master" }) =>
+      apiRequest(`/api/admin/woo/sites/${siteId}/sync-mode`, {
+        method: "PATCH",
+        body: JSON.stringify({ mode }),
+      }),
+    onSuccess: invalidatePush,
+  });
+
+  const bulkResyncMutation = useMutation({
+    mutationFn: ({ siteId, force }: { siteId: string; force?: boolean }) =>
+      apiRequest("/api/admin/woo/push/resync", {
+        method: "POST",
+        body: JSON.stringify({ siteId, force: !!force }),
+      }),
+    onSuccess: invalidatePush,
+  });
+
+  const resolveConflictMutation = useMutation({
+    mutationFn: ({ id, resolution }: { id: string; resolution: "keep_external" | "overwrite" }) =>
+      apiRequest(`/api/admin/woo/push/conflicts/${id}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ resolution }),
+      }),
+    onSuccess: invalidatePush,
+  });
+
   const pipelineSteps = [
     { label: "Totalt", count: conversionStats.total, color: "bg-stone-500", icon: ShoppingCart },
     { label: "Ventende", count: conversionStats.pending, color: "bg-stone-500", icon: Clock },
@@ -168,6 +236,232 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
         <p className="text-stone-500 text-sm mt-1">Synkronisering, ventende konverteringer og FB CAPI-pipeline</p>
       </div>
       {error && <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>}
+
+      <div className="border border-stone-200 bg-white mb-6" data-testid="panel-woo-push-status">
+        <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between">
+          <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
+            <Send size={15} className="text-stone-500" />
+            To-veis Woo-sync (MatrixCORE → Woo)
+          </h3>
+          <span className="text-[10px] text-stone-500">
+            {pushStatus.length} site{pushStatus.length === 1 ? "" : "r"}
+          </span>
+        </div>
+
+        {pushStatus.length === 0 && (
+          <p className="px-5 py-8 text-center text-xs text-stone-500">
+            Ingen aktive WooCommerce-tilkoblinger.
+          </p>
+        )}
+
+        <div className="divide-y divide-stone-100">
+          {pushStatus.map((site) => {
+            const isMaster = site.wooSyncMode === "master";
+            return (
+              <div
+                key={site.siteId}
+                className="px-5 py-4 flex flex-col gap-2"
+                data-testid={`row-push-site-${site.siteId}`}
+              >
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <div className="font-medium text-stone-800 text-sm">{site.siteName}</div>
+                    <div className="text-[11px] text-stone-500 mt-0.5">
+                      Sist pushet: {formatDateTime(site.lastPushedAt)} ·{" "}
+                      <span className="font-semibold">{site.pushedTotal}</span> pushet totalt
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Select
+                      value={site.wooSyncMode}
+                      onValueChange={(v) =>
+                        setModeMutation.mutate({
+                          siteId: site.siteId,
+                          mode: v as "consumer" | "master",
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        className="w-[160px] rounded-none border-stone-200 h-8 text-xs"
+                        data-testid={`select-sync-mode-${site.siteId}`}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="consumer">Konsument (Woo eier)</SelectItem>
+                        <SelectItem value="master">Master (MatrixCORE eier)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <button
+                      type="button"
+                      disabled={!isMaster || bulkResyncMutation.isPending}
+                      onClick={() =>
+                        bulkResyncMutation.mutate({ siteId: site.siteId, force: false })
+                      }
+                      className="px-3 py-1.5 text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 flex items-center gap-1.5"
+                      data-testid={`button-bulk-resync-${site.siteId}`}
+                    >
+                      <RefreshCw
+                        size={12}
+                        className={bulkResyncMutation.isPending ? "animate-spin" : ""}
+                      />
+                      Bulk resync
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 text-[11px]">
+                  <span className="text-stone-500">
+                    Ventende:{" "}
+                    <span className="font-bold text-stone-800 tabular-nums">
+                      {site.pendingCount}
+                    </span>
+                  </span>
+                  <span className="text-stone-500">
+                    Konflikter:{" "}
+                    <span
+                      className={`font-bold tabular-nums ${
+                        site.conflictCount > 0 ? "text-stone-700" : "text-stone-400"
+                      }`}
+                    >
+                      {site.conflictCount}
+                    </span>
+                  </span>
+                  <span className="text-stone-500">
+                    Feil:{" "}
+                    <span
+                      className={`font-bold tabular-nums ${
+                        site.errorCount > 0 ? "text-stone-700" : "text-stone-400"
+                      }`}
+                    >
+                      {site.errorCount}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {conflicts.length > 0 && (
+        <div
+          className="border border-stone-300 bg-stone-50 mb-6"
+          data-testid="panel-woo-push-conflicts"
+        >
+          <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between">
+            <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
+              <ShieldAlert size={15} className="text-stone-700" />
+              Konflikter ({conflicts.length})
+            </h3>
+            <span className="text-[10px] text-stone-500">
+              Woo har blitt endret utenfor MatrixCORE
+            </span>
+          </div>
+          <div className="divide-y divide-stone-200">
+            {conflicts.map((c) => {
+              const isOpen = expandedConflict === c.id;
+              const fields = c.conflictData?.fields ?? [];
+              const ours = (c.conflictData?.ours ?? {}) as Record<string, unknown>;
+              const theirs = (c.conflictData?.theirs ?? {}) as Record<string, unknown>;
+              return (
+                <div key={c.id} data-testid={`row-conflict-${c.id}`}>
+                  <div className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium text-stone-800 truncate">
+                        {c.productName || c.productSlug || c.productId}
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">
+                        Oppdaget: {formatDateTime(c.conflictDetectedAt)} · Felter:{" "}
+                        <span className="font-mono">{fields.join(", ") || "ukjent"}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedConflict(isOpen ? null : c.id)}
+                        className="px-2 py-1 text-[11px] text-stone-600 hover:text-stone-900 border border-stone-300 bg-white"
+                        data-testid={`button-toggle-conflict-${c.id}`}
+                      >
+                        {isOpen ? "Skjul" : "Vis diff"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resolveConflictMutation.isPending}
+                        onClick={() =>
+                          resolveConflictMutation.mutate({
+                            id: c.id,
+                            resolution: "keep_external",
+                          })
+                        }
+                        className="px-2 py-1 text-[11px] text-stone-700 border border-stone-300 bg-white hover:bg-stone-100 disabled:opacity-50"
+                        data-testid={`button-keep-external-${c.id}`}
+                      >
+                        Behold ekstern
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resolveConflictMutation.isPending}
+                        onClick={() =>
+                          resolveConflictMutation.mutate({
+                            id: c.id,
+                            resolution: "overwrite",
+                          })
+                        }
+                        className="px-2 py-1 text-[11px] font-medium bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50"
+                        data-testid={`button-overwrite-woo-${c.id}`}
+                      >
+                        Overskriv Woo
+                      </button>
+                    </div>
+                  </div>
+                  {isOpen && (
+                    <div className="px-5 pb-3 grid grid-cols-2 gap-3" data-testid={`diff-conflict-${c.id}`}>
+                      <div className="border border-stone-200 bg-white p-3">
+                        <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">
+                          MatrixCORE (våre)
+                        </div>
+                        <table className="w-full text-[11px]">
+                          <tbody>
+                            {fields.map((f) => (
+                              <tr key={f}>
+                                <td className="py-0.5 pr-2 font-mono text-stone-500 align-top">
+                                  {f}
+                                </td>
+                                <td className="py-0.5 text-stone-800 font-mono break-all">
+                                  {JSON.stringify(ours[f])}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="border border-stone-200 bg-white p-3">
+                        <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">
+                          WooCommerce (eksterne)
+                        </div>
+                        <table className="w-full text-[11px]">
+                          <tbody>
+                            {fields.map((f) => (
+                              <tr key={f}>
+                                <td className="py-0.5 pr-2 font-mono text-stone-500 align-top">
+                                  {f}
+                                </td>
+                                <td className="py-0.5 text-stone-800 font-mono break-all">
+                                  {JSON.stringify(theirs[f])}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="woo-conversion-kpis">
         {pipelineSteps.map(step => {

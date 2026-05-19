@@ -23,6 +23,7 @@ import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { uploadAsset } from "../services/dam/asset-uploader";
 import { tagAsset } from "../services/dam/asset-tagger";
+import { aiTranslateAssetAltText } from "../services/dam/asset-translate";
 import { removeAssetBackground } from "../services/dam/asset-bg-remover";
 import { setAssetLicense, listAssetsForLicenseAdmin, listLicenseHistory } from "../services/dam/asset-license";
 import { ASSET_LICENSE_TYPES } from "@shared/schema";
@@ -183,6 +184,33 @@ async function setAltText(req: Request, res: Response) {
     map[parsed.locale] = parsed.value;
     await db.update(assets).set({ altTextTranslations: map, updatedAt: new Date() }).where(eq(assets.id, row.id));
     res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+}
+
+async function aiTranslateAltRoute(req: Request, res: Response) {
+  try {
+    const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+    const row = await assertAssetInTenant(req.params.id, tenantId, res); if (!row) return;
+    const schema = z.object({
+      fromLocale: z.string().min(2).default("nb"),
+      toLocales: z.array(z.string().min(2)).min(1),
+      overwrite: z.boolean().optional(),
+    });
+    const parsed = schema.parse(req.body ?? {});
+    const out = await aiTranslateAssetAltText({
+      assetId: row.id,
+      fromLocale: parsed.fromLocale,
+      toLocales: parsed.toLocales,
+      overwrite: parsed.overwrite ?? false,
+    });
+    // Eksplisitt non-2xx for hard utilgjengelighet (mangler nøkkel / kilde-
+    // tekst) så klient-UX og monitoring skiller config-feil fra delvis-OK.
+    if (out.translated === 0 && out.errors.some((e) => e.includes("OPENAI_API_KEY") || e.includes("Mangler alt-tekst") || e.includes("Asset ikke funnet"))) {
+      return res.status(503).json({ error: out.errors[0], ...out });
+    }
+    res.json(out);
   } catch (err) {
     res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
   }
@@ -351,6 +379,7 @@ export function registerAdminDamRoutes(app: Express) {
   app.post("/api/admin/dam/assets/:id/tag", requireAdmin, tagAssetRoute);
   app.post("/api/admin/dam/assets/:id/remove-background", requireAdmin, removeBackgroundRoute);
   app.put("/api/admin/dam/assets/:id/alt-text", requireAdmin, setAltText);
+  app.post("/api/admin/dam/assets/:id/alt-text/ai-translate", requireAdmin, aiTranslateAltRoute);
   app.put("/api/admin/dam/assets/:id/focal", requireAdmin, setFocal);
   app.post("/api/admin/dam/assets/:id/approve", requireAdmin, approveAsset);
   app.delete("/api/admin/dam/assets/:id", requireAdmin, softDelete);

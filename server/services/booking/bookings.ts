@@ -22,7 +22,7 @@ import {
   invalidateAvailabilityCache,
   pickResourcesForSlot,
 } from "./availability";
-import { verifyPaymentIntent } from "./payments";
+import { verifyPaymentIntent, holdOrCancelPaymentIntent } from "./payments";
 // Task #2765 — Push/cancel mot ansattes Google/Outlook-kalendere.
 // Fire-and-forget — feiler ikke selve booking-flyten ved kalender-feil.
 import { pushBookingToCalendars, removeBookingFromCalendars } from "./calendar-sync";
@@ -57,6 +57,8 @@ export interface CreateBookingInput {
     seatingMinutes?: number;
     menuPreorders?: Array<{ menuItemId: string; qty: number; note?: string | null }>;
   };
+  // Task #2875 — Intake-svar fra kunden (bransje-template).
+  intakeData?: Record<string, unknown> | null;
 }
 
 export async function createBooking(input: CreateBookingInput): Promise<Booking> {
@@ -179,6 +181,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
 
   const confirmTok = token();
   const cancelTok = token();
+  const rescheduleTok = token();
 
   const created = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -199,11 +202,13 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
         totalPaidOre,
         confirmToken: confirmTok,
         cancelToken: cancelTok,
+        rescheduleToken: rescheduleTok,
         stripePaymentIntentId: stripeIntentId,
         stripePaymentMethodId,
         tableId: restaurantPlan?.tableId ?? null,
         partySize: restaurantPlan?.partySize ?? null,
         seatingMinutes: restaurantPlan?.seatingMinutes ?? null,
+        intakeData: input.intakeData ?? {},
       })
       .returning();
 
@@ -269,7 +274,11 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
 export async function confirmBooking(bookingId: string, byToken?: string): Promise<Booking> {
   const [existing] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
   if (!existing) throw new Error("booking_not_found");
-  if (byToken && existing.confirmToken !== byToken) throw new Error("invalid_token");
+  if (byToken !== undefined) {
+    if (!byToken || existing.confirmToken !== byToken) {
+      throw new Error("invalid_token");
+    }
+  }
   if (existing.status === "cancelled") throw new Error("booking_cancelled");
   const [updated] = await db
     .update(bookings)
@@ -285,7 +294,11 @@ export async function cancelBooking(
 ): Promise<Booking> {
   const [existing] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
   if (!existing) throw new Error("booking_not_found");
-  if (opts.byToken && existing.cancelToken !== opts.byToken) throw new Error("invalid_token");
+  if (opts.byToken !== undefined) {
+    if (!opts.byToken || existing.cancelToken !== opts.byToken) {
+      throw new Error("invalid_token");
+    }
+  }
   const [updated] = await db
     .update(bookings)
     .set({
@@ -308,6 +321,164 @@ export async function cancelBooking(
   // Frigjør allokering så slot blir bookbart igjen.
   await db.delete(bookingResourceAllocations).where(eq(bookingResourceAllocations.bookingId, bookingId));
   invalidateAvailabilityCache({ serviceId: existing.serviceId });
+  return updated;
+}
+
+// Task #2875 — Flytt en eksisterende booking til et nytt tidspunkt.
+// Beholder samme allokerte payment-intent (kunden er allerede belastet
+// for tjenesten — flytte-handling skal ikke trigge ny betaling). Sjekker
+// at det nye tidspunktet er ledig, oppdaterer rad + allokeringer
+// atomisk, og rensker allokeringer for det gamle tidspunktet.
+//
+// Per-tjeneste-konfig:
+//   - `cancelDeadlineHours` håndheves også her — kunden kan ikke flytte
+//     etter at "endre-fristen" har passert.
+//   - Eksterne kalender-events oppdateres ved at vi sletter + re-pusher
+//     i bakgrunnen (fire-and-forget).
+export interface RescheduleBookingInput {
+  bookingId: string;
+  newStartsAt: Date;
+  byToken?: string;
+  enforceTenantId?: string;
+  // Når true (admin-flow) hopper vi over `cancelDeadlineHours`-sjekken.
+  bypassDeadline?: boolean;
+}
+
+export async function rescheduleBooking(input: RescheduleBookingInput): Promise<Booking> {
+  const [existing] = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).limit(1);
+  if (!existing) throw new Error("booking_not_found");
+  if (input.enforceTenantId && existing.tenantId !== input.enforceTenantId) {
+    throw new Error("booking_not_found");
+  }
+  if (input.byToken !== undefined) {
+    if (!input.byToken || existing.rescheduleToken !== input.byToken) {
+      throw new Error("invalid_token");
+    }
+  }
+  if (existing.status === "cancelled") throw new Error("booking_cancelled");
+  if (existing.status === "no_show") throw new Error("booking_no_show");
+  if (existing.status === "completed") throw new Error("booking_completed");
+
+  const [svc] = await db.select().from(services).where(eq(services.id, existing.serviceId)).limit(1);
+  if (!svc) throw new Error("service_not_found");
+
+  if (!input.bypassDeadline) {
+    const deadlineH = svc.cancelDeadlineHours ?? 2;
+    if (deadlineH > 0) {
+      const cutoff = new Date(existing.scheduledFor.getTime() - deadlineH * 60 * 60 * 1000);
+      if (Date.now() > cutoff.getTime()) throw new Error("deadline_passed");
+    }
+  }
+
+  // Snapshot eksisterende allokeringer slik at vi kan restore dem hvis
+  // pick/conflict-sjekk feiler — ellers ville en mislykket reschedule
+  // etterlate bookingen uten ressurs-allokeringer og frigi det gamle
+  // sloten ved en feil.
+  const existingAllocs = await db
+    .select()
+    .from(bookingResourceAllocations)
+    .where(eq(bookingResourceAllocations.bookingId, existing.id));
+
+  async function restoreAllocs(): Promise<void> {
+    if (existingAllocs.length === 0) return;
+    await db.insert(bookingResourceAllocations).values(
+      existingAllocs.map((a) => ({
+        bookingId: a.bookingId,
+        resourceId: a.resourceId,
+        allocatedFrom: a.allocatedFrom,
+        allocatedTo: a.allocatedTo,
+      })),
+    );
+  }
+
+  // Frigjør gammel allokering FØR vi sjekker tilgjengelighet, ellers
+  // ser tilgjengelighets-motoren bookingen som opptatt i sitt eget
+  // gamle slot.
+  await db
+    .delete(bookingResourceAllocations)
+    .where(eq(bookingResourceAllocations.bookingId, existing.id));
+
+  let newSlot: Awaited<ReturnType<typeof pickResourcesForSlot>>;
+  try {
+    newSlot = await pickResourcesForSlot(existing.serviceId, input.newStartsAt);
+  } catch (err) {
+    await restoreAllocs();
+    throw err;
+  }
+  if (!newSlot) {
+    await restoreAllocs();
+    throw new Error("slot_unavailable");
+  }
+
+  // Restaurant-modus: hvis bookingen var koblet til et bord, sjekk at
+  // bordet også er ledig i det nye vinduet.
+  if (existing.tableId) {
+    const newEnd = newSlot.endsAt;
+    const conflicts = await db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(
+        and(
+          eq(bookings.tableId, existing.tableId),
+          sql`${bookings.id} <> ${existing.id}`,
+          sql`${bookings.status} IN ('pending', 'confirmed')`,
+          lt(bookings.scheduledFor, newEnd),
+          gt(bookings.endAt, input.newStartsAt),
+        ),
+      )
+      .limit(1);
+    if (conflicts.length > 0) {
+      await restoreAllocs();
+      throw new Error("table_reserved");
+    }
+  }
+
+  const occupyFrom = new Date(input.newStartsAt.getTime() - svc.bufferBeforeMinutes * 60 * 1000);
+  const occupyTo = new Date(newSlot.endsAt.getTime() + svc.bufferAfterMinutes * 60 * 1000);
+
+  const updated = await db.transaction(async (tx) => {
+    await tx
+      .delete(bookingResourceAllocations)
+      .where(eq(bookingResourceAllocations.bookingId, existing.id));
+    if (newSlot.resourceIds.length > 0) {
+      await tx.insert(bookingResourceAllocations).values(
+        newSlot.resourceIds.map((rid) => ({
+          bookingId: existing.id,
+          resourceId: rid,
+          allocatedFrom: occupyFrom,
+          allocatedTo: occupyTo,
+        })),
+      );
+    }
+    const [row] = await tx
+      .update(bookings)
+      .set({
+        scheduledFor: input.newStartsAt,
+        endAt: newSlot.endsAt,
+        rescheduledCount: (existing.rescheduledCount ?? 0) + 1,
+        rescheduledAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(bookings.id, existing.id))
+      .returning();
+    return row;
+  });
+
+  invalidateAvailabilityCache({ serviceId: existing.serviceId });
+  logger.info(TAG, `Booking ${existing.id} flyttet til ${input.newStartsAt.toISOString()}`);
+
+  // Eksterne kalender-events: slett og re-push i bakgrunnen.
+  void (async () => {
+    try {
+      await removeBookingFromCalendars(existing.id);
+      await pushBookingToCalendars(existing.id);
+    } catch (err) {
+      logger.warn(TAG, "Calendar-resync etter reschedule feilet", {
+        bookingId: existing.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  })();
   return updated;
 }
 

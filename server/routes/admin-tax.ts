@@ -22,11 +22,12 @@ import { logAudit } from "../audit";
 import { tenantScopeMiddleware } from "../middleware/tenant-scope";
 import {
   tenantTaxConfigs, taxRates, taxOssReports, customsDeclarations,
+  tenantTaxRateOverrides,
   TAX_PROVIDER_IDS, TAX_PRODUCT_CATEGORIES,
 } from "@shared/schema/tax";
 import {
   calculateTaxes, refreshTaxRates, validateVatNumber,
-  generateOssReport,
+  generateOssReport, renderOssReportCsv,
 } from "../services/tax";
 
 function getTenantId(req: Request): string | null {
@@ -65,6 +66,16 @@ const generateOssSchema = z.object({
   year: z.number().int().min(2020).max(2100),
   quarter: z.number().int().min(1).max(4),
   scheme: z.enum(["eu_oss", "eu_ioss"]).default("eu_oss"),
+  nokPerEurOverride: z.number().positive().max(100).optional(),
+});
+
+const upsertRateOverrideSchema = z.object({
+  countryCode: z.string().length(2),
+  region: z.string().max(16).nullable().optional(),
+  productCategory: z.enum(TAX_PRODUCT_CATEGORIES),
+  rateBasisPoints: z.number().int().min(0).max(10_000),
+  reportingScheme: z.string().max(32).default("eu_oss"),
+  notes: z.string().max(2000).nullable().optional(),
 });
 
 export function registerAdminTaxRoutes(app: Express): void {
@@ -195,11 +206,13 @@ export function registerAdminTaxRoutes(app: Express): void {
       quarter: parsed.data.quarter as 1 | 2 | 3 | 4,
       scheme: parsed.data.scheme,
       generatedBy: req.session?.userId ?? "admin",
+      nokPerEurOverride: parsed.data.nokPerEurOverride,
     });
     await logAudit(req, "oss_report_generated", "tax_oss_report", r.report.id, {
-      year: parsed.data.year, quarter: parsed.data.quarter, reused: r.reused, totalTaxOre: r.report.totalTaxOre,
+      year: parsed.data.year, quarter: parsed.data.quarter, reused: r.reused,
+      totalTaxOre: r.report.totalTaxOre, nokPerEur: r.nokPerEur,
     });
-    res.json({ report: r.report, reused: r.reused, xmlPreviewBytes: r.xml.length });
+    res.json({ report: r.report, reused: r.reused, xmlPreviewBytes: r.xml.length, nokPerEur: r.nokPerEur });
   }));
 
   app.get("/api/admin/tax/oss-reports/:id/xml", requireAdmin, asyncHandler(async (req, res) => {
@@ -216,6 +229,95 @@ export function registerAdminTaxRoutes(app: Express): void {
       scheme: row.scheme as "eu_oss" | "eu_ioss",
     });
     res.type("application/xml").send(r.xml);
+  }));
+
+  // Task #2872 — CSV-eksport av OSS-rapport for Altinn/skv-innsending.
+  // Regnskap kan sende `nokPerEur` som query-param for å låse kursen.
+  app.get("/api/admin/tax/oss-reports/:id/csv", requireAdmin, asyncHandler(async (req, res) => {
+    const tenantId = getTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: "tenant_required" });
+    const [row] = await db.select().from(taxOssReports)
+      .where(and(eq(taxOssReports.id, String(req.params.id)), eq(taxOssReports.tenantId, tenantId)))
+      .limit(1);
+    if (!row) return res.status(404).json({ error: "not_found" });
+    // Default: bruk persistert kurs slik at CSV matcher XML/sha256.
+    // Eksplisitt override (?nokPerEur=...) brukes kun for re-beregning.
+    const overrideRaw = req.query.nokPerEur ? Number(req.query.nokPerEur) : undefined;
+    const explicitOverride = overrideRaw && Number.isFinite(overrideRaw) && overrideRaw > 0 ? overrideRaw : undefined;
+    const storedRate = row.nokPerEurX10000 != null ? row.nokPerEurX10000 / 10_000 : undefined;
+    const csv = await renderOssReportCsv(row, { nokPerEurOverride: explicitOverride ?? storedRate });
+    res.type("text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="oss-${row.year}Q${row.quarter}.csv"`);
+    res.send(csv);
+  }));
+
+  // ===== Per-tenant per-kategori MVA-overstyringer (Task #2872) =====
+  app.get("/api/admin/tax/rate-overrides", requireAdmin, asyncHandler(async (req, res) => {
+    const tenantId = getTenantId(req);
+    if (!tenantId) return res.json({ overrides: [] });
+    const country = req.query.country ? String(req.query.country).toUpperCase() : null;
+    const where = country
+      ? and(eq(tenantTaxRateOverrides.tenantId, tenantId), eq(tenantTaxRateOverrides.countryCode, country))
+      : eq(tenantTaxRateOverrides.tenantId, tenantId);
+    const rows = await db.select().from(tenantTaxRateOverrides).where(where);
+    res.json({ overrides: rows });
+  }));
+
+  app.put("/api/admin/tax/rate-overrides", requireAdmin, asyncHandler(async (req, res) => {
+    const tenantId = getTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: "tenant_required" });
+    const parsed = upsertRateOverrideSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.issues });
+    const country = parsed.data.countryCode.toUpperCase();
+    const region = parsed.data.region ?? null;
+    // Manuell upsert pga unique-index over (tenant, country, region NULLS).
+    const existingRows = await db.select().from(tenantTaxRateOverrides)
+      .where(and(
+        eq(tenantTaxRateOverrides.tenantId, tenantId),
+        eq(tenantTaxRateOverrides.countryCode, country),
+        eq(tenantTaxRateOverrides.productCategory, parsed.data.productCategory),
+        region ? eq(tenantTaxRateOverrides.region, region) : sql`region IS NULL`,
+      ))
+      .limit(1);
+    if (existingRows[0]) {
+      const [row] = await db.update(tenantTaxRateOverrides).set({
+        rateBasisPoints: parsed.data.rateBasisPoints,
+        reportingScheme: parsed.data.reportingScheme,
+        notes: parsed.data.notes ?? null,
+        updatedAt: new Date(),
+      }).where(eq(tenantTaxRateOverrides.id, existingRows[0].id)).returning();
+      await logAudit(req, "tax_rate_override_updated", "tenant_tax_rate_override", row.id, {
+        country, region, productCategory: parsed.data.productCategory, rateBasisPoints: parsed.data.rateBasisPoints,
+      });
+      return res.json({ override: row });
+    }
+    const [row] = await db.insert(tenantTaxRateOverrides).values({
+      tenantId,
+      countryCode: country,
+      region,
+      productCategory: parsed.data.productCategory,
+      rateBasisPoints: parsed.data.rateBasisPoints,
+      reportingScheme: parsed.data.reportingScheme,
+      notes: parsed.data.notes ?? null,
+    }).returning();
+    await logAudit(req, "tax_rate_override_created", "tenant_tax_rate_override", row.id, {
+      country, region, productCategory: parsed.data.productCategory, rateBasisPoints: parsed.data.rateBasisPoints,
+    });
+    res.json({ override: row });
+  }));
+
+  app.delete("/api/admin/tax/rate-overrides/:id", requireAdmin, asyncHandler(async (req, res) => {
+    const tenantId = getTenantId(req);
+    if (!tenantId) return res.status(400).json({ error: "tenant_required" });
+    const id = String(req.params.id);
+    const [row] = await db.delete(tenantTaxRateOverrides)
+      .where(and(eq(tenantTaxRateOverrides.id, id), eq(tenantTaxRateOverrides.tenantId, tenantId)))
+      .returning();
+    if (!row) return res.status(404).json({ error: "not_found" });
+    await logAudit(req, "tax_rate_override_deleted", "tenant_tax_rate_override", row.id, {
+      country: row.countryCode, productCategory: row.productCategory,
+    });
+    res.json({ deleted: true });
   }));
 
   // ===== Customs declarations =====

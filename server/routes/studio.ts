@@ -90,6 +90,7 @@ async function uploadToObjectStorage(
   localPath: string,
   _filename: string,
   source: "studio_template_render" | "studio_trim" | "studio_merge",
+  costContext?: { tenantId?: string | null; organizationId?: string | null; frontId?: string | null },
 ): Promise<{ objectPath: string; url: string }> {
   const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
     "../replit_integrations/object_storage/objectStorage"
@@ -113,6 +114,22 @@ async function uploadToObjectStorage(
     );
   }
   const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+  // Task #2866 — Studio kjenner den faktiske størrelsen av PUT-en
+  // (`buffer.length`), så vi emitter en presis storage-cost-event her.
+  try {
+    const { recordObjectUploadCostBestEffort } = await import(
+      "../services/observability/tenant-cost-emitter"
+    );
+    await recordObjectUploadCostBestEffort({
+      tenantId: costContext?.tenantId ?? null,
+      organizationId: costContext?.organizationId ?? null,
+      frontId: costContext?.frontId ?? null,
+      fileSizeBytes: buffer.length,
+      refType: "studio_video",
+      refId: objectPath,
+      subCategory: source,
+    });
+  } catch { /* best-effort */ }
   return { objectPath, url: objectPath };
 }
 
@@ -127,6 +144,7 @@ async function uploadToObjectStorage(
 // jobben kan telle og rapportere det riktige kilde-segmentet.
 async function uploadAiVideoViaSignedUrl(
   localPath: string,
+  costContext?: { tenantId?: string | null; organizationId?: string | null; frontId?: string | null },
 ): Promise<{ objectPath: string; url: string }> {
   const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
     "../replit_integrations/object_storage/objectStorage"
@@ -150,6 +168,21 @@ async function uploadAiVideoViaSignedUrl(
     );
   }
   const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+  // Task #2866 — Emitter storage-cost basert på faktisk PUT-størrelse.
+  try {
+    const { recordObjectUploadCostBestEffort } = await import(
+      "../services/observability/tenant-cost-emitter"
+    );
+    await recordObjectUploadCostBestEffort({
+      tenantId: costContext?.tenantId ?? null,
+      organizationId: costContext?.organizationId ?? null,
+      frontId: costContext?.frontId ?? null,
+      fileSizeBytes: buffer.length,
+      refType: "ai_video",
+      refId: objectPath,
+      subCategory: "ai_video",
+    });
+  } catch { /* best-effort */ }
   return { objectPath, url: objectPath };
 }
 
