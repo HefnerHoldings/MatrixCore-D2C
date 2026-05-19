@@ -148,7 +148,11 @@ export function registerAdsRoutes(app: Express) {
       }
 
       // Hent gjeldende rad så vi kan diff'e front-bytte for audit-loggen.
-      const existing = hasFrontIdField ? await storage.getAdCampaign(id) : null;
+      // Task #2404 — vi trenger også eksisterende rad for å oppdage
+      // status-overgang til "paused" og varsle andre admin-økter.
+      const hasStatusField = Object.prototype.hasOwnProperty.call(body, "status");
+      const needsExisting = hasFrontIdField || hasStatusField;
+      const existing = needsExisting ? await storage.getAdCampaign(id) : null;
 
       const updated = await storage.updateAdCampaign(id, persistBody as Partial<typeof persistBody>);
       if (!updated) {
@@ -162,6 +166,27 @@ export function registerAdsRoutes(app: Express) {
         autoRepushCampaign(req, id).catch(e =>
           console.error("[CrossFrontAutoRepush] Auto-repush trigger failed:", e));
       }).catch(e => console.error("[CrossFrontAutoRepush] Import failed:", e));
+
+      // Task #2404 — Sanntid-varsel når kampanjen blir pauset av en
+      // annen admin. Vi varsler kun på faktisk overgang TIL "paused"
+      // (ikke når den allerede var pauset), så vi unngår støy ved
+      // andre PATCH-er som tilfeldigvis sender med status.
+      if (
+        hasStatusField &&
+        existing &&
+        existing.status !== "paused" &&
+        (persistBody as { status?: unknown }).status === "paused"
+      ) {
+        import("../services/ad-campaign-collab-alerts").then(({ notifyOtherAdminsOfCampaignEvent }) => {
+          notifyOtherAdminsOfCampaignEvent({
+            req,
+            kind: "paused",
+            campaignId: id,
+            campaignName: existing.name ?? "Kampanje",
+            frontId: existing.frontId ?? null,
+          }).catch((err) => console.error("[AdCampaignCollabAlerts] paused notify failed:", err));
+        }).catch((err) => console.error("[AdCampaignCollabAlerts] import failed:", err));
+      }
 
       // Audit: kun når front faktisk endrer seg. null↔null teller ikke som
       // bytte — vi sammenligner normaliserte verdier (undefined → null).
@@ -405,6 +430,19 @@ export function registerAdsRoutes(app: Express) {
         copiedLandingPages,
         copiedVariants,
       });
+
+      // Task #2404 — Varsle andre admin-økter som har original-kampanjen
+      // åpen om at den nettopp ble duplisert. Fire-and-forget.
+      import("../services/ad-campaign-collab-alerts").then(({ notifyOtherAdminsOfCampaignEvent }) => {
+        notifyOtherAdminsOfCampaignEvent({
+          req,
+          kind: "duplicated",
+          campaignId: id,
+          campaignName: original.name ?? "Kampanje",
+          frontId: original.frontId ?? null,
+          duplicateCampaignId: newCampaign.id,
+        }).catch((err) => console.error("[AdCampaignCollabAlerts] duplicated notify failed:", err));
+      }).catch((err) => console.error("[AdCampaignCollabAlerts] import failed:", err));
 
       res.status(201).json(newCampaign);
     } catch (error) {
