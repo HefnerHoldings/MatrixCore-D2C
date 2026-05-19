@@ -17,14 +17,14 @@ Se `docs/multi-tenant-arkitektur.md` for full arkitektur. Plattform-superadmin: 
 - **Core**: `POSTGRES_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `REPLIT_CONNECTORS_HOSTNAME`
 - **Storefront**: `STOREFRONT_PUBLIC_URL`, `STOREFRONT_ADMIN_BASE_URL`, `STOREFRONT_BOOTSTRAP_ADMIN_URL`, `STOREFRONT_DEPLOY_ALLOW_INSECURE`, `STOREFRONT_ALLOWED_ORIGINS`
 - **Kommunikasjon**: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `TWILIO_STATUS_CALLBACK_URL`
-- **Push**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+- **Push**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `FCM_SERVICE_ACCOUNT_JSON` (hele service-account JSON), `APNS_AUTH_KEY` (.p8 PEM med `\n`-rensing), `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_DEFAULT_BUNDLE_ID`, `APNS_HOST` (default `https://api.push.apple.com`)
 - **Frakt**: `POSTNORD_*`, `BRING_*`, `SHIPPING_FROM_*`, `SHIPPING_DEFAULT_CARRIER`, `SHIPPING_DEFAULT_WEIGHT_GRAMS`
 - **Regnskap**: `TRIPLETEX_CONSUMER_TOKEN`, `TRIPLETEX_EMPLOYEE_TOKEN` (fallback)
 - **Ads**: `TIKTOK_*` (fallback)
 - **WooCommerce**: `WOOCOMMERCE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET` (fallback — primær config i sites-tabellen)
 - **Admin**: `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`
 
-Tripletex/TikTok env-vars er KUN fallback — primær i `accounting_connectors.config`/`ad_platform_connections`. Bambuser: ingen globale env-vars (config per kanal i `channels.settings` + `connector_secrets`). Detaljer: archive "Env-vars med config-fallback".
+Tripletex/TikTok env-vars er KUN fallback — primær i `accounting_connectors.config`/`ad_platform_connections`. Bambuser: ingen globale env-vars (config per kanal i `channels.settings` + `connector_secrets`). Push: env-vars er system-default; per-tenant overrides via `connectors_installed` (kind=`notification`, provider `fcm`/`apns`/`web_push`) + `connector_secrets`. Detaljer: archive "Env-vars med config-fallback".
 
 ## Stack
 
