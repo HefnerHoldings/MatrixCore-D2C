@@ -277,6 +277,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "booking-no-show", label: "No-show-policy", icon: <span>◔</span>, active: isActive("booking-no-show") },
         // Task #2765 — Hver ansatt kobler sin Google/Outlook hit.
         { id: "booking-kalender-sync", label: "Kalender-sync", icon: <span>↻</span>, active: isActive("booking-kalender-sync") },
+        // Task #2790 — Kjøkken-skjerm for restaurant-fronter.
+        { id: "restaurant-kjokken", label: "Kjøkken-skjerm", icon: <span>♨</span>, active: isActive("restaurant-kjokken") },
         { id: "events", label: "Events", icon: <span>♪</span>, active: isActive("events") },
         { id: "event-scan", label: "Billett-scan", icon: <span>⌖</span>, active: isActive("event-scan") },
       ],

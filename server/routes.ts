@@ -187,6 +187,7 @@ import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminBookingRoutes } from "./routes/admin-booking";
+import { registerAdminRestaurantKitchenRoutes } from "./routes/admin-restaurant-kitchen";
 import { registerAdminBookingAutoRefundsRoutes } from "./routes/admin-booking-auto-refunds";
 import { registerAdminCalendarSyncRoutes } from "./routes/admin-calendar-sync";
 import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
@@ -1374,6 +1375,7 @@ export async function registerRoutes(
   registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
   registerAdminBookingRoutes(app);
+  registerAdminRestaurantKitchenRoutes(app);
   registerAdminBookingAutoRefundsRoutes(app);
   // Task #2765 — Ansatte kobler egen Google/Outlook-kalender til booking.
   registerAdminCalendarSyncRoutes(app);

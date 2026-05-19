@@ -9,6 +9,7 @@ import { pool } from "./db";
 import { setupWebSocket, setupLiveWebSocket } from "./websocket";
 import { setupOrbRealtimeWebSocket } from "./orb-realtime";
 import { setupHelpdeskRealtimeWebSocket } from "./helpdesk-realtime";
+import { setupRestaurantKitchenRealtimeWebSocket } from "./restaurant-kitchen-realtime";
 import { setupBaasRealtimeWebSocket } from "./api-public/realtime/ws";
 import { logger } from "./logger";
 import { apiRequestCounterMiddleware, flushApiRequestCounts, stopApiRequestCounter } from "./api-request-counter";
@@ -39,6 +40,7 @@ setupWebSocket(httpServer);
 setupLiveWebSocket(httpServer);
 setupOrbRealtimeWebSocket(httpServer);
 setupHelpdeskRealtimeWebSocket(httpServer);
+setupRestaurantKitchenRealtimeWebSocket(httpServer);
 setupBaasRealtimeWebSocket(httpServer);
 
 // Bak Replit/edge-proxy: én hop. `req.ip` leser da X-Forwarded-For
