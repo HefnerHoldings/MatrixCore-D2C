@@ -4,7 +4,7 @@ import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItem
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync, processGscPageMetricsSync, processGa4ChannelMetricsSync, processResendBackupPull } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders, processBudgetPacingAlerts } from "./marketing-jobs";
-import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts, processTryOnCleanup } from "./ecommerce-jobs";
+import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts, processTryOnCleanup, processWooOutboundSync } from "./ecommerce-jobs";
 import { processScheduledRuns } from "./scheduled-runs";
 
 export { processAutoPipeline } from "./content-pipeline";
@@ -515,6 +515,7 @@ async function runHourlyTasks(): Promise<void> {
       processAdSync(),
       processCustomerHistorySync(false),
       processInventorySync(),
+      processWooOutboundSync(),
       processPayoutSync(),
       pollAllShipmentTracking(),
       (await import("./ai-pulse-prewarm")).runAiPulsePrewarm(),

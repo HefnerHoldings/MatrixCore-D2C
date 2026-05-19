@@ -9,6 +9,7 @@ let lastHypothesisLoopRun: string | null = null;
 let lastModelRetrainingRun: string | null = null;
 let lastSubscriptionSyncRun: string | null = null;
 let lastInventorySyncAt = 0;
+let lastWooPushSyncAt = 0;
 
 export async function processAbandonedCartsJob(): Promise<void> {
   await processAbandonedCarts();
@@ -288,6 +289,39 @@ export async function processInventorySync(): Promise<void> {
     );
   } catch (error) {
     console.error("[Scheduler] Inventory sync error:", error);
+  }
+}
+
+// Task #2861 — Outbound Woo-push (MatrixCORE → Woo). Plukker produkter
+// endret siden siste push for hver site som står i master-modus og pusher
+// dem. Throttle: hvert 5. minutt. Hver site limites til 50 produkter per
+// kjøring slik at en stor katalog brer push-batchen utover.
+export async function processWooOutboundSync(): Promise<void> {
+  const now = Date.now();
+  const FIVE_MIN = 5 * 60 * 1000;
+  if (now - lastWooPushSyncAt < FIVE_MIN) return;
+  lastWooPushSyncAt = now;
+
+  try {
+    const { listMasterSites, pushDeltaForSite } = await import(
+      "../services/woocommerce/push-sync"
+    );
+    const masters = await listMasterSites();
+    if (masters.length === 0) return;
+    for (const site of masters) {
+      try {
+        const summary = await pushDeltaForSite(site.id, { limit: 50 });
+        if (summary.scanned > 0) {
+          console.log(
+            `[Scheduler] Woo push (${site.name}): scanned ${summary.scanned}, pushed ${summary.pushed} (${summary.created} created), conflicts ${summary.conflicts}, errors ${summary.errors}, skipped ${summary.skipped}`,
+          );
+        }
+      } catch (err) {
+        console.error(`[Scheduler] Woo push error for site ${site.name}:`, err);
+      }
+    }
+  } catch (error) {
+    console.error("[Scheduler] Woo outbound sync error:", error);
   }
 }
 

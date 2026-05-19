@@ -63,6 +63,7 @@ import { registerAdminSettingsRoutes } from "./routes/admin-settings";
 import { registerAdminTaxRoutes } from "./routes/admin-tax";
 import { registerAdminActivityRoutes } from "./routes/admin-activity";
 import { registerWooConnectionRoutes } from "./routes/woo-connection";
+import { registerWooPushRoutes } from "./routes/woo-push";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
 import { registerAdminMeRoutes } from "./routes/admin-me";
@@ -1336,6 +1337,7 @@ export async function registerRoutes(
   registerAdminTaxRoutes(app);
   registerAdminActivityRoutes(app);
   registerWooConnectionRoutes(app);
+  registerWooPushRoutes(app);
   registerStoreImportRoutes(app);
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
