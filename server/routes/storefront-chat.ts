@@ -21,6 +21,7 @@ import {
   ObjectStorageService,
   uploadRequiredHeadersFor,
 } from "../replit_integrations/object_storage/objectStorage";
+import { findNextTransition, getBusinessHours, isOpenAt } from "../services/helpdesk/business-hours";
 
 const TAG = "StorefrontChat";
 
@@ -364,6 +365,79 @@ export function registerStorefrontChatRoutes(app: Express): void {
       details: { reason, orbConfidence: orb.confidence, frustrationScore: decision.frustrationScore },
     });
     res.json({ reply: { authorKind: "orb", body: handoffMsg }, handoff: { reason } });
+  });
+
+  // GET /api/storefront/v1/chat/availability — leser business-hours
+  // + nylig snitt-svartid for web_chat-saker, og returnerer åpningstid +
+  // estimert kø-tid til widgeten. Cache-Control: 30 s for å unngå at
+  // mange samtidige besøkende hamrer DB.
+  app.get("/api/storefront/v1/chat/availability", async (req: Request, res: Response) => {
+    const front = await resolveFront(req);
+    if (!front?.tenantId) return res.status(503).json({ error: "no_tenant" });
+    try {
+      const hours = await getBusinessHours(front.tenantId);
+      const now = new Date();
+      const open = isOpenAt(hours, now);
+
+      // Snitt-svartid: hent siste 50 web_chat-saker med first_response_at
+      // i løpet av de siste 14 dagene. Faller tilbake til null hvis vi
+      // ikke har nok data — widgeten viser da bare "Online" uten ETA.
+      const avgRows = await db.execute<{ avg_minutes: number | null; samples: number }>(sql`
+        SELECT
+          AVG(EXTRACT(EPOCH FROM (first_response_at - created_at)) / 60.0)::float AS avg_minutes,
+          COUNT(*)::int AS samples
+        FROM helpdesk_tickets
+        WHERE tenant_id = ${front.tenantId}
+          AND channel = 'web_chat'
+          AND first_response_at IS NOT NULL
+          AND created_at > NOW() - INTERVAL '14 days'
+          AND (SELECT COUNT(*) FROM helpdesk_tickets t2
+               WHERE t2.tenant_id = ${front.tenantId}
+                 AND t2.channel = 'web_chat'
+                 AND t2.first_response_at IS NOT NULL
+                 AND t2.created_at > NOW() - INTERVAL '14 days') > 5
+      `);
+      const avgRow = (avgRows as unknown as { rows: Array<{ avg_minutes: number | null; samples: number }> }).rows?.[0];
+      let avgMinutes = avgRow?.avg_minutes ?? null;
+      if (avgMinutes != null && (!isFinite(avgMinutes) || avgMinutes < 1)) avgMinutes = 1;
+
+      // Aktiv kø nå: antall ubehandlede saker i `awaiting_agent` for
+      // dette tenant. Vi multipliserer ikke — bare returnerer tallet
+      // så widgeten kan vise "X foran deg" hvis vi ønsker.
+      const queueRows = await db.execute<{ count: number }>(sql`
+        SELECT COUNT(*)::int AS count FROM helpdesk_tickets
+        WHERE tenant_id = ${front.tenantId}
+          AND status IN ('new','awaiting_agent','open','pending')
+          AND assignee_user_id IS NULL
+      `);
+      const queueDepth = (queueRows as unknown as { rows: Array<{ count: number }> }).rows?.[0]?.count ?? 0;
+
+      let estimatedWaitMinutes: number | null = null;
+      if (open && avgMinutes != null) {
+        // Når køen er tom holder vi det enkelt på snitt-svartid. Med
+        // aktiv kø antar vi at hver foran-saks legger til 25 % av snitt.
+        estimatedWaitMinutes = Math.max(1, Math.round(avgMinutes * (1 + 0.25 * queueDepth)));
+      }
+
+      const nextOpenAt = open ? null : findNextTransition(hours, now, "open");
+      const nextCloseAt = open ? findNextTransition(hours, now, "close") : null;
+
+      res.setHeader("Cache-Control", "public, max-age=30");
+      res.json({
+        isOpen: open,
+        timezone: hours.timezone,
+        nextOpenAt: nextOpenAt ? nextOpenAt.toISOString() : null,
+        nextCloseAt: nextCloseAt ? nextCloseAt.toISOString() : null,
+        estimatedWaitMinutes,
+        queueDepth,
+        avgFirstResponseMinutes: avgMinutes != null ? Math.round(avgMinutes) : null,
+      });
+    } catch (err) {
+      logger.warn(TAG, "availability lookup failed", { error: String(err) });
+      // Fail-open så widgeten alltid kan rendere; widgeten faller
+      // tilbake til default-greeting når feltene mangler.
+      res.json({ isOpen: true, timezone: "Europe/Oslo", nextOpenAt: null, nextCloseAt: null, estimatedWaitMinutes: null, queueDepth: 0, avgFirstResponseMinutes: null });
+    }
   });
 
   // GET /api/storefront/v1/chat/sessions/:id/messages — polling.

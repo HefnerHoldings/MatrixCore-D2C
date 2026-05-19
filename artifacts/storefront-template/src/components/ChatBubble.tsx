@@ -80,6 +80,34 @@ function storeSessionId(id: string) {
   try { localStorage.setItem(STORAGE_KEY_SESSION, id); } catch { /* noop */ }
 }
 
+interface Availability {
+  isOpen: boolean;
+  timezone: string;
+  nextOpenAt: string | null;
+  nextCloseAt: string | null;
+  estimatedWaitMinutes: number | null;
+  queueDepth: number;
+  avgFirstResponseMinutes: number | null;
+}
+
+function formatNextOpen(iso: string | null, timezone: string): string {
+  if (!iso) return "snart";
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60_000);
+    const isTomorrow = d.toDateString() === tomorrow.toDateString();
+    const time = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit", timeZone: timezone }).format(d);
+    if (sameDay) return `kl. ${time}`;
+    if (isTomorrow) return `i morgen kl. ${time}`;
+    const day = new Intl.DateTimeFormat("nb-NO", { weekday: "long", timeZone: timezone }).format(d);
+    return `${day} kl. ${time}`;
+  } catch {
+    return "snart";
+  }
+}
+
 function useMediaMobile(): boolean {
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -107,6 +135,7 @@ export function ChatBubble() {
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<Availability | null>(null);
   const visitorIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -137,6 +166,23 @@ export function ChatBubble() {
       } catch { /* noop */ }
     })();
     return () => { cancelled = true; };
+  }, []);
+
+  // Task #2914 — åpningstider + estimert kø-tid. Pollet hvert 60. s.
+  // så header-statusen ikke står og «lyver» når åpningstid passerer.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/storefront/v1/chat/availability");
+        if (!r.ok) return;
+        const data = (await r.json()) as Availability;
+        if (!cancelled) setAvailability(data);
+      } catch { /* noop */ }
+    };
+    void load();
+    const id = window.setInterval(load, 60_000);
+    return () => { cancelled = true; window.clearInterval(id); };
   }, []);
 
   // Hent meldinger fra serveren (brukes både ved første åpning og etter
@@ -358,6 +404,30 @@ export function ChatBubble() {
 
   if (!config.enabled) return null;
 
+  // Task #2914 — skjul widgeten helt når vi er stengt og branding-konfig
+  // sier `showOutsideHours = false`. Vi venter til availability er lastet
+  // før vi tar avgjørelsen — ellers blir det en synlig "flash" av knappen.
+  if (availability && !availability.isOpen && !config.showOutsideHours) return null;
+
+  // Header-tekst: viser online + estimert svartid, eller offline + neste
+  // åpningstid. Faller tilbake til "Kundestøtte" hvis availability mangler.
+  let statusText = "";
+  let statusDotColor = "#9ca3af";
+  if (availability) {
+    if (availability.isOpen) {
+      statusDotColor = "#10b981";
+      if (availability.estimatedWaitMinutes != null) {
+        statusText = `Online — svarer innen ~${availability.estimatedWaitMinutes} min`;
+      } else {
+        statusText = "Online — vi svarer så snart vi kan";
+      }
+    } else {
+      statusDotColor = "#9ca3af";
+      const when = formatNextOpen(availability.nextOpenAt, availability.timezone);
+      statusText = `Offline — åpner ${when}`;
+    }
+  }
+
   const side = config.position === "bottom-left" ? { left: 20 } : { right: 20 };
 
   if (!open) {
@@ -370,12 +440,21 @@ export function ChatBubble() {
         aria-haspopup="dialog"
         aria-expanded={false}
         onClick={() => setOpen(true)}
+        title={statusText || undefined}
         style={{
           position: "fixed", ...side, bottom: 20, zIndex: 9999,
           background: config.primaryColor, color: "#fff", border: "none", borderRadius: 999,
           padding: "12px 18px", fontSize: 14, cursor: "pointer", boxShadow: "0 6px 20px rgba(0,0,0,0.25)",
+          display: "inline-flex", alignItems: "center", gap: 8,
         }}
       >
+        {availability && (
+          <span
+            aria-hidden="true"
+            data-testid="chat-status-dot"
+            style={{ display: "inline-block", width: 8, height: 8, borderRadius: 999, background: statusDotColor }}
+          />
+        )}
         Chat med oss
       </button>
     );
@@ -411,7 +490,21 @@ export function ChatBubble() {
         display: "flex", justifyContent: "space-between", alignItems: "center",
         background: config.primaryColor, color: "#fff", borderRadius: isMobile ? "12px 12px 0 0" : "12px 12px 0 0",
       }}>
-        <strong id="matrixcore-chat-title" style={{ fontSize: 14 }}>Kundestøtte</strong>
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <strong id="matrixcore-chat-title" style={{ fontSize: 14 }}>Kundestøtte</strong>
+          {statusText && (
+            <span
+              data-testid="text-chat-status"
+              style={{ fontSize: 11, opacity: 0.9, display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <span
+                aria-hidden="true"
+                style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: statusDotColor }}
+              />
+              {statusText}
+            </span>
+          )}
+        </div>
         <button
           type="button"
           data-testid="button-close-chat"
