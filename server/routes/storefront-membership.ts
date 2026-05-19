@@ -146,12 +146,16 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
   const base = "/api/storefront/v1/membership";
 
   // GET /tiers — pakker som tilbys på fronten.
+  // Task #2450 — Inkluderer `features` (entitlements-preview) slik at
+  // storefront kan vise hva som er inkludert per tier uten ekstra
+  // rundtur per pakke.
   app.get(`${base}/tiers`, asyncHandler(async (req: Request, res: Response) => {
     const tenantId = requireTenant(req, res);
     if (!tenantId) return;
     const tiers = await membershipStore.listTiers(tenantId, { status: "active" });
-    res.json({
-      tiers: tiers.map((t) => ({
+    const withFeatures = await Promise.all(tiers.map(async (t) => {
+      const feats = await membershipStore.listTierFeatures(tenantId, t.id);
+      return {
         id: t.id,
         slug: t.slug,
         name: t.name,
@@ -161,8 +165,63 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
         billingInterval: t.billingInterval,
         trialDays: t.trialDays,
         sortOrder: t.sortOrder,
-      })),
-    });
+        features: feats.map((f) => ({ key: f.featureKey, value: f.value })),
+      };
+    }));
+    res.json({ tiers: withFeatures });
+  }));
+
+  // GET /me/content — Task #2450. Lister alt gated medlems-innhold
+  // kunden faktisk har tilgang til (decision === 'allow') med
+  // progresjons-status. Brukes av /min-side/medlemskap.
+  app.get(`${base}/me/content`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+
+    const country = countryOf(req);
+    const items = await membershipStore.listContentItems(tenantId, { status: "published" });
+    const progress = await membershipStore.listProgressForCustomer(customerId);
+    const progressByContent = new Map(progress.map((p) => [p.contentId, p]));
+
+    const accessible: Array<Record<string, unknown>> = [];
+    for (const item of items) {
+      const decision = await decideAccess(item, { tenantId, customerId, countryCode: country });
+      if (decision.decision !== "allow") continue;
+      const p = progressByContent.get(item.id) ?? null;
+      // For 'download'-type: prøv å plukke en URL fra body/metadata slik
+      // at frontend kan gi en direkte nedlastings-lenke uten ekstra kall.
+      let downloadUrl: string | null = null;
+      const body = item.body as Record<string, unknown> | null;
+      const meta = item.metadata as Record<string, unknown> | null;
+      if (item.type === "download") {
+        const fromBody = body && typeof body.url === "string" ? body.url
+          : body && typeof body.downloadUrl === "string" ? body.downloadUrl : null;
+        const fromMeta = meta && typeof meta.url === "string" ? meta.url
+          : meta && typeof meta.downloadUrl === "string" ? meta.downloadUrl : null;
+        downloadUrl = fromBody ?? fromMeta ?? null;
+      }
+      accessible.push({
+        id: item.id,
+        slug: item.slug,
+        title: item.title,
+        type: item.type,
+        publishedAt: item.publishedAt,
+        totalUnits: item.totalUnits,
+        issuesCertificate: item.issuesCertificate,
+        certificationThresholdPct: item.certificationThresholdPct,
+        downloadUrl,
+        progress: p ? {
+          progressPct: p.progressPct,
+          unitsCompleted: p.unitsCompleted,
+          completedAt: p.completedAt,
+          lastSeenAt: p.lastSeenAt,
+        } : null,
+      });
+    }
+
+    res.json({ items: accessible });
   }));
 
   // GET /entitlements — full kontekst for innlogget kunde.

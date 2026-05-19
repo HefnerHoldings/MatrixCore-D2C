@@ -20,6 +20,33 @@ interface Tier {
   billingInterval: string;
   trialDays: number;
   sortOrder: number;
+  // Task #2450 — entitlements-preview pr tier (key/value).
+  features?: { key: string; value: string }[];
+}
+
+// Menneske-lesbare etiketter for de mest brukte feature-nøklene.
+// Ukjente nøkler vises som-er slik at admin-definerte custom keys
+// fortsatt rendres uten å kreve klient-oppdatering.
+const FEATURE_LABEL: Record<string, string> = {
+  members_only_articles: "Tilgang til medlems-artikler",
+  course_access: "Tilgang til kurs",
+  downloads: "Nedlastinger",
+  community_access: "Tilgang til medlems-forum",
+  certificates: "Sertifikater ved fullføring",
+  early_access: "Tidlig tilgang til nytt innhold",
+  ad_free: "Ingen annonser",
+  priority_support: "Prioritert kundestøtte",
+};
+
+function featureLabel(key: string): string {
+  return FEATURE_LABEL[key] ?? key.replace(/_/g, " ");
+}
+
+// Verdier som "true"/"yes"/"1" rendres som et enkelt avhukings-tegn
+// foran etiketten; numeriske og tekstverdier rendres som suffiks.
+function isBoolTrue(v: string): boolean {
+  const n = v.trim().toLowerCase();
+  return n === "true" || n === "yes" || n === "1" || n === "on";
 }
 
 interface MyMembership {
@@ -181,6 +208,30 @@ export default function Medlemskap() {
                   </div>
                 )}
                 {t.description && <p style={{ marginTop: 8 }}>{t.description}</p>}
+                {t.features && t.features.length > 0 && (
+                  <ul
+                    data-testid={`list-features-${t.slug}`}
+                    style={{ listStyle: "none", padding: 0, marginTop: 10, fontSize: "0.9em" }}
+                  >
+                    {t.features.map((f) => {
+                      const bool = isBoolTrue(f.value);
+                      const label = featureLabel(f.key);
+                      return (
+                        <li
+                          key={f.key}
+                          data-testid={`feature-${t.slug}-${f.key}`}
+                          style={{ display: "flex", alignItems: "baseline", gap: 6, padding: "2px 0" }}
+                        >
+                          <span aria-hidden="true" style={{ color: "#2f7a3d" }}>✓</span>
+                          <span>
+                            {label}
+                            {!bool && <>: <strong>{f.value}</strong></>}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
                 <div style={{ marginTop: 12 }}>
                   {authed === false ? (
                     <Link href="/min-side" data-testid={`link-login-${t.slug}`}>

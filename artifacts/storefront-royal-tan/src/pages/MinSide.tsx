@@ -11,6 +11,7 @@
 // klar slik at rotnatten login lander vil tidslinjen virke direkte.
 
 import { useEffect, useState } from "react";
+import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
 import { FeatureDisabledError, type FrontCapabilities } from "@matrixcore/storefront-sdk";
@@ -692,9 +693,14 @@ function MittMedlemskap() {
             )}
             {me.membership.cancelAtPeriodEnd && <> <em>Kansellert ved periode-slutt.</em></>}
           </p>
-          <Link href="/medlemskap" data-testid="link-min-side-membership-manage">
-            <a className="rt-button">Bytt eller kanseller</a>
-          </Link>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link href="/min-side/medlemskap" data-testid="link-min-side-membership-content">
+              <a className="rt-button">Se medlems-innhold</a>
+            </Link>
+            <Link href="/medlemskap" data-testid="link-min-side-membership-manage">
+              <a className="rt-button">Bytt eller kanseller</a>
+            </Link>
+          </div>
         </>
       )}
     </div>
