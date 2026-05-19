@@ -255,7 +255,7 @@ export interface RecommendationLogInput {
 }
 
 let recEventsEnsured: Promise<void> | null = null;
-async function ensureRecEvents(): Promise<void> {
+export async function ensureRecEvents(): Promise<void> {
   if (recEventsEnsured) return recEventsEnsured;
   recEventsEnsured = (async () => {
     try {

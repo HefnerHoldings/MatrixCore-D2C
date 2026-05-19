@@ -24,6 +24,7 @@ import {
   type SearchRankingBaseline,
 } from "../services/search-ranking-baseline";
 import { ensureSearchAnalyticsEventsTable } from "../services/search-analytics-events-ensure";
+import { ensureRecEvents } from "../services/recommendations/personalized";
 import {
   computeSearchAbVariantStats,
   SEARCH_AB_MIN_SAMPLE_PER_VARIANT,
@@ -45,6 +46,7 @@ export async function processSearchAbAutoStop(now: Date = new Date()): Promise<A
   try {
     await ensureSearchAbExperimentsTable();
     await ensureSearchAnalyticsEventsTable();
+    await ensureRecEvents();
   } catch (err) {
     logger.error(TAG, "ensure failed", { err: err instanceof Error ? err.message : String(err) });
     return outcome;
@@ -93,7 +95,54 @@ export async function processSearchAbAutoStop(now: Date = new Date()): Promise<A
         };
       }).filter((v) => v.experimentId === exp.id);
 
-      const stats = computeSearchAbVariantStats(raw);
+      // Task #2517 — Inkluder rec-widget-events i auto-stopp-vurderingen
+      // slik at eksperimenter som primært påvirker anbefalings-blokker
+      // (ikke søk) også kan bli auto-stoppet. Vi summerer impressions ->
+      // "searches" og clicks -> "clicks" per variant_key, så
+      // computeSearchAbVariantStats kan brukes uendret.
+      const recR = await db.execute<{
+        variant_key: string;
+        impressions: number;
+        clicks: number;
+      }>(sql`
+        SELECT variant_key,
+               COUNT(*) FILTER (WHERE event_name = 'impression')::int AS impressions,
+               COUNT(*) FILTER (WHERE event_name = 'click')::int      AS clicks
+          FROM recommendation_events
+         WHERE experiment_id = ${exp.id}
+           AND variant_key IS NOT NULL
+           AND created_at >= ${from} AND created_at < ${now}
+           ${exp.frontId ? sql`AND front_id = ${exp.frontId}` : sql``}
+         GROUP BY variant_key
+      `);
+      const byVariant = new Map<string, { searches: number; clicks: number; impressions: number }>();
+      for (const v of raw) {
+        byVariant.set(v.variantKey, {
+          searches: v.searches,
+          clicks: v.clicks,
+          impressions: v.impressions,
+        });
+      }
+      for (const row of recR.rows) {
+        const key = String(row.variant_key);
+        const impressions = Number(row.impressions ?? 0);
+        const clicks = Number(row.clicks ?? 0);
+        const cur = byVariant.get(key) ?? { searches: 0, clicks: 0, impressions: 0 };
+        byVariant.set(key, {
+          searches: cur.searches + impressions,
+          clicks: cur.clicks + clicks,
+          impressions: cur.impressions + impressions,
+        });
+      }
+      const combined = Array.from(byVariant.entries()).map(([variantKey, v]) => ({
+        experimentId: exp.id,
+        variantKey,
+        searches: v.searches,
+        clicks: v.clicks,
+        impressions: v.impressions,
+      }));
+
+      const stats = computeSearchAbVariantStats(combined);
       const winners = stats.filter((s) => s.recommendation === "winner");
 
       // Krev nøyaktig én vinner — to varianter som "vinner" samtidig er

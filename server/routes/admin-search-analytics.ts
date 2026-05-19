@@ -1705,6 +1705,171 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
     }
   });
 
+  // -------------------------------------------------------------------
+  // Task #2517 — Lift-rapport for anbefalings-widgets per AB-variant.
+  //
+  // Aggregerer `recommendation_events` (impression / click / add_to_cart /
+  // purchase) per (variant_key, block_type) for et gitt eksperiment, og
+  // beregner CTR, lift og signifikans pr blokk (bought_together, similar,
+  // personalized, trending, bestseller). Re-bruker
+  // computeSearchAbVariantStats ved å mappe `impressions -> searches`,
+  // siden CTR = clicks / impressions for rec-blokker.
+  // -------------------------------------------------------------------
+  app.get("/api/admin/reports/recommendations/ab/:experimentId", requireAdmin, async (req, res) => {
+    try {
+      const { ensureRecEvents } = await import("../services/recommendations/personalized");
+      await ensureRecEvents();
+      await ensureSearchAbExperimentsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const experimentId = String(req.params.experimentId ?? "").trim();
+      if (!experimentId) return res.status(400).json({ error: "missing_experiment_id" });
+
+      const r = await db.execute<{
+        variant_key: string | null;
+        block_type: string;
+        impressions: number;
+        clicks: number;
+        add_to_carts: number;
+        purchases: number;
+      }>(sql`
+        SELECT variant_key,
+               block_type,
+               COUNT(*) FILTER (WHERE event_name = 'impression')::int   AS impressions,
+               COUNT(*) FILTER (WHERE event_name = 'click')::int        AS clicks,
+               COUNT(*) FILTER (WHERE event_name = 'add_to_cart')::int  AS add_to_carts,
+               COUNT(*) FILTER (WHERE event_name = 'purchase')::int     AS purchases
+          FROM recommendation_events
+         WHERE experiment_id = ${experimentId}
+           AND variant_key IS NOT NULL
+           AND created_at >= ${from} AND created_at < ${to}
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         GROUP BY variant_key, block_type
+      `);
+
+      type ExtraRow = { addToCarts: number; purchases: number };
+      const blocks = new Map<string, Array<{
+        experimentId: string; variantKey: string;
+        searches: number; clicks: number; impressions: number;
+        addToCarts: number; purchases: number;
+      }>>();
+      for (const row of r.rows) {
+        const blockType = String(row.block_type);
+        const variantKey = String(row.variant_key);
+        const impressions = Number(row.impressions ?? 0);
+        const clicks = Number(row.clicks ?? 0);
+        const arr = blocks.get(blockType) ?? [];
+        arr.push({
+          experimentId,
+          variantKey,
+          // Mapper impressions -> "searches" så vi kan reuse
+          // computeSearchAbVariantStats (CTR = clicks/impressions).
+          searches: impressions,
+          clicks,
+          impressions,
+          addToCarts: Number(row.add_to_carts ?? 0),
+          purchases: Number(row.purchases ?? 0),
+        });
+        blocks.set(blockType, arr);
+      }
+
+      const blockReports = Array.from(blocks.entries()).map(([blockType, rows]) => {
+        const extras = new Map<string, ExtraRow>();
+        for (const row of rows) {
+          extras.set(row.variantKey, { addToCarts: row.addToCarts, purchases: row.purchases });
+        }
+        const stats = computeSearchAbVariantStats(rows.map((r) => ({
+          experimentId: r.experimentId,
+          variantKey: r.variantKey,
+          searches: r.searches,
+          clicks: r.clicks,
+          impressions: r.impressions,
+        })));
+        const variants = stats.map((s) => {
+          const extra = extras.get(s.variantKey) ?? { addToCarts: 0, purchases: 0 };
+          const conversionRate = s.impressions > 0 ? extra.purchases / s.impressions : 0;
+          return {
+            tag: s.tag,
+            variantKey: s.variantKey,
+            impressions: s.impressions,
+            clicks: s.clicks,
+            ctr: s.ctr,
+            addToCarts: extra.addToCarts,
+            purchases: extra.purchases,
+            conversionRate,
+            isControl: s.isControl,
+            controlCtr: s.controlCtr,
+            lift: s.lift,
+            pValue: s.pValue,
+            confidenceLow: s.confidenceLow,
+            confidenceHigh: s.confidenceHigh,
+            recommendation: s.recommendation,
+          };
+        });
+        return { blockType, variants };
+      }).sort((a, b) => a.blockType.localeCompare(b.blockType));
+
+      res.json({
+        experimentId,
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        blocks: blockReports,
+        config: {
+          minSamplePerVariant: SEARCH_AB_MIN_SAMPLE_PER_VARIANT,
+          significanceAlpha: SEARCH_AB_SIGNIFICANCE_ALPHA,
+        },
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "rec-ab report failed", { err: String(err) });
+      res.status(500).json({ error: "rec_ab_report_failed" });
+    }
+  });
+
+  // Hjelpe-endepunkt: liste over eksperimenter som faktisk har
+  // rec-events i perioden, slik at frontend kan vise et drop-down uten å
+  // måtte joine selv.
+  app.get("/api/admin/reports/recommendations/ab", requireAdmin, async (req, res) => {
+    try {
+      const { ensureRecEvents } = await import("../services/recommendations/personalized");
+      await ensureRecEvents();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const r = await db.execute<{
+        experiment_id: string;
+        impressions: number;
+        clicks: number;
+        variant_count: number;
+      }>(sql`
+        SELECT experiment_id,
+               COUNT(*) FILTER (WHERE event_name = 'impression')::int AS impressions,
+               COUNT(*) FILTER (WHERE event_name = 'click')::int      AS clicks,
+               COUNT(DISTINCT variant_key)::int                       AS variant_count
+          FROM recommendation_events
+         WHERE experiment_id IS NOT NULL
+           AND variant_key IS NOT NULL
+           AND created_at >= ${from} AND created_at < ${to}
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         GROUP BY experiment_id
+         ORDER BY impressions DESC
+      `);
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        experiments: r.rows.map((row) => ({
+          experimentId: String(row.experiment_id),
+          impressions: Number(row.impressions ?? 0),
+          clicks: Number(row.clicks ?? 0),
+          variantCount: Number(row.variant_count ?? 0),
+        })),
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "rec-ab list failed", { err: String(err) });
+      res.status(500).json({ error: "rec_ab_list_failed" });
+    }
+  });
+
   // List bot-flagg (front-scopet).
   app.get("/api/admin/search-bot-flags", requireAdmin, async (req, res) => {
     try {
