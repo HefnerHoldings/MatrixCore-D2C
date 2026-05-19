@@ -171,6 +171,11 @@ export const businessUserInvitations = pgTable("business_user_invitations", {
   lastEmailAttemptAt: timestamp("last_email_attempt_at"),
   lastEmailMessageId: text("last_email_message_id"),
   emailAttempts: integer("email_attempts").notNull().default(0),
+  // Task #2706 — siste tidspunkt admin trykket "Send på nytt". Brukes
+  // til rate-limit (kan ikke sendes oftere enn én gang per minutt) og
+  // til å vise "Sist sendt"-info i admin-UI.
+  lastResendAt: timestamp("last_resend_at"),
+  resendCount: integer("resend_count").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("business_user_invitations_token_uq").on(t.tokenHash),

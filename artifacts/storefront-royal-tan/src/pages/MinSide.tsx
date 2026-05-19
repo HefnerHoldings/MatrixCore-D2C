@@ -1676,6 +1676,8 @@ interface B2bPendingInvitation {
   status: string;
   expiresAt: string;
   createdAt: string;
+  lastResendAt: string | null;
+  resendCount: number;
 }
 
 interface B2bMembersResponse {
@@ -1782,6 +1784,27 @@ function KollegerAdminPanel({
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setActionError(body?.error || `Deaktivering feilet (HTTP ${res.status}).`);
+        return;
+      }
+      await reload();
+    } catch (e) {
+      setActionError(String((e as Error).message || e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resendInvitation(inv: B2bPendingInvitation) {
+    setBusyId(inv.id);
+    setActionError(null);
+    try {
+      const res = await portalFetchRaw(`/api/storefront/b2b/invitations/${encodeURIComponent(inv.id)}/resend`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(body?.error || `Kunne ikke sende invitasjon på nytt (HTTP ${res.status}).`);
         return;
       }
       await reload();
@@ -1946,9 +1969,27 @@ function KollegerAdminPanel({
                         <span data-testid={`text-invitasjon-grense-${inv.id}`}>{approvalLimitLabel(inv.canApproveAboveOre)}</span>
                         {" · "}
                         <span data-testid={`text-invitasjon-utlop-${inv.id}`}>Utløper {formatNoDate(inv.expiresAt)}</span>
+                        {inv.lastResendAt && (
+                          <>
+                            {" · "}
+                            <span data-testid={`text-invitasjon-sist-sendt-${inv.id}`}>
+                              Sist sendt på nytt {formatNoDate(inv.lastResendAt)}
+                              {inv.resendCount > 0 ? ` (${inv.resendCount})` : ""}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
-                    <div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="rt-button"
+                        onClick={() => resendInvitation(inv)}
+                        disabled={busyId === inv.id}
+                        data-testid={`button-resend-invitasjon-${inv.id}`}
+                      >
+                        {busyId === inv.id ? "Sender…" : "Send på nytt"}
+                      </button>
                       <button
                         type="button"
                         className="rt-button"

@@ -685,6 +685,9 @@ export function registerStorefrontB2BRoutes(app: Express) {
           lastEmailError: businessUserInvitations.lastEmailError,
           lastEmailAttemptAt: businessUserInvitations.lastEmailAttemptAt,
           emailAttempts: businessUserInvitations.emailAttempts,
+          // Task #2706 — rate-limit-metadata for "Send på nytt"-knappen.
+          lastResendAt: businessUserInvitations.lastResendAt,
+          resendCount: businessUserInvitations.resendCount,
         })
         .from(businessUserInvitations)
         .where(eq(businessUserInvitations.businessAccountId, ctx.businessAccountId));
@@ -883,6 +886,11 @@ export function registerStorefrontB2BRoutes(app: Express) {
   // rader avvises fortsatt (409). Når status ikke er pending (revoked/
   // expired-i-DB) settes den tilbake til 'pending' og `invitedByCustomerId`
   // oppdateres så audit-trail viser hvem som re-sendte.
+  //
+  // Task #2706 — rate-limit per invitasjon (60s cooldown + maks 5 resends
+  // totalt) for å hindre spam. `lastResendAt`/`resendCount` oppdateres
+  // synkront, og `reminderSentAt` nullstilles slik at reminder-jobben
+  // kan sende én ny påminnelse etter resend.
   app.post("/api/storefront/b2b/invitations/:id/resend", requireB2bAdmin, async (req: Request, res: Response) => {
     try {
       const params = memberIdParamSchema.safeParse(req.params);
@@ -899,6 +907,28 @@ export function registerStorefrontB2BRoutes(app: Express) {
         return;
       }
 
+      // Task #2706 — rate-limit.
+      const nowMs = Date.now();
+      const RESEND_COOLDOWN_MS = 60 * 1000;
+      const MAX_RESENDS = 5;
+      if (inv.lastResendAt) {
+        const elapsed = nowMs - inv.lastResendAt.getTime();
+        if (elapsed < RESEND_COOLDOWN_MS) {
+          const retryInSec = Math.ceil((RESEND_COOLDOWN_MS - elapsed) / 1000);
+          res.status(429).json({
+            error: `Vent ${retryInSec} sekunder før du sender på nytt`,
+            retryInSec,
+          });
+          return;
+        }
+      }
+      if ((inv.resendCount ?? 0) >= MAX_RESENDS) {
+        res.status(429).json({
+          error: `Du har nådd maks antall resends (${MAX_RESENDS}). Trekk tilbake og send en ny invitasjon.`,
+        });
+        return;
+      }
+
       // Hvis e-posten i mellomtiden er blitt aktivt medlem: avvis.
       const lookup = await findCustomerByEmail(inv.email);
       if (lookup.row && !lookup.ambiguous) {
@@ -911,13 +941,16 @@ export function registerStorefrontB2BRoutes(app: Express) {
 
       const rawToken = generateInvitationToken();
       const tokenHash = hashInvitationToken(rawToken);
-      const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+      const expiresAt = new Date(nowMs + INVITATION_TTL_MS);
       await db.update(businessUserInvitations)
         .set({
           tokenHash,
           expiresAt,
           status: "pending",
           invitedByCustomerId: ctx.customerId,
+          lastResendAt: new Date(nowMs),
+          resendCount: (inv.resendCount ?? 0) + 1,
+          reminderSentAt: null,
         })
         .where(eq(businessUserInvitations.id, inv.id));
 
@@ -947,6 +980,8 @@ export function registerStorefrontB2BRoutes(app: Express) {
           lastEmailStatus: delivery.status,
           lastEmailError: delivery.error,
           lastEmailAttemptAt: delivery.attemptedAt,
+          lastResendAt: new Date(nowMs),
+          resendCount: (inv.resendCount ?? 0) + 1,
         },
         email: {
           delivered: delivery.status === "sent" || delivery.status === "blocked_dev",
