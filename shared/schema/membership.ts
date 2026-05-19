@@ -485,11 +485,14 @@ export type MembershipPspSyncLog = typeof membershipPspSyncLog.$inferSelect;
 export const membershipLifecycleEvents = pgTable("membership_lifecycle_events", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tenantId: varchar("tenant_id").notNull(),
-  membershipId: varchar("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+  // Task #2772 — Nullable fordi gave-flyten logger 'gift_email_sent'
+  // FØR mottakeren har claim'et og fått eget medlemskap.
+  membershipId: varchar("membership_id").references(() => memberships.id, { onDelete: "cascade" }),
   customerId: varchar("customer_id").notNull(),
   // 'created' | 'tier_changed' | 'paused' | 'resumed' | 'cancelled'
   // | 'expired' | 'reactivated' | 'renewed' | 'payment_failed'
   // | 'grace_started' | 'downgraded_to_free'
+  // | 'gift_email_sent' | 'transfer_email_sent'  (Task #2772)
   eventType: text("event_type").notNull(),
   fromTierId: varchar("from_tier_id"),
   toTierId: varchar("to_tier_id"),

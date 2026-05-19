@@ -761,6 +761,83 @@ export async function sendCustomerEmail(args: SendCustomerEmailArgs): Promise<Em
 }
 
 /**
+ * Task #2772 — Direkte sending til en e-postadresse uten krav til at
+ * det finnes en kunde-rad. Brukes av gave-/overførings-flyten der
+ * mottakeren typisk ikke er kunde ennå. Følger samme outbox- og
+ * communicationLog-mønster som sendCustomerEmail.
+ */
+export interface SendDirectEmailArgs {
+  kind: string;
+  toEmail: string;
+  toName?: string | null;
+  frontId?: string | null;
+  variables?: Record<string, string>;
+  relatedCustomerId?: string | null;
+}
+
+export async function sendDirectEmail(args: SendDirectEmailArgs): Promise<EmailDispatchResult> {
+  const recipient = args.toEmail;
+  if (!recipient) return { outboxId: null, messageId: null, status: "skipped", reason: "no_recipient", attachmentDocumentIds: [] };
+
+  const ctx = args.frontId ? await resolveFrontById(args.frontId) : await resolveDefaultFront();
+  const tpl = await resolveTemplate(args.kind, args.frontId ?? null);
+  if (!tpl || !tpl.isActive) {
+    return { outboxId: null, messageId: null, status: "skipped", reason: tpl ? "template_inactive" : "no_template", attachmentDocumentIds: [] };
+  }
+
+  const variables = buildVariableSet({ ctx, extra: args.variables });
+  const subject = interpolateTemplate(tpl.subject, variables);
+  const html = interpolateTemplate(tpl.htmlContent, variables);
+  const creds = await getResendCredentials();
+  const fromAddress = fromHeader(ctx, creds.fromEmail);
+
+  const [created] = await db.insert(emailOutbox).values({
+    frontId: args.frontId ?? null,
+    emailSenderProfileId: ctx?.emailSender?.id ?? null,
+    toEmail: recipient,
+    toName: args.toName ?? null,
+    fromEmail: ctx?.emailSender?.fromEmail ?? null,
+    fromName: ctx?.emailSender?.fromName ?? null,
+    subject,
+    bodyHtml: html,
+    status: "sending",
+    templateKey: args.kind,
+    kind: args.kind,
+    relatedCustomerId: args.relatedCustomerId ?? null,
+    metadata: { templateSource: tpl.source, direct: true },
+  }).returning();
+
+  let messageId: string | null = null;
+  try {
+    const client = makeResend(creds.apiKey);
+    const result = await client.emails.send({
+      from: fromAddress,
+      to: recipient,
+      subject,
+      html,
+    });
+    messageId = result?.data?.id ?? null;
+  } catch (err: unknown) {
+    await markOutboxFailed(created.id, String(err));
+    return { outboxId: created.id, messageId: null, status: "failed", reason: String(err), attachmentDocumentIds: [] };
+  }
+
+  if (messageId === "blocked_dev") {
+    await db.update(emailOutbox).set({ status: "blocked_dev", messageId: null, updatedAt: new Date() }).where(eq(emailOutbox.id, created.id));
+    return { outboxId: created.id, messageId: null, status: "blocked_dev", attachmentDocumentIds: [] };
+  }
+
+  await db.update(emailOutbox).set({
+    status: "sent",
+    messageId,
+    sentAt: new Date(),
+    updatedAt: new Date(),
+  }).where(eq(emailOutbox.id, created.id));
+
+  return { outboxId: created.id, messageId, status: "sent", attachmentDocumentIds: [] };
+}
+
+/**
  * Webhook-handlers — kalles fra /api/webhooks/resend. Looker opp rad ved
  * messageId og oppdaterer status/timestamp.
  */

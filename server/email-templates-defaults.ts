@@ -1629,6 +1629,81 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// Task #2772 — Medlemskaps-gave + overføring. Mottakeren får en
+// innløsings-lenke, avsender får en kopi som bekreftelse.
+DEFAULT_TEMPLATES.push({
+  type: "membership_gift_invite",
+  name: "Medlemskaps-gave — invitasjon til mottaker",
+  subject: "Du har fått et medlemskap i gave fra {{senderName}}",
+  variables: ["recipientName", "senderName", "tierName", "claimUrl", "expiresAt", "personalMessage"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">En liten gave til deg, {{recipientName}}.</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    {{senderName}} har gitt deg et medlemskap på <strong style="color:#1C1C1C">{{tierName}}</strong>. For å aktivere det, logg inn (eller opprett en konto med samme e-postadresse) og klikk lenken under.
+  </p>
+  {{personalMessage}}
+  <div style="text-align:center;margin:28px 0">
+    <a href="{{claimUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:14px 36px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.08em;text-transform:uppercase">Løs inn medlemskap</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:14px 0 0;text-align:center;word-break:break-all">{{claimUrl}}</p>
+  <p style="color:#999;font-size:12px;margin:18px 0 0;text-align:center">Gaven er gyldig frem til {{expiresAt}}.</p>
+</div>`),
+});
+
+DEFAULT_TEMPLATES.push({
+  type: "membership_gift_sender_confirmation",
+  name: "Medlemskaps-gave — bekreftelse til avsender",
+  subject: "Gaven til {{recipientEmail}} er sendt",
+  variables: ["senderName", "recipientEmail", "tierName", "claimUrl", "expiresAt"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Gaven er på vei, {{senderName}}.</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Vi har sendt en e-post til <strong>{{recipientEmail}}</strong> med innløsings-lenken til <strong>{{tierName}}</strong>. Hvis mottakeren ikke ser e-posten kan du sende dem lenken direkte.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:18px 22px;margin:18px 0">
+    <p style="color:#777;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase">Innløsings-lenke</p>
+    <p style="color:#1C1C1C;margin:0;font-size:13px;word-break:break-all"><a href="{{claimUrl}}" style="color:#1C1C1C">{{claimUrl}}</a></p>
+  </div>
+  <p style="color:#999;font-size:12px;margin:18px 0 0">Gaven er gyldig frem til {{expiresAt}}.</p>
+</div>`),
+});
+
+DEFAULT_TEMPLATES.push({
+  type: "membership_transfer_invite",
+  name: "Medlemskaps-overføring — invitasjon til mottaker",
+  subject: "{{senderName}} har overført et medlemskap til deg",
+  variables: ["recipientEmail", "senderName", "tierName", "claimUrl", "expiresAt"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Et medlemskap venter på deg.</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    {{senderName}} har overført sitt aktive medlemskap på <strong style="color:#1C1C1C">{{tierName}}</strong> til denne e-postadressen. Logg inn (eller opprett konto med samme e-post) og bekreft overføringen for å ta det i bruk.
+  </p>
+  <div style="text-align:center;margin:28px 0">
+    <a href="{{claimUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:14px 36px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.08em;text-transform:uppercase">Ta over medlemskap</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:14px 0 0;text-align:center;word-break:break-all">{{claimUrl}}</p>
+  <p style="color:#999;font-size:12px;margin:18px 0 0;text-align:center">Overføringen er gyldig frem til {{expiresAt}}. Etter dette går medlemskapet tilbake til avsender.</p>
+</div>`),
+});
+
+DEFAULT_TEMPLATES.push({
+  type: "membership_transfer_sender_confirmation",
+  name: "Medlemskaps-overføring — bekreftelse til avsender",
+  subject: "Overføringen til {{recipientEmail}} er igangsatt",
+  variables: ["senderName", "recipientEmail", "tierName", "claimUrl", "expiresAt"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Overføringen er sendt, {{senderName}}.</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Vi har sendt en innløsings-lenke til <strong>{{recipientEmail}}</strong>. Medlemskapet på <strong>{{tierName}}</strong> blir flyttet idet mottakeren bekrefter. Inntil det skjer beholder du tilgangen.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:18px 22px;margin:18px 0">
+    <p style="color:#777;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase">Lenke (til kopiering)</p>
+    <p style="color:#1C1C1C;margin:0;font-size:13px;word-break:break-all"><a href="{{claimUrl}}" style="color:#1C1C1C">{{claimUrl}}</a></p>
+  </div>
+  <p style="color:#999;font-size:12px;margin:18px 0 0">Overføringen er gyldig frem til {{expiresAt}}. Du kan kansellere fra Min side så lenge den er ventende.</p>
+</div>`),
+});
+
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
   return DEFAULT_TEMPLATES.find(t => t.type === type);
 }

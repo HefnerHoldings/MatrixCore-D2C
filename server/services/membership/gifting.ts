@@ -30,6 +30,7 @@ import { StripeAdapter } from "../payments/stripe-adapter";
 import { VippsAdapter } from "../payments/vipps-adapter";
 import { PaymentProviderError } from "../payments/payment-provider";
 import { logger } from "../../logger";
+import { sendGiftEmails, sendTransferEmails } from "./gift-emails";
 import type { MembershipGift, MembershipTransfer, Membership } from "@shared/schema";
 
 const TAG = "MembershipGifting";
@@ -91,7 +92,7 @@ export async function createGift(input: CreateGiftInput): Promise<MembershipGift
   const amountOre = input.amountOre ?? (tier.priceOre * periodsGranted);
   const status = requiresPayment ? "pending_payment" : "pending";
   const token = newToken();
-  return membershipStore.createGift({
+  const gift = await membershipStore.createGift({
     tenantId: input.tenantId,
     brandId: input.brandId ?? null,
     frontId: input.frontId ?? null,
@@ -108,6 +109,13 @@ export async function createGift(input: CreateGiftInput): Promise<MembershipGift
     status,
     expiresAt: input.expiresAt ?? defaultExpiry(),
   });
+  // Task #2772 — Send innløsings-lenke til mottaker + bekreftelse til
+  // avsender. Fire-and-forget: SMTP-feil må aldri blokkere gave-API-et.
+  void sendGiftEmails(gift).catch((err) => {
+    // eslint-disable-next-line no-console
+    console.warn(`[${TAG}] sendGiftEmails feilet (ignorert)`, err);
+  });
+  return gift;
 }
 
 export interface ClaimGiftResult {
@@ -408,7 +416,7 @@ export async function createTransfer(input: CreateTransferInput): Promise<Member
     throw new Error("membership_not_transferable");
   }
   const token = newToken();
-  return membershipStore.createTransfer({
+  const transfer = await membershipStore.createTransfer({
     tenantId: input.tenantId,
     membershipId: membership.id,
     fromCustomerId: input.fromCustomerId,
@@ -419,6 +427,12 @@ export async function createTransfer(input: CreateTransferInput): Promise<Member
     reason: input.reason ?? null,
     expiresAt: defaultExpiry(),
   });
+  // Task #2772 — Fire-and-forget e-poster.
+  void sendTransferEmails(transfer).catch((err) => {
+    // eslint-disable-next-line no-console
+    console.warn(`[${TAG}] sendTransferEmails feilet (ignorert)`, err);
+  });
+  return transfer;
 }
 
 export interface ClaimTransferResult {
