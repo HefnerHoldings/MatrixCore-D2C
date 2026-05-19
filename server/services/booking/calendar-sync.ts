@@ -19,12 +19,17 @@
 //     `/api/admin/me/calendar-sync/:provider/connect` som kaller
 //     `connectProvider()` her — bytter code mot tokens og persisterer.
 //
-// Tokens lagres i klartekst i `staff_calendar_connections` (per-user,
+// Tokens lagres felt-kryptert i `staff_calendar_connections` (per-user,
 // ikke per tenant — derfor ikke i `connector_secrets`-stordatabasen
-// som er designet for tenant-scope). Disconnect tømmer tokens.
+// som er designet for tenant-scope). Vi bruker samme AES-256-GCM-
+// primitiv som SecretStore via `calendar-token-crypto`: en
+// `encv1:<base64-json>`-envelope skrives inn i de eksisterende
+// `access_token`/`refresh_token`-kolonnene. Disconnect tømmer tokens.
+// Eksisterende klartekst-rader migreres ved oppstart (Task #2801).
 
 import { randomUUID, randomBytes } from "node:crypto";
 import { and, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
+import { encryptToken, decryptToken } from "./calendar-token-crypto";
 import { db } from "../../db";
 import {
   bookings,
@@ -151,14 +156,15 @@ async function exchangeCodeForTokens(
 }
 
 async function refreshAccessToken(conn: StaffCalendarConnection): Promise<TokenResponse> {
-  if (!conn.refreshToken) throw new Error("no_refresh_token");
+  const refreshPlain = decryptToken(conn.refreshToken);
+  if (!refreshPlain) throw new Error("no_refresh_token");
   const { clientId, clientSecret } = envFor(conn.provider as CalendarProvider);
   if (!clientId || !clientSecret) throw new Error(`${conn.provider}_oauth_not_configured`);
   const url = conn.provider === "google" ? GOOGLE_TOKEN_URL : MS_TOKEN_URL;
   const body = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret,
-    refresh_token: conn.refreshToken,
+    refresh_token: refreshPlain,
     grant_type: "refresh_token",
   });
   if (conn.provider === "outlook") body.set("scope", MS_SCOPES);
@@ -232,9 +238,12 @@ export async function connectProvider(input: {
         status: "connected",
         accountEmail,
         calendarId,
-        accessToken: tokens.access_token,
-        // Microsoft Graph rotates refresh tokens — beholder gammel hvis ny mangler.
-        refreshToken: tokens.refresh_token ?? existing.refreshToken,
+        accessToken: encryptToken(tokens.access_token),
+        // Microsoft Graph rotates refresh tokens — beholder gammel (allerede
+        // kryptert) hvis ny mangler.
+        refreshToken: tokens.refresh_token
+          ? encryptToken(tokens.refresh_token)
+          : existing.refreshToken,
         tokenExpiresAt: expiresAt,
         scope: tokens.scope ?? null,
         lastSyncError: null,
@@ -253,8 +262,8 @@ export async function connectProvider(input: {
         status: "connected",
         accountEmail,
         calendarId,
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token ?? null,
+        accessToken: encryptToken(tokens.access_token),
+        refreshToken: tokens.refresh_token ? encryptToken(tokens.refresh_token) : null,
         tokenExpiresAt: expiresAt,
         scope: tokens.scope ?? null,
       })
@@ -342,7 +351,9 @@ async function ensureFreshAccessToken(
   const now = Date.now();
   const exp = conn.tokenExpiresAt ? conn.tokenExpiresAt.getTime() : 0;
   if (exp > now + 60_000) {
-    return { accessToken: conn.accessToken, conn };
+    const accessPlain = decryptToken(conn.accessToken);
+    if (!accessPlain) return null;
+    return { accessToken: accessPlain, conn };
   }
   if (!conn.refreshToken) return null;
   try {
@@ -353,8 +364,8 @@ async function ensureFreshAccessToken(
     const [updated] = await db
       .update(staffCalendarConnections)
       .set({
-        accessToken: fresh.access_token,
-        refreshToken: fresh.refresh_token ?? conn.refreshToken,
+        accessToken: encryptToken(fresh.access_token),
+        refreshToken: fresh.refresh_token ? encryptToken(fresh.refresh_token) : conn.refreshToken,
         tokenExpiresAt: expiresAt,
         scope: fresh.scope ?? conn.scope,
         updatedAt: new Date(),

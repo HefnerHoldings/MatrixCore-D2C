@@ -22,9 +22,12 @@ import {
   pullExternalBusyForConnection,
   type CalendarProvider,
 } from "../services/booking/calendar-sync";
+import { migrateExistingCalendarTokens } from "../services/booking/calendar-token-crypto";
 import { db } from "../db";
 import { and, eq } from "drizzle-orm";
 import { staffCalendarConnections } from "@shared/schema";
+
+let calendarTokenMigrationStarted = false;
 
 const PROVIDERS = new Set<CalendarProvider>(["google", "outlook"]);
 
@@ -87,6 +90,19 @@ const authorizeQuerySchema = z.object({
 });
 
 export function registerAdminCalendarSyncRoutes(app: Express): void {
+  // Task #2801 — engangs-migrering av eksisterende klartekst-tokens i
+  // `staff_calendar_connections` inn i felt-kryptert envelope-format.
+  // Fire-and-forget: vi blokkerer ikke server-oppstart. Idempotent —
+  // rader som allerede er kryptert hoppes over.
+  if (!calendarTokenMigrationStarted && process.env.NODE_ENV !== "test") {
+    calendarTokenMigrationStarted = true;
+    migrateExistingCalendarTokens().catch((err) => {
+      logger.warn("AdminCalendarSync", "token-migrering feilet", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
+
   app.get(
     "/api/admin/me/calendar-sync",
     requireAdmin,
