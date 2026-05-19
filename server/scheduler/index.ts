@@ -1126,6 +1126,11 @@ let isCommunityBridgeRetryRunning = false;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
 let emailOutboxInterval: NodeJS.Timeout | null = null;
 let isEmailOutboxRunning = false;
+// Task #2844 — Auto-retry av helpdesk e-post-svar. Egen tick hver
+// 5. min slik at 5-min backoff faktisk respekteres (hourly ville gitt
+// minst 60 min ventetid før første retry).
+let helpdeskEmailReplyRetryInterval: NodeJS.Timeout | null = null;
+let isHelpdeskEmailReplyRetryRunning = false;
 // Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
 // fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
 // trigger fra admin-knapp.
@@ -1230,6 +1235,26 @@ export function startScheduler(intervalMinutes: number = 180): void {
     }
   }, 60 * 1000);
 
+  // Task #2844 — Auto-retry av helpdesk e-post-svar når Resend kommer
+  // tilbake. Egen 5-min tick slik at backoff-trappa (5/10/20/40/80/120
+  // min) faktisk respekteres — hvis dette lå i hourly ville første
+  // retry alltid ventet minst 60 min uansett hva backoffForAttempts sa.
+  helpdeskEmailReplyRetryInterval = setInterval(async () => {
+    if (isHelpdeskEmailReplyRetryRunning) return;
+    isHelpdeskEmailReplyRetryRunning = true;
+    try {
+      const { processHelpdeskEmailReplyRetries } = await import("./helpdesk-email-reply-retry");
+      const res = await processHelpdeskEmailReplyRetries();
+      if (res.attempted > 0 || res.exhausted > 0) {
+        logger.info("Scheduler", "HelpdeskEmailReplyRetry", res);
+      }
+    } catch (err) {
+      logger.warn("Scheduler", "HelpdeskEmailReplyRetry feilet", { error: String(err) });
+    } finally {
+      isHelpdeskEmailReplyRetryRunning = false;
+    }
+  }, 5 * 60 * 1000);
+
   // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
   // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
   // som approved (auto via fraud-engine eller manuelt av admin).
@@ -1307,6 +1332,10 @@ export function stopScheduler(): void {
   if (emailOutboxInterval) {
     clearInterval(emailOutboxInterval);
     emailOutboxInterval = null;
+  }
+  if (helpdeskEmailReplyRetryInterval) {
+    clearInterval(helpdeskEmailReplyRetryInterval);
+    helpdeskEmailReplyRetryInterval = null;
   }
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);

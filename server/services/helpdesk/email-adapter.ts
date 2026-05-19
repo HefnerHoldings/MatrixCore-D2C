@@ -111,10 +111,14 @@ export interface SendEmailReplyResult {
   dryRun?: boolean;
   // Task #2843 — fra-/til-adresse som faktisk ble brukt (eller ville
   // blitt brukt ved dry-run), slik at agenten i ticket-tråden ser hvor
-  // svaret gikk. `reason` forteller HVORFOR det ble dry-run.
+  // svaret gikk.
   from?: string;
   to?: string;
-  reason?: "outbound_blocked" | "resend_not_configured";
+  // Task #2844 — Forklarer hvorfor sendingen ikke nådde kunden. Brukes
+  // av retry-scheduleren for å skille mellom "transient Resend nede"
+  // (`resend_unavailable`, skal prøves på nytt) og "outbound globalt
+  // blokkert i dev" (`outbound_blocked`, skal ikke prøves på nytt).
+  reason?: "resend_unavailable" | "outbound_blocked" | "missing_recipient";
 }
 
 function ensureSubjectRe(subject: string): string {
@@ -125,7 +129,7 @@ function ensureSubjectRe(subject: string): string {
 
 export async function sendEmailReply(args: SendEmailReplyArgs): Promise<SendEmailReplyResult> {
   const toEmail = args.toEmail?.trim();
-  if (!toEmail) return { ok: false, error: "missing_recipient" };
+  if (!toEmail) return { ok: false, error: "missing_recipient", reason: "missing_recipient" };
 
   const subject = ensureSubjectRe(args.subject || "(uten emne)");
   const refsList = (args.references ?? []).filter(Boolean);
@@ -188,7 +192,7 @@ export async function sendEmailReply(args: SendEmailReplyArgs): Promise<SendEmai
       externalMessageId: syntheticId,
       from: fromFallback,
       to: toEmail,
-      reason: "resend_not_configured",
+      reason: "resend_unavailable",
     };
   }
 

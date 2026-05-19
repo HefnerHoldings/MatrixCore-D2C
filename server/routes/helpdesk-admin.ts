@@ -228,10 +228,12 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       error?: string;
       externalMessageId?: string;
       dryRun?: boolean;
-      // Task #2843 — fra-/til-adresse + dry-run-grunn fra e-post-adapteren,
-      // som vises i ticket-tråden så agenten ser hvor svaret faktisk gikk.
+      // Task #2843 — fra-/til-adresse fra e-post-adapteren, som vises i
+      // ticket-tråden så agenten ser hvor svaret faktisk gikk.
       from?: string;
       to?: string;
+      // Task #2844 — dry-run/feil-grunn, brukt både av UI-label og av
+      // retry-scheduleren.
       reason?: string;
     } | null = null;
     const ch = data.ticket.channel;
@@ -300,10 +302,13 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
             dryRun: dispatch.dryRun ?? false,
             externalMessageId: dispatch.externalMessageId ?? null,
             error: dispatch.error ?? null,
-            // Task #2843 — fra-/til-adresse + dry-run-grunn slik at
-            // ticket-tråden viser hvor svaret faktisk gikk.
+            // Task #2843 — fra-/til-adresse slik at ticket-tråden viser
+            // hvor svaret faktisk gikk.
             from: dispatch.from ?? null,
             to: dispatch.to ?? (ch === "email" ? data.ticket.contactEmail ?? null : null),
+            // Task #2844 — lagre årsak slik at retry-scheduleren kan
+            // skille mellom "Resend nede" (skal prøves på nytt) og
+            // "outbound blokkert i dev" (skal ikke prøves på nytt).
             reason: dispatch.reason ?? null,
           }
         : null,

@@ -42,12 +42,13 @@ interface DispatchMeta {
   // gikk til/fra og hvorfor dry-run ble trigget.
   from?: string | null;
   to?: string | null;
-  reason?: "outbound_blocked" | "resend_not_configured" | string | null;
+  reason?: "outbound_blocked" | "resend_unavailable" | "missing_recipient" | string | null;
 }
 
 const DISPATCH_REASON_LABEL: Record<string, string> = {
   outbound_blocked: "Outbound blokkert (test-modus)",
-  resend_not_configured: "Resend ikke konfigurert",
+  resend_unavailable: "Resend ikke konfigurert",
+  missing_recipient: "Mangler mottaker-adresse",
 };
 
 interface TicketMessage {
