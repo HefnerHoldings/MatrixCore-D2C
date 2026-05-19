@@ -189,7 +189,7 @@ Lar tenanter selge på vegne av andre.
 - **Felles handlekurv** (kunde kjøper fra flere vendors i én checkout)
 
 ### N. App marketplace + extensions
-Gjør plattformen utvidbar uten at vi koder alt.
+Gjør plattformen utvidbar uten at vi koder alt. Task #2764: sikkerhets-policy + datalag + admin-flate levert; runtime gated bak `APP_MARKETPLACE_ENABLED` til policy er signert. Se `docs/architecture/22-app-marketplace-policy.md` og `docs/utvidelser/N-app-marketplace.md`.
 
 - **Extension-API** (sandbox-kjørte tredjeparts-funksjoner)
 - **App-katalog** (tenanter installerer apper, betaler for dem)

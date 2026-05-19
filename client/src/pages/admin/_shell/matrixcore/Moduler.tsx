@@ -81,6 +81,7 @@ const META: Record<string, Meta> = {
   "matrixcore/hjemskjerm-oppsett": { kategori: "drift", navn: "Hjemskjerm-oppsett", beskrivelse: "Velg widgets og rekkefølge på hjemskjermen." },
   "matrixcore/matrixcore-panel": { kategori: "drift", navn: "MatrixCore-panel", beskrivelse: "System-puls, KPI og hurtigvalg." },
   "matrixcore/moduler": { skip: true },
+  "matrixcore/app-marketplace": { kategori: "integrasjoner", navn: "App marketplace", beskrivelse: "Tredjeparts-apper, scopes, theme-marketplace og payouts (kategori N).", tags: ["extensions", "themes"] },
   "matrixcore/sok": { kategori: "drift", navn: "Globalt søk", beskrivelse: "Søk på tvers av kunder, ordrer og artikler." },
   "matrixcore/varsler": { kategori: "drift", navn: "Varsler", beskrivelse: "Innboks for system- og drift-varsler." },
   "matrixcore/aktivitet": { kategori: "drift", navn: "Aktivitets-strøm", beskrivelse: "Sanntids-strøm av handlinger i admin." },

@@ -59,6 +59,7 @@ export * from "./schema/profit-engine";
 export * from "./schema/unified-pricing";
 export * from "./schema/sso";
 export * from "./schema/marketplace";
+export * from "./schema/app-marketplace";
 export * from "./schema/observability";
 export * from "./schema/mobile";
 export * from "./schema/tax";

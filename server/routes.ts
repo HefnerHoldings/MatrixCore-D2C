@@ -1343,6 +1343,13 @@ export async function registerRoutes(
   registerMarketplaceStripeWebhookRoutes(app);
   const { ensureMarketplaceTables } = await import("./services/marketplace/ensure-tables");
   ensureMarketplaceTables().catch((err) => logger.warn("marketplace/ensure", "" + (err as Error).message));
+  // Task #2764 — Modul N: App marketplace + extensions (datalag + admin-API).
+  // Sandbox-runtime og Stripe Connect-payouts er gated bak
+  // APP_MARKETPLACE_ENABLED per docs/architecture/22-app-marketplace-policy.md.
+  const { registerAdminAppMarketplaceRoutes } = await import("./routes/admin-app-marketplace");
+  registerAdminAppMarketplaceRoutes(app);
+  const { ensureAppMarketplaceTables } = await import("./services/app-marketplace/ensure-tables");
+  ensureAppMarketplaceTables().catch((err) => logger.warn("app-marketplace/ensure", "" + (err as Error).message));
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);

@@ -144,6 +144,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2299 — Medlemskap & paid community (tiers, gated content,
       // sertifikater, community-bro, donor-modul med skattefradrag).
       medlemskap: "MembershipHub",
+      // Task #2764 — Modul N: App marketplace + extensions. Gated bak
+      // APP_MARKETPLACE_ENABLED per docs/architecture/22-app-marketplace-policy.md.
+      "app-marketplace": "AppMarketplace",
     },
   },
   nettbutikk: {

@@ -728,6 +728,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "brandbook", label: "nav.items.brandbook", icon: <span>◈</span>, active: isActive("brandbook") },
         // Task #2299 — Medlemskap & paid community.
         { id: "medlemskap", label: "Medlemskap", icon: <span>♛</span>, active: isActive("medlemskap") },
+        // Task #2764 — App marketplace + extensions (kategori N).
+        { id: "app-marketplace", label: "App marketplace", icon: <span>◎</span>, active: isActive("app-marketplace") },
       ],
     },
     {
