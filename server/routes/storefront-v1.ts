@@ -3519,12 +3519,22 @@ export function registerStorefrontV1Routes(app: Express): void {
       ?? req.ip
       ?? null;
     try {
+      // Task #2887 — for kind="cookies" sender CMP-banneret med hele
+      // per-kategori-state + admin-bumpet bannerVersion. Vi fletter da
+      // ALLE kategoriene inn i purposes (slik at å avvise marketing
+      // overstyrer en tidligere accept) i stedet for bare "cookies".
+      // For andre kinds beholder vi den klassiske { [kind]: granted }-
+      // semantikken.
+      const purposes: Record<string, boolean> = v.kind === "cookies" && v.categories
+        ? { ...v.categories }
+        : { [v.kind]: v.granted };
       const result = await recordConsent({
         customerId: v.customerId ?? null,
         visitorHash,
         frontId: req.front?.front?.id ?? null,
-        purposes: { [v.kind]: v.granted },
-        source: "api",
+        purposes,
+        source: v.kind === "cookies" && v.categories ? "banner" : "api",
+        bannerVersion: v.bannerVersion ?? null,
         ip,
         userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
       });

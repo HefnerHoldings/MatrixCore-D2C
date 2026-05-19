@@ -713,6 +713,12 @@ export const consentRequest = z.object({
     "cookies",
   ]),
   granted: z.boolean(),
+  // Task #2887 — for cookie-samtykker sender CMP-banneret med den
+  // admin-bumpede banner-versjonen og hele per-kategori-mappet, slik at
+  // consent_log kan dedupliseres + revisor ser hvilket oppsett kunden
+  // faktisk så. Ignoreres for andre `kind`-verdier.
+  bannerVersion: z.number().int().nonnegative().nullable().optional(),
+  categories: z.record(z.string().min(1).max(50), z.boolean()).optional(),
 });
 export type ConsentRequest = z.infer<typeof consentRequest>;
 
@@ -766,6 +772,10 @@ export type LandingPage = z.infer<typeof landingPage>;
 // ---------------------------------------------------------------------
 export const cookieBannerConfig = z.object({
   enabled: z.boolean(),
+  // Task #2887 — admin-bumpet banner-versjon, brukes som `bannerVersion`
+  // i `recordCookieConsent`-skrivene slik at consent_log kan koble
+  // hvert klikk til det oppsettet kunden faktisk så.
+  version: z.number().int().nonnegative().optional(),
   position: z.enum(["bottom", "top", "modal"]).default("bottom"),
   acceptAllLabel: z.string().default("Godta alle"),
   rejectAllLabel: z.string().default("Avvis"),
