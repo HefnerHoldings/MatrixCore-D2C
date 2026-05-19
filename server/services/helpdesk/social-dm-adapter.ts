@@ -107,6 +107,12 @@ export interface SendDmResult {
   // Task #2805 — true når credentialen står i test-modus og vi
   // logget payload i stedet for å kalle Graph/TikTok.
   dryRun?: boolean;
+  // Task #2846 — speil e-post-adapterens leverings-detaljer slik at
+  // ticket-tråden viser hvilken side/konto svaret ble sendt fra,
+  // hvilken samtale/PSID det gikk til, og hvorfor en dry-run trigget.
+  from?: string;
+  to?: string;
+  reason?: string;
 }
 
 export async function sendSocialDmReply(args: {
@@ -117,7 +123,11 @@ export async function sendSocialDmReply(args: {
   bodyText: string;
 }): Promise<SendDmResult> {
   const cred = await getCredential(args.tenantId, args.provider, args.externalAccountId);
-  if (!cred) return { ok: false, error: "missing_credential" };
+  if (!cred) return { ok: false, error: "missing_credential", to: args.conversationId };
+
+  // Task #2846 — "from" vises i ticket-tråden: foretrekk lagret display-
+  // navn (f.eks. "Royal Tan IG") og fall tilbake til side-/konto-id.
+  const fromLabel = cred.displayName?.trim() || cred.externalAccountId;
 
   // Task #2805 — test-modus: hopp over alle eksterne Graph/TikTok-kall.
   // Logg payloaden og returner et syntetisk svar-objekt slik at reply-
@@ -133,10 +143,17 @@ export async function sendSocialDmReply(args: {
       bodyLength: args.bodyText.length,
       syntheticMessageId: syntheticId,
     });
-    return { ok: true, dryRun: true, externalMessageId: syntheticId };
+    return {
+      ok: true,
+      dryRun: true,
+      externalMessageId: syntheticId,
+      from: fromLabel,
+      to: args.conversationId,
+      reason: "test_mode",
+    };
   }
 
-  if (!cred.accessToken) return { ok: false, error: "missing_credential" };
+  if (!cred.accessToken) return { ok: false, error: "missing_credential", from: fromLabel, to: args.conversationId };
 
   try {
     if (args.provider === "instagram_dm") {
@@ -153,8 +170,8 @@ export async function sendSocialDmReply(args: {
         }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) return { ok: false, error: `meta:${r.status}:${(j as { error?: { message?: string } })?.error?.message ?? "unknown"}` };
-      return { ok: true, externalMessageId: (j as { message_id?: string }).message_id };
+      if (!r.ok) return { ok: false, error: `meta:${r.status}:${(j as { error?: { message?: string } })?.error?.message ?? "unknown"}`, from: fromLabel, to: args.conversationId };
+      return { ok: true, externalMessageId: (j as { message_id?: string }).message_id, from: fromLabel, to: args.conversationId };
     }
     if (args.provider === "facebook_dm") {
       // Task #2762 — Facebook Messenger Send API (Meta Graph). Page-id
@@ -173,8 +190,8 @@ export async function sendSocialDmReply(args: {
         }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) return { ok: false, error: `meta:${r.status}:${(j as { error?: { message?: string } })?.error?.message ?? "unknown"}` };
-      return { ok: true, externalMessageId: (j as { message_id?: string }).message_id };
+      if (!r.ok) return { ok: false, error: `meta:${r.status}:${(j as { error?: { message?: string } })?.error?.message ?? "unknown"}`, from: fromLabel, to: args.conversationId };
+      return { ok: true, externalMessageId: (j as { message_id?: string }).message_id, from: fromLabel, to: args.conversationId };
     }
     if (args.provider === "tiktok_dm") {
       // TikTok Business Messaging API.
@@ -192,14 +209,14 @@ export async function sendSocialDmReply(args: {
         }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) return { ok: false, error: `tiktok:${r.status}` };
+      if (!r.ok) return { ok: false, error: `tiktok:${r.status}`, from: fromLabel, to: args.conversationId };
       const data = j as { data?: { message_id?: string }; message?: string; code?: number };
-      if (data.code && data.code !== 0) return { ok: false, error: `tiktok:${data.code}:${data.message}` };
-      return { ok: true, externalMessageId: data.data?.message_id };
+      if (data.code && data.code !== 0) return { ok: false, error: `tiktok:${data.code}:${data.message}`, from: fromLabel, to: args.conversationId };
+      return { ok: true, externalMessageId: data.data?.message_id, from: fromLabel, to: args.conversationId };
     }
   } catch (err) {
     logger.warn(TAG, "sendSocialDmReply kastet", { error: String(err) });
-    return { ok: false, error: String(err) };
+    return { ok: false, error: String(err), from: fromLabel, to: args.conversationId };
   }
-  return { ok: false, error: "unsupported_provider" };
+  return { ok: false, error: "unsupported_provider", from: fromLabel, to: args.conversationId };
 }

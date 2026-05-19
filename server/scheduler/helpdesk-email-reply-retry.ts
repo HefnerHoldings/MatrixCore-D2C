@@ -80,7 +80,10 @@ export interface RetryAttemptInput {
  *   - manualFollowupRequired settes ved MAX_ATTEMPTS hvis fortsatt feilet
  *   - sentForReal/outbound_blocked teller som suksess
  */
-export function buildRetryDispatchMeta(input: RetryAttemptInput): { meta: DispatchMeta; sentForReal: boolean; exhausted: boolean } {
+export function buildRetryDispatchMeta(
+  input: RetryAttemptInput,
+  maxAttempts: number = MAX_ATTEMPTS,
+): { meta: DispatchMeta; sentForReal: boolean; exhausted: boolean } {
   const { prev, sentAt, attemptedAt, result } = input;
   const attemptsSoFar = prev.retryAttempts ?? 0;
   const newAttempts = attemptsSoFar + 1;
@@ -119,7 +122,7 @@ export function buildRetryDispatchMeta(input: RetryAttemptInput): { meta: Dispat
   };
 
   let exhausted = false;
-  if (!sentForReal && !outboundBlocked && newAttempts >= MAX_ATTEMPTS && (stillResendDown || result.ok === false)) {
+  if (!sentForReal && !outboundBlocked && newAttempts >= maxAttempts && (stillResendDown || result.ok === false)) {
     meta.manualFollowupRequired = true;
     exhausted = true;
   }

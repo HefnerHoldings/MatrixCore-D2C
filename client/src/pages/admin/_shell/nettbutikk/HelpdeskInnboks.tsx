@@ -33,6 +33,14 @@ interface HelpdeskTicket {
   sla?: { breached: boolean; minutesRemaining: number | null };
 }
 
+interface DispatchHistoryEntry {
+  at: string;
+  ok: boolean;
+  dryRun: boolean;
+  error: string | null;
+  reason: string | null;
+}
+
 interface DispatchMeta {
   ok: boolean;
   dryRun?: boolean;
@@ -42,14 +50,50 @@ interface DispatchMeta {
   // gikk til/fra og hvorfor dry-run ble trigget.
   from?: string | null;
   to?: string | null;
-  reason?: "outbound_blocked" | "resend_unavailable" | "missing_recipient" | string | null;
+  reason?: "outbound_blocked" | "resend_unavailable" | "missing_recipient" | "test_mode" | string | null;
+  // Task #2844/#2847 — auto-retry-status fra
+  // server/scheduler/helpdesk-email-reply-retry.ts.
+  retryAttempts?: number;
+  lastRetryAt?: string | null;
+  history?: DispatchHistoryEntry[];
+  manualFollowupRequired?: boolean;
 }
 
 const DISPATCH_REASON_LABEL: Record<string, string> = {
   outbound_blocked: "Outbound blokkert (test-modus)",
   resend_unavailable: "Resend ikke konfigurert",
   missing_recipient: "Mangler mottaker-adresse",
+  // Task #2846 — sosial-DM-adapteren returnerer "test_mode" når
+  // kanal-credentialen står i test-modus og payloaden ble logget i
+  // stedet for å bli sendt til Meta/TikTok.
+  test_mode: "Kanal-credential i test-modus",
 };
+
+// Task #2847 — speiler MAX_ATTEMPTS / backoffForAttempts fra
+// server/scheduler/helpdesk-email-reply-retry.ts slik at innboksen kan
+// vise neste planlagte retry-tidspunkt uten et eget API-kall.
+const RETRY_MAX_ATTEMPTS = 6;
+const RETRY_BACKOFF_BASE_MS = 5 * 60 * 1000;
+const RETRY_BACKOFF_MAX_MS = 2 * 60 * 60 * 1000;
+
+function retryBackoffMs(attempts: number): number {
+  const exp = Math.max(0, attempts);
+  return Math.min(RETRY_BACKOFF_BASE_MS * Math.pow(2, exp), RETRY_BACKOFF_MAX_MS);
+}
+
+function fmtClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+}
+
+function isRetryableMeta(meta: DispatchMeta | null | undefined): boolean {
+  if (!meta) return false;
+  if (meta.manualFollowupRequired === true) return false;
+  if (meta.ok === false) return true;
+  if (meta.dryRun === true && meta.reason === "resend_unavailable") return true;
+  return false;
+}
 
 interface TicketMessage {
   id: string;
@@ -933,6 +977,18 @@ function TicketDetail({
     onSuccess: invalidate,
   });
 
+  // Task #2847 — Nullstill auto-retry-telleren slik at
+  // helpdesk-email-reply-retry-scheduleren plukker meldingen opp på nytt.
+  const retryResetM = useMutation({
+    mutationFn: async (messageId: string) => apiRequest(
+      "POST",
+      `/api/admin/helpdesk/tickets/${ticket.id}/messages/${messageId}/retry-reset`,
+      {},
+    ),
+    onSuccess: invalidate,
+    onError: (e) => onError(String(e instanceof Error ? e.message : e)),
+  });
+
   const macroM = useMutation({
     mutationFn: async (macroId: string) => {
       const res = await apiRequest("POST", `/api/admin/helpdesk/tickets/${ticket.id}/apply-macro`, { macroId });
@@ -1075,6 +1131,29 @@ function TicketDetail({
           const reasonLabel = meta?.reason
             ? (DISPATCH_REASON_LABEL[meta.reason] ?? meta.reason)
             : null;
+          // Task #2847 — auto-retry-status. Vi viser én av to badger:
+          //  - "Prøver på nytt" når scheduleren fortsatt vil forsøke
+          //  - "Trenger manuell oppfølging" når scheduleren har gitt opp
+          const retryAttempts = meta?.retryAttempts ?? 0;
+          const manualFollowup = meta?.manualFollowupRequired === true;
+          const willRetry = !manualFollowup
+            && isRetryableMeta(meta)
+            && retryAttempts < RETRY_MAX_ATTEMPTS;
+          let nextRetryLabel: string | null = null;
+          if (willRetry) {
+            const anchor = meta?.lastRetryAt ? new Date(meta.lastRetryAt) : new Date(m.sentAt);
+            if (!Number.isNaN(anchor.getTime())) {
+              const nextAt = new Date(anchor.getTime() + retryBackoffMs(retryAttempts));
+              nextRetryLabel = fmtClock(nextAt.toISOString());
+            }
+          }
+          // Tooltip-tekst med siste 3 historikk-entries (eldste først).
+          const historyTip = meta?.history && meta.history.length > 0
+            ? meta.history.slice(-3).map((h) => {
+                const status = h.ok ? "OK" : (h.dryRun ? `dry-run (${h.reason ?? "ukjent"})` : (h.error ?? "feil"));
+                return `${fmtTime(h.at)} — ${status}`;
+              }).join("\n")
+            : null;
           return (
             <div
               key={m.id}
@@ -1108,11 +1187,41 @@ function TicketDetail({
                 {dispatchFailed && !isDryRun && (
                   <span
                     data-testid={`badge-dispatch-failed-${m.id}`}
-                    title={m.dispatchMeta?.error ?? "Dispatch feilet"}
+                    title={historyTip ?? m.dispatchMeta?.error ?? "Dispatch feilet"}
                     className="px-1.5 py-0.5 rounded border border-rose-500/60 bg-rose-500/15 text-rose-100 text-[10px] uppercase tracking-wide font-semibold"
                   >
                     Send-feil
                   </span>
+                )}
+                {willRetry && (
+                  <span
+                    data-testid={`badge-dispatch-retry-${m.id}`}
+                    title={historyTip ?? "Auto-retry pågår"}
+                    className="px-1.5 py-0.5 rounded border border-amber-400/60 bg-amber-500/15 text-amber-100 text-[10px] uppercase tracking-wide font-semibold"
+                  >
+                    Prøver på nytt (forsøk {retryAttempts + 1}/{RETRY_MAX_ATTEMPTS}
+                    {nextRetryLabel ? `, neste kl. ${nextRetryLabel}` : ""})
+                  </span>
+                )}
+                {manualFollowup && (
+                  <>
+                    <span
+                      data-testid={`badge-dispatch-manual-${m.id}`}
+                      title={historyTip ?? "Auto-retry uttømt — manuell oppfølging kreves"}
+                      className="px-1.5 py-0.5 rounded border border-rose-400/70 bg-rose-500/20 text-rose-100 text-[10px] uppercase tracking-wide font-semibold"
+                    >
+                      Trenger manuell oppfølging
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`button-dispatch-retry-reset-${m.id}`}
+                      disabled={retryResetM.isPending}
+                      onClick={() => retryResetM.mutate(m.id)}
+                      className="px-1.5 py-0.5 rounded border border-amber-400/70 bg-amber-500/15 text-amber-100 text-[10px] uppercase tracking-wide font-semibold hover:bg-amber-500/25 disabled:opacity-40"
+                    >
+                      {retryResetM.isPending ? "Nullstiller…" : "Nullstill auto-retry"}
+                    </button>
+                  </>
                 )}
               </div>
               <div className="whitespace-pre-wrap">{m.bodyText}</div>
