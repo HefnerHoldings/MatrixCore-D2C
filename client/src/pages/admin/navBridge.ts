@@ -82,6 +82,10 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     "temaer-overrides": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "overrides" } },
     "temaer-hello": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "hello" } },
     funksjoner: { kind: "hubPage", hub: "matrixcore", page: "funksjoner" },
+    // Modul-katalog (Moduler.tsx). Sidebar-raden under MatrixCore emitter
+    // id-en `moduler`, men bridge-entry manglet — klikket døde stille selv
+    // om ruten /admin/matrixcore/moduler finnes i `_routes.ts`.
+    moduler: { kind: "hubPage", hub: "matrixcore", page: "moduler" },
     // Sidebar-rader under MULTI-FRONT som tidligere ikke navigerte: ruten
     // finnes i `_routes.ts` (StorefrontDeploy/DesignerOversikt/
     // DesignSlotInnhold) og siden i `_shell/`, men HUB_NAV_MAPS manglet
