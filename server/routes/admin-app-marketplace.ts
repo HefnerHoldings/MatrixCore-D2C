@@ -8,7 +8,7 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { and, eq, desc, isNull } from "drizzle-orm";
 import { db } from "../db";
-import { requireAdmin } from "../auth";
+import { requireAdmin, requireSuperAdmin } from "../auth";
 import { logger } from "../logger";
 import {
   marketplaceApps,
@@ -170,6 +170,12 @@ export function registerAdminAppMarketplaceRoutes(app: Express) {
           )
           .onConflictDoNothing();
       }
+      // Task #2873 — install-event hook: aggregér payout for inneværende
+      // måned så utvikler-payout reflekterer abo-endringen umiddelbart.
+      void (async () => {
+        const { onAppInstallationChanged } = await import("../services/app-marketplace/payouts");
+        await onAppInstallationChanged({ tenantId, appId: parsed.data.appId }).catch(() => undefined);
+      })();
       res.status(201).json({ installation: row });
     } catch (err) {
       bad(res, 500, (err as Error).message);
@@ -189,6 +195,11 @@ export function registerAdminAppMarketplaceRoutes(app: Express) {
         .update(marketplaceAppScopeGrants)
         .set({ revokedAt: new Date() })
         .where(and(eq(marketplaceAppScopeGrants.installationId, inst.id), isNull(marketplaceAppScopeGrants.revokedAt)));
+      // Task #2873 — uninstall-event hook (samme rasjonale som install).
+      void (async () => {
+        const { onAppInstallationChanged } = await import("../services/app-marketplace/payouts");
+        await onAppInstallationChanged({ tenantId, appId: inst.appId }).catch(() => undefined);
+      })();
       res.json({ ok: true });
     } catch (err) {
       bad(res, 500, (err as Error).message);
@@ -362,5 +373,116 @@ export function registerAdminAppMarketplaceRoutes(app: Express) {
     } catch (err) {
       bad(res, 500, (err as Error).message);
     }
+  });
+
+  // -------------------------------------------------------------------
+  // Task #2873 — Utvikler Stripe Connect (Modul N).
+  // Onboarding-link + refresh-status. Mock-fallback når STRIPE_SECRET_KEY
+  // mangler (samme mønster som vendor-Connect).
+  // -------------------------------------------------------------------
+  // Stripe payout-identitet på `marketplace_apps` er global pr app
+  // (utviklerens Connect-konto), så KUN plattform-superadmin kan
+  // opprette/oppdatere onboarding-linken — ellers kan en tenant-admin
+  // overskrive en annen utviklers payout-destinasjon.
+  app.post("/api/admin/app-marketplace/apps/:id/stripe/onboarding", requireSuperAdmin, async (req, res) => {
+    try {
+      const [app1] = await db.select().from(marketplaceApps).where(eq(marketplaceApps.id, req.params.id)).limit(1);
+      if (!app1) return bad(res, 404, "not_found");
+      const { createExpressAccount } = await import("../services/marketplace/stripe-connect");
+      const baseUrl = (req.headers.origin as string) || `${req.protocol}://${req.get("host")}`;
+      const result = await createExpressAccount(
+        { vendorId: app1.id, email: app1.developerEmail, countryCode: app1.developerCountry, businessName: app1.developerName },
+        `${baseUrl}/admin/marketplace/apps?stripe=ok&app=${app1.id}`,
+        `${baseUrl}/admin/marketplace/apps?stripe=refresh&app=${app1.id}`,
+      );
+      await db.update(marketplaceApps).set({
+        developerStripeAccountId: result.stripeAccountId,
+        developerChargesEnabled: result.mock,
+        developerPayoutsEnabled: result.mock,
+        developerKycCompletedAt: result.mock ? new Date() : null,
+        updatedAt: new Date(),
+      }).where(eq(marketplaceApps.id, app1.id));
+      res.json({ onboardingUrl: result.onboardingUrl, stripeAccountId: result.stripeAccountId, mock: result.mock });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/app-marketplace/apps/:id/stripe/refresh", requireSuperAdmin, async (req, res) => {
+    try {
+      const [app1] = await db.select().from(marketplaceApps).where(eq(marketplaceApps.id, req.params.id)).limit(1);
+      if (!app1) return bad(res, 404, "not_found");
+      if (!app1.developerStripeAccountId) return bad(res, 400, "Ingen Stripe-konto for app-utvikler");
+      const { fetchAccountStatus } = await import("../services/marketplace/stripe-connect");
+      const status = await fetchAccountStatus(app1.developerStripeAccountId);
+      const wasComplete = !!app1.developerKycCompletedAt;
+      const nowComplete = status.chargesEnabled && status.payoutsEnabled;
+      const [updated] = await db.update(marketplaceApps).set({
+        developerChargesEnabled: status.chargesEnabled,
+        developerPayoutsEnabled: status.payoutsEnabled,
+        developerKycCompletedAt: !wasComplete && nowComplete ? new Date() : app1.developerKycCompletedAt,
+        updatedAt: new Date(),
+      }).where(eq(marketplaceApps.id, app1.id)).returning();
+      res.json(updated);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // Task #2873 — App payout-aggregator + trigger (Modul N).
+  // -------------------------------------------------------------------
+  app.post("/api/admin/app-marketplace/payouts/aggregate", requireAdmin, async (req, res) => {
+    try {
+      const parsed = z.object({ periodStart: z.string(), periodEnd: z.string() }).safeParse(req.body);
+      if (!parsed.success) return bad(res, 400, "invalid_body", parsed.error.flatten());
+      const { aggregateAppPayouts } = await import("../services/app-marketplace/payouts");
+      const triggeredBy = (req.session as { userId?: string } | undefined)?.userId ?? "admin";
+      const result = await aggregateAppPayouts({
+        tenantId: tenantIdFor(req),
+        periodStart: new Date(parsed.data.periodStart),
+        periodEnd: new Date(parsed.data.periodEnd),
+        triggeredBy,
+      });
+      res.json(result);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/app-marketplace/payouts/:id/trigger", requireAdmin, async (req, res) => {
+    try {
+      const { triggerAppPayout } = await import("../services/app-marketplace/payouts");
+      const triggeredBy = (req.session as { userId?: string } | undefined)?.userId ?? "admin";
+      const row = await triggerAppPayout(req.params.id, tenantIdFor(req), triggeredBy);
+      if (!row) return bad(res, 404, "not_found");
+      res.json(row);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // Task #2873 — App payout CSV-rapport (developer-side download).
+  // App-utviklere har admin-tilgang via samme requireAdmin (egen
+  // developer-portal er ute av scope), men vi gir dem en
+  // maskinlesbar rapport for regnskap.
+  // -------------------------------------------------------------------
+  app.get("/api/admin/app-marketplace/payouts/:id/report.csv", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const [payout] = await db.select().from(marketplaceAppPayouts).where(and(
+        eq(marketplaceAppPayouts.id, req.params.id),
+        eq(marketplaceAppPayouts.tenantId, tenantId),
+      )).limit(1);
+      if (!payout) return bad(res, 404, "not_found");
+      const [app1] = await db.select().from(marketplaceApps).where(eq(marketplaceApps.id, payout.appId)).limit(1);
+      const rows: string[] = [];
+      rows.push(["#app", app1?.name ?? payout.appId].join(","));
+      rows.push(["#payout_id", payout.id].join(","));
+      rows.push(["#period_start", payout.periodStart.toISOString()].join(","));
+      rows.push(["#period_end", payout.periodEnd.toISOString()].join(","));
+      rows.push(["#status", payout.status].join(","));
+      rows.push(["#currency", payout.currency].join(","));
+      rows.push(["#gross_ore", payout.grossOre].join(","));
+      rows.push(["#platform_fee_ore", payout.platformFeeOre].join(","));
+      rows.push(["#vendor_payout_ore", payout.vendorPayoutOre].join(","));
+      rows.push(["#installation_count", payout.installationCount].join(","));
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="app-payout-${payout.id}.csv"`);
+      res.send(rows.join("\n") + "\n");
+    } catch (err) { bad(res, 500, (err as Error).message); }
   });
 }

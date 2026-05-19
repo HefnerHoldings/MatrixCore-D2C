@@ -321,6 +321,84 @@ export function registerAdminMarketplaceRoutes(app: Express) {
     } catch (err) { bad(res, 500, (err as Error).message); }
   });
 
+  // -------------------------------------------------------------------
+  // Task #2873 — PAYOUT-RAPPORT (CSV). Maskinlesbar variant for regnskap.
+  // -------------------------------------------------------------------
+  app.post("/api/admin/marketplace/payouts/:id/report.csv", requireAdmin, async (req, res) => {
+    try {
+      const { generatePayoutCsv } = await import("../services/marketplace/payout-csv");
+      const result = await generatePayoutCsv(req.params.id, tenantIdFor(req));
+      await db.update(vendorPayouts)
+        .set({ reportCsvKey: result.csvKey, updatedAt: new Date() })
+        .where(and(eq(vendorPayouts.id, req.params.id), eq(vendorPayouts.tenantId, tenantIdFor(req))));
+      res.json({ csvKey: result.csvKey, payout: result.payout });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.get("/api/admin/marketplace/payouts/:id/report.csv", requireAdmin, async (req, res) => {
+    try {
+      const { buildPayoutCsvBuffer } = await import("../services/marketplace/payout-csv");
+      const buf = await buildPayoutCsvBuffer(req.params.id, tenantIdFor(req));
+      if (!buf) return bad(res, 404, "Ikke funnet");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="payout-${req.params.id}.csv"`);
+      res.send(buf);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // Task #2873 — PAYOUT AUDIT-LOG. Read-only fra admin (vendor + app).
+  // -------------------------------------------------------------------
+  app.get("/api/admin/marketplace/audit", requireAdmin, async (req, res) => {
+    try {
+      const { listPayoutAudit } = await import("../services/marketplace/audit");
+      const subjectKind = req.query.subjectKind as "vendor" | "app_developer" | undefined;
+      const subjectId = typeof req.query.subjectId === "string" ? req.query.subjectId : undefined;
+      const payoutId = typeof req.query.payoutId === "string" ? req.query.payoutId : undefined;
+      const limit = Number(req.query.limit) || 200;
+      const items = await listPayoutAudit(tenantIdFor(req), { subjectKind, subjectId, payoutId }, limit);
+      res.json({ items });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // Task #2873 — KYC-status. Sjekk + manuell complete/hold-toggling.
+  // -------------------------------------------------------------------
+  app.get("/api/admin/marketplace/vendors/:id/kyc-status", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const vendor = await getVendor(req.params.id, tenantId);
+    if (!vendor) return bad(res, 404, "Ikke funnet");
+    const { checkVendorKyc } = await import("../services/marketplace/kyc-gate");
+    const check = await checkVendorKyc(vendor);
+    res.json({
+      ok: check.ok,
+      reason: check.reason ?? null,
+      missing: check.missing ?? [],
+      kycCompletedAt: vendor.kycCompletedAt,
+      payoutHoldReason: vendor.payoutHoldReason,
+    });
+  });
+
+  app.post("/api/admin/marketplace/vendors/:id/kyc-complete", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const vendor = await getVendor(req.params.id, tenantId);
+    if (!vendor) return bad(res, 404, "Ikke funnet");
+    const { maybeMarkVendorKycCompleted, checkVendorKyc } = await import("../services/marketplace/kyc-gate");
+    await maybeMarkVendorKycCompleted(vendor.id);
+    const refreshed = await getVendor(req.params.id, tenantId);
+    const check = await checkVendorKyc(refreshed!);
+    res.json({ vendor: refreshed, ok: check.ok, reason: check.reason ?? null });
+  });
+
+  app.post("/api/admin/marketplace/vendors/:id/payout-hold", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    if (!(await vendorBelongsToTenant(req.params.id, tenantId))) return bad(res, 404, "Ikke funnet");
+    const parsed = z.object({ reason: z.string().nullable() }).safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const updated = await updateVendor(req.params.id, tenantId, { payoutHoldReason: parsed.data.reason });
+    res.json(updated);
+  });
+
   app.post("/api/admin/marketplace/reports/monthly", requireAdmin, async (req, res) => {
     const parsed = z.object({
       periodStart: z.string(),

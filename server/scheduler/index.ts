@@ -895,6 +895,13 @@ async function runDailyTasks(): Promise<void> {
         const { processWcagNightlyScan } = await import("./wcag-nightly");
         return processWcagNightlyScan();
       })(),
+      // Task #2873 — Modul M/N: daglig payout-runner. Gate'r selv
+      // daily/weekly/monthly basert på dagens dato; aggregerer + trigger
+      // pending Stripe Connect-transfers for vendors og app-utviklere.
+      (async () => {
+        const { runMarketplacePayoutsDaily } = await import("./marketplace-payouts");
+        return runMarketplacePayoutsDaily();
+      })(),
     ]);
 
     const tasks = [
@@ -959,6 +966,7 @@ async function runDailyTasks(): Promise<void> {
       "B2bDunningTick",
       "B2bInvitationReminders",
       "WcagNightlyScan",
+      "MarketplacePayoutsDaily",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
