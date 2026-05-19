@@ -39,6 +39,9 @@ interface MaybeSendArgs {
   criticalCount: number;
   violationCount: number;
   findings: Finding[];
+  // Task #2797 — Manuell "send på nytt" fra front-detaljvisningen
+  // overstyrer både throttling og score-terskelen for én utsendelse.
+  force?: boolean;
 }
 
 export type WcagAlertEmailResult =
@@ -92,7 +95,7 @@ async function loadFrontWcagConfig(frontId: string): Promise<FrontWcagAlert> {
   }
 }
 
-async function getOwnerRecipients(frontId: string): Promise<string[]> {
+export async function getOwnerRecipients(frontId: string): Promise<string[]> {
   const rows = await db
     .select({ email: users.email, active: users.active })
     .from(frontUsers)
@@ -189,18 +192,22 @@ function buildEmail(args: {
 }
 
 export async function maybeSendWcagAlert(args: MaybeSendArgs): Promise<WcagAlertEmailResult> {
+  const force = args.force === true;
+
   // Task #2798 — Per-front-konfig styrer terskel og mottakere. Default
   // matcher tidligere hardkodet policy (terskel 70, kritiske teller alltid,
   // bare eier-brukere får varsel).
+  // Task #2797 — `force` (manuell "send på nytt" fra front-detaljvisningen)
+  // overstyrer både disabled/terskel og throttling for én utsendelse.
   const cfg = await loadFrontWcagConfig(args.frontId);
-  if (!cfg.enabled) return { status: "skipped", reason: "disabled" };
+  if (!force && !cfg.enabled) return { status: "skipped", reason: "disabled" };
 
   const triggers =
     args.score < cfg.scoreThreshold ||
     (cfg.criticalAlwaysTriggers && args.criticalCount > 0);
-  if (!triggers) return { status: "skipped", reason: "above_threshold" };
+  if (!force && !triggers) return { status: "skipped", reason: "above_threshold" };
 
-  if (await wasAlertSentRecently(args.frontId)) {
+  if (!force && await wasAlertSentRecently(args.frontId)) {
     return { status: "skipped", reason: "throttled" };
   }
 

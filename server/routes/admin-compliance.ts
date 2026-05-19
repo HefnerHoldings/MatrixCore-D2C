@@ -21,6 +21,7 @@ import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
 import { runWcagScan } from "../services/compliance/wcag-scan";
+import { getOwnerRecipients, maybeSendWcagAlert } from "../services/compliance/wcag-alert-email";
 import {
   listActiveTemplates,
   listAcceptancesForTenant,
@@ -89,6 +90,95 @@ export function registerAdminComplianceRoutes(app: Express): void {
       res.json(result);
     } catch (err) {
       logger.error(TAG, "wcag-scan trigger failed", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #2797 — Front-detalj-sammendrag for tilgjengelighet:
+  // siste skann, sist sendte varsel og hvilke eiere som vil få et nytt
+  // varsel. Brukes av front-detaljvisningen for å forstå hvorfor en
+  // re-test ikke trigger nytt varsel (throttling).
+  app.get("/api/admin/compliance/wcag-front-summary", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : "";
+      if (!frontId) return res.status(400).json({ error: "frontId_required" });
+
+      const tenantId = resolveTenantId(req);
+      const ctx = (req as Request & { tenantContext?: { roles?: string[] } }).tenantContext;
+      const isPlatformSuper = ctx?.roles?.includes("platform_super_admin") ?? false;
+
+      const baseConds: ReturnType<typeof eq>[] = [eq(wcagScanRuns.frontId, frontId)];
+      if (!isPlatformSuper && tenantId) baseConds.push(eq(wcagScanRuns.tenantId, tenantId));
+
+      const [latest] = await db.select().from(wcagScanRuns)
+        .where(and(...baseConds))
+        .orderBy(desc(wcagScanRuns.startedAt))
+        .limit(1);
+
+      const alertedConds = [...baseConds, sql`${wcagScanRuns.alertEmailSentAt} IS NOT NULL`];
+      const [lastAlerted] = await db.select().from(wcagScanRuns)
+        .where(and(...alertedConds))
+        .orderBy(desc(wcagScanRuns.alertEmailSentAt))
+        .limit(1);
+
+      const recipients = await getOwnerRecipients(frontId);
+      res.json({
+        latest: latest ?? null,
+        lastAlerted: lastAlerted ?? null,
+        recipients,
+      });
+    } catch (err) {
+      logger.error(TAG, "wcag-front-summary failed", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  const resendSchema = z.object({ frontId: z.string().min(1) });
+  app.post("/api/admin/compliance/wcag-alert/resend", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const parsed = resendSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "invalid_request" });
+
+      const tenantId = resolveTenantId(req);
+      const ctx = (req as Request & { tenantContext?: { roles?: string[] } }).tenantContext;
+      const isPlatformSuper = ctx?.roles?.includes("platform_super_admin") ?? false;
+
+      const conds: ReturnType<typeof eq>[] = [
+        eq(wcagScanRuns.frontId, parsed.data.frontId),
+        eq(wcagScanRuns.status, "completed"),
+      ];
+      if (!isPlatformSuper && tenantId) conds.push(eq(wcagScanRuns.tenantId, tenantId));
+
+      const [run] = await db.select().from(wcagScanRuns)
+        .where(and(...conds))
+        .orderBy(desc(wcagScanRuns.startedAt))
+        .limit(1);
+
+      if (!run) return res.status(404).json({ error: "no_completed_scan" });
+
+      const findingsRaw = Array.isArray(run.findings) ? run.findings : [];
+      const findings = findingsRaw as Array<{
+        id?: string; impact?: string | null; help?: string | null;
+        helpUrl?: string | null; description?: string | null; nodeCount?: number;
+      }>;
+      const result = await maybeSendWcagAlert({
+        runId: run.id,
+        frontId: run.frontId,
+        url: run.url,
+        score: run.score,
+        criticalCount: run.criticalCount,
+        violationCount: run.violationCount,
+        findings,
+        force: true,
+      });
+
+      await logAudit(req, "compliance.wcag.alert_resend", "wcag_scan_run", run.id, {
+        frontId: run.frontId, status: result.status,
+        recipients: result.status === "sent" ? result.recipients.length : 0,
+      }).catch(() => undefined);
+      res.json(result);
+    } catch (err) {
+      logger.error(TAG, "wcag-alert resend failed", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });
