@@ -250,7 +250,25 @@ async function summary(req: Request, res: Response) {
   }).from(channels)
     .where(eq(channels.tenantId, tenantId))
     .groupBy(channels.type, channels.status);
-  res.json({ summary: rows });
+  // Task #2468 — antall avviste oppføringer pr. kanal slik at
+  // SalgskanalerHub kan vise et lite rødt merke pr. rad uten å åpne
+  // hver kanal-detalj.
+  const rejectedRows = await db.select({
+    channelId: productChannelAssignments.channelId,
+    count: sql<number>`count(*)::int`,
+  })
+    .from(productChannelAssignments)
+    .innerJoin(channels, eq(channels.id, productChannelAssignments.channelId))
+    .where(and(
+      eq(channels.tenantId, tenantId),
+      eq(productChannelAssignments.channelStatus, "rejected"),
+    ))
+    .groupBy(productChannelAssignments.channelId);
+  const rejectedByChannel: Record<string, number> = {};
+  for (const r of rejectedRows) {
+    if (r.channelId) rejectedByChannel[r.channelId] = r.count;
+  }
+  res.json({ summary: rows, rejectedByChannel });
 }
 
 // Public signed feed: /feeds/channels/:slug.xml?d=YYYY-MM-DD&sig=...

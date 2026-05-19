@@ -51,6 +51,13 @@ export default function SalgskanalerHub() {
     queryKey: ["/api/admin/channels"],
   });
 
+  // Task #2468 — hent rejected-count pr. kanal slik at vi kan vise et
+  // lite rødt merke pr. kanal-rad uten å åpne hver kanal-detalj.
+  const summaryQ = useQuery<{ rejectedByChannel: Record<string, number> }>({
+    queryKey: ["/api/admin/channels/summary"],
+  });
+  const rejectedByChannel = summaryQ.data?.rejectedByChannel ?? {};
+
   const createM = useMutation({
     mutationFn: async () => {
       const r = await apiRequest("POST", "/api/admin/channels", form);
@@ -123,30 +130,43 @@ export default function SalgskanalerHub() {
             <div className="text-sm text-stone-500">Ingen kanaler enda. Opprett din første ovenfor.</div>
           )}
           <ul className="divide-y divide-stone-200">
-            {channels.map((c) => (
-              <li key={c.id} className="py-3 flex items-center justify-between gap-3" data-testid={`row-channel-${c.id}`}>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium flex items-center gap-2 flex-wrap">
-                    {c.name}
-                    <StatusPill tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status}</StatusPill>
-                    <span className="text-xs text-stone-500">{TYPE_LABELS[c.type] ?? c.type}</span>
+            {channels.map((c) => {
+              const rejectedCount = rejectedByChannel[c.id] ?? 0;
+              return (
+                <li key={c.id} className="py-3 flex items-center justify-between gap-3" data-testid={`row-channel-${c.id}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium flex items-center gap-2 flex-wrap">
+                      {c.name}
+                      <StatusPill tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status}</StatusPill>
+                      <span className="text-xs text-stone-500">{TYPE_LABELS[c.type] ?? c.type}</span>
+                      {rejectedCount > 0 && (
+                        <Link
+                          href={`/admin/nettbutikk/kanal/${c.id}#card-channel-rejections`}
+                          className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-medium hover:bg-rose-200"
+                          data-testid={`badge-channel-rejected-${c.id}`}
+                          title="Hopp til avviste oppføringer"
+                        >
+                          {rejectedCount} avvist
+                        </Link>
+                      )}
+                    </div>
+                    <div className="text-xs text-stone-500">
+                      {c.lastSyncAt
+                        ? `Sist synkronisert ${new Date(c.lastSyncAt).toLocaleString("nb-NO")}`
+                        : "Aldri synkronisert"}
+                      {c.lastSyncError && <span className="text-rose-700"> · {c.lastSyncError}</span>}
+                    </div>
                   </div>
-                  <div className="text-xs text-stone-500">
-                    {c.lastSyncAt
-                      ? `Sist synkronisert ${new Date(c.lastSyncAt).toLocaleString("nb-NO")}`
-                      : "Aldri synkronisert"}
-                    {c.lastSyncError && <span className="text-rose-700"> · {c.lastSyncError}</span>}
-                  </div>
-                </div>
-                <Link
-                  href={`/admin/nettbutikk/kanal/${c.id}`}
-                  className="px-2 py-1 text-xs rounded bg-stone-100 hover:bg-stone-200"
-                  data-testid={`link-channel-detail-${c.id}`}
-                >
-                  Åpne
-                </Link>
-              </li>
-            ))}
+                  <Link
+                    href={`/admin/nettbutikk/kanal/${c.id}`}
+                    className="px-2 py-1 text-xs rounded bg-stone-100 hover:bg-stone-200"
+                    data-testid={`link-channel-detail-${c.id}`}
+                  >
+                    Åpne
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </Card>
       </div>

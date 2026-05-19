@@ -3410,9 +3410,9 @@ export function AiInsightRow({
   );
 }
 
-export function Card({ title, subtitle, action, children, className = "" }: { title?: string; subtitle?: string; action?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ id, title, subtitle, action, children, className = "" }: { id?: string; title?: string; subtitle?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={`bg-white rounded-lg border border-slate-200 ${className}`}>
+    <div id={id} className={`bg-white rounded-lg border border-slate-200 ${className}`}>
       {(title || action) && (
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-100">
           <div>

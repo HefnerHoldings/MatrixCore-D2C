@@ -4,7 +4,7 @@
 // (eBay/Amazon/Etsy/TikTok/Meta/Pinterest/Komplett) via det krypterte
 // `POST /api/admin/channels/:id/secrets`-endepunktet, med list/slett-støtte
 // og "Test kobling"-knapp som kaller adapter-testen.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRoute } from "wouter";
 import { NerveShell, ACCENTS, nettbutikkNav, Card, StatusPill } from "../shared/_shell";
@@ -392,6 +392,20 @@ export default function KanalDetalj() {
   );
   const supportsRejection = channel ? (channel.type === "amazon" || channel.type === "google_shopping") : false;
 
+  // Task #2468 — scroll til hash-anker (f.eks. #card-channel-rejections)
+  // når man hopper inn fra SalgskanalerHub-merket. Vente til både
+  // channel og assignments er lastet slik at kortet er rendret.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash.replace(/^#/, "");
+    if (!hash) return;
+    if (!channel || assignmentsQ.isLoading) return;
+    const el = document.getElementById(hash);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [channel, assignmentsQ.isLoading]);
+
   const deleteM = useMutation({
     mutationFn: async () => (await apiRequest("DELETE", `/api/admin/channels/${channelId}`)).json(),
     onSuccess: () => {
@@ -521,7 +535,7 @@ export default function KanalDetalj() {
         </Card>
 
         {supportsRejection && (
-          <Card className="col-span-12" data-testid="card-channel-rejections">
+          <Card id="card-channel-rejections" className="col-span-12" data-testid="card-channel-rejections">
             <div className="flex items-center justify-between mb-3">
               <div className="text-xs uppercase tracking-wider text-stone-500">
                 Avviste oppføringer ({channel.type === "amazon" ? "Amazon SP-API" : "Google Merchant Center"})
