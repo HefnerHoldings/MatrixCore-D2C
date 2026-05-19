@@ -14,6 +14,8 @@
 // listen; B2B-pris snappes av unified-resolveren i checkout.
 
 import type { Request } from "express";
+import { tryResolveUnifiedPriceForProduct } from "../profit-engine/unified-pricing-shim";
+import type { ProfitChannel } from "@shared/schema";
 
 export interface CustomerContext {
   customerId: string | null;
@@ -115,6 +117,60 @@ export async function tryUnifiedStorefrontPriceMinor(
     skipPricingRules: true,
   });
   return resolved ? resolved.priceOre : null;
+}
+
+/** Task #2423 — Unified-bundle-pris ved aggregering av komponent-priser.
+ *
+ *  Bundles eksisterer ikke som egne produkter i unified-modellen
+ *  (`unified_price_lists_items` peker til `products.id`/slug/sku). For
+ *  å gi B2B-kunder konsistent prising også på bundles regner vi bundle-
+ *  prisen som SUMMEN av unified-pris × komponent-quantity over alle
+ *  komponenter. Vi krever at ALLE komponenter har en unified-treff —
+ *  ellers returnerer vi null så kalleren faller tilbake på legacy
+ *  (`computeBundleOverridePriceMinor`, som i dag er en no-op shim, og
+ *  derfra videre til discount-evaluator/`bundles.priceOre`).
+ *
+ *  Designvalg: aggregert komponent-pris (ikke egen bundle-linje i
+ *  unified-listene). Begrunnelse:
+ *    - Bundle-SKU er ikke et produkt i unified-modellen, så en egen
+ *      bundle-linje ville krevd en kunstig `products`-rad eller et
+ *      nytt skjema-felt.
+ *    - Komponentene har allerede sine unified-tildelinger; ved å bruke
+ *      dem direkte arver bundlen automatisk B2B-pris/kontrakt uten
+ *      ekstra konfigurasjon.
+ *    - Aggregert sum reflekterer det kunden faktisk betaler hvis hen
+ *      kjøpte komponentene enkeltvis — bundle blir aldri DYRERE enn
+ *      enkelt-kjøp.
+ */
+export async function tryUnifiedStorefrontBundlePriceMinor(
+  ctx: CustomerContext | null,
+  components: Array<{
+    productId?: string | null;
+    productSlug: string | null;
+    sku: string | null;
+    quantity: number;
+  }>,
+  channel: Exclude<ProfitChannel, "all"> = "b2c",
+): Promise<number | null> {
+  if (!ctx || (!ctx.customerId && !ctx.orgNumber)) return null;
+  if (components.length === 0) return null;
+  let total = 0;
+  for (const c of components) {
+    if (!c.productId && !c.productSlug && !c.sku) return null;
+    const resolved = await tryResolveUnifiedPriceForProduct({
+      productId: c.productId,
+      productSlug: c.productSlug,
+      sku: c.sku,
+      channel,
+      quantity: c.quantity,
+      customerId: ctx.customerId ?? null,
+      orgNumber: ctx.orgNumber ?? null,
+      skipPricingRules: true,
+    });
+    if (!resolved) return null;
+    total += resolved.priceOre * c.quantity;
+  }
+  return total;
 }
 
 /** Snarvei som leser customer-context fra request og kaller

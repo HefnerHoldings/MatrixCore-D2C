@@ -91,6 +91,7 @@ import {
   computeBundleOverridePriceMinor,
   resolveCustomerContext,
   tryUnifiedStorefrontPriceMinor,
+  tryUnifiedStorefrontBundlePriceMinor,
   type ResolvedPriceList,
 } from "../services/storefront/price-resolver";
 // Task #1974 — discount-evaluator brukes som "base"-pris før prisliste-override.
@@ -1425,10 +1426,12 @@ export function registerStorefrontV1Routes(app: Express): void {
         // `private` når en kunde har en aktiv prisliste, så delte caches
         // ikke serverer én kundes pris til en annen.
         const bundlePriceList = await getPriceListForRequest(req);
+        // Task #2423 — unified bundle-pris (aggregert over komponentene).
+        const bundleCtx = await resolveCustomerContext(req);
         // Task #1974 — Bygg unit-price-map for discount-evaluering.
         const unitPriceOreBySku = new Map<string, number | null | undefined>();
         for (const inv of inventoryRows) unitPriceOreBySku.set(inv.sku, inv.priceOre);
-        let mapped = allBundles.map((b) => {
+        let mapped = await Promise.all(allBundles.map(async (b) => {
           const comps = componentsByBundle.get(b.id) ?? [];
           // Task #1974 — Hvis bundlen har en discount-modell, regn ut effektiv
           // base-pris fra komponentene. Faller tilbake til legacy `priceOre`
@@ -1448,6 +1451,22 @@ export function registerStorefrontV1Routes(app: Express): void {
               quantity: c.quantity,
             };
           });
+          // Task #2423 — unified-aggregat først (per komponent), legacy
+          // prisliste-override etterpå, til slutt discount/base.
+          const unifiedBundle = baseBundlePrice !== null
+            ? await tryUnifiedStorefrontBundlePriceMinor(
+                bundleCtx,
+                componentsForPricing.map((c) => {
+                  const inv = invBySku.get(c.sku ?? "");
+                  return {
+                    productId: inv?.productId ?? null,
+                    productSlug: c.productSlug,
+                    sku: c.sku,
+                    quantity: c.quantity,
+                  };
+                }),
+              )
+            : null;
           const bundleOverride =
             bundlePriceList && baseBundlePrice !== null
               ? computeBundleOverridePriceMinor(
@@ -1456,7 +1475,7 @@ export function registerStorefrontV1Routes(app: Express): void {
                   baseBundlePrice,
                 )
               : null;
-          const effectiveBundlePrice = bundleOverride ?? baseBundlePrice;
+          const effectiveBundlePrice = unifiedBundle ?? bundleOverride ?? baseBundlePrice;
           return {
             id: b.id,
             bundleSku: b.bundleSku,
@@ -1490,7 +1509,7 @@ export function registerStorefrontV1Routes(app: Express): void {
               };
             }),
           };
-        });
+        }));
 
         // Filtrer på produkt-id (foretrukket — fronten kjenner ikke SKU)
         // ved å først løse opp alle SKU-er som hører til det produktet
@@ -1702,10 +1721,14 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Task #1974 — Vi må alltid laste komponent-priser (uavhengig av
       // pricelist) når noen av bundles har en discount-modell, slik at
       // discount-evaluatoren kan regne base-pris fra komponentene.
+      // Task #2423 — Vi må alltid laste komponent-slug/productId så
+      // unified-aggregat kan slå opp pris per komponent.
       const componentSlugBySku = new Map<string, string | null>();
+      const componentProductIdBySku = new Map<string, string | null>();
       const componentPriceOreBySku = new Map<string, number | null | undefined>();
       const anyDiscountBundle = bundleRows.some((b) => (b as { discountKind: string | null }).discountKind);
-      const needsInvLoad = !!draftPriceList || anyDiscountBundle;
+      const draftBundleCtx = await resolveCustomerContext(req);
+      const needsInvLoad = !!draftPriceList || anyDiscountBundle || !!draftBundleCtx;
       if (needsInvLoad) {
         const allComponentSkus = Array.from(new Set(componentRows.map((c) => c.componentSku)));
         if (allComponentSkus.length > 0) {
@@ -1730,6 +1753,7 @@ export function registerStorefrontV1Routes(app: Express): void {
             const slugByPid = new Map(slugRows.map((r) => [r.id, r.slug]));
             for (const r of invRows) {
               componentSlugBySku.set(r.sku, r.productId ? slugByPid.get(r.productId) ?? null : null);
+              componentProductIdBySku.set(r.sku, r.productId ?? null);
               componentPriceOreBySku.set(r.sku, r.priceOre);
             }
           } catch (err) {
@@ -1786,6 +1810,17 @@ export function registerStorefrontV1Routes(app: Express): void {
           componentPriceOreBySku,
         );
         const effectiveBase = discountBase ?? b.priceOre;
+        // Task #2423 — unified-aggregat (per komponent) først; deretter
+        // legacy prisliste-override; til slutt discount/base.
+        const unifiedBundle = await tryUnifiedStorefrontBundlePriceMinor(
+          draftBundleCtx,
+          expected.map((c) => ({
+            productId: componentProductIdBySku.get(c.componentSku) ?? null,
+            productSlug: componentSlugBySku.get(c.componentSku) ?? null,
+            sku: c.componentSku,
+            quantity: c.quantity,
+          })),
+        );
         const bundleOverride = draftPriceList
           ? computeBundleOverridePriceMinor(
               draftPriceList,
@@ -1793,7 +1828,7 @@ export function registerStorefrontV1Routes(app: Express): void {
               effectiveBase,
             )
           : null;
-        bundlePriceTotal += bundleOverride ?? effectiveBase;
+        bundlePriceTotal += unifiedBundle ?? bundleOverride ?? effectiveBase;
       }
     }
 
@@ -2176,9 +2211,13 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Task #1974 — laster også priceOre for discount-evaluator når noen
       // av de matchede bundlene har en aktiv discount-modell.
       const componentSlugBySku = new Map<string, string | null>();
+      const componentProductIdBySku = new Map<string, string | null>();
       const componentPriceOreBySku = new Map<string, number | null | undefined>();
       const anyDiscountBundleExpress = bundleRows.some((b) => b.discountKind);
-      const needsInvLoadExpress = !!expressPriceList || anyDiscountBundleExpress;
+      // Task #2423 — alltid last komponent-mapping når kunden har ctx,
+      // så unified-aggregat kan slå opp pris pr. komponent.
+      const expressBundleCtx = await resolveCustomerContext(req);
+      const needsInvLoadExpress = !!expressPriceList || anyDiscountBundleExpress || !!expressBundleCtx;
       if (needsInvLoadExpress) {
         const allComponentSkus = Array.from(new Set(componentRows.map((c) => c.componentSku)));
         if (allComponentSkus.length > 0) {
@@ -2203,6 +2242,7 @@ export function registerStorefrontV1Routes(app: Express): void {
             const slugByPid = new Map(slugRows.map((r) => [r.id, r.slug]));
             for (const r of invRows) {
               componentSlugBySku.set(r.sku, r.productId ? slugByPid.get(r.productId) ?? null : null);
+              componentProductIdBySku.set(r.sku, r.productId ?? null);
               componentPriceOreBySku.set(r.sku, r.priceOre);
             }
           } catch (err) {
@@ -2253,6 +2293,17 @@ export function registerStorefrontV1Routes(app: Express): void {
           componentPriceOreBySku,
         );
         const effectiveBaseExpress = discountBaseExpress ?? b.priceOre;
+        // Task #2423 — unified-aggregat (per komponent) først; deretter
+        // legacy prisliste-override; til slutt discount/base.
+        const unifiedBundleExpress = await tryUnifiedStorefrontBundlePriceMinor(
+          expressBundleCtx,
+          expected.map((c) => ({
+            productId: componentProductIdBySku.get(c.componentSku) ?? null,
+            productSlug: componentSlugBySku.get(c.componentSku) ?? null,
+            sku: c.componentSku,
+            quantity: c.quantity,
+          })),
+        );
         const bundleOverride = expressPriceList
           ? computeBundleOverridePriceMinor(
               expressPriceList,
@@ -2260,7 +2311,7 @@ export function registerStorefrontV1Routes(app: Express): void {
               effectiveBaseExpress,
             )
           : null;
-        const effectiveBundlePrice = bundleOverride ?? effectiveBaseExpress;
+        const effectiveBundlePrice = unifiedBundleExpress ?? bundleOverride ?? effectiveBaseExpress;
         bundlePriceTotal += effectiveBundlePrice;
         // Persistér én order_items-linje per bundle-komponent. unit_price
         // settes til 0 — bundle-prisen ligger på en egen "bundle-marker"
