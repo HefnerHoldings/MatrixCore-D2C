@@ -55,6 +55,18 @@ interface WcagRun {
   completedAt: string | null;
   errorMessage: string | null;
 }
+// Task #2798 — Per-front WCAG-varslings-config (terskel + mottakere).
+interface WcagAlertCfg {
+  enabled: boolean;
+  scoreThreshold: number;
+  criticalAlwaysTriggers: boolean;
+  extraRecipients: string[];
+  replaceOwnerRecipients: boolean;
+}
+interface AlertSettingsResponse {
+  frontId: string;
+  wcag: WcagAlertCfg;
+}
 interface Summary {
   tenantId: string | null;
   residency: "EU" | "US" | "global";
@@ -295,6 +307,20 @@ export default function Compliance() {
         </div>
       </Card>
 
+      <Card
+        title="WCAG-varsling pr. front"
+        subtitle="Eier kan styre terskel, slå varsel av/på og legge til delte mottakere (team@, support@) i tillegg til front-eierne."
+      >
+        <div className="space-y-3">
+          {(frontsQ.data ?? []).length === 0 && (
+            <div className="text-[12px] text-slate-500">Ingen fronter funnet.</div>
+          )}
+          {(frontsQ.data ?? []).map((f) => (
+            <WcagAlertSettingsRow key={f.id} frontId={f.id} frontName={f.name} frontSlug={f.slug} />
+          ))}
+        </div>
+      </Card>
+
       <Card title="WCAG 2.2-skann" subtitle="Nattlig axe-core-skann pr. aktiv front — manuell trigger pr. front under">
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="text-[11px] text-slate-500">Filter:</span>
@@ -369,5 +395,221 @@ export default function Compliance() {
         )}
       </Card>
     </NerveShell>
+  );
+}
+
+// Task #2798 — Editor for per-front WCAG-varslings-config.
+//
+// Default-policy (score < 70 ELLER kritisk > 0, sendt til alle eier-brukere)
+// matcher API-default når raden er tom. UI-en lar eier heve terskelen, slå
+// av varselet, eller dirigere varselet til en delt postkasse i stedet for
+// personlige eier-adresser. Vi henter effektiv config via samme endepunkt
+// som lavt-lager-varselet (`/api/admin/fronts/:id/alert-settings`).
+function WcagAlertSettingsRow({
+  frontId, frontName, frontSlug,
+}: { frontId: string; frontName: string; frontSlug: string }) {
+  const { toast } = useToast();
+  const queryKey = [`/api/admin/fronts/${frontId}/alert-settings`];
+  const cfgQ = useQuery<AlertSettingsResponse>({
+    queryKey,
+    queryFn: () => fetchJson<AlertSettingsResponse>(`/api/admin/fronts/${frontId}/alert-settings`),
+  });
+  const [draft, setDraft] = useState<WcagAlertCfg | null>(null);
+  const [recipientInput, setRecipientInput] = useState("");
+  const current = draft ?? cfgQ.data?.wcag ?? null;
+  const dirty = draft !== null && cfgQ.data && JSON.stringify(draft) !== JSON.stringify(cfgQ.data.wcag);
+
+  const saveMut = useMutation({
+    mutationFn: async (next: WcagAlertCfg) => {
+      const res = await fetch(`/api/admin/fronts/${frontId}/alert-settings`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wcag: next }),
+      });
+      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      return res.json() as Promise<AlertSettingsResponse>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+      setDraft(null);
+      setRecipientInput("");
+      toast({ title: "WCAG-varsling lagret" });
+    },
+    onError: (e: Error) =>
+      toast({ title: "Kunne ikke lagre", description: e.message, variant: "destructive" }),
+  });
+
+  const update = (patch: Partial<WcagAlertCfg>) => {
+    if (!current) return;
+    setDraft({ ...current, ...patch });
+  };
+
+  const addRecipient = () => {
+    if (!current) return;
+    const v = recipientInput.trim().toLowerCase();
+    if (!v) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+      toast({ title: "Ugyldig e-post", description: v, variant: "destructive" });
+      return;
+    }
+    if (current.extraRecipients.includes(v)) {
+      setRecipientInput("");
+      return;
+    }
+    update({ extraRecipients: [...current.extraRecipients, v] });
+    setRecipientInput("");
+  };
+
+  const removeRecipient = (email: string) => {
+    if (!current) return;
+    update({ extraRecipients: current.extraRecipients.filter((r) => r !== email) });
+  };
+
+  return (
+    <div
+      className="border border-slate-200 rounded p-3 space-y-2"
+      data-testid={`row-wcag-alert-${frontSlug}`}
+    >
+      <div className="flex items-center gap-3">
+        <div className="min-w-[160px]">
+          <div className="text-sm font-medium text-slate-800">{frontName}</div>
+          <div className="text-[11px] text-slate-500 font-mono">{frontSlug}</div>
+        </div>
+        {cfgQ.isLoading && <div className="text-[11px] text-slate-500">Henter…</div>}
+        {cfgQ.isError && (
+          <div className="text-[11px] text-rose-700">
+            Feil: {(cfgQ.error as Error).message}
+          </div>
+        )}
+        {current && (
+          <>
+            <label className="text-[12px] text-slate-600 flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={current.enabled}
+                onChange={(e) => update({ enabled: e.target.checked })}
+                data-testid={`checkbox-wcag-enabled-${frontSlug}`}
+              />
+              Aktivert
+            </label>
+            <label className="text-[12px] text-slate-600 flex items-center gap-1.5">
+              Terskel-score
+              <input
+                type="number"
+                min={0}
+                max={100}
+                className="w-20 border border-slate-200 px-2 py-1 text-xs disabled:opacity-50"
+                value={current.scoreThreshold}
+                disabled={!current.enabled}
+                onChange={(e) => {
+                  const n = Math.max(0, Math.min(100, Math.floor(Number(e.target.value) || 0)));
+                  update({ scoreThreshold: n });
+                }}
+                data-testid={`input-wcag-threshold-${frontSlug}`}
+              />
+            </label>
+            <label className="text-[12px] text-slate-600 flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={current.criticalAlwaysTriggers}
+                disabled={!current.enabled}
+                onChange={(e) => update({ criticalAlwaysTriggers: e.target.checked })}
+                data-testid={`checkbox-wcag-critical-${frontSlug}`}
+              />
+              Kritiske avvik utløser alltid
+            </label>
+            <label className="text-[12px] text-slate-600 flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={current.replaceOwnerRecipients}
+                disabled={!current.enabled}
+                onChange={(e) => update({ replaceOwnerRecipients: e.target.checked })}
+                data-testid={`checkbox-wcag-replace-owners-${frontSlug}`}
+              />
+              Erstatt eier-mottakere
+            </label>
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                className="text-xs border border-slate-200 px-2 py-1 hover:bg-slate-50 disabled:opacity-40"
+                onClick={() => { setDraft(null); setRecipientInput(""); }}
+                disabled={!dirty || saveMut.isPending}
+                data-testid={`btn-wcag-cancel-${frontSlug}`}
+              >
+                Forkast
+              </button>
+              <button
+                type="button"
+                className="text-xs bg-blue-600 text-white px-2 py-1 disabled:opacity-40"
+                onClick={() => draft && saveMut.mutate(draft)}
+                disabled={!dirty || saveMut.isPending}
+                data-testid={`btn-wcag-save-${frontSlug}`}
+              >
+                {saveMut.isPending ? "Lagrer…" : "Lagre"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {current && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-slate-500 min-w-[160px]">
+            Ekstra mottakere
+            {current.replaceOwnerRecipients
+              ? " (eier-listen droppes)"
+              : " (i tillegg til eierne)"}
+          </span>
+          <div
+            className="flex flex-wrap gap-1"
+            data-testid={`list-wcag-recipients-${frontSlug}`}
+          >
+            {current.extraRecipients.length === 0 && (
+              <span className="text-[11px] text-slate-400 italic">Ingen lagt til</span>
+            )}
+            {current.extraRecipients.map((email) => (
+              <span
+                key={email}
+                className="inline-flex items-center gap-1 bg-violet-50 border border-violet-200 px-1.5 py-0.5 text-[11px] font-mono rounded"
+                data-testid={`chip-wcag-recipient-${frontSlug}-${email}`}
+              >
+                {email}
+                <button
+                  type="button"
+                  className="text-violet-700 hover:text-violet-900"
+                  onClick={() => removeRecipient(email)}
+                  disabled={!current.enabled}
+                  data-testid={`btn-wcag-remove-recipient-${frontSlug}-${email}`}
+                  aria-label={`Fjern ${email}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          <input
+            type="email"
+            className="border border-slate-200 px-2 py-1 text-xs flex-1 min-w-[200px] disabled:opacity-50"
+            placeholder="team@firma.no"
+            value={recipientInput}
+            disabled={!current.enabled || current.extraRecipients.length >= 20}
+            onChange={(e) => setRecipientInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); addRecipient(); }
+            }}
+            data-testid={`input-wcag-recipient-${frontSlug}`}
+          />
+          <button
+            type="button"
+            className="text-xs border border-slate-200 px-2 py-1 hover:bg-slate-50 disabled:opacity-40"
+            onClick={addRecipient}
+            disabled={!current.enabled || !recipientInput.trim() || current.extraRecipients.length >= 20}
+            data-testid={`btn-wcag-add-recipient-${frontSlug}`}
+          >
+            Legg til
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

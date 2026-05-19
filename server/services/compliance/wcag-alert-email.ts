@@ -8,11 +8,18 @@
 
 import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
 import { db } from "../../db";
-import { wcagScanRuns, frontUsers, users, fronts } from "@shared/schema";
+import {
+  wcagScanRuns,
+  frontUsers,
+  users,
+  fronts,
+  frontAlertSettingsSchema,
+  DEFAULT_FRONT_WCAG_ALERT,
+  type FrontWcagAlert,
+} from "@shared/schema";
 import { logger } from "../../logger";
 
 const TAG = "WcagAlertEmail";
-const SCORE_THRESHOLD = 70;
 const THROTTLE_DAYS = 7;
 
 interface Finding {
@@ -65,6 +72,24 @@ function renderFindingsRows(findings: Finding[]): string {
       <td style="padding:8px;border-bottom:1px solid #e7e5e4;text-align:right;color:#78716c">${nodes}</td>
     </tr>`;
   }).join("");
+}
+
+async function loadFrontWcagConfig(frontId: string): Promise<FrontWcagAlert> {
+  try {
+    const [row] = await db
+      .select({ alertSettings: fronts.alertSettings })
+      .from(fronts)
+      .where(eq(fronts.id, frontId))
+      .limit(1);
+    if (!row) return DEFAULT_FRONT_WCAG_ALERT;
+    const parsed = frontAlertSettingsSchema.parse(row.alertSettings ?? {});
+    return parsed.wcag ?? DEFAULT_FRONT_WCAG_ALERT;
+  } catch (err) {
+    logger.warn(TAG, "Ugyldig alert_settings.wcag — bruker default", {
+      frontId, error: String(err),
+    });
+    return DEFAULT_FRONT_WCAG_ALERT;
+  }
 }
 
 async function getOwnerRecipients(frontId: string): Promise<string[]> {
@@ -164,16 +189,36 @@ function buildEmail(args: {
 }
 
 export async function maybeSendWcagAlert(args: MaybeSendArgs): Promise<WcagAlertEmailResult> {
-  const triggers = args.score < SCORE_THRESHOLD || args.criticalCount > 0;
+  // Task #2798 — Per-front-konfig styrer terskel og mottakere. Default
+  // matcher tidligere hardkodet policy (terskel 70, kritiske teller alltid,
+  // bare eier-brukere får varsel).
+  const cfg = await loadFrontWcagConfig(args.frontId);
+  if (!cfg.enabled) return { status: "skipped", reason: "disabled" };
+
+  const triggers =
+    args.score < cfg.scoreThreshold ||
+    (cfg.criticalAlwaysTriggers && args.criticalCount > 0);
   if (!triggers) return { status: "skipped", reason: "above_threshold" };
 
   if (await wasAlertSentRecently(args.frontId)) {
     return { status: "skipped", reason: "throttled" };
   }
 
-  const recipients = await getOwnerRecipients(args.frontId);
+  const ownerRecipients = cfg.replaceOwnerRecipients
+    ? []
+    : await getOwnerRecipients(args.frontId);
+  const seen = new Set<string>();
+  const recipients: string[] = [];
+  for (const email of [...ownerRecipients, ...cfg.extraRecipients]) {
+    const trimmed = email.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    recipients.push(trimmed);
+  }
   if (recipients.length === 0) {
-    logger.info(TAG, "No owner recipients for front", { frontId: args.frontId });
+    logger.info(TAG, "No recipients for front", { frontId: args.frontId });
     return { status: "skipped", reason: "no_recipients" };
   }
 
