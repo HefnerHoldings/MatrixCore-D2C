@@ -92,34 +92,53 @@ export async function scrubCustomer(customerId: string): Promise<ScrubResult> {
 
   // 1) communication_logs FØR customers — så retry etter en partiell
   //    kjøring fortsatt finner originalen.
+  // Task #2888 — `communication_logs` har `html_content`/`text_content`,
+  // ikke `body` (det var en tidligere antakelse som aldri stemte mot
+  // schema). Vi tømmer begge innholds-kolonnene + emne.
   rowsAffected.communication_logs = await execTableScrub(sql`
     UPDATE communication_logs
        SET recipient_address = ${aliasEmail},
            subject = '[slettet]',
-           body = '[slettet]'
+           html_content = '[slettet]',
+           text_content = '[slettet]'
      WHERE recipient_address IN (
        ${originalEmail ?? "__never__"},
        ${originalPhone ?? "__never__"},
        ${aliasEmail}
      )
-       AND (body <> '[slettet]' OR subject <> '[slettet]' OR recipient_address <> ${aliasEmail})
+       AND (
+         html_content IS DISTINCT FROM '[slettet]'
+         OR text_content IS DISTINCT FROM '[slettet]'
+         OR subject IS DISTINCT FROM '[slettet]'
+         OR recipient_address <> ${aliasEmail}
+       )
   `, "communication_logs");
   if (rowsAffected.communication_logs > 0) tablesScrubbed.push("communication_logs");
 
-  // 2) support_messages — også før customers.
+  // 2) support_messages — også før customers. Task #2888: tabellen har
+  //    ingen `author_email`-kolonne, vi går via `support_threads.customer_id`
+  //    for å treffe alle meldinger i kundens saker (begge retninger).
   rowsAffected.support_messages = await execTableScrub(sql`
     UPDATE support_messages
        SET body = '[slettet]'
-     WHERE author_email IN (${originalEmail ?? "__never__"}, ${aliasEmail})
+     WHERE thread_id IN (
+       SELECT id FROM support_threads WHERE customer_id = ${customerId}
+     )
        AND body <> '[slettet]'
   `, "support_messages");
   if (rowsAffected.support_messages > 0) tablesScrubbed.push("support_messages");
 
   // 3) fraud_profiles — null PII, behold scoring for cross-front-vern.
+  // Task #2888: tabellen har ingen `customer_id`-kolonne; den matches på
+  // e-post/telefon. Vi treffer derfor på originalen (eller alias hvis vi
+  // er midt i en retry).
   rowsAffected.fraud_profiles = await execTableScrub(sql`
     UPDATE fraud_profiles
        SET email = NULL, phone = NULL, ip_address = NULL
-     WHERE customer_id = ${customerId}
+     WHERE (
+            email IN (${originalEmail ?? "__never__"}, ${aliasEmail})
+         OR phone = ${originalPhone ?? "__never__"}
+       )
        AND (email IS NOT NULL OR phone IS NOT NULL OR ip_address IS NOT NULL)
   `, "fraud_profiles");
   if (rowsAffected.fraud_profiles > 0) tablesScrubbed.push("fraud_profiles");
@@ -136,8 +155,10 @@ export async function scrubCustomer(customerId: string): Promise<ScrubResult> {
            zip_code = NULL,
            city = NULL
      WHERE customer_id = ${customerId}
-       AND (first_name <> ${DELETED_NAME} OR address IS NOT NULL OR zip_code IS NOT NULL
-            OR city IS NOT NULL OR phone IS NOT NULL OR email <> ${aliasEmail})
+       AND (first_name IS DISTINCT FROM ${DELETED_NAME}
+            OR address IS NOT NULL OR zip_code IS NOT NULL
+            OR city IS NOT NULL OR phone IS NOT NULL
+            OR email IS DISTINCT FROM ${aliasEmail})
   `, "orders");
   if (rowsAffected.orders > 0) tablesScrubbed.push("orders");
 
@@ -162,14 +183,14 @@ export async function scrubCustomer(customerId: string): Promise<ScrubResult> {
   //    originalen. Hvis kunden allerede var pseudo-anonymisert blir
   //    dette en ekte no-op.
   if (!wasAnonymized) {
+    // Task #2888 — `customers` har ingen address/zip/city-kolonner
+    // (postadresse bor på `customer_addresses` + `orders`). Vi nuller
+    // bare det som faktisk finnes på selve kunde-raden.
     await db.update(customers).set({
       firstName: DELETED_NAME,
       lastName: "",
       email: aliasEmail,
       phone: null,
-      address: null,
-      zipCode: null,
-      city: null,
       updatedAt: new Date(),
     }).where(eq(customers.id, customerId));
     tablesScrubbed.push("customers");
