@@ -33,10 +33,12 @@ import {
   bookings,
 } from "@shared/schema";
 import { lt, gt, inArray } from "drizzle-orm";
-import { restaurantBookingInput } from "@shared/contracts/storefront-v1";
+import { restaurantBookingInput, intakeData as intakeDataSchema } from "@shared/contracts/storefront-v1";
 import { computeAvailableSlots } from "../services/booking/availability";
-import { createBooking, confirmBooking, cancelBooking } from "../services/booking/bookings";
+import { createBooking, confirmBooking, cancelBooking, rescheduleBooking } from "../services/booking/bookings";
 import { createBookingPaymentIntent, refundPaymentIntentIfCharged } from "../services/booking/payments";
+import { buildBookingIcs } from "../services/booking/ics";
+import { verifyBookingLink } from "../services/booking/signed-links";
 import { logger } from "../logger";
 import { issueTicketsForIntent } from "../services/events/tickets";
 import { sendTicketConfirmationEmail } from "../services/events/ticket-email";
@@ -218,6 +220,10 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
           priceOre: s.priceOre,
           depositOre: s.depositOre,
           paymentMode: s.paymentMode,
+          category: s.category,
+          intakeFields: Array.isArray(s.intakeFields) ? s.intakeFields : [],
+          cancelDeadlineHours: s.cancelDeadlineHours,
+          holdCardForNoShow: s.holdCardForNoShow,
         })),
       });
     }),
@@ -363,10 +369,14 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
         }
         const amount = svc.paymentMode === "full" ? svc.priceOre : (svc.depositOre || svc.priceOre);
         if (amount <= 0) return res.status(400).json({ error: "service_has_no_price" });
+        // Task #2875 — Hvis tjenesten markerer `holdCardForNoShow` lager
+        // vi en hold-intent (manual capture) i stedet for å belaste med
+        // én gang. Beløpet fanges først ved no-show.
         const intent = await createBookingPaymentIntent({
           amountOre: amount,
           description: `Forhåndsbetaling: ${svc.name}`,
           metadata: { kind: "booking_prepayment", serviceId: svc.id, tenantId: svc.tenantId },
+          holdOnly: !!svc.holdCardForNoShow,
         });
         res.json(intent);
       } catch (err: unknown) {
@@ -388,6 +398,8 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
     // backend at bordet finnes, ikke er reservert og tilhører servicen,
     // og lagrer menyforhåndsbestillingen atomisk med bookingen.
     restaurant: restaurantBookingInput.optional(),
+    // Task #2875 — Bransje-template intake-svar (frittstående objekt).
+    intakeData: intakeDataSchema.optional(),
   });
 
   app.post(
@@ -418,6 +430,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
                   menuPreorders: body.restaurant.menuPreorders,
                 }
               : undefined,
+            intakeData: body.intakeData ?? null,
           });
           res.json({
             booking: {
@@ -427,6 +440,7 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
               status: created.status,
               confirmToken: created.confirmToken,
               cancelToken: created.cancelToken,
+              rescheduleToken: created.rescheduleToken,
             },
           });
         } catch (innerErr: unknown) {
@@ -477,7 +491,26 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
   app.post("/api/v1/bookings/:id/confirm", publicLimiter, handleConfirm);
 
   const handleCancel = asyncHandler(async (req: Request, res: Response) => {
-    const token = String(req.query.token || req.body?.token || "");
+    const rawToken = String(req.query.token || req.body?.token || "");
+    const sig = String(req.query.sig || req.body?.sig || "");
+    if (!rawToken && !sig) return res.status(400).json({ error: "missing_credential" });
+    // Task #2875 — Aksepterer enten random `cancelToken` (legacy) eller
+    // signert HMAC-token via `sig`. Hvis `sig` validerer for denne
+    // bookingen henter vi `cancelToken` fra rad'en og bruker den.
+    let token = rawToken;
+    if (!token && sig) {
+      const verified = verifyBookingLink(sig, "cancel");
+      if (!verified.ok) return res.status(400).json({ error: `invalid_signature:${verified.reason}` });
+      if (verified.payload.bookingId !== req.params.id) {
+        return res.status(400).json({ error: "booking_mismatch" });
+      }
+      const [b] = await db
+        .select({ cancelToken: bookings.cancelToken })
+        .from(bookings)
+        .where(eq(bookings.id, req.params.id))
+        .limit(1);
+      token = b?.cancelToken ?? "";
+    }
     try {
       const updated = await cancelBooking(req.params.id, { byToken: token, reason: "customer_cancelled" });
       if (req.method === "GET") {
@@ -493,6 +526,163 @@ export function registerStorefrontBookingEventsRoutes(app: Express): void {
   });
   app.get("/api/v1/bookings/:id/cancel", publicLimiter, handleCancel);
   app.post("/api/v1/bookings/:id/cancel", publicLimiter, handleCancel);
+
+  // Task #2875 — Last ned .ics for booking. Krever enten random
+  // `confirmToken`/`cancelToken` (begge regnes som "kjenner-til-
+  // bookingen") eller signert HMAC-token. Vi vil ikke at hvem som helst
+  // med UUID-en skal kunne laste ned kalender-svar med kontakt-info.
+  app.get(
+    "/api/v1/bookings/:id/ics",
+    publicLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      const token = String(req.query.token || "");
+      const sig = String(req.query.sig || "");
+      const [b] = await db.select().from(bookings).where(eq(bookings.id, req.params.id)).limit(1);
+      if (!b) return res.status(404).json({ error: "not_found" });
+      let ok = false;
+      if (token && (token === b.confirmToken || token === b.cancelToken || token === b.rescheduleToken)) {
+        ok = true;
+      } else if (sig) {
+        for (const action of ["confirm", "cancel", "reschedule"] as const) {
+          const v = verifyBookingLink(sig, action);
+          if (v.ok && v.payload.bookingId === b.id) {
+            ok = true;
+            break;
+          }
+        }
+      }
+      if (!ok) return res.status(403).json({ error: "forbidden" });
+      const [svc] = await db.select().from(services).where(eq(services.id, b.serviceId)).limit(1);
+      if (!svc) return res.status(404).json({ error: "service_missing" });
+      let tableName: string | null = null;
+      if (b.tableId) {
+        const [t] = await db
+          .select({ name: restaurantTables.name })
+          .from(restaurantTables)
+          .where(eq(restaurantTables.id, b.tableId))
+          .limit(1);
+        tableName = t?.name ?? null;
+      }
+      const ics = buildBookingIcs({
+        booking: b,
+        service: svc,
+        organizerEmail: process.env.SHIPPING_FROM_EMAIL || process.env.ADMIN_EMAIL || null,
+        location: tableName,
+      });
+      res
+        .type("text/calendar; charset=utf-8")
+        .setHeader("Content-Disposition", `attachment; filename="booking-${b.id}.ics"`)
+        .send(ics);
+    }),
+  );
+
+  // Task #2875 — Public lookup som storefront (Reschedule.tsx) bruker for
+  // å hente bookingens serviceId + nåværende tidspunkt før den viser
+  // ledige tider. Krever token/sig som verifiserer at kalleren faktisk
+  // har lenken — vi vil ikke eksponere serviceId for vilkårlige UUID-er.
+  app.get(
+    "/api/v1/bookings/:id/lookup",
+    publicLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      const token = String(req.query.token || "");
+      const sig = String(req.query.sig || "");
+      const [b] = await db
+        .select({
+          id: bookings.id,
+          serviceId: bookings.serviceId,
+          scheduledFor: bookings.scheduledFor,
+          endAt: bookings.endAt,
+          confirmToken: bookings.confirmToken,
+          cancelToken: bookings.cancelToken,
+          rescheduleToken: bookings.rescheduleToken,
+        })
+        .from(bookings)
+        .where(eq(bookings.id, req.params.id))
+        .limit(1);
+      if (!b) return res.status(404).json({ error: "not_found" });
+      let ok = false;
+      if (
+        token &&
+        (token === b.confirmToken ||
+          token === b.cancelToken ||
+          token === b.rescheduleToken)
+      ) {
+        ok = true;
+      } else if (sig) {
+        for (const action of ["confirm", "cancel", "reschedule"] as const) {
+          const v = verifyBookingLink(sig, action);
+          if (v.ok && v.payload.bookingId === b.id) {
+            ok = true;
+            break;
+          }
+        }
+      }
+      if (!ok) return res.status(403).json({ error: "forbidden" });
+      res.json({
+        booking: {
+          id: b.id,
+          serviceId: b.serviceId,
+          scheduledFor: b.scheduledFor,
+          endAt: b.endAt,
+        },
+      });
+    }),
+  );
+
+  // Task #2875 — Endre/flytte tid. Storefront sender enten random
+  // `rescheduleToken` (?token=) eller signert HMAC (?sig=). På POST
+  // forventer vi `{ newStartsAt }` i body.
+  const rescheduleSchema = z.object({ newStartsAt: z.string().min(1) });
+  const handleReschedule = asyncHandler(async (req: Request, res: Response) => {
+    const rawToken = String(req.query.token || req.body?.token || "");
+    const sig = String(req.query.sig || req.body?.sig || "");
+    if (!rawToken && !sig) return res.status(400).json({ error: "missing_credential" });
+    if (req.method === "GET") {
+      // GET = lenke fra e-post → redirect til storefront-side med tokens.
+      const qs = new URLSearchParams();
+      if (rawToken) qs.set("token", rawToken);
+      if (sig) qs.set("sig", sig);
+      qs.set("booking", req.params.id);
+      return res.redirect(`/booking/endre?${qs.toString()}`);
+    }
+    let token = rawToken;
+    if (!token && sig) {
+      const verified = verifyBookingLink(sig, "reschedule");
+      if (!verified.ok) return res.status(400).json({ error: `invalid_signature:${verified.reason}` });
+      if (verified.payload.bookingId !== req.params.id) {
+        return res.status(400).json({ error: "booking_mismatch" });
+      }
+      const [b] = await db
+        .select({ rescheduleToken: bookings.rescheduleToken })
+        .from(bookings)
+        .where(eq(bookings.id, req.params.id))
+        .limit(1);
+      token = b?.rescheduleToken ?? "";
+    }
+    try {
+      const parsed = rescheduleSchema.parse(req.body);
+      const newDate = new Date(parsed.newStartsAt);
+      if (Number.isNaN(newDate.getTime())) throw new Error("invalid_date");
+      const updated = await rescheduleBooking({
+        bookingId: req.params.id,
+        newStartsAt: newDate,
+        byToken: token,
+      });
+      res.json({
+        booking: {
+          id: updated.id,
+          scheduledFor: updated.scheduledFor,
+          endAt: updated.endAt,
+          status: updated.status,
+          rescheduledCount: updated.rescheduledCount,
+        },
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+  app.get("/api/v1/bookings/:id/reschedule", publicLimiter, handleReschedule);
+  app.post("/api/v1/bookings/:id/reschedule", publicLimiter, handleReschedule);
 
   // ----- Events (frontId påkrevd for listings) -----
   app.get(

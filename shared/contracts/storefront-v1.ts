@@ -1869,3 +1869,23 @@ export const restaurantBookingInput = z.object({
   menuPreorders: z.array(bookingMenuPreorderInput).max(50).default([]),
 });
 export type RestaurantBookingInput = z.infer<typeof restaurantBookingInput>;
+
+// Task #2875 — Bransje-template intake-felter. En tjeneste kan deklarere
+// hvilke ekstra spørsmål kunden må svare på i `services.intakeFields`.
+// Hvert felt har en `id` (lagres som key i `bookings.intakeData`) og en
+// `type` som styrer rendering på storefront.
+export const intakeFieldDef = z.object({
+  id: z.string().min(1).max(60),
+  label: z.string().min(1).max(200),
+  type: z.enum(["text", "textarea", "select", "checkbox", "number"]),
+  required: z.boolean().optional(),
+  placeholder: z.string().max(200).optional(),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).max(50).optional(),
+  helpText: z.string().max(500).optional(),
+});
+export type IntakeFieldDef = z.infer<typeof intakeFieldDef>;
+
+// Intake-svar fra kunden — vi tillater string/number/boolean. Selve
+// felt-definisjonen i `intakeFields` styrer hva som faktisk forventes.
+export const intakeData = z.record(z.union([z.string(), z.number(), z.boolean(), z.null()]));
+export type IntakeData = z.infer<typeof intakeData>;

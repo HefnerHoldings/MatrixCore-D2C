@@ -5,6 +5,8 @@
 
 import { logger } from "../../logger";
 import type { Booking, Service } from "@shared/schema";
+import { buildBookingIcs } from "./ics";
+import { buildSignedActionUrl } from "./signed-links";
 
 const TAG = "BookingConfirmationEmail";
 
@@ -44,6 +46,10 @@ export async function sendBookingConfirmationEmail(
   const base = publicBaseUrl();
   const confirmUrl = `${base}/api/v1/bookings/${booking.id}/confirm?token=${booking.confirmToken ?? ""}`;
   const cancelUrl = `${base}/api/v1/bookings/${booking.id}/cancel?token=${booking.cancelToken ?? ""}`;
+  const rescheduleUrl = buildSignedActionUrl(base, booking.id, "reschedule", {
+    basePath: `/booking/endre?booking=${encodeURIComponent(booking.id)}`,
+  });
+  const icsUrl = `${base}/api/v1/bookings/${booking.id}/ics?token=${booking.confirmToken ?? ""}`;
   const when = booking.scheduledFor.toLocaleString("nb-NO", {
     timeZone: "Europe/Oslo",
     dateStyle: "full",
@@ -76,8 +82,20 @@ ${tableBlock}
 ${preorderBlock}
 <p>
   <a href="${confirmUrl}">Bekreft</a> &nbsp;|&nbsp;
+  <a href="${rescheduleUrl}">Endre tidspunkt</a> &nbsp;|&nbsp;
   <a href="${cancelUrl}">Avbestill</a>
-</p>`;
+</p>
+<p><a href="${icsUrl}">Legg til i kalender (.ics)</a></p>`;
+
+  const ics = buildBookingIcs({
+    booking,
+    service,
+    organizerEmail: fromEmail,
+    location: tableName,
+    cancelUrl,
+    rescheduleUrl,
+  });
+  const icsBase64 = Buffer.from(ics, "utf-8").toString("base64");
 
   try {
     const { Resend } = await import("resend");
@@ -87,6 +105,12 @@ ${preorderBlock}
       to: booking.contactEmail,
       subject: `Bekreftelse: ${service.name} ${when}`,
       html,
+      attachments: [
+        {
+          filename: `booking-${booking.id}.ics`,
+          content: icsBase64,
+        },
+      ],
     });
     if (result.error) throw new Error(result.error.message ?? "resend_error");
     return true;
