@@ -155,6 +155,33 @@ export function CookieBanner({ previewDisabled, disabledTitle, disabledDescripti
     setSelection((prev) => ({ ...prev, [key]: value }));
   }
 
+  // Task #2755 — cookie-orchestrator: injisér scriptTags pr. kategori
+  // KUN når besøkeren har samtykket til den kategorien. Skripter
+  // markeres med `data-cookie-cat` så ny-injeksjon ikke dupliserer.
+  useEffect(() => {
+    if (state.kind !== "ready" || !dismissed) return;
+    const injected: HTMLScriptElement[] = [];
+    for (const cat of state.config.categories) {
+      const allowed = cat.required || selection[cat.key] === true;
+      const scripts = (cat as { scriptTags?: string[] }).scriptTags ?? [];
+      if (!allowed || scripts.length === 0) continue;
+      for (const src of scripts) {
+        const marker = `script[data-cookie-cat="${cat.key}"][data-cookie-src="${src}"]`;
+        if (document.querySelector(marker)) continue;
+        const tag = document.createElement("script");
+        tag.src = src;
+        tag.async = true;
+        tag.setAttribute("data-cookie-cat", cat.key);
+        tag.setAttribute("data-cookie-src", src);
+        document.head.appendChild(tag);
+        injected.push(tag);
+      }
+    }
+    return () => {
+      for (const tag of injected) tag.remove();
+    };
+  }, [state, dismissed, selection]);
+
   if (state.kind === "disabled") {
     if (!showDisabledBanner) return null;
     return <FeatureOffBanner feature="cookie_banner" title={disabledTitle} description={disabledDescription} />;

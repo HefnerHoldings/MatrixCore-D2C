@@ -129,6 +129,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kunnskapsbase:       "Kunnskapsbase",
       // Task #449 — GDPR-saker (DSAR) kø
       gdpr: "GdprSaker",
+      // Task #2755 — Modul J: Compliance-hub (WCAG + DPA + residency).
+      compliance: "Compliance",
       // Task #607 — Brandbook synlig som nav-item under MatrixCore.
       // Task #609 — Flyttet til ny "MERKEVARE"-seksjon, sammen med to
       // søsken-flater (AI-stemme og Annonse-DNA) som samles i én kontekst-

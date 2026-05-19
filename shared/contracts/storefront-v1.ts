@@ -775,6 +775,10 @@ export const cookieBannerConfig = z.object({
     label: z.string(),
     description: z.string(),
     required: z.boolean(),
+    // Task #2755 — cookie-orchestrator: skript-URL-er som skal lastes
+    // KUN dersom besøkeren har samtykket til denne kategorien. Tom
+    // (default) = ingen skripter injiseres for kategorien.
+    scriptTags: z.array(z.string()).optional(),
   })),
 });
 export type CookieBannerConfig = z.infer<typeof cookieBannerConfig>;

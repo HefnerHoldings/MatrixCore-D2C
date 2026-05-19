@@ -614,6 +614,11 @@ export async function registerRoutes(
     // forsøker å hente/generere en SP-nøkkel for å dekryptere EncryptedAssertion.
     const { ensureSsoSpKeysTable } = await import("./services/sso-sp-keys");
     await ensureSsoSpKeysTable();
+    // Task #2755 — Modul J: compliance-tabeller + tenants.data_residency_region.
+    const { ensureComplianceTables } = await import("./services/compliance/ensure-columns");
+    await ensureComplianceTables();
+    const { seedDpaTemplates } = await import("./services/compliance/dpa");
+    await seedDpaTemplates();
     logger.info("FrontCapabilities", "Capability tables verified");
   } catch (err: unknown) {
     logger.error("MultiTenant", "ensureMultiTenantColumns failed", { error: err instanceof Error ? err.message : String(err) });
@@ -1560,6 +1565,9 @@ export async function registerRoutes(
   registerDsarAdminRoutes(app);
   const { registerCookieBannerRoutes } = await import("./routes/cookie-banner");
   registerCookieBannerRoutes(app);
+  // Task #2755 — Modul J: Compliance (WCAG-skann, DPA, residency).
+  const { registerAdminComplianceRoutes } = await import("./routes/admin-compliance");
+  registerAdminComplianceRoutes(app);
   const { registerShippingWebhookRoutes } = await import("./routes/shipping-webhooks");
   registerShippingWebhookRoutes(app);
   registerResendWebhookRoutes(app);

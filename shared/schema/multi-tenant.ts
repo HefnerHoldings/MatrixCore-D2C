@@ -38,6 +38,10 @@ export const tenants = pgTable("tenants", {
   ownerUserId: varchar("owner_user_id"),
   // Plattform-defaults og merkenavn for hvit-merket admin (kommer senere).
   settings: jsonb("settings").default(sql`'{}'::jsonb`),
+  // Task #2755 (Modul J) — data-residency pr. tenant. 'EU' (default)
+  // | 'US' | 'global'. Brukes av compliance/residency-helperen for å
+  // velge object-storage-bøtte og gate connector-aktivering.
+  dataResidencyRegion: text("data_residency_region").notNull().default("EU"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [

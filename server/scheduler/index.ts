@@ -881,6 +881,11 @@ async function runDailyTasks(): Promise<void> {
       }),
       processB2bDunningTick(),
       processB2bInvitationReminders(),
+      // Task #2755 — Modul J: nattlig WCAG 2.2-skann av aktive fronter.
+      (async () => {
+        const { processWcagNightlyScan } = await import("./wcag-nightly");
+        return processWcagNightlyScan();
+      })(),
     ]);
 
     const tasks = [
@@ -944,6 +949,7 @@ async function runDailyTasks(): Promise<void> {
       "B2bContractVolumes",
       "B2bDunningTick",
       "B2bInvitationReminders",
+      "WcagNightlyScan",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
