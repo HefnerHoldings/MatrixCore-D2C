@@ -818,6 +818,11 @@ export async function registerRoutes(
 
   // Per-request front-resolver. Setter `req.front`. Må komme før routes.
   app.use(frontMiddleware);
+  // Task #2866 — Tell API-kall + respons-bytes pr. tenant for
+  // storefront-/CDP-trafikk. Må stå ETTER frontMiddleware slik at
+  // `req.front` er satt før vi sjekker tenantId.
+  const { storefrontApiMeter } = await import("./middleware/storefront-api-meter");
+  app.use(storefrontApiMeter);
 
   // Task #486 — per-front rate-limit (token-bucket / 60s) på admin-API.
   // Returnerer 429 + Retry-After. Hopper over for superadmin (ingen frontId
@@ -1536,6 +1541,8 @@ export async function registerRoutes(
   registerDriftKonsollRoutes(app);
   registerAdminCacheStatsRoutes(app);
   registerObservabilityAdminRoutes(app);
+  const { registerTenantCostAdminRoutes } = await import("./routes/tenant-cost-admin");
+  registerTenantCostAdminRoutes(app);
   registerObservabilityPublicRoutes(app);
   registerAdminI18nTranslateRoutes(app);
   registerAdminStorefrontV1FailuresRoutes(app);

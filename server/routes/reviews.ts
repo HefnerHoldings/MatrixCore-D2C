@@ -115,6 +115,11 @@ export function registerReviewRoutes(app: Express) {
       const uploadURL = await objectStorageService.getObjectEntityUploadURL();
       const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
 
+      // Task #2866 — Storage-cost emittes POST-upload via canonical
+      // ACL-finalize-flyt (`trySetObjectEntityAclPolicy`), ikke ved
+      // URL-generering. Det forhindrer dobbeltelling og inflasjon fra
+      // forlatte uploads. Wiring av finalize-call gjøres i follow-up.
+
       res.json({
         uploadURL,
         objectPath,
@@ -604,6 +609,30 @@ export function registerReviewRoutes(app: Express) {
         return res.status(400).json({ error: "Du må godta vilkårene og bekrefte at du er over 18 år" });
       }
       const review = await storage.createVideoReview(parsed.data);
+      // Task #2866 — post-upload confirmed cost-emit (idempotent
+      // pr. objectPath). Tenant resolves via front-resolveren.
+      try {
+        const tenantId = (req.front?.front as { tenantId?: string | null } | undefined)?.tenantId ?? null;
+        const frontId = (req.front?.front as { id?: string } | undefined)?.id ?? null;
+        const orgId = (req.front?.front as { organizationId?: string | null } | undefined)?.organizationId ?? null;
+        if (tenantId) {
+          const { recordObjectStorageCostByPathBestEffort } = await import(
+            "../services/observability/tenant-cost-emitter"
+          );
+          const paths: string[] = [];
+          const d = parsed.data as { videoUrl?: string; thumbnailUrl?: string };
+          if (d.videoUrl) paths.push(d.videoUrl);
+          if (d.thumbnailUrl) paths.push(d.thumbnailUrl);
+          for (const p of paths) {
+            if (p && p.startsWith("/objects/")) {
+              void recordObjectStorageCostByPathBestEffort({
+                tenantId, frontId, organizationId: orgId,
+                objectPath: p, subCategory: "video_review",
+              });
+            }
+          }
+        }
+      } catch { /* best-effort */ }
       res.status(201).json(review);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke opprette videoanmeldelse", { error: String(error) });

@@ -581,6 +581,7 @@ export async function sendOrderEmail(args: SendOrderEmailArgs): Promise<EmailDis
     attachmentRefs: documentIds,
     updatedAt: new Date(),
   }).where(eq(emailOutbox.id, outboxRow.id));
+  await emitEmailCostBestEffort({ frontId, kind: args.kind, outboxId: outboxRow.id });
 
   // Backward-compat: skriv også communicationLog så Kunde-360-eldre views virker.
   try {
@@ -833,8 +834,37 @@ export async function sendDirectEmail(args: SendDirectEmailArgs): Promise<EmailD
     sentAt: new Date(),
     updatedAt: new Date(),
   }).where(eq(emailOutbox.id, created.id));
+  await emitEmailCostBestEffort({ frontId: args.frontId ?? null, kind: args.kind, outboxId: created.id });
 
   return { outboxId: created.id, messageId, status: "sent", attachmentDocumentIds: [] };
+}
+
+// Task #2866 — fan ut til unified tenant_cost_events. Best-effort:
+// observability skal aldri blokkere e-post-utsending.
+async function emitEmailCostBestEffort(args: {
+  frontId: string | null;
+  kind: string;
+  outboxId: string;
+}): Promise<void> {
+  try {
+    if (!args.frontId) return;
+    const { fronts } = await import("@shared/schema");
+    const [row] = await db.select({ tenantId: fronts.tenantId }).from(fronts).where(eq(fronts.id, args.frontId)).limit(1);
+    if (!row?.tenantId) return;
+    const { recordTenantCost } = await import("../observability/tenant-cost-emitter");
+    await recordTenantCost({
+      tenantId: row.tenantId,
+      frontId: args.frontId,
+      category: "email",
+      subCategory: args.kind,
+      quantity: 1,
+      unit: "messages",
+      refType: "email_outbox",
+      refId: args.outboxId,
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 /**

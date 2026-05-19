@@ -136,4 +136,73 @@ export async function ensureObservabilityTables(): Promise<void> {
   await db.execute(sql`CREATE INDEX IF NOT EXISTS performance_violations_front_idx ON performance_violations (front_id, created_at DESC)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS performance_violations_metric_idx ON performance_violations (front_id, metric, created_at DESC)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS performance_violations_tenant_idx ON performance_violations (tenant_id, created_at DESC)`);
+
+  // Task #2866 — Unified cost-attribution-tabeller.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS tenant_cost_events (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      organization_id varchar,
+      front_id varchar,
+      category text NOT NULL,
+      sub_category text,
+      quantity double precision NOT NULL DEFAULT 0,
+      unit text NOT NULL DEFAULT 'count',
+      amount_ore integer NOT NULL DEFAULT 0,
+      currency text NOT NULL DEFAULT 'NOK',
+      ref_type text,
+      ref_id varchar,
+      metadata jsonb,
+      occurred_at timestamp DEFAULT now() NOT NULL,
+      created_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_cost_events_tenant_occurred_idx ON tenant_cost_events (tenant_id, occurred_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_cost_events_category_idx ON tenant_cost_events (tenant_id, category, occurred_at DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_cost_events_occurred_idx ON tenant_cost_events (occurred_at DESC)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS tenant_cost_rollups (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      period_start timestamp NOT NULL,
+      granularity text NOT NULL DEFAULT 'day',
+      category text NOT NULL,
+      sub_category text,
+      quantity double precision NOT NULL DEFAULT 0,
+      amount_ore integer NOT NULL DEFAULT 0,
+      event_count integer NOT NULL DEFAULT 0,
+      updated_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS tenant_cost_rollups_uniq ON tenant_cost_rollups (tenant_id, period_start, granularity, category, sub_category)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_cost_rollups_period_idx ON tenant_cost_rollups (period_start DESC)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_cost_rollups_tenant_period_idx ON tenant_cost_rollups (tenant_id, period_start DESC)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS tenant_cost_budgets (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      category text,
+      monthly_budget_ore integer NOT NULL,
+      thresholds_pct integer[] NOT NULL DEFAULT ARRAY[80,100]::int[],
+      notify_email text,
+      created_at timestamp DEFAULT now() NOT NULL,
+      updated_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS tenant_cost_budgets_uniq ON tenant_cost_budgets (tenant_id, category)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS tenant_cost_budget_alerts (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      budget_id varchar NOT NULL,
+      tenant_id varchar NOT NULL,
+      period_month text NOT NULL,
+      threshold_pct integer NOT NULL,
+      amount_ore_at_trigger integer NOT NULL,
+      sent_at timestamp DEFAULT now() NOT NULL
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS tenant_cost_budget_alerts_uniq ON tenant_cost_budget_alerts (budget_id, period_month, threshold_pct)`);
 }

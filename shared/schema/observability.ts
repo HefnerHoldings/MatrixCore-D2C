@@ -265,6 +265,134 @@ export const AI_MODULES = [
 ] as const;
 export type AiModule = (typeof AI_MODULES)[number];
 
+// =====================================================================
+// Task #2866 — Unified per-tenant cost-attribution.
+//
+// `tenant_cost_events` lagrer én rad pr. kostbar handling pr. tenant
+// uavhengig av kategori (AI, e-post, SMS, lagring, API, bandwidth).
+// `recordTenantCost()` i tenant-cost-emitter er eneste skrive-vei og
+// hekttes på fra eksisterende emittere (AI cost-tracker, e-post-
+// dispatcher, SMS-sender, object-storage-uploads, storefront-API-
+// middleware). Aggregat-tabellen `tenant_cost_rollups` fylles av en
+// nattlig jobb og gir trendlinjer + faktura-grunnlag uten å scanne
+// råtabellen for hver dashbord-spørring.
+// =====================================================================
+export const TENANT_COST_CATEGORIES = [
+  "ai",
+  "email",
+  "sms",
+  "storage",
+  "api",
+  "bandwidth",
+] as const;
+export type TenantCostCategory = (typeof TENANT_COST_CATEGORIES)[number];
+
+// NOK-øre pr. enhet pr. kategori. Brukes som default når emitter ikke
+// oppgir `amountOre` selv (typisk AI som regner USD → øre selv).
+// Verdiene er konservative estimater og kan overstyres senere via
+// system_settings dersom man vil ha runtime-konfig.
+export const TENANT_COST_UNIT_PRICE_ORE: Record<TenantCostCategory, number> = {
+  ai: 0,           // beregnes pr. modell via calcAiCostUsd
+  email: 4,        // ~0.04 NOK / sendt e-post (Resend volum-tier)
+  sms: 35,         // ~0.35 NOK / SMS (Twilio NO)
+  storage: 0,      // beregnes som bytes → øre (se tenant-cost-emitter)
+  api: 0,          // pr-kall-kost akkumuleres til neglisjerbart; vi
+                   // teller volum og priser pr. 1000 kall = 1 øre
+  bandwidth: 0,    // pr. GB; default 50 øre / GB
+};
+
+export const tenantCostEvents = pgTable("tenant_cost_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  organizationId: varchar("organization_id"),
+  frontId: varchar("front_id"),
+  // Kategori + valgfri sub-kategori (eks: ai/orb, ai/article-gen,
+  // email/order_confirmation, storage/object, api/storefront).
+  category: text("category").notNull(),
+  subCategory: text("sub_category"),
+  // Mengde + enhet (eks: 1500 tokens, 1 melding, 1048576 bytes).
+  quantity: doublePrecision("quantity").notNull().default(0),
+  unit: text("unit").notNull().default("count"),
+  // Kost i NOK-øre. Alltid satt — emitter regner ut hvis caller ikke
+  // oppgir den selv (jf. unit-price-tabell + ECB-rate for USD).
+  amountOre: integer("amount_ore").notNull().default(0),
+  currency: text("currency").notNull().default("NOK"),
+  // Korrelasjon mot opprinnelig record (eks: ai_cost_events.id,
+  // email_outbox.id, sms_log.id, storage object-path, request-id).
+  refType: text("ref_type"),
+  refId: varchar("ref_id"),
+  metadata: jsonb("metadata"),
+  occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("tenant_cost_events_tenant_occurred_idx").on(t.tenantId, t.occurredAt.desc()),
+  index("tenant_cost_events_category_idx").on(t.tenantId, t.category, t.occurredAt.desc()),
+  index("tenant_cost_events_occurred_idx").on(t.occurredAt.desc()),
+]);
+
+export type TenantCostEvent = typeof tenantCostEvents.$inferSelect;
+export type InsertTenantCostEvent = typeof tenantCostEvents.$inferInsert;
+
+// Dag-granulært aggregat. UNIQUE (tenantId, periodStart, category,
+// subCategory) gjør at roll-up-jobben kan re-kjøres idempotent for
+// samme dag (vi gjør INSERT ... ON CONFLICT DO UPDATE).
+export const tenantCostRollups = pgTable("tenant_cost_rollups", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  periodStart: timestamp("period_start").notNull(),
+  granularity: text("granularity").notNull().default("day"), // day | month
+  category: text("category").notNull(),
+  subCategory: text("sub_category"),
+  quantity: doublePrecision("quantity").notNull().default(0),
+  amountOre: integer("amount_ore").notNull().default(0),
+  eventCount: integer("event_count").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("tenant_cost_rollups_uniq").on(
+    t.tenantId, t.periodStart, t.granularity, t.category, t.subCategory,
+  ),
+  index("tenant_cost_rollups_period_idx").on(t.periodStart.desc()),
+  index("tenant_cost_rollups_tenant_period_idx").on(t.tenantId, t.periodStart.desc()),
+]);
+
+export type TenantCostRollup = typeof tenantCostRollups.$inferSelect;
+export type InsertTenantCostRollup = typeof tenantCostRollups.$inferInsert;
+
+// Per-tenant budsjett pr. kategori. `thresholdsPct` er prosent-
+// triggerne som skal generere varsel (default 80 + 100). Null betyr
+// "alle kategorier samlet".
+export const tenantCostBudgets = pgTable("tenant_cost_budgets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  category: text("category"), // null = total
+  monthlyBudgetOre: integer("monthly_budget_ore").notNull(),
+  thresholdsPct: integer("thresholds_pct").array().notNull().default(sql`ARRAY[80,100]::int[]`),
+  notifyEmail: text("notify_email"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("tenant_cost_budgets_uniq").on(t.tenantId, t.category),
+]);
+
+export type TenantCostBudget = typeof tenantCostBudgets.$inferSelect;
+export type InsertTenantCostBudget = typeof tenantCostBudgets.$inferInsert;
+
+// Sendt-varsel-historikk, dedup-nøkkel = (budget, periodMonth, threshold).
+export const tenantCostBudgetAlerts = pgTable("tenant_cost_budget_alerts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  budgetId: varchar("budget_id").notNull(),
+  tenantId: varchar("tenant_id").notNull(),
+  periodMonth: text("period_month").notNull(), // 'YYYY-MM'
+  thresholdPct: integer("threshold_pct").notNull(),
+  amountOreAtTrigger: integer("amount_ore_at_trigger").notNull(),
+  sentAt: timestamp("sent_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("tenant_cost_budget_alerts_uniq").on(t.budgetId, t.periodMonth, t.thresholdPct),
+]);
+
+export type TenantCostBudgetAlert = typeof tenantCostBudgetAlerts.$inferSelect;
+export type InsertTenantCostBudgetAlert = typeof tenantCostBudgetAlerts.$inferInsert;
+
 // Performance-metrikk-konvensjon.
 // Task #2533 — `fcp` lagt til. Storefront-template rapporterer LCP/CLS/INP/FCP/TTFB
 // via web-vitals-pakken; `fid` beholdes for bakoverkompatibilitet med eldre rapporter.

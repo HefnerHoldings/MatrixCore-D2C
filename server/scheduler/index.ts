@@ -464,6 +464,17 @@ async function runHourlyTasks(): Promise<void> {
     // (TTL 30 min). Idempotent — andre kjøring i samme time finner
     // ingen kandidater og er en no-op.
     const { processAiSuggestionCachePrune } = await import("./ai-suggestion-cache-prune");
+    // Task #2866 — nattlig roll-up av tenant_cost_events → tenant_cost_rollups
+    // og evaluering av tenant-budsjetter (80/100 % varsler).
+    try {
+      const { processTenantCostRollup } = await import("./tenant-cost-rollup");
+      // Hourly: KUN roll-up + budget-evaluering. DB-storage-snapshot
+      // ligger i runDailyTasks for å unngå dobbel-billing.
+      const r = await processTenantCostRollup({ daysBack: 1, includeDbSnapshot: false });
+      logger.info("Scheduler", `TenantCostRollup: ${r.rowsUpserted} rader, ${r.budgetAlertsSent} varsler`);
+    } catch (err: unknown) {
+      logger.warn("Scheduler", "TenantCostRollup feilet", { err: String(err) });
+    }
     // Task #2213 — Hourly snapshot av AI-cache-tellerne for sparkline.
     const { processAiSuggestionCacheSnapshot } = await import("./ai-suggestion-cache-snapshot");
     // Task #2254 — varsler drift når en aktiv front mangler egen email-sender
@@ -582,6 +593,16 @@ async function runDailyTasks(): Promise<void> {
       await processNorgesBankDailySync();
     } catch (err: unknown) {
       logger.warn("Scheduler", "NorgesBankSync feilet", { err: String(err) });
+    }
+
+    // Task #2866 — daglig DB-storage-snapshot for tenant-kost-attribusjon.
+    // Idempotent pr. (tenant, table, UTC-dag): hopper over hvis en
+    // snapshot allerede er skrevet i dag.
+    try {
+      const { snapshotTenantDatabaseStorage } = await import("./tenant-cost-rollup");
+      await snapshotTenantDatabaseStorage(new Date());
+    } catch (err: unknown) {
+      logger.warn("Scheduler", "TenantCostDbSnapshot feilet", { err: String(err) });
     }
 
     // Task #2248 — månedlig plattform-fakturering (gated til 1.–3. mot forrige periode).
