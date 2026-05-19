@@ -59,7 +59,13 @@ export type NotificationType =
   // under `videos/` hoper seg opp og koster ekte penger. Sendes fra
   // `processStudioLegacyVideosCleanupStaleWatch` med 24t throttle pr.
   // Node-prosess.
-  | "studio_legacy_videos_cleanup_stale";
+  | "studio_legacy_videos_cleanup_stale"
+  // Task #2815 — En installert tredjeparts-app (marketplace) har blitt
+  // auto-suspendert av sandbox-runneren etter brudd på timeout/minne/
+  // rate-limit. Sendes fra `sandbox-runner.suspendInstallation` med
+  // throttle (én pr installasjon pr time) slik at samme app ikke
+  // spammer admin-panelet.
+  | "app_installation_suspended";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error", "ad_publish_rejected"];
 

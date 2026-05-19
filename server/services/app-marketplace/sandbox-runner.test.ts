@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { db } from "../../db";
 import { and, desc, eq } from "drizzle-orm";
 import {
+  adminNotifications,
   auditLogs,
   marketplaceApps,
   marketplaceAppVersions,
@@ -24,7 +25,11 @@ import {
 import { ensureAppMarketplaceTables } from "./ensure-tables";
 import { issueScopeToken, verifyScopeToken } from "./scope-tokens";
 import { checkAndRecordCall, resetRateLimit } from "./rate-limit";
-import { invokeSandbox, SANDBOX_RATE_LIMIT_PER_MIN } from "./sandbox-runner";
+import {
+  invokeSandbox,
+  resetSuspendNotifyThrottle,
+  SANDBOX_RATE_LIMIT_PER_MIN,
+} from "./sandbox-runner";
 
 const SKIP = !process.env.DATABASE_URL;
 
@@ -138,7 +143,10 @@ describe("app-marketplace/sandbox-runner", { skip: SKIP }, () => {
     await ensureAppMarketplaceTables();
   });
 
-  beforeEach(() => resetRateLimit());
+  beforeEach(() => {
+    resetRateLimit();
+    resetSuspendNotifyThrottle();
+  });
 
   it("kjører trivielt skript og audit-logger ok-status", async () => {
     const id = await seedInstallation([]);
@@ -166,6 +174,43 @@ describe("app-marketplace/sandbox-runner", { skip: SKIP }, () => {
       .from(marketplaceAppInstallations)
       .where(eq(marketplaceAppInstallations.id, id));
     assert.equal(inst.status, "suspended");
+  });
+
+  // Task #2815 — Verifiser at auto-suspendering faktisk lager in-app-varsel
+  // og at gjentatte suspenderinger throttles (én notify pr time pr install).
+  it("auto-suspendering lager in-app-varsel og throttler gjentakelser", async () => {
+    const id = await seedInstallation([]);
+    await invokeSandbox({ installationId: id, code: "while (true) {}" });
+    const notifs = await db
+      .select({ id: adminNotifications.id, type: adminNotifications.type })
+      .from(adminNotifications)
+      .where(eq(adminNotifications.type, "app_installation_suspended"))
+      .orderBy(desc(adminNotifications.createdAt))
+      .limit(5);
+    assert.ok(
+      notifs.length >= 1,
+      "skal ha minst ett app_installation_suspended-varsel",
+    );
+
+    // Re-aktiver og kjør timeout igjen — varsel skal throttles, audit skal
+    // få notify_throttled-rad.
+    await db
+      .update(marketplaceAppInstallations)
+      .set({ status: "active" })
+      .where(eq(marketplaceAppInstallations.id, id));
+    resetRateLimit();
+    await invokeSandbox({ installationId: id, code: "while (true) {}" });
+    const throttledRows = await db
+      .select({ action: auditLogs.action })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.entityType, "marketplace_app_installation"),
+          eq(auditLogs.entityId, id),
+          eq(auditLogs.action, "marketplace_app.notify_throttled"),
+        ),
+      );
+    assert.equal(throttledRows.length, 1);
   });
 
   it("scope-denied når koden kaller host-API uten scope", async () => {

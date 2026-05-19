@@ -47,6 +47,8 @@ import {
   sandboxWorkerPool,
   type RunInWorkerResult,
 } from "./sandbox-worker-pool";
+import { createAdminNotification } from "../../notifications";
+import { sendGenericEmail } from "../../email";
 
 export const SANDBOX_CPU_LIMIT_MS = 200;
 export const SANDBOX_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
@@ -153,9 +155,50 @@ async function writeAudit(args: {
   }
 }
 
+// Task #2815 — Throttle for varsler ved auto-suspendering. Sandbox-runner
+// kan i prinsippet trigge suspendInstallation flere ganger pr installasjon
+// hvis polling-løkker eller retries treffer rate-limit/timeout før status
+// rekker å bli "suspended" i DB. Vi holder et in-memory map (per Node-
+// prosess) med siste notify-tidspunkt pr installasjon og hopper over
+// e-post + in-app-varsel innenfor `SUSPEND_NOTIFY_THROTTLE_MS`. Audit-
+// loggen skrives uansett (full sporbarhet kreves av T-N2).
+export const SUSPEND_NOTIFY_THROTTLE_MS = 60 * 60 * 1000; // 1 time
+const lastNotifyAt = new Map<string, number>();
+
+export function resetSuspendNotifyThrottle(): void {
+  lastNotifyAt.clear();
+}
+
+function reasonHuman(reason: SandboxFailureReason): string {
+  switch (reason) {
+    case "rate_limited":
+      return "for mange kall pr minutt";
+    case "timeout":
+      return "skriptet brukte for lang tid";
+    case "memory_exceeded":
+      return "skriptet brukte for mye minne";
+    default:
+      return reason;
+  }
+}
+
+async function loadAppMeta(appId: string): Promise<{ name: string; slug: string } | null> {
+  try {
+    const rows = await db
+      .select({ name: marketplaceApps.name, slug: marketplaceApps.slug })
+      .from(marketplaceApps)
+      .where(eq(marketplaceApps.id, appId))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function suspendInstallation(args: {
   installationId: string;
   tenantId: string;
+  appId: string;
   reason: SandboxFailureReason;
   detail: string;
   developerEmail: string | null;
@@ -178,21 +221,94 @@ async function suspendInstallation(args: {
     action: "app_installation.auto_suspended",
     details: { reason: args.reason, detail: args.detail },
   });
-  // Varslings-stubber: skriv egne audit-rader som notifications-pipelinen
-  // kan plukke opp. Vi unngår å koble direkte til e-post/Resend her for
-  // å holde sandbox-modulen fri for I/O-avhengigheter.
-  await writeAudit({
-    installationId: args.installationId,
-    tenantId: args.tenantId,
-    action: "marketplace_app.notify_tenant",
-    details: {
-      channel: "in_app",
-      template: "app_auto_suspended",
-      reason: args.reason,
-      detail: args.detail,
-    },
-  });
+
+  const now = Date.now();
+  const last = lastNotifyAt.get(args.installationId) ?? 0;
+  const throttled = now - last < SUSPEND_NOTIFY_THROTTLE_MS;
+  if (throttled) {
+    await writeAudit({
+      installationId: args.installationId,
+      tenantId: args.tenantId,
+      action: "marketplace_app.notify_throttled",
+      details: {
+        reason: args.reason,
+        detail: args.detail,
+        last_notify_at: new Date(last).toISOString(),
+      },
+    });
+    return;
+  }
+  lastNotifyAt.set(args.installationId, now);
+
+  const meta = await loadAppMeta(args.appId);
+  const appName = meta?.name ?? "App";
+  const reasonText = reasonHuman(args.reason);
+
+  // 1) In-app-varsel til tenant-admin via admin_notifications-pipelinen.
+  try {
+    await createAdminNotification(
+      "app_installation_suspended",
+      `App suspendert: ${appName}`,
+      `Tredjeparts-appen «${appName}» ble automatisk suspendert (${reasonText}). Du må re-aktivere den fra App-markedet før den virker igjen.`,
+      `/admin/app-market/installations/${args.installationId}`,
+    );
+    await writeAudit({
+      installationId: args.installationId,
+      tenantId: args.tenantId,
+      action: "marketplace_app.notify_tenant",
+      details: {
+        channel: "in_app",
+        template: "app_auto_suspended",
+        reason: args.reason,
+        detail: args.detail,
+        delivered: true,
+      },
+    });
+  } catch (err) {
+    logger.warn("sandbox-runner/notify-tenant", "" + (err as Error).message);
+  }
+
+  // 2) E-post til app-utvikleren via Resend-wrapperen.
   if (args.developerEmail) {
+    const subject = `[MatrixCORE] «${appName}» auto-suspendert (${args.reason})`;
+    const supportUrl = "https://matrixcore.no/support";
+    const html = `
+      <p>Hei,</p>
+      <p>Installasjonen av appen din <strong>${escapeHtml(appName)}</strong>
+      (slug <code>${escapeHtml(meta?.slug ?? "")}</code>) hos en tenant ble
+      automatisk suspendert av sandbox-runneren.</p>
+      <ul>
+        <li><strong>Årsak:</strong> ${escapeHtml(args.reason)} — ${escapeHtml(reasonText)}</li>
+        <li><strong>Detalj:</strong> ${escapeHtml(args.detail)}</li>
+        <li><strong>Installasjons-id:</strong> ${escapeHtml(args.installationId)}</li>
+      </ul>
+      <p>Tenant-admin må re-aktivere installasjonen før appen kjører igjen.
+      Trenger du hjelp? Kontakt oss på
+      <a href="${supportUrl}">${supportUrl}</a>.</p>
+      <p>Vennlig hilsen,<br/>MatrixCORE</p>
+    `;
+    let emailDelivered = false;
+    let emailError: string | null = null;
+    try {
+      const res = await sendGenericEmail({
+        to: args.developerEmail,
+        subject,
+        html,
+        type: "app_auto_suspended",
+        relatedEntityType: "marketplace_app_installation",
+        relatedEntityId: args.installationId,
+        metadata: {
+          tenant_id: args.tenantId,
+          app_id: args.appId,
+          reason: args.reason,
+          detail: args.detail,
+        },
+      });
+      emailDelivered = res.ok;
+      if (!res.ok) emailError = res.error ?? "unknown";
+    } catch (err) {
+      emailError = (err as Error).message;
+    }
     await writeAudit({
       installationId: args.installationId,
       tenantId: args.tenantId,
@@ -203,9 +319,20 @@ async function suspendInstallation(args: {
         template: "app_auto_suspended",
         reason: args.reason,
         detail: args.detail,
+        delivered: emailDelivered,
+        error: emailError,
       },
     });
   }
+}
+
+function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 /**
@@ -344,6 +471,7 @@ export async function invokeSandbox(args: SandboxInvokeArgs): Promise<SandboxInv
     await suspendInstallation({
       installationId: inst.installationId,
       tenantId: inst.tenantId,
+      appId: inst.appId,
       reason: "rate_limited",
       detail: `${rate.count}/${rate.limit} per ${rate.windowMs}ms`,
       developerEmail: inst.developerEmail,
@@ -422,6 +550,7 @@ export async function invokeSandbox(args: SandboxInvokeArgs): Promise<SandboxInv
     await suspendInstallation({
       installationId: inst.installationId,
       tenantId: inst.tenantId,
+      appId: inst.appId,
       reason: failure.reason,
       detail: failure.error.slice(0, 200),
       developerEmail: inst.developerEmail,
