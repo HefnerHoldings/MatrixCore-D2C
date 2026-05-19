@@ -254,6 +254,162 @@ function storefrontPublicBaseUrl(req: Request): string {
   return `${req.protocol}://${req.get("host")}`;
 }
 
+// Task #2709 — felles helper for å sende B2B-invitasjons-e-post og
+// persistere leveringsstatus på `business_user_invitations`-raden.
+// Brukes både av invite-ruta og resend-ruta. Leverings-resultatet
+// returneres synkront slik at admin-UI kan vise status med en gang.
+//
+// Ved utsendingsfeil:
+//   - oppdaterer raden med `lastEmailStatus='failed'` + feilmelding
+//   - skriver tydelig tagged logger.error (monitorering plukker opp)
+//   - pusher proactive-alert til platform-admins/superadmins så de får
+//     varsel uten å måtte se på logger
+//   - raden forblir i `pending` status så admin kan resende
+type EmailDeliveryStatus = "sent" | "failed" | "blocked_dev";
+interface EmailDeliveryResult {
+  status: EmailDeliveryStatus;
+  error: string | null;
+  attemptedAt: Date;
+  messageId: string | null;
+}
+
+async function sendInvitationEmail(input: {
+  invitationId: string;
+  to: string;
+  rawToken: string;
+  role: BusinessUserRole;
+  ctx: B2bSessionContext;
+  expiresAt: Date;
+  frontId: string | null;
+  req: Request;
+  attemptKind: "invite" | "resend";
+}): Promise<EmailDeliveryResult> {
+  const attemptedAt = new Date();
+  const [account] = await db
+    .select({ name: businessAccounts.name })
+    .from(businessAccounts)
+    .where(eq(businessAccounts.id, input.ctx.businessAccountId))
+    .limit(1);
+  const inviterName = await inviterDisplayName(input.ctx.customerId);
+  const acceptUrl = `${storefrontPublicBaseUrl(input.req)}/b2b/invitasjon?token=${encodeURIComponent(input.rawToken)}`;
+
+  let status: EmailDeliveryStatus;
+  let error: string | null = null;
+  let messageId: string | null = null;
+  try {
+    const result = await (await import("../email")).sendCustomerPortalEmailWithMessageId({
+      to: input.to,
+      templateType: "b2b_invitation",
+      variables: {
+        inviterName,
+        companyName: account?.name ?? "bedriftskontoen",
+        roleLabel: roleLabel(input.role),
+        acceptUrl,
+        expiresAt: input.expiresAt.toLocaleDateString("nb-NO", {
+          day: "2-digit", month: "long", year: "numeric",
+        }),
+      },
+      frontId: input.frontId,
+    });
+    if (result.ok) {
+      status = process.env.BLOCK_OUTBOUND_COMMS === "true" ? "blocked_dev" : "sent";
+      messageId = result.messageId;
+    } else {
+      status = "failed";
+      error = "E-post-leveransen feilet. Se communication_logs for detaljer.";
+    }
+  } catch (err) {
+    status = "failed";
+    error = err instanceof Error ? err.message : String(err);
+  }
+
+  try {
+    await db
+      .update(businessUserInvitations)
+      .set({
+        lastEmailStatus: status,
+        lastEmailError: status === "failed" ? error : null,
+        lastEmailAttemptAt: attemptedAt,
+        lastEmailMessageId: messageId,
+        emailAttempts: sql`${businessUserInvitations.emailAttempts} + 1`,
+      })
+      .where(eq(businessUserInvitations.id, input.invitationId));
+  } catch (err) {
+    logger.error(TAG, "Klarte ikke oppdatere e-post-status på invitasjon", {
+      invitationId: input.invitationId,
+      error: String(err),
+    });
+  }
+
+  if (status === "failed") {
+    logger.error(TAG, "b2b_invite_email_failed", {
+      invitationId: input.invitationId,
+      businessAccountId: input.ctx.businessAccountId,
+      tenantId: input.ctx.tenantId,
+      attemptKind: input.attemptKind,
+      to: input.to,
+      error,
+    });
+    notifyPlatformAdminsOfInviteFailure({
+      invitationId: input.invitationId,
+      businessAccountName: account?.name ?? "ukjent bedrift",
+      to: input.to,
+      error,
+      attemptKind: input.attemptKind,
+    }).catch((err) =>
+      logger.warn(TAG, "platform-admin invite-fail alert mislyktes", { error: String(err) }),
+    );
+  }
+
+  return { status, error, attemptedAt, messageId };
+}
+
+async function notifyPlatformAdminsOfInviteFailure(input: {
+  invitationId: string;
+  businessAccountName: string;
+  to: string;
+  error: string | null;
+  attemptKind: "invite" | "resend";
+}): Promise<void> {
+  // Best-effort: vi vil ikke at alert-utsending skal kunne kaste opp i
+  // request-handleren. Henter platform-admins via `users.role`-filteret
+  // og pusher én alert pr admin via `pushProactiveAlert`. Lasted lazy
+  // for å unngå sirkulær import med routes-laget.
+  try {
+    const { users } = await import("@shared/schema/core");
+    const adminRows = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(
+        eq(users.active, true),
+        sql`${users.role} IN ('superadmin','platform_super_admin')`,
+      ));
+    if (adminRows.length === 0) return;
+    const { pushProactiveAlert } = await import("./core-orb");
+    const title = input.attemptKind === "resend"
+      ? `B2B-invitasjon kunne ikke resendes`
+      : `B2B-invitasjon kunne ikke sendes`;
+    const body = `Invitasjon til ${input.to} (${input.businessAccountName}) feilet${input.error ? `: ${input.error}` : ""}.`;
+    await Promise.all(adminRows.map((r) =>
+      pushProactiveAlert({
+        userId: r.id,
+        eventType: "b2b_invite_email_failed",
+        title,
+        body,
+        severity: "error",
+        priority: 1,
+        entityType: "business_user_invitation",
+        entityId: input.invitationId,
+        payload: { attemptKind: input.attemptKind, to: input.to, error: input.error },
+      }),
+    ));
+  } catch (err) {
+    logger.warn(TAG, "kunne ikke hente platform-admins for invite-fail alert", {
+      error: String(err),
+    });
+  }
+}
+
 async function inviterDisplayName(customerId: string): Promise<string> {
   const [row] = await db.select({
     firstName: customers.firstName,
@@ -628,6 +784,12 @@ export function registerStorefrontB2BRoutes(app: Express) {
           status: businessUserInvitations.status,
           expiresAt: businessUserInvitations.expiresAt,
           createdAt: businessUserInvitations.createdAt,
+          // Task #2709 — leveringsstatus så admin-UI kan vise
+          // sent/failed/blocked_dev og evt feilmelding, og tilby resend.
+          lastEmailStatus: businessUserInvitations.lastEmailStatus,
+          lastEmailError: businessUserInvitations.lastEmailError,
+          lastEmailAttemptAt: businessUserInvitations.lastEmailAttemptAt,
+          emailAttempts: businessUserInvitations.emailAttempts,
         })
         .from(businessUserInvitations)
         .where(and(
@@ -702,26 +864,22 @@ export function registerStorefrontB2BRoutes(app: Express) {
         invitedByCustomerId: ctx.customerId,
       }).returning();
 
-      const [account] = await db.select({ name: businessAccounts.name })
-        .from(businessAccounts).where(eq(businessAccounts.id, ctx.businessAccountId)).limit(1);
-      const inviterName = await inviterDisplayName(ctx.customerId);
-      const acceptUrl = `${storefrontPublicBaseUrl(req)}/b2b/invitasjon?token=${encodeURIComponent(rawToken)}`;
-
-      sendCustomerPortalEmail({
+      // Task #2709 — utsendingen er bevisst synkron slik at vi kan
+      // returnere leveringsstatus til admin-UI med en gang. Selve
+      // invitasjonen er allerede lagret, så hvis Resend feiler får
+      // admin et tydelig signal + tilbud om å resende. Vi feiler ikke
+      // request-en på e-post-feil (raden eksisterer).
+      const delivery = await sendInvitationEmail({
+        invitationId: invitation.id,
         to: email,
-        templateType: "b2b_invitation",
-        variables: {
-          inviterName,
-          companyName: account?.name ?? "bedriftskontoen",
-          roleLabel: roleLabel(role),
-          acceptUrl,
-          expiresAt: expiresAt.toLocaleDateString("nb-NO", {
-            day: "2-digit", month: "long", year: "numeric",
-          }),
-        },
+        rawToken,
+        role,
+        ctx,
+        expiresAt,
         frontId: req.front?.front?.id ?? null,
-      }).catch((err) =>
-        logger.error(TAG, "Sending av invitasjons-e-post feilet", { error: String(err) }));
+        req,
+        attemptKind: "invite",
+      });
 
       res.status(201).json({
         ok: true,
@@ -731,6 +889,14 @@ export function registerStorefrontB2BRoutes(app: Express) {
           role: invitation.role,
           expiresAt: invitation.expiresAt,
           status: invitation.status,
+          lastEmailStatus: delivery.status,
+          lastEmailError: delivery.error,
+          lastEmailAttemptAt: delivery.attemptedAt,
+        },
+        email: {
+          delivered: delivery.status === "sent" || delivery.status === "blocked_dev",
+          status: delivery.status,
+          error: delivery.error,
         },
       });
     } catch (err) {
@@ -785,6 +951,73 @@ export function registerStorefrontB2BRoutes(app: Express) {
     } catch (err) {
       logger.error(TAG, "deactivate feilet", { error: String(err) });
       res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  // POST /api/storefront/b2b/invitations/:id/resend
+  // Task #2709 — manuelt re-send-endepunkt. Genererer nytt token (gammelt
+  // blir ugyldig fordi vi overskriver `tokenHash`), forlenger utløp, og
+  // sender e-posten på nytt med samme `sendInvitationEmail`-helper som
+  // invite-ruta. Bare admins på samme bedriftskonto kan resende.
+  app.post("/api/storefront/b2b/invitations/:id/resend", requireB2bAdmin, async (req: Request, res: Response) => {
+    try {
+      const params = memberIdParamSchema.safeParse(req.params);
+      if (!params.success) { res.status(400).json({ error: "Ugyldig id" }); return; }
+      const ctx = req.b2bSession!;
+      const [inv] = await db.select().from(businessUserInvitations)
+        .where(and(
+          eq(businessUserInvitations.id, params.data.id),
+          eq(businessUserInvitations.businessAccountId, ctx.businessAccountId),
+        )).limit(1);
+      if (!inv) { res.status(404).json({ error: "Invitasjon ikke funnet" }); return; }
+      if (inv.status !== "pending") {
+        res.status(409).json({ error: `Kan ikke resende invitasjon med status '${inv.status}'` });
+        return;
+      }
+
+      const rawToken = generateInvitationToken();
+      const tokenHash = hashInvitationToken(rawToken);
+      const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+      await db.update(businessUserInvitations)
+        .set({ tokenHash, expiresAt })
+        .where(eq(businessUserInvitations.id, inv.id));
+
+      const role = (BUSINESS_USER_ROLES as readonly string[]).includes(inv.role)
+        ? (inv.role as BusinessUserRole)
+        : ("purchaser" as BusinessUserRole);
+      const delivery = await sendInvitationEmail({
+        invitationId: inv.id,
+        to: inv.email,
+        rawToken,
+        role,
+        ctx,
+        expiresAt,
+        frontId: req.front?.front?.id ?? null,
+        req,
+        attemptKind: "resend",
+      });
+
+      res.json({
+        ok: true,
+        invitation: {
+          id: inv.id,
+          email: inv.email,
+          role: inv.role,
+          expiresAt,
+          status: "pending" as const,
+          lastEmailStatus: delivery.status,
+          lastEmailError: delivery.error,
+          lastEmailAttemptAt: delivery.attemptedAt,
+        },
+        email: {
+          delivered: delivery.status === "sent" || delivery.status === "blocked_dev",
+          status: delivery.status,
+          error: delivery.error,
+        },
+      });
+    } catch (err) {
+      logger.error(TAG, "resend invitasjon feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke resende invitasjon" });
     }
   });
 

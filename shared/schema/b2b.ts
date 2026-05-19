@@ -161,6 +161,16 @@ export const businessUserInvitations = pgTable("business_user_invitations", {
   // når reminder-mail er sendt vellykket, så vi ikke spammer samme
   // mottaker. NULL = ingen påminnelse sendt enda.
   reminderSentAt: timestamp("reminder_sent_at"),
+  // Task #2709 — e-post-leveringsstatus. Settes synkront av invite/resend-
+  // ruta etter at sendCustomerPortalEmail har returnert. `sent`/`failed`/
+  // `blocked_dev`. `lastEmailError` holder feilmeldingen ved failed slik
+  // at admin-UI kan vise hvorfor utsendingen ikke nådde mottakeren, og
+  // platform-monitorering kan plukke det opp via tagged logger.
+  lastEmailStatus: text("last_email_status"),
+  lastEmailError: text("last_email_error"),
+  lastEmailAttemptAt: timestamp("last_email_attempt_at"),
+  lastEmailMessageId: text("last_email_message_id"),
+  emailAttempts: integer("email_attempts").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [
   uniqueIndex("business_user_invitations_token_uq").on(t.tokenHash),
