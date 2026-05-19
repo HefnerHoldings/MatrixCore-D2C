@@ -236,6 +236,22 @@ export function registerStorefrontChatRoutes(app: Express): void {
       .limit(1);
     if (!session) return res.status(404).json({ error: "no_session" });
 
+    // Task #2913 — Agenten har tatt over: hopper over Orb-svar slik at
+    // bot-en ikke roter seg inn i samtalen. Kunden ser meldingen sin med
+    // én gang, og agenten svarer fra admin-innboksen.
+    if (session.status === "with_agent") {
+      const tid = session.ticketId;
+      if (tid) {
+        await appendMessage({
+          tenantId: front.tenantId, ticketId: tid, authorKind: "customer",
+          bodyText: parsed.data.bodyText,
+        });
+        await db.update(helpdeskChatSessions).set({ lastActivityAt: new Date() })
+          .where(eq(helpdeskChatSessions.id, session.id));
+      }
+      return res.json({ reply: null, handoff: null, withAgent: true });
+    }
+
     // Lazy-create ticket on first message so we always have a thread to log to.
     let ticketId = session.ticketId;
     if (!ticketId) {

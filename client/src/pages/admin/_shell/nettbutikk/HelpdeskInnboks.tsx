@@ -1191,6 +1191,15 @@ function TicketDetail({
     onSuccess: invalidate,
   });
 
+  // Task #2913 — "Ta over fra Orb": ett klikk stopper Orb i den
+  // pågående web_chat-sesjonen, claim-er saken og varsler kunden i
+  // widgeten via en system-melding.
+  const takeoverM = useMutation({
+    mutationFn: async () => apiRequest("POST", `/api/admin/helpdesk/tickets/${ticket.id}/takeover`, {}),
+    onSuccess: invalidate,
+    onError: (e) => onError(String(e instanceof Error ? e.message : e)),
+  });
+
   // Task #2847 — Nullstill auto-retry-telleren slik at
   // helpdesk-email-reply-retry-scheduleren plukker meldingen opp på nytt.
   const retryResetM = useMutation({
@@ -1274,6 +1283,17 @@ function TicketDetail({
         >
           Ta saken
         </button>
+        {ticket.channel === "web_chat" && ticket.status !== "in_progress" && (
+          <button
+            data-testid="button-takeover-orb"
+            className="rounded border border-emerald-500/50 bg-emerald-500/10 px-2 py-1 hover:bg-emerald-500/20 disabled:opacity-50"
+            onClick={() => takeoverM.mutate()}
+            disabled={takeoverM.isPending}
+            title="Stopper Orb og overtar samtalen umiddelbart"
+          >
+            {takeoverM.isPending ? "Overtar…" : "Ta over fra Orb"}
+          </button>
+        )}
         {ticket.assigneeUserId && (
           <button
             data-testid="button-release"
