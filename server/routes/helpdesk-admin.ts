@@ -180,10 +180,32 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
         });
       }
     }
+    // Task #2868 — Live-indikator: marker tickets der besøkende har en
+    // åpen web-chat-session med aktivitet siste 90 sek. Lar agent se i
+    // kølisten hvem som faktisk sitter i widgeten akkurat nå.
+    const chatActiveTicketIds = new Set<string>();
+    if (ticketIds.length > 0) {
+      const webChatIds = data.tickets
+        .filter((tk) => tk.channel === "web_chat")
+        .map((tk) => tk.id);
+      if (webChatIds.length > 0) {
+        const activeRows = await db.execute(sql`
+          SELECT DISTINCT ticket_id
+          FROM helpdesk_chat_sessions
+          WHERE tenant_id = ${t}
+            AND ticket_id IN (${sql.join(webChatIds.map((id) => sql`${id}`), sql`, `)})
+            AND status <> 'closed'
+            AND last_activity_at > NOW() - INTERVAL '90 seconds'
+        `);
+        const rows = (activeRows as unknown as { rows: Array<{ ticket_id: string }> }).rows ?? [];
+        for (const r of rows) chatActiveTicketIds.add(r.ticket_id);
+      }
+    }
     const enriched = data.tickets.map((tk) => ({
       ...tk,
       sla: evaluateSlaState(tk),
       dispatchStatus: dispatchByTicket.get(tk.id) ?? null,
+      chatLive: chatActiveTicketIds.has(tk.id),
     }));
     res.json({ tickets: enriched, total: data.total });
   });

@@ -32,6 +32,9 @@ interface HelpdeskTicket {
   createdAt: string;
   updatedAt: string;
   sla?: { breached: boolean; minutesRemaining: number | null };
+  // Task #2868 — true når besøkende har aktivitet i web-chat-widgeten
+  // siste 90 sek (kun web_chat-kanal).
+  chatLive?: boolean;
   // Task #2853 — kompakt dispatch-status fra siste agent-svar med dispatchMeta,
   // så kø-listen kan vise retry-/manuell-oppfølging-badger uten å laste hver sak.
   dispatchStatus?: {
@@ -486,6 +489,16 @@ export default function HelpdeskInnboks() {
                     >
                       <ChannelIcon channel={t.channel} />
                       #{t.ticketNumber} · {CHANNEL_LABEL[t.channel] ?? t.channel}
+                      {t.chatLive && (
+                        <span
+                          data-testid={`badge-chat-live-${t.id}`}
+                          title="Besøkende er aktiv i widgeten nå"
+                          className="ml-1 inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-emerald-200"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          Live
+                        </span>
+                      )}
                     </span>
                     <span>{STATUS_LABEL[t.status] ?? t.status}</span>
                   </div>
