@@ -255,24 +255,15 @@ function storefrontPublicBaseUrl(req: Request): string {
   return `${req.protocol}://${req.get("host")}`;
 }
 
-// Task #2709 — felles helper for å sende B2B-invitasjons-e-post og
-// persistere leveringsstatus på `business_user_invitations`-raden.
-// Brukes både av invite-ruta og resend-ruta. Leverings-resultatet
-// returneres synkront slik at admin-UI kan vise status med en gang.
-//
-// Ved utsendingsfeil:
-//   - oppdaterer raden med `lastEmailStatus='failed'` + feilmelding
-//   - skriver tydelig tagged logger.error (monitorering plukker opp)
-//   - pusher proactive-alert til platform-admins/superadmins så de får
-//     varsel uten å måtte se på logger
-//   - raden forblir i `pending` status så admin kan resende
-type EmailDeliveryStatus = "sent" | "failed" | "blocked_dev";
-interface EmailDeliveryResult {
-  status: EmailDeliveryStatus;
-  error: string | null;
-  attemptedAt: Date;
-  messageId: string | null;
-}
+// Task #2709 / Task #2726 — felles helper for å sende B2B-invitasjons-
+// e-post og persistere leveringsstatus er flyttet til
+// `server/services/b2b/invitation-email.ts` slik at scheduler-retry-
+// jobben (#2726) kan kalle den uten å bygge en `req`-shim.
+// Rute-laget passerer fortsatt public-base-URL og frontId fra request-en.
+import {
+  sendB2bInvitationEmail,
+  type EmailDeliveryResult,
+} from "../services/b2b/invitation-email";
 
 async function sendInvitationEmail(input: {
   invitationId: string;
@@ -285,130 +276,19 @@ async function sendInvitationEmail(input: {
   req: Request;
   attemptKind: "invite" | "resend";
 }): Promise<EmailDeliveryResult> {
-  const attemptedAt = new Date();
-  const [account] = await db
-    .select({ name: businessAccounts.name })
-    .from(businessAccounts)
-    .where(eq(businessAccounts.id, input.ctx.businessAccountId))
-    .limit(1);
-  const inviterName = await inviterDisplayName(input.ctx.customerId);
-  const acceptUrl = `${storefrontPublicBaseUrl(input.req)}/b2b/invitasjon?token=${encodeURIComponent(input.rawToken)}`;
-
-  let status: EmailDeliveryStatus;
-  let error: string | null = null;
-  let messageId: string | null = null;
-  try {
-    const result = await (await import("../email")).sendCustomerPortalEmailWithMessageId({
-      to: input.to,
-      templateType: "b2b_invitation",
-      variables: {
-        inviterName,
-        companyName: account?.name ?? "bedriftskontoen",
-        roleLabel: roleLabel(input.role),
-        acceptUrl,
-        expiresAt: input.expiresAt.toLocaleDateString("nb-NO", {
-          day: "2-digit", month: "long", year: "numeric",
-        }),
-      },
-      frontId: input.frontId,
-    });
-    if (result.ok) {
-      status = process.env.BLOCK_OUTBOUND_COMMS === "true" ? "blocked_dev" : "sent";
-      messageId = result.messageId;
-    } else {
-      status = "failed";
-      error = "E-post-leveransen feilet. Se communication_logs for detaljer.";
-    }
-  } catch (err) {
-    status = "failed";
-    error = err instanceof Error ? err.message : String(err);
-  }
-
-  try {
-    await db
-      .update(businessUserInvitations)
-      .set({
-        lastEmailStatus: status,
-        lastEmailError: status === "failed" ? error : null,
-        lastEmailAttemptAt: attemptedAt,
-        lastEmailMessageId: messageId,
-        emailAttempts: sql`${businessUserInvitations.emailAttempts} + 1`,
-      })
-      .where(eq(businessUserInvitations.id, input.invitationId));
-  } catch (err) {
-    logger.error(TAG, "Klarte ikke oppdatere e-post-status på invitasjon", {
-      invitationId: input.invitationId,
-      error: String(err),
-    });
-  }
-
-  if (status === "failed") {
-    logger.error(TAG, "b2b_invite_email_failed", {
-      invitationId: input.invitationId,
-      businessAccountId: input.ctx.businessAccountId,
-      tenantId: input.ctx.tenantId,
-      attemptKind: input.attemptKind,
-      to: input.to,
-      error,
-    });
-    notifyPlatformAdminsOfInviteFailure({
-      invitationId: input.invitationId,
-      businessAccountName: account?.name ?? "ukjent bedrift",
-      to: input.to,
-      error,
-      attemptKind: input.attemptKind,
-    }).catch((err) =>
-      logger.warn(TAG, "platform-admin invite-fail alert mislyktes", { error: String(err) }),
-    );
-  }
-
-  return { status, error, attemptedAt, messageId };
-}
-
-async function notifyPlatformAdminsOfInviteFailure(input: {
-  invitationId: string;
-  businessAccountName: string;
-  to: string;
-  error: string | null;
-  attemptKind: "invite" | "resend";
-}): Promise<void> {
-  // Best-effort: vi vil ikke at alert-utsending skal kunne kaste opp i
-  // request-handleren. Henter platform-admins via `users.role`-filteret
-  // og pusher én alert pr admin via `pushProactiveAlert`. Lasted lazy
-  // for å unngå sirkulær import med routes-laget.
-  try {
-    const { users } = await import("@shared/schema/core");
-    const adminRows = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(and(
-        eq(users.active, true),
-        sql`${users.role} IN ('superadmin','platform_super_admin')`,
-      ));
-    if (adminRows.length === 0) return;
-    const { pushProactiveAlert } = await import("./core-orb");
-    const title = input.attemptKind === "resend"
-      ? `B2B-invitasjon kunne ikke resendes`
-      : `B2B-invitasjon kunne ikke sendes`;
-    const body = `Invitasjon til ${input.to} (${input.businessAccountName}) feilet${input.error ? `: ${input.error}` : ""}.`;
-    await Promise.all(adminRows.map((r) =>
-      pushProactiveAlert({
-        userId: r.id,
-        eventType: "b2b_invite_email_failed",
-        title,
-        body,
-        severity: "error",
-        priority: 1,
-        entityType: "business_user_invitation",
-        entityId: input.invitationId,
-        payload: { attemptKind: input.attemptKind, to: input.to, error: input.error },
-      }),
-    ));
-  } catch (err) {
-    logger.warn(TAG, "kunne ikke hente platform-admins for invite-fail alert", {
-      error: String(err),
-    });
-  }
+  return sendB2bInvitationEmail({
+    invitationId: input.invitationId,
+    to: input.to,
+    rawToken: input.rawToken,
+    role: input.role,
+    businessAccountId: input.ctx.businessAccountId,
+    tenantId: input.ctx.tenantId,
+    inviterCustomerId: input.ctx.customerId,
+    expiresAt: input.expiresAt,
+    frontId: input.frontId,
+    publicBaseUrl: storefrontPublicBaseUrl(input.req),
+    attemptKind: input.attemptKind,
+  });
 }
 
 async function inviterDisplayName(customerId: string): Promise<string> {

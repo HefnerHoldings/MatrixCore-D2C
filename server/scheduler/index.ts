@@ -488,6 +488,11 @@ async function runHourlyTasks(): Promise<void> {
     // forespørsler som ikke har fått ack innen 72 t (GDPR art. 12) og
     // varsler admin om saker som nærmer seg 30-dagers deadline.
     const { processDsrSlaReminders } = await import("./dsr-sla-reminder");
+    // Task #2726 — bakgrunns-retry av B2B-invitasjons-e-poster der
+    // Resend feilet transient. Plukker pending+failed-rader med
+    // `email_attempts < 5` og eksponentiell backoff fra siste forsøk.
+    // Dismisser åpne platform-admin-varsler hvis et senere forsøk lykkes.
+    const { processB2bInvitationEmailRetries } = await import("./b2b-invitation-email-retry");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -532,9 +537,10 @@ async function runHourlyTasks(): Promise<void> {
       processVideoReviewUploadsCleanupStaleWatch(),
       processStudioLegacyVideosCleanupStaleWatch(),
       runDwhParquetUpload(),
+      processB2bInvitationEmailRetries(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload", "B2bInvitationEmailRetry"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
