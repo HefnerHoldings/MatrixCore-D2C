@@ -1378,6 +1378,9 @@ export async function registerRoutes(
   const { registerAdminProjectsRoutes, ensureProjectsExtras } = await import("./routes/admin-projects");
   registerAdminProjectsRoutes(app);
   ensureProjectsExtras().catch((err) => logger.warn("projects/ensure", "" + (err as Error).message));
+  // Task #2966 — Team-prosjekter + multi-view + samarbeid.
+  const { registerAdminProjectsCollabRoutes } = await import("./routes/admin-projects-collab");
+  registerAdminProjectsCollabRoutes(app);
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);

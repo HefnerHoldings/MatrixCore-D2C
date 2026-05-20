@@ -65,7 +65,9 @@ export type NotificationType =
   // rate-limit. Sendes fra `sandbox-runner.suspendInstallation` med
   // throttle (én pr installasjon pr time) slik at samme app ikke
   // spammer admin-panelet.
-  | "app_installation_suspended";
+  | "app_installation_suspended"
+  // Task #2966 — En bruker ble @-nevnt i en task-kommentar.
+  | "task_mention";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error", "ad_publish_rejected"];
 

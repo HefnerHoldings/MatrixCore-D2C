@@ -829,6 +829,8 @@ async function runDailyTasks(): Promise<void> {
     // som utløper innen 48 timer. Markerer i tillegg pending-rader hvor
     // expiresAt < now som status='expired'. Idempotent via reminder_sent_at.
     const { processB2bInvitationReminders } = await import("./b2b-invitation-reminders");
+    // Task #2966 — Recurring project-task materialiser.
+    const { processProjectTaskRecurring } = await import("./project-task-recurring");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -912,6 +914,7 @@ async function runDailyTasks(): Promise<void> {
       }),
       processB2bDunningTick(),
       processB2bInvitationReminders(),
+      processProjectTaskRecurring(),
       // Task #2755 — Modul J: nattlig WCAG 2.2-skann av aktive fronter.
       (async () => {
         const { processWcagNightlyScan } = await import("./wcag-nightly");

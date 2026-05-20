@@ -24,6 +24,7 @@ import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { withTenantScope } from "../db-scope";
+import { logAudit } from "../audit";
 import {
   projects,
   projectMembers,
@@ -221,16 +222,58 @@ export function registerAdminProjectsRoutes(app: Express): void {
         .where(and(eq(projects.id, req.params.id), eq(projects.tenantId, ctx.tenantId)))
         .limit(1);
       if (!project) return bad(res, 404, "not_found");
-      const members = await db
+      const memberRows = await db
         .select()
         .from(projectMembers)
         .where(eq(projectMembers.projectId, project.id));
+      // Task #2966 — berik medlems-listen med visningsnavn/e-post.
+      const { users } = await import("@shared/schema");
+      const userIds = memberRows.map((m) => m.userId);
+      const userInfo = userIds.length
+        ? await db
+            .select({ id: users.id, username: users.username, email: users.email })
+            .from(users)
+            .where(inArray(users.id, userIds))
+        : [];
+      const userMap = new Map(userInfo.map((u) => [u.id, u]));
+      const members = memberRows.map((m) => ({
+        ...m,
+        displayName: userMap.get(m.userId)?.username ?? null,
+        email: userMap.get(m.userId)?.email ?? null,
+      }));
       const projectTasks = await db
         .select()
         .from(tasks)
         .where(and(eq(tasks.projectId, project.id), eq(tasks.tenantId, ctx.tenantId)))
         .orderBy(tasks.sortOrder, tasks.createdAt);
-      return res.json({ project, members, tasks: projectTasks });
+      // Task #2966 — buckets, dependencies, timeline & rolle/canManage.
+      const { projectBuckets, taskDependencies } = await import("@shared/schema");
+      const buckets = await db
+        .select()
+        .from(projectBuckets)
+        .where(eq(projectBuckets.projectId, project.id))
+        .orderBy(projectBuckets.position);
+      const taskIds = projectTasks.map((t) => t.id);
+      const dependencies = taskIds.length
+        ? await db
+            .select()
+            .from(taskDependencies)
+            .where(or(inArray(taskDependencies.fromTaskId, taskIds), inArray(taskDependencies.toTaskId, taskIds)))
+        : [];
+      const { computeCriticalPathLocal } = await import("./admin-projects-critical");
+      const timeline = computeCriticalPathLocal(
+        projectTasks.map((t) => ({ id: t.id, estimatedMinutes: t.estimatedMinutes ?? null, isMilestone: !!t.isMilestone })),
+        dependencies.map((d) => ({ fromTaskId: d.fromTaskId, toTaskId: d.toTaskId })),
+      );
+      // Bestem rolle for innlogget bruker.
+      let myRole: string = "viewer";
+      if (project.ownerUserId === ctx.userId) myRole = "owner";
+      else {
+        const mine = memberRows.find((m) => m.userId === ctx.userId);
+        if (mine) myRole = mine.role;
+      }
+      const canManage = myRole === "owner";
+      return res.json({ project, members, tasks: projectTasks, buckets, dependencies, timeline, myRole, canManage });
     } catch (err) {
       logger.error("admin-projects/get", "" + (err as Error).message);
       return bad(res, 500, "get_failed");
@@ -452,6 +495,12 @@ export function registerAdminProjectsRoutes(app: Express): void {
         .set(updates)
         .where(eq(tasks.id, req.params.id))
         .returning();
+      // Task #2966 — audit-spor per endring; aktivitets-feed leser herfra.
+      try {
+        const changed: Record<string, unknown> = {};
+        for (const k of Object.keys(updates)) changed[k] = (updates as Record<string, unknown>)[k];
+        await logAudit(req, "task.patched", "task", req.params.id, changed);
+      } catch {}
       return res.json({ task: updated });
     } catch (err) {
       logger.error("admin-tasks/patch", "" + (err as Error).message);

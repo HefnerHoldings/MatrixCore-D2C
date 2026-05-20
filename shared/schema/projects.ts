@@ -34,8 +34,16 @@ import { z } from "zod";
 export const PROJECT_STATUSES = ["active", "on_hold", "done", "archived"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
-export const PROJECT_MEMBER_ROLES = ["owner", "editor", "viewer"] as const;
+// `editor` beholdes som synonym for `contributor` for bakover-kompat
+// med rader skrevet av fundament-tasken (#2965). Begge gir samme rett.
+export const PROJECT_MEMBER_ROLES = ["owner", "contributor", "editor", "viewer"] as const;
 export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];
+
+export const PROJECT_MEMBER_WRITE_ROLES: ReadonlyArray<ProjectMemberRole> = [
+  "owner",
+  "contributor",
+  "editor",
+];
 
 export const TASK_STATUSES = ["todo", "in_progress", "blocked", "done", "cancelled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -201,6 +209,20 @@ export const tasks = pgTable(
     // Kost-estimat / faktisk kost for agent-runs (ØRE per konvensjon).
     estimatedCostOre: integer("estimated_cost_ore"),
     actualCostOre: integer("actual_cost_ore"),
+    // Task #2966 — manuelt tids-estimat (minutter) brukt av Gantt/
+    // tidslinjen for å beregne critical path og milepæl-progresjon.
+    estimatedMinutes: integer("estimated_minutes"),
+    actualMinutes: integer("actual_minutes"),
+    // Markering som "milepæl" — vises som diamant i Gantt, ignoreres i
+    // critical-path-vekt (varighet 0).
+    isMilestone: boolean("is_milestone").notNull().default(false),
+    // Recurring-regel (RRULE-light). JSON-form:
+    //   { freq: 'daily'|'weekly'|'monthly', interval?: number,
+    //     byWeekday?: number[] (0-6, mandag-søndag),
+    //     until?: ISO-string, lastMaterializedAt?: ISO-string }
+    // Tom = ikke-recurring. Scheduler-jobben `processProjectTaskRecurring`
+    // materialiserer neste instans og bumper `lastMaterializedAt`.
+    recurringRule: jsonb("recurring_rule"),
     // Fritekst-felt for ingestion-metadata (helpdesk-ticket-id, lager-
     // SKU, autopilot-trigger-id osv).
     sourceRef: text("source_ref"),
@@ -221,6 +243,18 @@ export const tasks = pgTable(
     index("tasks_tenant_kind_status_idx").on(t.tenantId, t.kind, t.status),
   ],
 );
+
+export const RECURRING_FREQS = ["daily", "weekly", "monthly"] as const;
+export type RecurringFreq = (typeof RECURRING_FREQS)[number];
+
+export const recurringRuleSchema = z.object({
+  freq: z.enum(RECURRING_FREQS),
+  interval: z.number().int().min(1).max(365).optional(),
+  byWeekday: z.array(z.number().int().min(0).max(6)).optional(),
+  until: z.string().datetime().optional(),
+  lastMaterializedAt: z.string().datetime().optional(),
+});
+export type RecurringRule = z.infer<typeof recurringRuleSchema>;
 
 export const insertTaskSchema = createInsertSchema(tasks).omit({
   id: true,
