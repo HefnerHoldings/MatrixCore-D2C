@@ -16,9 +16,12 @@ export default function CrossChannel() {
 
   return (
     <NerveShell
-      hub="marked"
-      title="Kryss-kanal-utsendelser"
-      subtitle={"Send én melding på tvers av push, e-post og SMS"}
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Marked", "Kryss-kanal"]}
+      pageTitle="Kryss-kanal-utsendelser"
+      pageSubtitle={"Send én melding på tvers av push, e-post og SMS"}
       nav={markedNav("kryss")}
       accent={accent}
     >

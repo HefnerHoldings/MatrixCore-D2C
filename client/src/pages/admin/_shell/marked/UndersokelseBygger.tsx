@@ -141,7 +141,7 @@ function SurveysList(): JSX.Element {
   const [title, setTitle] = useState("");
 
   return (
-    <NerveShell hub="marked" title={"Undersøkelser — Bygger"} subtitle="Visuell node-graf-bygger med signerte engangs-lenker." accent={accent} navSections={markedNav("undersokelser")} activePageId="undersokelser">
+    <NerveShell activeHub="marked" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Marked", "Undersøkelser"]} pageTitle={"Undersøkelser — Bygger"} pageSubtitle="Visuell node-graf-bygger med signerte engangs-lenker." accent={accent} nav={markedNav("undersokelser")}>
       <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
       <div className="border border-stone-200 bg-white p-4 mb-4">
         <div className="text-[13px] font-medium mb-2">{t("adminPages.undersokelseBygger.newSurveyTitle")}</div>
@@ -334,7 +334,7 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
 
   if (detail.isLoading) {
     return (
-      <NerveShell hub="marked" title={"Undersøkelser — Bygger"} accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
+      <NerveShell activeHub="marked" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Marked", "Undersøkelser"]} pageTitle={"Undersøkelser — Bygger"} pageSubtitle="" accent={accent} nav={markedNav("undersokelse-bygger")}>
         <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
         <LoadingPanel label={"Laster…"} />
       </NerveShell>
@@ -342,7 +342,7 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
   }
   if (detail.error || !detail.data) {
     return (
-      <NerveShell hub="marked" title={"Undersøkelser — Bygger"} accent={accent} navSections={markedNav("undersokelse-bygger")} activePageId="undersokelse-bygger">
+      <NerveShell activeHub="marked" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Marked", "Undersøkelser"]} pageTitle={"Undersøkelser — Bygger"} pageSubtitle="" accent={accent} nav={markedNav("undersokelse-bygger")}>
         <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
         <ErrorBanner detail={describeError(detail.error)} onRetry={() => detail.refetch()} />
       </NerveShell>
@@ -354,12 +354,14 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
 
   return (
     <NerveShell
-      hub="marked"
-      title={t("undersokelseBygger.undersoekelse", { surveytitle: survey.title })}
-      subtitle={`${survey.status} · slug ${survey.slug}`}
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Marked", "Undersøkelser", "Bygger"]}
+      pageTitle={t("undersokelseBygger.undersoekelse", { surveytitle: survey.title })}
+      pageSubtitle={`${survey.status} · slug ${survey.slug}`}
       accent={accent}
-      navSections={markedNav("undersokelse-bygger")}
-      activePageId="undersokelse-bygger"
+      nav={markedNav("undersokelse-bygger")}
     >
       <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
       <div className="flex items-center justify-between border border-stone-200 bg-white px-3 py-2 mb-3">

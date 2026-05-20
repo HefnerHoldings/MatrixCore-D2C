@@ -150,12 +150,12 @@ export default function Fakturaer() {
   };
 
   return (
-    <NerveShell activeHub="nettbutikk" sidebar={nav} title={t("invoices.list.title")} subtitle={t("invoices.list.subtitle")}>
+    <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Fakturaer"]} pageTitle={t("invoices.list.title")} pageSubtitle={t("invoices.list.subtitle")} nav={nav} accent={accent}>
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label={t("adminPages.fakturaer.kpiIssued")} value={String(stats.totalIssued)} accent={accent} testId="kpi-issued" />
         <KpiCard label={t("adminPages.fakturaer.kpiOpen")} value={`kr ${formatNok(stats.totalOpen)}`} accent={accent} testId="kpi-open" />
-        <KpiCard label={t("adminPages.fakturaer.kpiOverdue")} value={String(stats.overdue)} accent={ACCENTS.red ?? accent} testId="kpi-overdue" />
-        <KpiCard label={t("adminPages.fakturaer.kpiCollected")} value={`kr ${formatNok(stats.collected)}`} accent={ACCENTS.green ?? accent} testId="kpi-collected" />
+        <KpiCard label={t("adminPages.fakturaer.kpiOverdue")} value={String(stats.overdue)} accent={ACCENTS.amber ?? accent} testId="kpi-overdue" />
+        <KpiCard label={t("adminPages.fakturaer.kpiCollected")} value={`kr ${formatNok(stats.collected)}`} accent={ACCENTS.emerald ?? accent} testId="kpi-collected" />
       </div>
 
       <Card title={t("adminPages.fakturaer.issueManualTitle")} className="mb-4">

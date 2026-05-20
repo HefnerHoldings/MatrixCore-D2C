@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { NerveShell, matrixcoreNav, Card, ACCENTS } from "../shared/_shell";
 
-const accent = ACCENTS.indigo ?? ACCENTS.blue;
+const accent = ACCENTS.violet ?? ACCENTS.blue;
 const nav = matrixcoreNav("regnskap-rapport");
 
 interface OssReport {
@@ -96,7 +96,7 @@ export default function SkatteRapporter() {
   }
 
   return (
-    <NerveShell hub="matrixcore" pageTitle="Skatte-rapporter" pageEyebrow="Drift" accent={accent} nav={nav}>
+    <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "Drift", "Skatte-rapporter"]} pageTitle="Skatte-rapporter" pageSubtitle="" accent={accent} nav={nav}>
       <div className="grid gap-6">
         <Card title="EU OSS — kvartalsrapport" subtitle="Aggregerer MVA per EU-land for det valgte kvartalet. Idempotent: samme periode gjenbrukes.">
           <div className="flex items-end gap-3 flex-wrap" data-testid="form-oss-generate">

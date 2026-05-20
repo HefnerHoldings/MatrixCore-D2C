@@ -163,7 +163,7 @@ export default function AppMarketplace() {
   const gateEnabled = policy.data?.enabled ?? false;
 
   return (
-    <NerveShell hub="matrixcore" active="app-marketplace" nav={matrixcoreNav({ id: "app-marketplace" })} accent={accent}>
+    <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "App marketplace"]} pageTitle="App marketplace" pageSubtitle="Tredjeparts-apper og storefront-temaer" nav={matrixcoreNav({ id: "app-marketplace" })} accent={accent}>
       <div className="space-y-6">
         <header className="space-y-2">
           <h1 className="text-2xl font-semibold" data-testid="text-page-title">App marketplace</h1>
