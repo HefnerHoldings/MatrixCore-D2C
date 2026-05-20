@@ -158,6 +158,11 @@ export function ChatBubble() {
   const [sessionStatus, setSessionStatus] = useState<ChatSessionStatus>("orb");
   // Task #2926 — Agentens navn + avatar når en kollega har overtatt.
   const [agent, setAgent] = useState<AgentInfo | null>(null);
+  // Task #2934 — Hvilken melding sin agent-avatar har en åpen popover.
+  // Lagrer melding-id i stedet for boolean så vi kun viser én popover om
+  // gangen, og slik at re-render ikke "henger igjen" gammel popover når
+  // listen oppdateres.
+  const [openAgentPopover, setOpenAgentPopover] = useState<string | null>(null);
   const visitorIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -305,18 +310,38 @@ export function ChatBubble() {
     triggerRef.current?.focus();
   }, [open]);
 
-  // Esc lukker panelet (WCAG: keyboard-tilgjengelig).
+  // Esc lukker panelet (WCAG: keyboard-tilgjengelig). Task #2934 — Esc
+  // lukker først en åpen agent-popover; bare hvis ingen popover er åpen
+  // lukkes hele chat-panelet. Slik unngår vi at brukeren mister hele
+  // samtalen når de bare ville lukke et lite info-vindu.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        setOpen(false);
+        if (openAgentPopover !== null) {
+          setOpenAgentPopover(null);
+        } else {
+          setOpen(false);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, openAgentPopover]);
+
+  // Task #2934 — Lukk agent-popover ved klikk utenfor avatar/popover.
+  useEffect(() => {
+    if (openAgentPopover === null) return;
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest?.("[data-agent-popover-root]")) return;
+      setOpenAgentPopover(null);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [openAgentPopover]);
 
   const ensureSession = async (): Promise<string | null> => {
     if (sessionId) return sessionId;
@@ -772,62 +797,157 @@ export function ChatBubble() {
                 }}
               >
                 <div
+                  data-agent-popover-root={isLastOfAgentGroup ? "true" : undefined}
                   style={{
                     width: AVATAR_SIZE,
                     height: AVATAR_SIZE,
                     flexShrink: 0,
+                    position: "relative",
                     visibility: isLastOfAgentGroup ? "visible" : "hidden",
                   }}
                   aria-hidden={!isLastOfAgentGroup}
                 >
-                  {isLastOfAgentGroup && (m.agent?.avatarUrl ? (
-                    <img
-                      src={m.agent.avatarUrl}
-                      alt={m.agent?.displayName ? `${m.agent.displayName} sitt profilbilde` : ""}
-                      data-testid={`chat-msg-agent-avatar-${m.id}`}
-                      onError={(e) => {
-                        const img = e.currentTarget as HTMLImageElement;
-                        const fb = img.nextElementSibling as HTMLElement | null;
-                        img.style.display = "none";
-                        if (fb) fb.style.display = "inline-flex";
-                      }}
-                      style={{
-                        width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
-                        objectFit: "cover", display: "block",
-                        border: "1px solid #d1fae5", background: "#16a34a",
-                      }}
-                    />
-                  ) : (
-                    <span
-                      data-testid={`chat-msg-agent-avatar-fallback-${m.id}`}
-                      aria-label={m.agent?.displayName ? `${m.agent.displayName} sitt profilbilde` : "Profilbilde"}
-                      style={{
-                        display: "inline-flex", alignItems: "center", justifyContent: "center",
-                        width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
-                        background: "#16a34a", color: "#fff",
-                        fontSize: 11, fontWeight: 700, lineHeight: 1,
-                        border: "1px solid #d1fae5",
-                      }}
-                    >
-                      {agentInitials}
-                    </span>
-                  ))}
-                  {/* Hidden initials fallback that becomes visible if the img onError fires. */}
-                  {isLastOfAgentGroup && m.agent?.avatarUrl && (
-                    <span
-                      data-testid={`chat-msg-agent-avatar-fallback-${m.id}`}
-                      aria-label={m.agent?.displayName ? `${m.agent.displayName} sitt profilbilde` : "Profilbilde"}
-                      style={{
-                        display: "none", alignItems: "center", justifyContent: "center",
-                        width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
-                        background: "#16a34a", color: "#fff",
-                        fontSize: 11, fontWeight: 700, lineHeight: 1,
-                        border: "1px solid #d1fae5",
-                      }}
-                    >
-                      {agentInitials}
-                    </span>
-                  )}
+                  {isLastOfAgentGroup && (() => {
+                    // Task #2934 — Avataren er nå en knapp. Klikk/Enter/Space
+                    // åpner en liten popover med agentens navn (og evt. mer
+                    // info som serveren leverer). Toggle på samme avatar
+                    // lukker igjen; Esc og klikk-utenfor håndteres globalt.
+                    const isOpenHere = openAgentPopover === m.id;
+                    const displayName = m.agent?.displayName?.trim() || "Kollega";
+                    const popoverId = `chat-agent-popover-${m.id}`;
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          data-testid={`chat-msg-agent-avatar-button-${m.id}`}
+                          aria-label={`Vis info om ${displayName}`}
+                          aria-haspopup="dialog"
+                          aria-expanded={isOpenHere}
+                          aria-controls={isOpenHere ? popoverId : undefined}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenAgentPopover((prev) => (prev === m.id ? null : m.id));
+                          }}
+                          style={{
+                            width: AVATAR_SIZE, height: AVATAR_SIZE, padding: 0,
+                            border: "none", background: "transparent", borderRadius: 999,
+                            cursor: "pointer", display: "block",
+                          }}
+                        >
+                          {m.agent?.avatarUrl ? (
+                            <img
+                              src={m.agent.avatarUrl}
+                              alt={m.agent?.displayName ? `${m.agent.displayName} sitt profilbilde` : ""}
+                              data-testid={`chat-msg-agent-avatar-${m.id}`}
+                              onError={(e) => {
+                                const img = e.currentTarget as HTMLImageElement;
+                                const fb = img.nextElementSibling as HTMLElement | null;
+                                img.style.display = "none";
+                                if (fb) fb.style.display = "inline-flex";
+                              }}
+                              style={{
+                                width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
+                                objectFit: "cover", display: "block",
+                                border: "1px solid #d1fae5", background: "#16a34a",
+                              }}
+                            />
+                          ) : (
+                            <span
+                              data-testid={`chat-msg-agent-avatar-fallback-${m.id}`}
+                              aria-hidden="true"
+                              style={{
+                                display: "inline-flex", alignItems: "center", justifyContent: "center",
+                                width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
+                                background: "#16a34a", color: "#fff",
+                                fontSize: 11, fontWeight: 700, lineHeight: 1,
+                                border: "1px solid #d1fae5",
+                              }}
+                            >
+                              {agentInitials}
+                            </span>
+                          )}
+                          {m.agent?.avatarUrl && (
+                            <span
+                              data-testid={`chat-msg-agent-avatar-fallback-${m.id}`}
+                              aria-hidden="true"
+                              style={{
+                                display: "none", alignItems: "center", justifyContent: "center",
+                                width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
+                                background: "#16a34a", color: "#fff",
+                                fontSize: 11, fontWeight: 700, lineHeight: 1,
+                                border: "1px solid #d1fae5",
+                              }}
+                            >
+                              {agentInitials}
+                            </span>
+                          )}
+                        </button>
+                        {isOpenHere && (
+                          <div
+                            id={popoverId}
+                            role="dialog"
+                            aria-label={`Info om ${displayName}`}
+                            data-testid={`chat-msg-agent-popover-${m.id}`}
+                            style={{
+                              position: "absolute",
+                              bottom: AVATAR_SIZE + 6,
+                              left: 0,
+                              minWidth: 180,
+                              maxWidth: 240,
+                              padding: "10px 12px",
+                              background: "#fff",
+                              border: "1px solid #e5e7eb",
+                              borderRadius: 8,
+                              boxShadow: "0 6px 20px rgba(0,0,0,0.15)",
+                              zIndex: 10,
+                              textAlign: "left",
+                              fontSize: 12,
+                              color: "#111",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              {m.agent?.avatarUrl ? (
+                                <img
+                                  src={m.agent.avatarUrl}
+                                  alt=""
+                                  aria-hidden="true"
+                                  style={{
+                                    width: 32, height: 32, borderRadius: 999,
+                                    objectFit: "cover", flexShrink: 0,
+                                    border: "1px solid #d1fae5", background: "#16a34a",
+                                  }}
+                                />
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  style={{
+                                    display: "inline-flex", alignItems: "center", justifyContent: "center",
+                                    width: 32, height: 32, borderRadius: 999,
+                                    background: "#16a34a", color: "#fff",
+                                    fontSize: 12, fontWeight: 700, flexShrink: 0,
+                                    border: "1px solid #d1fae5",
+                                  }}
+                                >
+                                  {agentInitials}
+                                </span>
+                              )}
+                              <div style={{ minWidth: 0 }}>
+                                <div
+                                  data-testid={`chat-msg-agent-popover-name-${m.id}`}
+                                  style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.2 }}
+                                >
+                                  {displayName}
+                                </div>
+                                <div style={{ color: "#6b7280", fontSize: 11, marginTop: 2 }}>
+                                  Kundestøtte
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
                 <div style={{ textAlign: "left", minWidth: 0 }}>
                   {bubbleAndContent}
