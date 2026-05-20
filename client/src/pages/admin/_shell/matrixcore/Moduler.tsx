@@ -1488,7 +1488,7 @@ export default function Moduler() {
                     }`}
                     title="Liste-visning"
                   >
-                    <List className="w-3 h-3" />
+                    <ListIcon className="w-3 h-3" />
                     <span className="hidden sm:inline">Liste</span>
                   </button>
                 </div>
