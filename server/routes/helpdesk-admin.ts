@@ -32,7 +32,7 @@ import {
   assignTicket, claimTicket, releaseTicket, setTicketPriority, setTicketStatus,
   takeoverChatTicket,
 } from "../services/helpdesk/queue-service";
-import { applyMacro } from "../services/helpdesk/macros";
+import { applyMacro, previewMacro } from "../services/helpdesk/macros";
 import {
   ensureDefaultPolicy, evaluateSlaState, DEFAULT_TARGETS,
 } from "../services/helpdesk/sla-clock";
@@ -463,6 +463,21 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     if (!row) return res.status(404).json({ error: "ikke funnet" });
     await logAudit(req, "helpdesk_ticket_released", "helpdesk_ticket", row.id);
     res.json({ ticket: row });
+  });
+
+  // Task #2925 — Forhåndsvis makro (render variabler) uten å bumpe usage-count,
+  // append meldinger eller kjøre side-effekter. Brukes av takeover-formen så
+  // agenten kan se hva kunden faktisk vil få før send.
+  app.post("/api/admin/helpdesk/tickets/:id/preview-macro", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const macroId = String(req.body?.macroId ?? "");
+    if (!macroId) return res.status(400).json({ error: "macroId mangler" });
+    try {
+      const result = await previewMacro(req.params.id, macroId, t);
+      res.json({ ok: true, body: result.body });
+    } catch (err) {
+      res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
+    }
   });
 
   app.post("/api/admin/helpdesk/tickets/:id/apply-macro", requireAdmin, async (req, res) => {

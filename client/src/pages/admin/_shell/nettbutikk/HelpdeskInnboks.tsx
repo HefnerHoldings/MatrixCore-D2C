@@ -1152,6 +1152,12 @@ function TicketDetail({
   // rett etter system-meldingen.
   const [showTakeoverForm, setShowTakeoverForm] = useState(false);
   const [takeoverOpening, setTakeoverOpening] = useState("");
+  // Task #2925 — Viser ferdig-rendret makro-tekst (med utfylte variabler)
+  // før agenten sender, slik at vi ikke poster rå {{customer.name}}-tokens.
+  const [takeoverMacroPreview, setTakeoverMacroPreview] = useState<
+    { name: string; body: string } | null
+  >(null);
+  const [takeoverMacroPreviewError, setTakeoverMacroPreviewError] = useState<string | null>(null);
   // Task #2828 — la agenten skille reelle svar fra dry-run-loggede svar.
   // "all": alle, "real": skjul dry-run, "dryRun": kun dry-run.
   const [dispatchFilter, setDispatchFilter] = useState<"all" | "real" | "dryRun">("all");
@@ -1208,9 +1214,33 @@ function TicketDetail({
     onSuccess: () => {
       setShowTakeoverForm(false);
       setTakeoverOpening("");
+      setTakeoverMacroPreview(null);
+      setTakeoverMacroPreviewError(null);
       invalidate();
     },
     onError: (e) => onError(String(e instanceof Error ? e.message : e)),
+  });
+
+  // Task #2925 — Henter preview av makro-tekst med ferdige variabler.
+  const takeoverMacroPreviewM = useMutation({
+    mutationFn: async (macroId: string) => {
+      const macro = macros.find((mm) => mm.id === macroId);
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/helpdesk/tickets/${ticket.id}/preview-macro`,
+        { macroId },
+      ) as unknown as { body: string };
+      return { name: macro?.name ?? "Makro", body: res.body };
+    },
+    onSuccess: (res) => {
+      setTakeoverOpening((prev) => (prev ? `${prev}\n${res.body}` : res.body));
+      setTakeoverMacroPreview(res);
+      setTakeoverMacroPreviewError(null);
+    },
+    onError: (e) => {
+      setTakeoverMacroPreviewError(String(e instanceof Error ? e.message : e));
+      setTakeoverMacroPreview(null);
+    },
   });
 
   // Task #2847 — Nullstill auto-retry-telleren slik at
@@ -1360,22 +1390,45 @@ function TicketDetail({
             maxLength={5000}
             className="w-full rounded border border-emerald-700/40 bg-black/30 px-2 py-1 text-sm"
           />
+          {takeoverMacroPreview && (
+            <div
+              data-testid="takeover-macro-preview"
+              className="rounded border border-emerald-700/40 bg-black/30 p-2 text-xs text-emerald-100"
+            >
+              <div className="mb-1 text-emerald-200/70">
+                Forhåndsvisning av «{takeoverMacroPreview.name}» (slik kunden vil se det):
+              </div>
+              <div
+                data-testid="text-takeover-macro-preview-body"
+                className="whitespace-pre-wrap text-amber-50"
+              >
+                {takeoverMacroPreview.body}
+              </div>
+            </div>
+          )}
+          {takeoverMacroPreviewError && (
+            <div
+              data-testid="text-takeover-macro-preview-error"
+              className="rounded border border-rose-500/40 bg-rose-500/10 p-2 text-xs text-rose-100"
+            >
+              Klarte ikke hente forhåndsvisning: {takeoverMacroPreviewError}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {macros.length > 0 && (
               <select
                 data-testid="select-takeover-macro"
                 value=""
+                disabled={takeoverMacroPreviewM.isPending}
                 onChange={(e) => {
-                  const m = macros.find((mm) => mm.id === e.target.value);
-                  if (m) {
-                    setTakeoverOpening((prev) =>
-                      prev ? `${prev}\n${m.bodyTemplate}` : m.bodyTemplate,
-                    );
-                  }
+                  const id = e.target.value;
+                  if (id) takeoverMacroPreviewM.mutate(id);
                 }}
                 className="text-xs rounded border border-emerald-700/40 bg-black/20 px-2 py-1"
               >
-                <option value="">Sett inn makro…</option>
+                <option value="">
+                  {takeoverMacroPreviewM.isPending ? "Henter forhåndsvisning…" : "Sett inn makro…"}
+                </option>
                 {macros.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             )}
