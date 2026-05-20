@@ -9,15 +9,15 @@ import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
 import { payments, type Payment } from "@shared/schema/payments";
 import { orders } from "@shared/schema/orders";
-import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
-import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
+import { issueInvoiceTx, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrderTx, restoreStockForOrder, invalidateStorefrontProductsCache } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mirrorPspRefund } from "./mirror-psp-refund";
 import { logger } from "../../logger";
 import { recordCheckoutSuccess } from "../../checkout/checkout-provider-resolver";
 import { paymentEventBus } from "./payment-event-bus";
 import { getVippsProviderOverride } from "./vipps-provider-override";
-import { processWebhookEvent } from "./webhook-idempotency";
+import { processWebhookEventTx, type WebhookTx, type PostCommitTask } from "./webhook-idempotency";
 import { enqueueVippsExpressHydration } from "../../scheduler/vipps-express-hydration";
 
 // Task #2968 — `paymentEventBus.publish` flyttes ut av handlerne og
@@ -201,7 +201,7 @@ export async function handleVippsEvent(
   // får kjørt hele kjeden på nytt. Idempotens-sjekker per delsteg
   // (issueInvoice + sekvensnr, decrementStockForOrder, mirrorPspRefund,
   // markGiftPaid) sikrer at gjentatt suksess ikke gir dobbel effekt.
-  const result = await processWebhookEvent(
+  const result = await processWebhookEventTx(
     {
       providerEventId: eventId,
       paymentMethodCode: getVippsProviderOverride("vipps"),
@@ -210,10 +210,10 @@ export async function handleVippsEvent(
       rawPayload,
       frontId,
     },
-    async () => {
+    async (tx, postCommit) => {
       switch (routeVippsEvent(event)) {
         case "authorized": await onPaymentAuthorized(event); break;
-        case "captured":   await onPaymentCaptured(event, enqueue); break;
+        case "captured":   await onPaymentCaptured(tx, postCommit, event, enqueue); break;
         case "refunded":   await onPaymentRefunded(event); break;
         case "cancelled":  await onPaymentCancelled(event, enqueue); break;
         case "failed":     await onPaymentFailed(event, enqueue); break;
@@ -283,6 +283,8 @@ async function onPaymentAuthorized(event: VippsEvent): Promise<void> {
 }
 
 async function onPaymentCaptured(
+  tx: WebhookTx,
+  postCommit: PostCommitTask[],
   event: VippsEvent,
   enqueuePublish: (p: PendingPublish) => void,
 ): Promise<void> {
@@ -323,7 +325,9 @@ async function onPaymentCaptured(
     logger.info(TAG, `captured for ukjent reference ${reference}`);
     return;
   }
-  await db.update(payments).set({
+  // Task #2976 — payments-status, ordre-status, faktura-nummerering,
+  // lager-trekk og dedupe-rad committes atomisk i samme tx.
+  await tx.update(payments).set({
     status: "succeeded",
     updatedAt: new Date(),
   }).where(eq(payments.id, payment.id));
@@ -385,30 +389,29 @@ async function onPaymentCaptured(
 
   if (!payment.orderId) return;
 
-  await db.update(orders).set({
+  // `orders` har INGEN updated_at-kolonne (replit.md). Ordre-status
+  // bokføres i samme tx.
+  await tx.update(orders).set({
     paymentStatus: "paid",
     status: sql`CASE WHEN ${orders.status} IN ('pending', 'awaiting_payment') THEN 'paid' ELSE ${orders.status} END`,
   }).where(eq(orders.id, payment.orderId));
 
   if (payment.invoiceId) {
-    try {
-      await markInvoicePaid(payment.invoiceId, Number(payment.amount), `vipps:${reference}`);
-    } catch (err: unknown) {
-      logger.error(TAG, `markInvoicePaid feilet`, { invoiceId: payment.invoiceId, error: String(err) });
-    }
+    // markInvoicePaid åpner egen tx (separat conn) men har egen idempotens;
+    // kaster den, ruller hele webhook-tx-en tilbake.
+    await markInvoicePaid(payment.invoiceId, Number(payment.amount), `vipps:${reference}`);
   } else {
-    const [order] = await db.select({
+    const [order] = await tx.select({
       id: orders.id, deliveryMethod: orders.deliveryMethod, frontId: orders.frontId,
     }).from(orders).where(eq(orders.id, payment.orderId)).limit(1);
     if (order && (order.deliveryMethod ?? "portal_only") !== "email") {
-      try {
-        const issued = await issueInvoice(order.id);
-        await db.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
-          .where(eq(payments.id, payment.id));
-        await markInvoicePaid(issued.invoice.id, Number(payment.amount), `vipps:${reference}`);
-      } catch (err: unknown) {
-        logger.error(TAG, `issueInvoice feilet`, { orderId: order.id, error: String(err) });
-      }
+      // Task #2976 — Fase A (nummerering + invoice-rad + 'issued' ledger)
+      // i tx. Fase B (PDF + arkiv + accounting) på post-commit-køen.
+      const issued = await issueInvoiceTx(tx, order.id);
+      await tx.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
+        .where(eq(payments.id, payment.id));
+      postCommit.push(() => issued.finalize());
+      postCommit.push(() => markInvoicePaid(issued.invoice.id, Number(payment.amount), `vipps:${reference}`));
     }
   }
 
@@ -431,13 +434,11 @@ async function onPaymentCaptured(
     }
   }
 
-  // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
-  // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
-  try {
-    await decrementStockForOrder(payment.orderId);
-  } catch (err: unknown) {
-    logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
-  }
+  // Lager-decrement (Task #265 + Task #2976). I samme tx som ordre-status
+  // og dedupe-rad. Cache-invalidate skjer post-commit (må ikke flushes
+  // før Fase A er trygt committet).
+  await decrementStockForOrderTx(tx, payment.orderId);
+  postCommit.push(() => invalidateStorefrontProductsCache());
 
   // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
   // Task #2968: bus-publish fyrer ETTER at dedupe-raden er skrevet.

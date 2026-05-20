@@ -24,12 +24,12 @@ import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
 import { payments, type Payment } from "@shared/schema/payments";
 import { orders } from "@shared/schema/orders";
-import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
-import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
+import { issueInvoiceTx, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrderTx, restoreStockForOrder, invalidateStorefrontProductsCache } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapKlarnaStatus, KlarnaAdapter } from "./klarna-adapter";
 import { mirrorPspRefund } from "./mirror-psp-refund";
-import { processWebhookEvent } from "./webhook-idempotency";
+import { processWebhookEvent, processWebhookEventTx, type WebhookTx, type PostCommitTask } from "./webhook-idempotency";
 import { logger } from "../../logger";
 
 const TAG = "KlarnaWebhookHandler";
@@ -196,7 +196,7 @@ export async function handleKlarnaEvent(
   //    kjører reconcile FØRST, og skriver dedupe-raden bare ved suksess
   //    (Task #2968 — Stabilitet T-A). Klarnas neste retry får dermed
   //    kjørt reconcile på nytt hvis denne tråden krasjer.
-  const result = await processWebhookEvent(
+  const result = await processWebhookEventTx(
     {
       providerEventId: tagId(dedupeId),
       paymentMethodCode: "klarna",
@@ -209,8 +209,8 @@ export async function handleKlarnaEvent(
       } as unknown as Record<string, unknown>),
       frontId,
     },
-    async () => {
-      await reconcilePayment(orderId, klarnaOrder!, frontId);
+    async (tx, postCommit) => {
+      await reconcilePayment(tx, postCommit, orderId, klarnaOrder!, frontId);
     },
   );
 
@@ -232,6 +232,8 @@ async function findPayment(orderId: string): Promise<Payment | null> {
 }
 
 async function reconcilePayment(
+  tx: WebhookTx,
+  postCommit: PostCommitTask[],
   klarnaOrderId: string,
   klarnaOrder: { status?: string; captured_amount?: number; refunded_amount?: number; fraud_status?: string },
   frontId: string | null,
@@ -245,14 +247,14 @@ async function reconcilePayment(
   // PENDING → vent på neste push.
   const fraud = (klarnaOrder.fraud_status ?? "").toUpperCase();
   if (fraud === "REJECTED") {
-    await db.update(payments).set({
+    await tx.update(payments).set({
       status: "failed",
       failureCode: "klarna_fraud_rejected",
       failureMessage: "Klarna avviste pga. svindelvurdering",
       updatedAt: new Date(),
     }).where(eq(payments.id, payment.id));
     if (payment.orderId) {
-      await db.update(orders).set({ paymentStatus: "psp_failed" }).where(eq(orders.id, payment.orderId));
+      await tx.update(orders).set({ paymentStatus: "psp_failed" }).where(eq(orders.id, payment.orderId));
     }
     return;
   }
@@ -278,34 +280,37 @@ async function reconcilePayment(
   const previouslyRefunded = Number(payment.refundedAmount ?? 0);
   const refundDelta = refunded - previouslyRefunded;
 
-  await db.update(payments).set({
+  await tx.update(payments).set({
     status: newStatus,
     refundedAmount: refunded,
     updatedAt: new Date(),
   }).where(eq(payments.id, payment.id));
 
   if (newStatus === "succeeded" && payment.orderId) {
-    await db.update(orders).set({
+    // Task #2976 — ordre-status, faktura-nummerering, lager-trekk og
+    // dedupe-rad committes atomisk i samme tx. `orders` har INGEN
+    // updated_at-kolonne (replit.md).
+    await tx.update(orders).set({
       paymentStatus: "paid",
       status: sql`CASE WHEN ${orders.status} IN ('pending', 'awaiting_payment') THEN 'paid' ELSE ${orders.status} END`,
     }).where(eq(orders.id, payment.orderId));
 
     if (payment.invoiceId) {
-      try { await markInvoicePaid(payment.invoiceId, captured || Number(payment.amount), `klarna:${klarnaOrderId}`); }
-      catch (err: unknown) { logger.error(TAG, `markInvoicePaid feilet`, { invoiceId: payment.invoiceId, error: String(err) }); }
+      // markInvoicePaid åpner egen tx (separat conn); kastes → ruller
+      // hele webhook-tx-en tilbake.
+      await markInvoicePaid(payment.invoiceId, captured || Number(payment.amount), `klarna:${klarnaOrderId}`);
     } else {
-      const [order] = await db.select({
+      const [order] = await tx.select({
         id: orders.id, deliveryMethod: orders.deliveryMethod,
       }).from(orders).where(eq(orders.id, payment.orderId)).limit(1);
       if (order && (order.deliveryMethod ?? "portal_only") !== "email") {
-        try {
-          const issued = await issueInvoice(order.id);
-          await db.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
-            .where(eq(payments.id, payment.id));
-          await markInvoicePaid(issued.invoice.id, captured || Number(payment.amount), `klarna:${klarnaOrderId}`);
-        } catch (err: unknown) {
-          logger.error(TAG, `issueInvoice feilet`, { orderId: order.id, error: String(err) });
-        }
+        // Task #2976 — Fase A i tx, Fase B (PDF + arkiv + accounting) på
+        // post-commit-køen så pool-klienten slippes raskt.
+        const issued = await issueInvoiceTx(tx, order.id);
+        await tx.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
+          .where(eq(payments.id, payment.id));
+        postCommit.push(() => issued.finalize());
+        postCommit.push(() => markInvoicePaid(issued.invoice.id, captured || Number(payment.amount), `klarna:${klarnaOrderId}`));
       }
     }
 
@@ -327,17 +332,14 @@ async function reconcilePayment(
       }
     }
 
-    // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
-    // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
-    try {
-      await decrementStockForOrder(payment.orderId);
-    } catch (err: unknown) {
-      logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
-    }
+    // Lager-decrement (Task #265 + Task #2976). I samme tx. Cache-
+    // invalidate kjøres post-commit.
+    await decrementStockForOrderTx(tx, payment.orderId);
+    postCommit.push(() => invalidateStorefrontProductsCache());
   }
 
   if ((newStatus === "refunded" || newStatus === "partially_refunded") && payment.orderId) {
-    await db.update(orders).set({
+    await tx.update(orders).set({
       paymentStatus: newStatus,
     }).where(eq(orders.id, payment.orderId));
     if (newStatus === "refunded" && payment.invoiceId) {
@@ -367,7 +369,7 @@ async function reconcilePayment(
         isFull: newStatus === "refunded",
         reason: null,
         provider: "klarna",
-      });
+      }, tx);
     }
   }
 }

@@ -11,13 +11,13 @@ import { eq, and, sql } from "drizzle-orm";
 import { payments, type Payment } from "@shared/schema/payments";
 import { invoices } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
-import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
-import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
+import { issueInvoiceTx, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrderTx, restoreStockForOrder, invalidateStorefrontProductsCache } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapPaymentIntentStatus } from "./stripe-adapter";
 import { paymentEventBus } from "./payment-event-bus";
 import { mirrorPspRefund } from "./mirror-psp-refund";
-import { processWebhookEvent } from "./webhook-idempotency";
+import { processWebhookEventTx, type WebhookTx, type PostCommitTask } from "./webhook-idempotency";
 import { logger } from "../../logger";
 
 const TAG = "StripeWebhookHandler";
@@ -44,7 +44,7 @@ export async function handleStripeEvent(
   const pending: PendingPublish[] = [];
   const enqueue = (p: PendingPublish) => pending.push(p);
 
-  const result = await processWebhookEvent(
+  const result = await processWebhookEventTx(
     {
       providerEventId: event.id,
       paymentMethodCode: "stripe",
@@ -53,10 +53,10 @@ export async function handleStripeEvent(
       rawPayload: event as unknown as Record<string, unknown>,
       frontId,
     },
-    async () => {
+    async (tx, postCommit) => {
       switch (event.type) {
         case "payment_intent.succeeded":
-          await onPaymentIntentSucceeded(event.data.object as Stripe.PaymentIntent, enqueue);
+          await onPaymentIntentSucceeded(tx, postCommit, event.data.object as Stripe.PaymentIntent, enqueue);
           break;
         case "payment_intent.payment_failed":
           await onPaymentIntentFailed(event.data.object as Stripe.PaymentIntent, enqueue);
@@ -130,19 +130,22 @@ async function findPaymentByIntent(intentId: string): Promise<Payment | null> {
 }
 
 async function onPaymentIntentSucceeded(
+  tx: WebhookTx,
+  postCommit: PostCommitTask[],
   intent: Stripe.PaymentIntent,
   enqueuePublish: (p: PendingPublish) => void,
 ): Promise<void> {
   const charge = intent.latest_charge as string | null;
   const customerId = typeof intent.customer === "string" ? intent.customer : intent.customer?.id ?? null;
 
-  // upsert payments-rad
+  // upsert payments-rad (i tx-en — payments-status og ordre-status må
+  // committes atomisk for Task #2976).
   let payment = await findPaymentByIntent(intent.id);
   if (!payment) {
     // Webhook kom før vår createPaymentIntent persisterte — opprett rad
     // basert på metadata.orderId.
     const orderId = intent.metadata?.orderId ?? null;
-    const inserted = await db.insert(payments).values({
+    const inserted = await tx.insert(payments).values({
       orderId,
       frontId: intent.metadata?.frontId || null,
       provider: "stripe",
@@ -156,7 +159,7 @@ async function onPaymentIntentSucceeded(
     }).onConflictDoNothing().returning();
     payment = inserted[0] ?? await findPaymentByIntent(intent.id);
   } else {
-    await db.update(payments).set({
+    await tx.update(payments).set({
       status: "succeeded",
       providerChargeId: typeof charge === "string" ? charge : payment.providerChargeId,
       providerCustomerId: customerId ?? payment.providerCustomerId,
@@ -187,33 +190,32 @@ async function onPaymentIntentSucceeded(
     return;
   }
 
-  // Oppdater ordre-status
-  await db.update(orders).set({
+  // Oppdater ordre-status (i tx-en — del av Task #2976 atomisitets-
+  // garanti). NB: `orders` har INGEN updated_at-kolonne (replit.md).
+  await tx.update(orders).set({
     paymentStatus: "paid",
     status: sql`CASE WHEN ${orders.status} IN ('pending', 'awaiting_payment') THEN 'paid' ELSE ${orders.status} END`,
   }).where(eq(orders.id, payment.orderId));
 
-  // Bokfør i invoice_ledger hvis det finnes faktura
+  // Bokfør i invoice_ledger hvis det finnes faktura. markInvoicePaid
+  // åpner egen tx (separat connection) men har egen idempotens; kastes
+  // den feiles fn, og hele webhook-tx-en rulles tilbake.
   if (payment.invoiceId) {
-    try {
-      await markInvoicePaid(payment.invoiceId, Number(payment.amount), `stripe:${intent.id}`);
-    } catch (err: unknown) {
-      logger.error(TAG, `markInvoicePaid feilet`, { invoiceId: payment.invoiceId, error: String(err) });
-    }
+    await markInvoicePaid(payment.invoiceId, Number(payment.amount), `stripe:${intent.id}`);
   } else {
     // For in_package-flyt: utsted faktura nå (den ligger klar til 3PL).
-    const [order] = await db.select({
+    const [order] = await tx.select({
       id: orders.id, deliveryMethod: orders.deliveryMethod, frontId: orders.frontId,
     }).from(orders).where(eq(orders.id, payment.orderId)).limit(1);
     if (order && (order.deliveryMethod ?? "portal_only") !== "email") {
-      try {
-        const issued = await issueInvoice(order.id);
-        await db.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
-          .where(eq(payments.id, payment.id));
-        await markInvoicePaid(issued.invoice.id, Number(payment.amount), `stripe:${intent.id}`);
-      } catch (err: unknown) {
-        logger.error(TAG, `issueInvoice feilet`, { orderId: order.id, error: String(err) });
-      }
+      // Task #2976 — Fase A (nummerering + invoice-rad-insert + 'issued'
+      // ledger) i samme tx. Fase B (PDF + arkiv + accounting) går på
+      // post-commit-køen så pool-klienten slippes raskt.
+      const issued = await issueInvoiceTx(tx, order.id);
+      await tx.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
+        .where(eq(payments.id, payment.id));
+      postCommit.push(() => issued.finalize());
+      postCommit.push(() => markInvoicePaid(issued.invoice.id, Number(payment.amount), `stripe:${intent.id}`));
     }
   }
 
@@ -238,13 +240,13 @@ async function onPaymentIntentSucceeded(
     }
   }
 
-  // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
-  // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
-  try {
-    await decrementStockForOrder(payment.orderId);
-  } catch (err: unknown) {
-    logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
-  }
+  // Lager-decrement (Task #265 + Task #2976). Kjøres i samme tx som
+  // ordre-status og dedupe-rad. Krasj her ruller tilbake ALT —
+  // ingen orphan invoice-nummer, ingen partial decrement.
+  // Cache-invalidate skjer post-commit (storefront-list-cache må ikke
+  // flushes før Fase A er trygt committet).
+  await decrementStockForOrderTx(tx, payment.orderId);
+  postCommit.push(() => invalidateStorefrontProductsCache());
 
   // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
   // Task #2968: bus-publish er flyttet ut av handleren og fyrer først

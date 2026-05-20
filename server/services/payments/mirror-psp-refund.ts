@@ -14,9 +14,12 @@
 
 import { db } from "../../db";
 import { eq } from "drizzle-orm";
+import type { PgTransaction } from "drizzle-orm/pg-core";
 import { auditLogs } from "@shared/schema";
 import type { Payment } from "@shared/schema/payments";
 import { logger } from "../../logger";
+
+type Executor = typeof db | PgTransaction<any, any, any>;
 
 const TAG = "MirrorPspRefund";
 const SYSTEM_ACTOR = "system:psp_webhook";
@@ -45,7 +48,10 @@ export interface MirrorPspRefundInput {
   provider: "stripe" | "vipps" | "klarna";
 }
 
-export async function mirrorPspRefund(input: MirrorPspRefundInput): Promise<void> {
+export async function mirrorPspRefund(
+  input: MirrorPspRefundInput,
+  exec: Executor = db,
+): Promise<void> {
   const { payment, pspRefundReference, amountOre, isFull, provider } = input;
   if (!payment.orderId) return;
   if (!pspRefundReference) return;
@@ -53,19 +59,21 @@ export async function mirrorPspRefund(input: MirrorPspRefundInput): Promise<void
 
   try {
     const { ensureRefundsTables } = await import("../refunds-ensure");
+    // `ensureRefundsTables` kjører DDL — må KJØRES på `db` (utenfor
+    // eventuell tx), ellers krasjer den nestet i tx-en. Best-effort.
     await ensureRefundsTables();
     const { refunds } = await import("@shared/schema");
     const { orders } = await import("@shared/schema/orders");
 
     // Idempotency: skip hvis vi allerede har en rad med samme PSP-ref.
-    const existing = await db
+    const existing = await exec
       .select({ id: refunds.id })
       .from(refunds)
       .where(eq(refunds.pspRefundReference, pspRefundReference))
       .limit(1);
     if (existing.length > 0) return;
 
-    const [order] = await db
+    const [order] = await exec
       .select()
       .from(orders)
       .where(eq(orders.id, payment.orderId))
@@ -74,7 +82,7 @@ export async function mirrorPspRefund(input: MirrorPspRefundInput): Promise<void
     const reasonLower = (input.reason ?? "").toLowerCase();
     const mappedReason = REASON_ENUM.has(reasonLower) ? reasonLower : "other";
 
-    const [created] = await db
+    const [created] = await exec
       .insert(refunds)
       .values({
         orderId: payment.orderId,
@@ -96,7 +104,7 @@ export async function mirrorPspRefund(input: MirrorPspRefundInput): Promise<void
     if (!created) return;
 
     try {
-      await db.insert(auditLogs).values({
+      await exec.insert(auditLogs).values({
         adminUser: SYSTEM_ACTOR,
         action: "refund.psp_webhook_mirrored",
         entityType: "refund",
