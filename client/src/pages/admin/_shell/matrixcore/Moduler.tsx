@@ -5,7 +5,7 @@
 // humanisert slug + standard-kategori for huben. Eksterne integrasjoner uten
 // admin-flate (Resend, Twilio, Stripe, OpenAI osv.) legges på toppen.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import { ACCENTS, NerveShell, matrixcoreNav, type NerveAccent } from "../shared/_shell";
 import { Card, CardContent } from "@/components/ui/card";
@@ -46,7 +46,13 @@ import {
   Filter,
   type LucideIcon,
 } from "lucide-react";
-import { useModuleHealth, deriveHealth, type DerivedHealth } from "@/hooks/useModuleHealth";
+import {
+  useModuleHealth,
+  deriveHealth,
+  formatLastRun,
+  type DerivedHealth,
+  type ModuleHealthEntry,
+} from "@/hooks/useModuleHealth";
 import { HUB_ROUTES, HUB_SLUGS, type HubSlug } from "../../_routes";
 import {
   BACKEND_MODULER,
@@ -523,13 +529,15 @@ interface ModulKortProps {
   // Actions
   primary?: { label: string; onClick: () => void; disabled?: boolean; title?: string; testid: string };
   secondary?: { label: string; onClick: () => void; testid: string; icon?: LucideIcon };
+  // Task #2939 — Live overlay-rad fra /api/admin/matrixcore/modules/health.
+  liveHealth?: ReactNode;
 }
 
 function ModulKort(props: ModulKortProps) {
   const {
     id, kategori, leadGlyph, navn, beskrivelse, status, typeLabel, tags,
     testIdPrefix, prereqIds, blockedBy, isHovered, isPrereqOfHovered, anyHovered,
-    onHover, primary, secondary,
+    onHover, primary, secondary, liveHealth,
   } = props;
   const accent = kategori.accent;
   const Icon = leadGlyph.icon;
@@ -586,6 +594,8 @@ function ModulKort(props: ModulKortProps) {
       </div>
 
       <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug line-clamp-2">{beskrivelse}</p>
+
+      {liveHealth}
 
       {tags && tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
@@ -651,6 +661,87 @@ function ModulKort(props: ModulKortProps) {
 // Task #2936 — BackendModulKort er nå en tynn adapter rundt felles `ModulKort`.
 // Beholder samme `data-testid`-konvensjon (`card-backend-*`, `btn-aktiver-*`,
 // `btn-doku-*`) slik at eksisterende e2e-tester ikke brytes.
+// Task #2939 — Bygger live status-rad fra health-entry: status-pill med
+// "Sist kjørt", evt. feilmelding, env-mangler-badge og per-tenant-toggle-
+// indikator. Returnerer null hvis vi ikke har data eller hele endepunktet
+// er nede (fail-soft til hardkodet visning).
+function BackendLiveHealthRow({
+  id,
+  entry,
+  available,
+}: {
+  id: string;
+  entry: ModuleHealthEntry | undefined;
+  available: boolean;
+}) {
+  if (!available || !entry) return null;
+  const derived = deriveHealth(entry);
+  const sist = formatLastRun(entry.lastRunAt);
+  const envMangler = entry.envOk === false;
+  const harFeil = Boolean(entry.lastError);
+  const tenant = entry.perTenantEnabled;
+
+  const pillMeta =
+    derived === "advarsel"
+      ? { dot: "bg-amber-500", text: "text-amber-700 dark:text-amber-400", label: "Advarsel" }
+      : derived === "ok"
+      ? { dot: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400", label: "Aktiv" }
+      : { dot: "bg-zinc-300", text: "text-zinc-500", label: "Ukjent" };
+
+  return (
+    <div
+      className="flex flex-wrap items-center gap-1.5 text-[10px] pt-0.5 border-t border-dashed border-zinc-200/70 dark:border-zinc-800/60 mt-0.5"
+      data-testid={`live-health-${id}`}
+    >
+      <span
+        className={`inline-flex items-center gap-1 ${pillMeta.text}`}
+        data-testid={`live-pill-${id}`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${pillMeta.dot}`} />
+        <span className="font-medium">{pillMeta.label}</span>
+      </span>
+      <span className="text-zinc-400">·</span>
+      <span className="text-zinc-500" data-testid={`live-last-run-${id}`}>
+        Sist kjørt: <span className="font-mono">{sist ?? "—"}</span>
+      </span>
+      {tenant !== null && tenant !== undefined && (
+        <Badge
+          variant="outline"
+          className={`text-[9px] font-mono px-1 py-0 h-4 ${
+            tenant
+              ? "text-emerald-700 border-emerald-300 dark:text-emerald-400"
+              : "text-zinc-500 border-zinc-300"
+          }`}
+          data-testid={`live-tenant-${id}`}
+          title={tenant ? "Aktivert for denne tenanten" : "Av for denne tenanten"}
+        >
+          Tenant: {tenant ? "På" : "Av"}
+        </Badge>
+      )}
+      {envMangler && (
+        <Badge
+          variant="outline"
+          className="text-[9px] font-mono px-1 py-0 h-4 text-amber-700 border-amber-300 dark:text-amber-400"
+          data-testid={`live-env-${id}`}
+          title="Én eller flere påkrevde env-vars mangler"
+        >
+          Env mangler
+        </Badge>
+      )}
+      {harFeil && (
+        <div
+          className="w-full flex items-start gap-1 text-amber-700 dark:text-amber-400 mt-0.5"
+          data-testid={`live-error-${id}`}
+          title={entry.lastError ?? undefined}
+        >
+          <AlertTriangle className="w-3 h-3 shrink-0 mt-px" />
+          <span className="truncate">{entry.lastError}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BackendModulKort({
   modul,
   kategori,
@@ -658,6 +749,8 @@ function BackendModulKort({
   onAapneDoku,
   hoveredId,
   setHoveredId,
+  healthEntry,
+  healthAvailable,
 }: {
   modul: BackendModul;
   kategori: Kategori;
@@ -665,6 +758,8 @@ function BackendModulKort({
   onAapneDoku: (m: BackendModul) => void;
   hoveredId: string | null;
   setHoveredId: (id: string | null) => void;
+  healthEntry: ModuleHealthEntry | undefined;
+  healthAvailable: boolean;
 }) {
   // Prereqs er bokstaver — slå opp til faktiske moduler/IDer.
   const prereqIds = (modul.avhengerAv ?? [])
@@ -712,6 +807,13 @@ function BackendModulKort({
         testid: `btn-doku-${modul.id}`,
         icon: BookOpen,
       }}
+      liveHealth={
+        <BackendLiveHealthRow
+          id={modul.id}
+          entry={healthEntry}
+          available={healthAvailable}
+        />
+      }
     />
   );
 }
@@ -1010,6 +1112,8 @@ export default function Moduler() {
                 onAapneDoku={aapneBackendDoku}
                 hoveredId={hoveredId}
                 setHoveredId={setHoveredId}
+                healthEntry={healthById.get(m.id)}
+                healthAvailable={healthAvailable}
               />
             ))}
           </div>
