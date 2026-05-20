@@ -65,6 +65,10 @@ import {
   GripVertical,
   ArrowUp,
   ArrowDown,
+  Filter,
+  Star,
+  LayoutGrid,
+  List as ListIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -72,6 +76,9 @@ import {
   deriveHealth,
   type DerivedHealth,
 } from "@/hooks/useModuleHealth";
+import { useAdminUserPrefs, toggleFavoriteRoute } from "@/hooks/useAdminApi";
+import { useQueryClient } from "@tanstack/react-query";
+import { ModulListe, type ListeSort, type ListeSortKolonne, type ListeSortRetning } from "./ModulListe";
 import { HUB_ROUTES, HUB_SLUGS, type HubSlug } from "../../_routes";
 import {
   BACKEND_MODULER,
@@ -85,13 +92,12 @@ import {
   ModulRad,
   type ModulStatus,
 } from "./ModulKort";
-import { Star, LayoutGrid, List } from "lucide-react";
 
 const accent = ACCENTS.violet;
 
 type ModulType = "Innebygd" | "Integrasjon" | "Innebygd + integrasjon";
 
-interface Modul {
+export interface Modul {
   id: string;
   navn: string;
   beskrivelse: string;
@@ -102,7 +108,10 @@ interface Modul {
   kategori: string;
 }
 
-interface Kategori {
+// Task #2951 — Alias eksportert for `ModulListe.tsx`.
+export type ModulRad = Modul;
+
+export interface Kategori {
   id: string;
   navn: string;
   undertittel: string;
@@ -586,10 +595,18 @@ function glyphFor(modul: Modul, backendLetter?: string): { text: string } {
 }
 
 // ===========================================================================
-// URL state: q, type, kat, aapne
+// URL state: q, type, kat, aapne, vis, sort
 // ===========================================================================
 
+// NB: Den inline ModulKort-implementasjonen fra Task #2951 ble flyttet til
+// `./ModulKort` (importert øverst) og er derfor fjernet her under rebasen.
+// Den følgende blokken beholdes som dead-code kommentar for å bevare git-historikken.
+
 type VisModus = "kort" | "liste";
+
+// Task #2951 — Sortering for ModulListe-visning (kolonne + retning).
+const SORT_KOLONNER: ListeSortKolonne[] = ["navn", "kategori", "type", "status", "sistKjort"];
+const DEFAULT_SORT: ListeSort = { kolonne: "navn", retning: "asc" };
 
 function parseFilters(search: string): {
   q: string;
@@ -597,6 +614,7 @@ function parseFilters(search: string): {
   kat: string;
   aapne: Set<string>;
   vis: VisModus;
+  sort: ListeSort;
 } {
   const sp = new URLSearchParams(search);
   const rawType = sp.get("type") ?? "alle";
@@ -614,7 +632,16 @@ function parseFilters(search: string): {
       .filter((s) => KATEGORI_BY_ID.has(s)),
   );
   const vis: VisModus = sp.get("vis") === "liste" ? "liste" : "kort";
-  return { q: sp.get("q") ?? "", type, kat, aapne, vis };
+  const rawSort = sp.get("sort");
+  let sort: ListeSort = DEFAULT_SORT;
+  if (rawSort) {
+    const [k, r] = rawSort.split(":");
+    if (SORT_KOLONNER.includes(k as ListeSortKolonne)) {
+      const retning: ListeSortRetning = r === "desc" ? "desc" : "asc";
+      sort = { kolonne: k as ListeSortKolonne, retning };
+    }
+  }
+  return { q: sp.get("q") ?? "", type, kat, aapne, vis, sort };
 }
 
 function serializeFilters(
@@ -623,6 +650,7 @@ function serializeFilters(
   kat: string,
   aapne: Set<string>,
   vis: VisModus,
+  sort: ListeSort,
 ): string {
   const sp = new URLSearchParams();
   if (q.trim()) sp.set("q", q.trim());
@@ -630,9 +658,14 @@ function serializeFilters(
   if (kat !== "alle") sp.set("kat", kat);
   if (aapne.size > 0) sp.set("aapne", Array.from(aapne).join(","));
   if (vis === "liste") sp.set("vis", "liste");
+  if (sort.kolonne !== DEFAULT_SORT.kolonne || sort.retning !== DEFAULT_SORT.retning) {
+    sp.set("sort", `${sort.kolonne}:${sort.retning}`);
+  }
   const s = sp.toString();
   return s ? `?${s}` : "";
 }
+
+const CHIPS_PER_ROW = 8;
 
 // Task #2952 — Per-bruker favoritt-pinning. Lagres i localStorage som første
 // runde; server-side persistens er en naturlig oppfølger.
@@ -878,13 +911,56 @@ export default function Moduler() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [valgtBackendModul, setValgtBackendModul] = useState<BackendModul | null>(null);
   const [backendOversikt, setBackendOversikt] = useState(false);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [listeSort, setListeSort] = useState<ListeSort>(initial.sort);
   const { byId: healthById, available: healthAvailable } = useModuleHealth();
 
+  // Task #2951 — Hent server-favoritter via samme hook som kommando-paletten
+  // bruker. `userFavorites` er en string[] med fulle admin-paths (f.eks.
+  // `/admin/matrixcore/funksjoner`). Toggling går via samme REST-endepunkt
+  // og invalideres her etter mutasjon.
+  const userPrefsQ = useAdminUserPrefs();
+  const queryClient = useQueryClient();
+  const userFavorites = userPrefsQ.data?.favorites ?? [];
+  const favoriteSet = useMemo(() => new Set(userFavorites), [userFavorites]);
+  const isFavorite = (path: string) => favoriteSet.has(path);
+  const toggleFavoritePath = async (path: string) => {
+    await toggleFavoriteRoute(path, isFavorite(path) ? "remove" : "add");
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+  };
+
+  // Task #2951 — "Nylig brukt" lagres lokalt pr. nettleser. Vi leser kun ved
+  // mount og holder lokal kopi i state, slik at stripen oppdateres med en
+  // gang brukeren åpner en modul fra siden.
+  const RECENT_KEY = "matrixcore:moduler:nylig";
+  const RECENT_MAX = 5;
+  const [recentIds, setRecentIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(RECENT_KEY);
+      const arr = raw ? (JSON.parse(raw) as unknown) : null;
+      return Array.isArray(arr) ? (arr.filter((x) => typeof x === "string") as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const pushRecent = (id: string) => {
+    setRecentIds((prev) => {
+      const next = [id, ...prev.filter((p) => p !== id)].slice(0, RECENT_MAX);
+      try {
+        window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
-    const next = serializeFilters(query, typeFilter, kategoriFilter, aapne, vis);
+    const next = serializeFilters(query, typeFilter, kategoriFilter, aapne, vis, listeSort);
     setLocation(`/admin/matrixcore/moduler${next}`, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, typeFilter, kategoriFilter, aapne, vis]);
+  }, [query, typeFilter, kategoriFilter, aapne, vis, listeSort]);
 
   // Task #2957 — Skriv lokalt umiddelbart (offline-fallback) og debounce
   // server-skriv så pinne/unpinne/dra-mange ikke spammer backend. Vi
@@ -958,6 +1034,11 @@ export default function Moduler() {
     const b = MODUL_TO_BACKEND.get(modulId);
     if (b) setValgtBackendModul(b);
   };
+  const aapneModul = (m: Modul) => {
+    if (!m.rute) return;
+    pushRecent(m.id);
+    setLocation(`/admin/${m.rute}`);
+  };
 
   const filtrerteModuler = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1020,6 +1101,29 @@ export default function Moduler() {
     }
     return { counts, totalt };
   }, [query, typeFilter]);
+
+  // Task #2951 — Map fra admin-rute (`/admin/<hub>/<slug>`) til Modul-objekt.
+  const modulByPath = useMemo(() => {
+    const m = new Map<string, Modul>();
+    for (const mod of ALLE_MODULER) {
+      if (mod.rute) m.set(`/admin/${mod.rute}`, mod);
+    }
+    return m;
+  }, []);
+  const modulById = useMemo(() => {
+    const m = new Map<string, Modul>();
+    for (const mod of ALLE_MODULER) m.set(mod.id, mod);
+    return m;
+  }, []);
+  const recentModuler = useMemo(() => {
+    const out: Modul[] = [];
+    for (const id of recentIds) {
+      const mod = modulById.get(id);
+      if (mod) out.push(mod);
+    }
+    return out;
+  }, [recentIds, modulById]);
+  const kategoriByIdMap = useMemo(() => KATEGORI_BY_ID, []);
 
   // Trenger oppmerksomhet — moduler med lastError, envOk=false eller advarsel.
   const trengerOppmerksomhet = useMemo(() => {
@@ -1117,6 +1221,35 @@ export default function Moduler() {
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                       <span className="font-medium">{m.navn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Task #2951 — "Nylig brukt" stripe. */}
+        {recentModuler.length > 0 && (
+          <Card data-testid="stripe-nylig">
+            <CardContent className="p-3 space-y-2">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono">
+                Nylig brukt ({recentModuler.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {recentModuler.map((m) => {
+                  const kat = kategoriByIdMap.get(m.kategori) ?? FALLBACK_KATEGORI;
+                  const KIcon = kat.icon;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`stripe-nylig-${m.id}`}
+                      onClick={() => aapneModul(m)}
+                      className="inline-flex items-center gap-1.5 rounded border border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300 px-2 py-1 text-[11px]"
+                    >
+                      <KIcon className="w-3 h-3" style={{ color: kat.accent.hex }} />
+                      <span className="truncate max-w-[160px]">{m.navn}</span>
                     </button>
                   );
                 })}
@@ -1450,9 +1583,25 @@ export default function Moduler() {
           </Card>
         )}
 
+        {/* Task #2951 — Liste-modus erstatter grupperings-blokken med en
+            sorterbar tabell. Pinnede/nylig stripes vises i begge modus. */}
+        {!ingenTreff && vis === "liste" && (
+          <ModulListe
+            moduler={filtrerteModuler}
+            kategoriById={kategoriByIdMap}
+            healthById={healthById}
+            healthAvailable={healthAvailable}
+            sort={listeSort}
+            setSort={setListeSort}
+            isFavorite={isFavorite}
+            onToggleFavorite={(p) => void toggleFavoritePath(p)}
+            onOpen={aapneModul}
+          />
+        )}
+
         {/* Progressive disclosure: når "alle", vis hver kategori som sammendrags-rad
             som ekspanderer. Når en kategori er valgt, vis den i full grid. */}
-        {!ingenTreff && kategoriFilter === "alle" && (
+        {vis !== "liste" && !ingenTreff && kategoriFilter === "alle" && (
           <div className="space-y-2">
             {grupperte.map(({ kategori, moduler }) => {
               const KIcon = kategori.icon;
@@ -1523,7 +1672,7 @@ export default function Moduler() {
         )}
 
         {/* Når en enkelt kategori er filtrert, vis full kort-grid uten ekspander-state. */}
-        {!ingenTreff && kategoriFilter !== "alle" &&
+        {vis !== "liste" && !ingenTreff && kategoriFilter !== "alle" &&
           grupperte.map(({ kategori, moduler }) => {
             const KIcon = kategori.icon;
             return (
