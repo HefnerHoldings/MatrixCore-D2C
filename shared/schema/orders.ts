@@ -1065,6 +1065,34 @@ export const insertWooSyncLogSchema = createInsertSchema(wooSyncLog).omit({
 export type InsertWooSyncLog = z.infer<typeof insertWooSyncLogSchema>;
 export type WooSyncLog = typeof wooSyncLog.$inferSelect;
 
+// Task #2975 — dedupe-rad for WooCommerce inbound-webhook.
+// Speilet av `payment_events` for PSP-webhookene: vi insetter raden
+// SISTE steg, etter at upsert mot orders/customers har lykkes. Hvis
+// upsert kaster (DB-timeout, FK-konflikt) skrives INGEN rad, og WC sin
+// neste retry får kjørt full kjede på nytt. `deliveryId` er unik per
+// utlevering fra WooCommerce (`x-wc-webhook-delivery-id`) — WC sender
+// samme delivery-id ved retries av samme event.
+export const wcInboundEvents = pgTable("wc_inbound_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  deliveryId: text("delivery_id").notNull().unique(),
+  webhookId: text("webhook_id"),
+  topic: text("topic").notNull(),
+  resourceId: text("resource_id"),
+  rawPayload: jsonb("raw_payload"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("wc_inbound_events_topic_idx").on(table.topic),
+  index("wc_inbound_events_created_idx").on(table.createdAt),
+]);
+
+export const insertWcInboundEventSchema = createInsertSchema(wcInboundEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertWcInboundEvent = z.infer<typeof insertWcInboundEventSchema>;
+export type WcInboundEvent = typeof wcInboundEvents.$inferSelect;
+
 export const visitorProfiles = pgTable("visitor_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   // Task #300 — multi-tenant.

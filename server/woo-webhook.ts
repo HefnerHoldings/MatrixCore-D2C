@@ -6,6 +6,7 @@ import type { Request, Response } from 'express';
 import { invalidateOrderCaches } from './cache';
 import { syncOrderItemsFromWoo } from './woocommerce';
 import { getActiveWooCredentials } from './services/woocommerce/credentials';
+import { processWooInboundEvent } from './services/woocommerce/inbound-idempotency';
 
 const WOO_STATUS_MAP: Record<string, string> = {
   'pending': 'pending',
@@ -69,20 +70,55 @@ export async function handleWooWebhook(req: Request, res: Response): Promise<voi
 
   console.log(`[WooWebhook] Received topic=${topic}, orderId=${body?.id}, delivery=${deliveryId}`);
 
-  try {
-    if (topic === 'order.updated' || topic === 'order.created') {
-      await handleOrderWebhook(body);
-    } else if (topic === 'order.deleted') {
-      await handleOrderDeleted(body);
-    } else if (topic === 'subscription.updated' || topic === 'subscription.created') {
-      await handleSubscriptionWebhook(body);
-    }
+  // Task #2975 — dedupe via `wc_inbound_events` med "logikk først, dedupe
+  // sist"-mønster. Hvis vi mangler delivery-id-header (gammel WC eller
+  // manuell test) faller vi tilbake til en deterministisk nøkkel utledet
+  // av topic + resource-id, slik at vi fortsatt får idempotens på
+  // retries av samme event.
+  const dedupeKey = deliveryId
+    ? `dlv:${deliveryId}`
+    : body?.id
+      ? `syn:${topic}:${body.id}`
+      : null;
 
-    res.status(200).json({ received: true });
-  } catch (error) {
-    console.error(`[WooWebhook] Error processing webhook:`, error);
-    res.status(500).json({ error: 'Internal processing error' });
+  if (!dedupeKey) {
+    res.status(400).json({ error: 'Missing delivery id and resource id' });
+    return;
   }
+
+  const result = await processWooInboundEvent(
+    {
+      deliveryId: dedupeKey,
+      webhookId: webhookId ?? null,
+      topic,
+      resourceId: body?.id != null ? String(body.id) : null,
+      rawPayload: typeof body === 'object' && body !== null ? body : { value: body },
+    },
+    async () => {
+      if (topic === 'order.updated' || topic === 'order.created') {
+        await handleOrderWebhook(body);
+      } else if (topic === 'order.deleted') {
+        await handleOrderDeleted(body);
+      } else if (topic === 'subscription.updated' || topic === 'subscription.created') {
+        await handleSubscriptionWebhook(body);
+      }
+    },
+  );
+
+  if (!result.ok) {
+    console.error(`[WooWebhook] Error processing webhook (delivery=${deliveryId}):`, result.error);
+    // 500 ⇒ WC vil retry-e. Ingen dedupe-rad er skrevet, så neste retry
+    // får full kjede på nytt.
+    res.status(500).json({ error: 'Internal processing error' });
+    return;
+  }
+
+  if (result.deduped) {
+    res.status(200).json({ received: true, deduped: true });
+    return;
+  }
+
+  res.status(200).json({ received: true });
 }
 
 async function handleOrderWebhook(wooOrder: any): Promise<void> {
