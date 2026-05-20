@@ -10,7 +10,8 @@
 //
 // Sidemenyen (`_shell.tsx`) leser samme `/api/admin/feature-toggles/effective`-
 // endepunkt og skjuler hub-/side-elementer som er av for innlogget bruker.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearch } from "wouter";
 import { HubTabs, FUNKSJONER_HUB_TABS } from "../shared/HubTabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -80,7 +81,14 @@ interface CatalogResponse {
 type TabId = "storefront" | "admin" | "profiler";
 
 export default function Funksjoner() {
-  const [tab, setTab] = useState<TabId>("storefront");
+  const search = useSearch();
+  // Task #2936 — `?modul=<id>` fra Moduler-siden bytter automatisk til
+  // Admin-fanen og scroller/highlighter den matchende toggle-raden.
+  const modulHighlight = useMemo(() => {
+    const sp = new URLSearchParams(search);
+    return sp.get("modul");
+  }, [search]);
+  const [tab, setTab] = useState<TabId>(modulHighlight ? "admin" : "storefront");
 
   if (tab === "storefront") {
     // Gjenbruk eksisterende side. Vi viser tab-velgeren via en banner-strip
@@ -106,7 +114,7 @@ export default function Funksjoner() {
     >
       <HubTabs activeId="funksjoner" tabs={FUNKSJONER_HUB_TABS} />
       <TabStrip active={tab} onChange={setTab} />
-      {tab === "admin" && <AdminTab />}
+      {tab === "admin" && <AdminTab highlightKey={modulHighlight} />}
       {tab === "profiler" && <ProfilerTab />}
     </NerveShell>
   );
@@ -176,7 +184,7 @@ function TabStrip({
 // =====================================================================
 // Admin-fane: Hubs + Sider med mode-velger og rollout-slider.
 // =====================================================================
-function AdminTab() {
+function AdminTab({ highlightKey }: { highlightKey?: string | null }) {
   const qc = useQueryClient();
   const catalogQ = useQuery({
     queryKey: ["/api/admin/feature-toggles/catalog"],
@@ -242,6 +250,7 @@ function AdminTab() {
           onSave={(key, mode, rolloutPercent) =>
             saveMutation.mutate({ scope: "admin_module", key, mode, rolloutPercent })
           }
+          highlightKey={highlightKey}
         />
       </Card>
       <Card title="Admin-sider" subtitle={"Tunge eller ikke-alle-trenger-sider. Default av — skru på for de brukerne som trenger dem."}>
@@ -252,6 +261,7 @@ function AdminTab() {
           onSave={(key, mode, rolloutPercent) =>
             saveMutation.mutate({ scope: "admin_page", key, mode, rolloutPercent })
           }
+          highlightKey={highlightKey}
         />
       </Card>
       {saveMutation.isError && (
@@ -261,16 +271,39 @@ function AdminTab() {
   );
 }
 
+// Task #2936 — Når Moduler-siden navigerer hit med `?modul=<id>` skal vi rulle
+// den matchende toggle-raden inn i view og vise et midlertidig ring-highlight.
+// Vi gjør et fuzzy-match (substring i begge retninger + ord-tokens) fordi
+// `row.key` (f.eks. `customers.churn_predictor`) sjelden er en eksakt match
+// for modul-id-en (`H-kundegraf-rfm-clv`). Det er bevisst tolerant — å rulle
+// til "nærmeste treff" er bedre enn å gjøre ingenting.
+function matchesModulHighlight(rowKey: string, modulId: string): boolean {
+  const a = rowKey.toLowerCase();
+  const b = modulId.toLowerCase();
+  if (a === b) return true;
+  // Strip ledende bokstav-prefix (A-, B-, …) som backend-id-er bruker.
+  const bStripped = b.replace(/^[a-z]-/, "");
+  if (a.includes(bStripped) || bStripped.includes(a)) return true;
+  // Token-overlapp: minst to ord-tokens må matche.
+  const aTokens = new Set(a.split(/[._\-\/]+/).filter((t) => t.length > 2));
+  const bTokens = b.split(/[._\-\/]+/).filter((t) => t.length > 2);
+  let hits = 0;
+  for (const t of bTokens) if (aTokens.has(t)) hits += 1;
+  return hits >= 2;
+}
+
 function ToggleTable({
   rows,
   isSaving,
   setupByKey,
   onSave,
+  highlightKey,
 }: {
   rows: ResolvedToggle[];
   isSaving: boolean;
   setupByKey: Map<string, SetupKeyStatus>;
   onSave: (key: string, mode: FeatureToggleMode, rolloutPercent: number) => void;
+  highlightKey?: string | null;
 }) {
   if (rows.length === 0) {
     return <div className="text-[12px] text-slate-500">{"Ingen oppføringer i katalog."}</div>;
@@ -284,6 +317,7 @@ function ToggleTable({
           disabled={isSaving}
           setupByKey={setupByKey}
           onSave={onSave}
+          highlight={highlightKey != null && matchesModulHighlight(r.key, highlightKey)}
         />
       ))}
     </ul>
@@ -309,15 +343,28 @@ function ToggleRow({
   disabled,
   setupByKey,
   onSave,
+  highlight,
 }: {
   row: ResolvedToggle;
   disabled: boolean;
   setupByKey: Map<string, SetupKeyStatus>;
   onSave: (key: string, mode: FeatureToggleMode, rolloutPercent: number) => void;
+  highlight?: boolean;
 }) {
   const [mode, setMode] = useState<FeatureToggleMode>(row.mode);
   const [pct, setPct] = useState(row.rolloutPercent);
   const [auditOpen, setAuditOpen] = useState(false);
+  const rowRef = useRef<HTMLLIElement | null>(null);
+  const [showRing, setShowRing] = useState(false);
+  // Task #2936 — Når Moduler-siden navigerer hit med `?modul=`, ruller vi den
+  // matchende raden inn i view én gang og pulser et accent-ring i 2.5 s.
+  useEffect(() => {
+    if (!highlight || !rowRef.current) return;
+    rowRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    setShowRing(true);
+    const t = window.setTimeout(() => setShowRing(false), 2500);
+    return () => window.clearTimeout(t);
+  }, [highlight]);
   const dirty = mode !== row.mode || (mode === "rollout" && pct !== row.rolloutPercent);
   const requiresSetup = row.requiresSetupKeys.length > 0;
   // Task #1074 — Beregn hvilke setup-nøkler som mangler basert på katalog-
@@ -334,8 +381,12 @@ function ToggleRow({
 
   return (
     <li
-      className="py-3 flex items-start justify-between gap-4"
+      ref={rowRef}
+      className={`py-3 flex items-start justify-between gap-4 transition-shadow rounded ${
+        showRing ? "ring-2 ring-violet-500 ring-offset-2 bg-violet-50/40" : ""
+      }`}
       data-testid={`row-toggle-${row.key}`}
+      data-modul-highlight={highlight ? "true" : undefined}
     >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
