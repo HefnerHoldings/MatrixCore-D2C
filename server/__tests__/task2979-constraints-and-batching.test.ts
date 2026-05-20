@@ -32,6 +32,49 @@ import {
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
 
+// Task #2988 — Sanity-check: constraint-testene under er false-positive
+// "grønne" hvis selve CHECK-constraintene ikke finnes i DB-en (insert
+// med ugyldig verdi går da gjennom, og `assert.rejects` feiler — men
+// vi ville heller skippe enn å fortelle utvikleren at constraints
+// virker når de aldri ble pushet). Vi sjekker `pg_constraint` ved
+// modul-load og hopper over hele constraint-suiten med en tydelig
+// melding om at `db:push` må kjøres først.
+const REQUIRED_CONSTRAINTS = [
+  "orders_status_check",
+  "subscriptions_status_check",
+  "order_items_quantity_positive_check",
+  "memberships_status_check",
+] as const;
+
+async function detectMissingConstraints(): Promise<string[]> {
+  if (!HAS_DB) return [];
+  try {
+    const result = await db.execute(
+      sql`SELECT conname FROM pg_constraint WHERE conname = ANY(${REQUIRED_CONSTRAINTS as unknown as string[]})`,
+    );
+    const rows = (result as unknown as { rows: Array<{ conname: string }> }).rows ?? [];
+    const found = new Set(rows.map((r) => r.conname));
+    return REQUIRED_CONSTRAINTS.filter((n) => !found.has(n));
+  } catch (err) {
+    // Hvis selve sjekken feiler (f.eks. midlertidig DB-feil) lar vi
+    // testene kjøre — de vil i så fall feile på normalt vis med en
+    // klarere underliggende feilmelding enn vi kan produsere her.
+    // eslint-disable-next-line no-console
+    console.error("[task2979] kunne ikke sjekke pg_constraint:", err);
+    return [];
+  }
+}
+
+const MISSING_CONSTRAINTS = await detectMissingConstraints();
+const CONSTRAINT_SKIP: string | false = SKIP
+  ? SKIP
+  : MISSING_CONSTRAINTS.length > 0
+    ? `Test-DB mangler påkrevde CHECK-constraints: ${MISSING_CONSTRAINTS.join(", ")}. ` +
+      `Constraint-testene ville falsk-bestått fordi insert-ene ikke kastes. ` +
+      `Kjør 'bash scripts/db-push-noninteractive.sh' (eller 'npm run db:push -- --force') ` +
+      `mot test-DB-en og prøv igjen.`
+    : false;
+
 /** Returnerer alle rader fra `EXPLAIN`-resultatet flatet til strenger. */
 function expectConstraintViolation(err: unknown, name: string) {
   const msg = err instanceof Error ? err.message : String(err);
@@ -53,7 +96,7 @@ function baseOrderValues(customerId: string, overrides: Record<string, unknown> 
 // ---------------------------------------------------------------------------
 // 1+2) CHECK + NOT NULL constraints
 // ---------------------------------------------------------------------------
-describe("Task #2979 — CHECK-constraints", { skip: SKIP }, () => {
+describe("Task #2979 — CHECK-constraints", { skip: CONSTRAINT_SKIP }, () => {
   const createdOrderIds: string[] = [];
   const createdCustomerIds: string[] = [];
   const createdSubIds: string[] = [];

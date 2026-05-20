@@ -55,9 +55,31 @@ else
   echo "Synker test-DB-schema mot shared/schema/* (db-push-noninteractive)..."
   bash "$REPO_ROOT/scripts/db-push-noninteractive.sh"
   DB_SYNC_EXIT=$?
-  if [ "$DB_SYNC_EXIT" -ne 0 ]; then
-    echo "::: schema-sync FAILED (exit $DB_SYNC_EXIT). Fortsetter likevel — tester kan rapportere mer presise schema-feil."
-    OVERALL_EXIT=$DB_SYNC_EXIT
+  # Task #2988 — Eksplisitt exit-mønster når drizzle-kit blokkeres av
+  # destruktive prompts. `db-push-filter.py` returnerer 3 når loggen
+  # inneholder DROP TABLE/COLUMN/INDEX/CONSTRAINT. Drizzle-kit selv
+  # avbryter også non-zero hvis "No, abort" velges på et data-loss-
+  # prompt. I begge tilfeller vil constraint-/integrasjons-testene under
+  # kjøre mot en out-of-sync test-DB og produsere kryptiske feil — så
+  # vi aborterer her med en tydelig melding i stedet for å fortsette.
+  if [ "$DB_SYNC_EXIT" -eq 3 ]; then
+    echo
+    echo "::: AVBRUTT: schema-sync oppdaget destruktive endringer (DROP TABLE/"
+    echo "::: COLUMN/INDEX/CONSTRAINT) som ble auto-avvist av db-push-filter."
+    echo ":::"
+    echo "::: Slik fortsetter du:"
+    echo ":::   1. Legg objektet tilbake i shared/schema/, ELLER"
+    echo ":::   2. anerkjenn dropp-en: ALLOW_DESTRUCTIVE_DB_PUSH=1 npm run db:push -- --force"
+    echo ":::      og kjør test-suiten på nytt."
+    exit "$DB_SYNC_EXIT"
+  elif [ "$DB_SYNC_EXIT" -ne 0 ]; then
+    echo
+    echo "::: AVBRUTT: schema-sync FAILED (exit $DB_SYNC_EXIT)."
+    echo "::: Test-DB-en er ikke i synk med shared/schema/* — constraint- og"
+    echo "::: integrasjons-testene ville rapportert misvisende feil. Løs"
+    echo "::: schema-feilen først (kjør 'bash scripts/db-push-noninteractive.sh'"
+    echo "::: lokalt for å se hele drizzle-kit-loggen) og prøv igjen."
+    exit "$DB_SYNC_EXIT"
   fi
   echo
 fi
