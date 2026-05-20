@@ -1374,6 +1374,10 @@ export async function registerRoutes(
   registerAdminAppMarketplaceRoutes(app);
   const { ensureAppMarketplaceTables } = await import("./services/app-marketplace/ensure-tables");
   ensureAppMarketplaceTables().catch((err) => logger.warn("app-marketplace/ensure", "" + (err as Error).message));
+  // Task #2965 — Prosjekter & Oppgaver fundament.
+  const { registerAdminProjectsRoutes, ensureProjectsExtras } = await import("./routes/admin-projects");
+  registerAdminProjectsRoutes(app);
+  ensureProjectsExtras().catch((err) => logger.warn("projects/ensure", "" + (err as Error).message));
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);

@@ -36,6 +36,12 @@ type NavTarget =
   | { kind: "overlayParam"; param: string; value: string };
 
 export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> = {
+  // Task #2965 — Prosjekter & Oppgaver fundament.
+  prosjekter: {
+    start: { kind: "hub", hub: "prosjekter" },
+    mine: { kind: "hubPage", hub: "prosjekter", page: "mine" },
+    detalj: { kind: "hubPage", hub: "prosjekter", page: "detalj" },
+  },
   _global: {
     // matrixcore-rail på sub-sider
     start: { kind: "root" },
@@ -370,6 +376,8 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     // fane fra pathname).
     "stripe", "vipps", "klarna", "betalinger/replay",
   ],
+  // Task #2965 — Prosjekter & Oppgaver fundament.
+  prosjekter: ["start", "mine", "detalj"],
 };
 
 function lookupNavTarget(id: string, currentNerveHub?: NerveHubKey): NavTarget | undefined {
@@ -450,6 +458,7 @@ const HUB_STRIP_PATH: Record<NerveHubKey, string> = {
   innhold: "/admin/innhold",
   marked: "/admin/marked",
   koblinger: "/admin/koblinger",
+  prosjekter: "/admin/prosjekter",
 };
 
 export function useAdminHubStripSelect() {

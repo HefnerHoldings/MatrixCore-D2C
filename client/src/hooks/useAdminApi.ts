@@ -7572,7 +7572,7 @@ export function useDiscountCodeLtvReport() {
 // =====================================================================
 // Sidebar counts (Task #336)
 // =====================================================================
-export type SidebarHubKey = "nettbutikk" | "innhold" | "marked" | "koblinger" | "matrixcore";
+export type SidebarHubKey = "nettbutikk" | "innhold" | "marked" | "koblinger" | "matrixcore" | "prosjekter";
 
 export interface SidebarCountsResponse {
   hubs: Record<string, Record<string, number>>;

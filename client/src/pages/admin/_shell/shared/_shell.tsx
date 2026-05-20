@@ -127,7 +127,7 @@ export const ACCENTS: Record<string, NerveAccent> = {
   amber:  { hex: "#D97706", bg: "bg-amber-600",  text: "text-amber-700",  ring: "ring-amber-500",  soft: "bg-amber-50" },
 };
 
-export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "koblinger";
+export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "koblinger" | "prosjekter";
 
 // Task #336 — registry over hvilke nav-items som skal vise live tellere fra
 // `/api/admin/sidebar-counts`. Items som ikke er listet her får ingen badge
@@ -147,6 +147,8 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   // mislykkede prober på rad). Tellingen kommer fra
   // `hubs.matrixcore["storefront-deploy"]` (1 = nede, 0 = oppe).
   matrixcore: ["driftsko", "storefront-deploy"],
+  // Task #2965 — Prosjekter har enda ingen sidebar-tellere på fundament-nivå.
+  prosjekter: [],
 };
 
 // Task #705 — Per-hub remap fra nav-item-id til count-key i
@@ -845,6 +847,15 @@ const HubIcon = ({ hub, className = "w-3.5 h-3.5" }: { hub: HubKey; className?: 
           <path d="M7 11.5l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1" />
         </svg>
       );
+    case "prosjekter":
+      // Task #2965 — Prosjekter & Oppgaver fundament.
+      return (
+        <svg viewBox="0 0 16 16" className={className} {...common}>
+          <rect x="2.5" y="3.5" width="11" height="9.5" rx="1" />
+          <path d="M5 6.5h6" />
+          <path d="M5 9h4" />
+        </svg>
+      );
   }
 };
 
@@ -854,6 +865,8 @@ export const HUBS: { key: HubKey; label: string; color: string }[] = [
   { key: "innhold",    label: "Innhold & SEO",  color: "#8B5CF6" },
   { key: "marked",     label: "Markedsføring",  color: "#EC4899" },
   { key: "koblinger",  label: "Koblinger",      color: "#10B981" },
+  // Task #2965 — Prosjekter & Oppgaver fundament.
+  { key: "prosjekter", label: "Prosjekter",     color: "#F59E0B" },
 ];
 
 type PropertyKind = "shop" | "landing" | "brand";
