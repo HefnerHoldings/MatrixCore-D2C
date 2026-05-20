@@ -27,6 +27,7 @@ import {
   projects,
   projectMembers,
   projectBuckets,
+  projectSavedViews,
   tasks,
   taskComments,
   taskAttachments,
@@ -36,6 +37,7 @@ import {
   PROJECT_MEMBER_WRITE_ROLES,
   TASK_DEPENDENCY_TYPES,
   recurringRuleSchema,
+  savedViewFiltersSchema,
 } from "@shared/schema";
 import { auditLogs, users } from "@shared/schema";
 
@@ -1055,6 +1057,131 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
     } catch (err) {
       logger.error("projects/search", "" + (err as Error).message);
       return bad(res, 500, "search_failed");
+    }
+  });
+
+  // ============================== SAVED VIEWS ========================
+  // Task #2972 — per-bruker lagrede filter-kombinasjoner per prosjekt.
+  const createSavedViewSchema = z.object({
+    name: z.string().min(1).max(120),
+    viewMode: z.string().max(40).optional().nullable(),
+    filters: savedViewFiltersSchema.default({}),
+  });
+  const patchSavedViewSchema = z.object({
+    name: z.string().min(1).max(120).optional(),
+    viewMode: z.string().max(40).optional().nullable(),
+    filters: savedViewFiltersSchema.optional(),
+  });
+
+  app.get("/api/admin/projects/:id/saved-views", requireAdmin, async (req, res) => {
+    const ctx = ctxFor(req);
+    if (!ctx) return bad(res, 400, "missing_tenant_context");
+    try {
+      const mem = await assertReadAccess(ctx, req.params.id);
+      if (!mem) return bad(res, 404, "not_found");
+      const rows = await db
+        .select()
+        .from(projectSavedViews)
+        .where(
+          and(
+            eq(projectSavedViews.projectId, req.params.id),
+            eq(projectSavedViews.tenantId, ctx.tenantId),
+            eq(projectSavedViews.userId, ctx.userId),
+          ),
+        )
+        .orderBy(projectSavedViews.createdAt);
+      return res.json({ views: rows });
+    } catch (err) {
+      logger.error("projects/saved-views/list", "" + (err as Error).message);
+      return bad(res, 500, "list_failed");
+    }
+  });
+
+  app.post("/api/admin/projects/:id/saved-views", requireAdmin, async (req, res) => {
+    const ctx = ctxFor(req);
+    if (!ctx) return bad(res, 400, "missing_tenant_context");
+    const parsed = createSavedViewSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "invalid_body", parsed.error.flatten());
+    try {
+      const mem = await assertReadAccess(ctx, req.params.id);
+      if (!mem) return bad(res, 404, "not_found");
+      const [created] = await db
+        .insert(projectSavedViews)
+        .values({
+          tenantId: ctx.tenantId,
+          projectId: req.params.id,
+          userId: ctx.userId,
+          name: parsed.data.name,
+          viewMode: parsed.data.viewMode ?? null,
+          filters: parsed.data.filters ?? {},
+        })
+        .onConflictDoUpdate({
+          target: [projectSavedViews.projectId, projectSavedViews.userId, projectSavedViews.name],
+          set: {
+            viewMode: parsed.data.viewMode ?? null,
+            filters: parsed.data.filters ?? {},
+          },
+        })
+        .returning();
+      return res.status(201).json({ view: created });
+    } catch (err) {
+      logger.error("projects/saved-views/create", "" + (err as Error).message);
+      return bad(res, 500, "create_failed");
+    }
+  });
+
+  app.patch("/api/admin/projects/:id/saved-views/:viewId", requireAdmin, async (req, res) => {
+    const ctx = ctxFor(req);
+    if (!ctx) return bad(res, 400, "missing_tenant_context");
+    const parsed = patchSavedViewSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "invalid_body", parsed.error.flatten());
+    try {
+      const mem = await assertReadAccess(ctx, req.params.id);
+      if (!mem) return bad(res, 404, "not_found");
+      const patch: Record<string, unknown> = {};
+      if (parsed.data.name !== undefined) patch.name = parsed.data.name;
+      if (parsed.data.viewMode !== undefined) patch.viewMode = parsed.data.viewMode;
+      if (parsed.data.filters !== undefined) patch.filters = parsed.data.filters;
+      const [updated] = await db
+        .update(projectSavedViews)
+        .set(patch)
+        .where(
+          and(
+            eq(projectSavedViews.id, req.params.viewId),
+            eq(projectSavedViews.projectId, req.params.id),
+            eq(projectSavedViews.tenantId, ctx.tenantId),
+            eq(projectSavedViews.userId, ctx.userId),
+          ),
+        )
+        .returning();
+      if (!updated) return bad(res, 404, "not_found");
+      return res.json({ view: updated });
+    } catch (err) {
+      logger.error("projects/saved-views/patch", "" + (err as Error).message);
+      return bad(res, 500, "patch_failed");
+    }
+  });
+
+  app.delete("/api/admin/projects/:id/saved-views/:viewId", requireAdmin, async (req, res) => {
+    const ctx = ctxFor(req);
+    if (!ctx) return bad(res, 400, "missing_tenant_context");
+    try {
+      const mem = await assertReadAccess(ctx, req.params.id);
+      if (!mem) return bad(res, 404, "not_found");
+      await db
+        .delete(projectSavedViews)
+        .where(
+          and(
+            eq(projectSavedViews.id, req.params.viewId),
+            eq(projectSavedViews.projectId, req.params.id),
+            eq(projectSavedViews.tenantId, ctx.tenantId),
+            eq(projectSavedViews.userId, ctx.userId),
+          ),
+        );
+      return res.json({ ok: true });
+    } catch (err) {
+      logger.error("projects/saved-views/delete", "" + (err as Error).message);
+      return bad(res, 500, "delete_failed");
     }
   });
 }

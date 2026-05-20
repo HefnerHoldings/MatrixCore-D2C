@@ -470,3 +470,50 @@ export const insertTaskAgentRunSchema = createInsertSchema(taskAgentRuns).omit({
 });
 export type InsertTaskAgentRun = z.infer<typeof insertTaskAgentRunSchema>;
 export type TaskAgentRun = typeof taskAgentRuns.$inferSelect;
+
+// =====================================================================
+// Task #2972 — project_saved_views
+//
+// Lagrer en navngitt filter-kombinasjon per (tenant, user, project) for
+// prosjekt-oppgavevisningene (Liste / Kanban / Matrix / Tidslinje).
+// Filtre er fritt JSON-objekt for å unngå migrasjoner når vi utvider
+// med nye filter-typer; Zod-skjemaet under definerer den kjente formen.
+// =====================================================================
+export const projectSavedViews = pgTable(
+  "project_saved_views",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id").notNull(),
+    projectId: varchar("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: varchar("user_id").notNull(),
+    name: text("name").notNull(),
+    viewMode: text("view_mode"),
+    filters: jsonb("filters").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("project_saved_views_project_user_idx").on(t.projectId, t.userId),
+    uniqueIndex("project_saved_views_project_user_name_uq").on(
+      t.projectId,
+      t.userId,
+      t.name,
+    ),
+  ],
+);
+
+export const savedViewFiltersSchema = z.object({
+  statuses: z.array(z.enum(TASK_STATUSES)).optional(),
+  assigneeUserIds: z.array(z.string().min(1)).optional(),
+  priority: z.enum(["urgent", "important", "urgent_and_important", "none"]).optional(),
+  dueRange: z.enum(["overdue", "today", "this_week", "next_week", "no_due"]).optional(),
+});
+export type SavedViewFilters = z.infer<typeof savedViewFiltersSchema>;
+
+export const insertProjectSavedViewSchema = createInsertSchema(projectSavedViews).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProjectSavedView = z.infer<typeof insertProjectSavedViewSchema>;
+export type ProjectSavedView = typeof projectSavedViews.$inferSelect;

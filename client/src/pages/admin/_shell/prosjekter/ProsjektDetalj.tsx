@@ -16,6 +16,8 @@ import { useToast } from "@/hooks/use-toast";
 import { ListeView, KanbanView, MatrixView, TidslinjeView, type TaskRow, type Bucket } from "./ProsjektDetalj-views";
 import { TaskDrawer } from "./ProsjektDetalj-drawer";
 import { ProjectCommandPalette } from "@/components/admin/ProjectCommandPalette";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
 
 type ProjectDetail = {
   project: { id: string; name: string; description: string | null; status: string; ownerUserId: string };
@@ -49,6 +51,96 @@ const VIEW_MODES = [
 ] as const;
 type ViewMode = (typeof VIEW_MODES)[number]["id"];
 
+// ===== Task #2972 — filtre & lagrede visninger =====
+const STATUS_OPTIONS: { value: string; label: string }[] = [
+  { value: "todo", label: "Å gjøre" },
+  { value: "in_progress", label: "Pågår" },
+  { value: "blocked", label: "Blokkert" },
+  { value: "done", label: "Ferdig" },
+  { value: "cancelled", label: "Avlyst" },
+];
+const PRIORITY_OPTIONS: { value: TaskFilters["priority"]; label: string }[] = [
+  { value: undefined, label: "Alle" },
+  { value: "urgent_and_important", label: "Haster + viktig" },
+  { value: "urgent", label: "Haster" },
+  { value: "important", label: "Viktig" },
+  { value: "none", label: "Uten flagg" },
+];
+const DUE_RANGE_OPTIONS: { value: TaskFilters["dueRange"]; label: string }[] = [
+  { value: undefined, label: "Alle" },
+  { value: "overdue", label: "Forfalt" },
+  { value: "today", label: "I dag" },
+  { value: "this_week", label: "Denne uka" },
+  { value: "next_week", label: "Neste uke" },
+  { value: "no_due", label: "Uten forfall" },
+];
+
+type TaskFilters = {
+  statuses?: string[];
+  assigneeUserIds?: string[];
+  priority?: "urgent" | "important" | "urgent_and_important" | "none";
+  dueRange?: "overdue" | "today" | "this_week" | "next_week" | "no_due";
+};
+
+type SavedView = {
+  id: string;
+  name: string;
+  viewMode: string | null;
+  filters: TaskFilters;
+};
+
+function startOfDay(d: Date): Date { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function endOfDay(d: Date): Date { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; }
+function startOfWeek(d: Date): Date {
+  const x = startOfDay(d);
+  const dow = (x.getDay() + 6) % 7; // mandag = 0
+  x.setDate(x.getDate() - dow);
+  return x;
+}
+
+function applyFilters(rows: TaskRow[], f: TaskFilters): TaskRow[] {
+  if (!f.statuses && !f.assigneeUserIds && !f.priority && !f.dueRange) return rows;
+  const now = new Date();
+  const today0 = startOfDay(now);
+  const today1 = endOfDay(now);
+  const week0 = startOfWeek(now);
+  const week1 = endOfDay(new Date(week0.getTime() + 6 * 86400000));
+  const next0 = new Date(week0.getTime() + 7 * 86400000);
+  const next1 = endOfDay(new Date(next0.getTime() + 6 * 86400000));
+  return rows.filter((t) => {
+    if (f.statuses && f.statuses.length && !f.statuses.includes(t.status)) return false;
+    if (f.assigneeUserIds && f.assigneeUserIds.length) {
+      const a = t.assigneeUserId ?? "__none__";
+      if (!f.assigneeUserIds.includes(a)) return false;
+    }
+    if (f.priority) {
+      if (f.priority === "urgent_and_important" && !(t.priorityUrgent && t.priorityImportant)) return false;
+      if (f.priority === "urgent" && !t.priorityUrgent) return false;
+      if (f.priority === "important" && !t.priorityImportant) return false;
+      if (f.priority === "none" && (t.priorityUrgent || t.priorityImportant)) return false;
+    }
+    if (f.dueRange) {
+      if (f.dueRange === "no_due") return !t.dueAt;
+      if (!t.dueAt) return false;
+      const due = new Date(t.dueAt);
+      if (f.dueRange === "overdue" && !(due < today0 && t.status !== "done")) return false;
+      if (f.dueRange === "today" && !(due >= today0 && due <= today1)) return false;
+      if (f.dueRange === "this_week" && !(due >= week0 && due <= week1)) return false;
+      if (f.dueRange === "next_week" && !(due >= next0 && due <= next1)) return false;
+    }
+    return true;
+  });
+}
+
+function filterCount(f: TaskFilters): number {
+  let n = 0;
+  if (f.statuses && f.statuses.length) n++;
+  if (f.assigneeUserIds && f.assigneeUserIds.length) n++;
+  if (f.priority) n++;
+  if (f.dueRange) n++;
+  return n;
+}
+
 function useUrlParams(): { p: string | null; t: string | null } {
   if (typeof window === "undefined") return { p: null, t: null };
   const sp = new URLSearchParams(window.location.search);
@@ -61,6 +153,10 @@ export default function ProsjektDetalj() {
   const projectId = params.p;
   const [view, setView] = useState<ViewMode>("liste");
   const [openTaskId, setOpenTaskId] = useState<string | null>(params.t);
+  const [filters, setFilters] = useState<TaskFilters>({});
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveName, setSaveName] = useState("");
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -144,7 +240,69 @@ export default function ProsjektDetalj() {
     onSuccess: () => invalidate(),
   });
 
-  const tasks = useMemo(() => projQ.data?.tasks ?? [], [projQ.data?.tasks]);
+  // ----- saved views (Task #2972)
+  const savedViewsQ = useQuery<{ views: SavedView[] }>({
+    queryKey: ["/api/admin/projects", projectId, "saved-views"],
+    enabled: !!projectId,
+    queryFn: async () => (await apiRequest("GET", `/api/admin/projects/${projectId}/saved-views`)).json(),
+  });
+  function invalidateSavedViews() {
+    qc.invalidateQueries({ queryKey: ["/api/admin/projects", projectId, "saved-views"] });
+  }
+  const createSavedView = useMutation({
+    mutationFn: async (name: string) =>
+      (await apiRequest("POST", `/api/admin/projects/${projectId}/saved-views`, {
+        name,
+        viewMode: view,
+        filters,
+      })).json(),
+    onSuccess: (data: { view: SavedView }) => {
+      setSaveName(""); setSaveOpen(false);
+      setActiveViewId(data.view?.id ?? null);
+      invalidateSavedViews();
+      toast({ title: "Visning lagret" });
+    },
+    onError: (e: Error) => toast({ title: "Kunne ikke lagre", description: e.message, variant: "destructive" }),
+  });
+  const deleteSavedView = useMutation({
+    mutationFn: async (id: string) =>
+      (await apiRequest("DELETE", `/api/admin/projects/${projectId}/saved-views/${id}`)).json(),
+    onSuccess: (_d, id) => {
+      if (activeViewId === id) setActiveViewId(null);
+      invalidateSavedViews();
+    },
+  });
+
+  function applySavedView(v: SavedView) {
+    setFilters(v.filters ?? {});
+    if (v.viewMode && (VIEW_MODES as ReadonlyArray<{ id: string }>).some((m) => m.id === v.viewMode)) {
+      setView(v.viewMode as ViewMode);
+    }
+    setActiveViewId(v.id);
+  }
+  function clearFilters() {
+    setFilters({});
+    setActiveViewId(null);
+  }
+  function toggleStatus(s: string) {
+    setActiveViewId(null);
+    setFilters((f) => {
+      const cur = new Set(f.statuses ?? []);
+      if (cur.has(s)) cur.delete(s); else cur.add(s);
+      return { ...f, statuses: cur.size ? Array.from(cur) : undefined };
+    });
+  }
+  function toggleAssignee(id: string) {
+    setActiveViewId(null);
+    setFilters((f) => {
+      const cur = new Set(f.assigneeUserIds ?? []);
+      if (cur.has(id)) cur.delete(id); else cur.add(id);
+      return { ...f, assigneeUserIds: cur.size ? Array.from(cur) : undefined };
+    });
+  }
+
+  const allTasks = useMemo(() => projQ.data?.tasks ?? [], [projQ.data?.tasks]);
+  const tasks = useMemo(() => applyFilters(allTasks, filters), [allTasks, filters]);
   const buckets = useMemo(() => projQ.data?.buckets ?? [], [projQ.data?.buckets]);
   const deps = useMemo(() => projQ.data?.dependencies ?? [], [projQ.data?.dependencies]);
   const critical = projQ.data?.timeline ?? { earliestStart: {}, totalLengthMinutes: 0, criticalTaskIds: [] };
@@ -215,6 +373,32 @@ export default function ProsjektDetalj() {
           ))}
           <span className="ml-auto text-xs text-slate-400">Cmd+K for hurtigsøk</span>
         </div>
+
+        {/* FILTER-BAR (Task #2972) */}
+        {view !== "aktivitet" && (
+          <FilterBar
+            filters={filters}
+            members={projQ.data?.members ?? []}
+            tasksCount={tasks.length}
+            totalCount={allTasks.length}
+            onToggleStatus={toggleStatus}
+            onToggleAssignee={toggleAssignee}
+            onPriority={(p) => { setActiveViewId(null); setFilters((f) => ({ ...f, priority: p })); }}
+            onDueRange={(d) => { setActiveViewId(null); setFilters((f) => ({ ...f, dueRange: d })); }}
+            onClear={clearFilters}
+            savedViews={savedViewsQ.data?.views ?? []}
+            activeViewId={activeViewId}
+            onApplyView={applySavedView}
+            onDeleteView={(id) => deleteSavedView.mutate(id)}
+            saveOpen={saveOpen}
+            setSaveOpen={setSaveOpen}
+            saveName={saveName}
+            setSaveName={setSaveName}
+            canSave={!!projectId && filterCount(filters) > 0}
+            saving={createSavedView.isPending}
+            onSave={() => saveName.trim() && createSavedView.mutate(saveName.trim())}
+          />
+        )}
 
         {/* NEW-TASK INPUT */}
         <Card className="flex items-center gap-2 p-3">
@@ -405,5 +589,207 @@ export default function ProsjektDetalj() {
         onChanged={invalidate}
       />
     </NerveShell>
+  );
+}
+
+// =============================== FILTER-BAR ===============================
+type FilterBarProps = {
+  filters: TaskFilters;
+  members: { userId: string; displayName: string | null; email: string | null }[];
+  tasksCount: number;
+  totalCount: number;
+  onToggleStatus: (s: string) => void;
+  onToggleAssignee: (id: string) => void;
+  onPriority: (p: TaskFilters["priority"]) => void;
+  onDueRange: (d: TaskFilters["dueRange"]) => void;
+  onClear: () => void;
+  savedViews: SavedView[];
+  activeViewId: string | null;
+  onApplyView: (v: SavedView) => void;
+  onDeleteView: (id: string) => void;
+  saveOpen: boolean;
+  setSaveOpen: (b: boolean) => void;
+  saveName: string;
+  setSaveName: (s: string) => void;
+  canSave: boolean;
+  saving: boolean;
+  onSave: () => void;
+};
+
+function FilterBar(p: FilterBarProps) {
+  const activeStatuses = new Set(p.filters.statuses ?? []);
+  const activeAssignees = new Set(p.filters.assigneeUserIds ?? []);
+  const count = filterCount(p.filters);
+  const assigneeOptions: { value: string; label: string }[] = [
+    { value: "__none__", label: "Uten tildelt" },
+    ...p.members.map((m) => ({
+      value: m.userId,
+      label: m.displayName ?? m.email ?? m.userId,
+    })),
+  ];
+
+  return (
+    <Card className="flex flex-wrap items-center gap-2 p-2" data-testid="filter-bar">
+      {/* Status multi-select */}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" data-testid="filter-status">
+            Status{activeStatuses.size > 0 && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-700">{activeStatuses.size}</span>}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-56 p-2">
+          <ul className="space-y-1">
+            {STATUS_OPTIONS.map((s) => (
+              <li key={s.value} className="flex items-center gap-2">
+                <Checkbox
+                  id={`f-status-${s.value}`}
+                  checked={activeStatuses.has(s.value)}
+                  onCheckedChange={() => p.onToggleStatus(s.value)}
+                  data-testid={`filter-status-${s.value}`}
+                />
+                <label htmlFor={`f-status-${s.value}`} className="cursor-pointer text-sm">{s.label}</label>
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+
+      {/* Assignee multi-select */}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" data-testid="filter-assignee">
+            Tilordnet{activeAssignees.size > 0 && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-700">{activeAssignees.size}</span>}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="max-h-64 w-64 overflow-y-auto p-2">
+          {assigneeOptions.length === 0 && (
+            <p className="text-xs text-slate-400">Ingen medlemmer enda.</p>
+          )}
+          <ul className="space-y-1">
+            {assigneeOptions.map((a) => (
+              <li key={a.value} className="flex items-center gap-2">
+                <Checkbox
+                  id={`f-assignee-${a.value}`}
+                  checked={activeAssignees.has(a.value)}
+                  onCheckedChange={() => p.onToggleAssignee(a.value)}
+                  data-testid={`filter-assignee-${a.value}`}
+                />
+                <label htmlFor={`f-assignee-${a.value}`} className="cursor-pointer truncate text-sm">{a.label}</label>
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+
+      {/* Priority single-select */}
+      <select
+        className="rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+        value={p.filters.priority ?? ""}
+        onChange={(e) => p.onPriority((e.target.value || undefined) as TaskFilters["priority"])}
+        data-testid="filter-priority"
+      >
+        {PRIORITY_OPTIONS.map((o) => (
+          <option key={o.value ?? "any"} value={o.value ?? ""}>Prio: {o.label}</option>
+        ))}
+      </select>
+
+      {/* Due range single-select */}
+      <select
+        className="rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+        value={p.filters.dueRange ?? ""}
+        onChange={(e) => p.onDueRange((e.target.value || undefined) as TaskFilters["dueRange"])}
+        data-testid="filter-due"
+      >
+        {DUE_RANGE_OPTIONS.map((o) => (
+          <option key={o.value ?? "any"} value={o.value ?? ""}>Forfall: {o.label}</option>
+        ))}
+      </select>
+
+      {count > 0 && (
+        <Button variant="ghost" size="sm" onClick={p.onClear} data-testid="filter-clear">
+          Nullstill
+        </Button>
+      )}
+
+      <span className="text-xs text-slate-500" data-testid="filter-count">
+        Viser {p.tasksCount} av {p.totalCount}
+      </span>
+
+      <div className="ml-auto flex items-center gap-2">
+        {/* Saved-views dropdown */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" data-testid="saved-views-trigger">
+              {p.activeViewId
+                ? p.savedViews.find((v) => v.id === p.activeViewId)?.name ?? "Lagrede visninger"
+                : "Lagrede visninger"}
+              <span className="ml-1 text-slate-400">▾</span>
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-64 p-1" align="end">
+            {p.savedViews.length === 0 && (
+              <p className="px-2 py-2 text-xs text-slate-400" data-testid="saved-views-empty">
+                Ingen lagrede visninger enda.
+              </p>
+            )}
+            <ul className="space-y-0.5">
+              {p.savedViews.map((v) => (
+                <li key={v.id} className="flex items-center gap-1" data-testid={`saved-view-${v.id}`}>
+                  <button
+                    type="button"
+                    className={`flex-1 truncate rounded px-2 py-1 text-left text-sm hover:bg-slate-100 ${
+                      p.activeViewId === v.id ? "bg-amber-50 text-amber-800" : ""
+                    }`}
+                    onClick={() => p.onApplyView(v)}
+                    data-testid={`saved-view-apply-${v.id}`}
+                  >
+                    {v.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded px-2 py-1 text-xs text-slate-400 hover:text-rose-600"
+                    onClick={() => p.onDeleteView(v.id)}
+                    data-testid={`saved-view-delete-${v.id}`}
+                    title="Slett"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </PopoverContent>
+        </Popover>
+
+        {/* Save current filter as view */}
+        <Popover open={p.saveOpen} onOpenChange={p.setSaveOpen}>
+          <PopoverTrigger asChild>
+            <Button size="sm" disabled={!p.canSave} data-testid="saved-views-save">
+              Lagre som visning
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-64 space-y-2 p-3" align="end">
+            <p className="text-xs text-slate-500">Navn på visning</p>
+            <Input
+              value={p.saveName}
+              onChange={(e) => p.setSaveName(e.target.value)}
+              placeholder="Mine pågående"
+              onKeyDown={(e) => { if (e.key === "Enter" && p.saveName.trim()) p.onSave(); }}
+              data-testid="saved-views-name"
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => p.setSaveOpen(false)}>Avbryt</Button>
+              <Button
+                size="sm"
+                disabled={!p.saveName.trim() || p.saving}
+                onClick={p.onSave}
+                data-testid="saved-views-confirm"
+              >
+                Lagre
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
+    </Card>
   );
 }
