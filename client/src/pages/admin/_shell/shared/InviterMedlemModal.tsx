@@ -42,6 +42,10 @@ export function InviterMedlemModal({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("viewer");
   const [displayName, setDisplayName] = useState("");
+  // Task #2944 — Forhåndsutfylt stilling og team. Settes på `users.title`/`users.team`
+  // ved aksept så den nye kundebehandleren får riktig tittel fra første innlogging.
+  const [title, setTitle] = useState("");
+  const [team, setTeam] = useState("");
   const [frontRoles, setFrontRoles] = useState<FrontRoleEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<InviteResult | null>(null);
@@ -71,6 +75,8 @@ export function InviterMedlemModal({
           email: email.trim(),
           role,
           displayName: displayName.trim() || undefined,
+          title: title.trim() || undefined,
+          team: team.trim() || undefined,
           frontRoles: frontRoles.length > 0 ? frontRoles : undefined,
         }),
       });
@@ -135,6 +141,33 @@ export function InviterMedlemModal({
                   data-testid="input-invite-name"
                 />
               </label>
+
+              {/* Task #2944 — Forhåndsutfylt stilling og team. Begge valgfrie;
+                  prefilles på `users.title`/`users.team` ved aksept. */}
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-[11px] tracking-wider text-slate-500 uppercase">Stilling (valgfritt)</span>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    placeholder="Kundebehandler"
+                    data-testid="input-invite-title"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] tracking-wider text-slate-500 uppercase">Team (valgfritt)</span>
+                  <input
+                    type="text"
+                    value={team}
+                    onChange={(e) => setTeam(e.target.value)}
+                    className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    placeholder="Kundestøtte"
+                    data-testid="input-invite-team"
+                  />
+                </label>
+              </div>
 
               <div>
                 <span className="text-[11px] tracking-wider text-slate-500 uppercase">Rolle</span>

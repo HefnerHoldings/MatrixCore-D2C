@@ -79,6 +79,10 @@ const createInviteSchema = z.object({
   role: z.enum(inviteRoles).default("viewer"),
   displayName: z.string().max(100).optional(),
   frontRoles: z.array(frontRoleEntrySchema).optional(),
+  // Task #2944 — Forhåndsutfylt stilling og team. Tomme strenger
+  // behandles som "ikke satt" så dagens flyt bevares.
+  title: z.string().max(100).optional(),
+  team: z.string().max(100).optional(),
 });
 
 const acceptInviteSchema = z.object({
@@ -152,7 +156,7 @@ export function registerAdminInviteRoutes(app: Express) {
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const { email, role, displayName, frontRoles } = parsed.data;
+      const { email, role, displayName, frontRoles, title, team } = parsed.data;
 
       // Privilegie-tak for ikke-super-admin: kan ikke utstede admin/superadmin
       if (inviter.scope !== "*" && (role === "superadmin" || role === "admin")) {
@@ -199,6 +203,10 @@ export function registerAdminInviteRoutes(app: Express) {
         expiresAt,
         // Task #480 — per-front roller påføres ved aksept
         frontRoles: frontRoles && frontRoles.length > 0 ? frontRoles : null,
+        // Task #2944 — prefilled stilling/team. Tomme strenger lagres som null
+        // så accept-flyten faller tilbake til dagens oppførsel.
+        title: title?.trim() ? title.trim() : null,
+        team: team?.trim() ? team.trim() : null,
       });
 
       const acceptUrl = buildAcceptUrl(req, token);
@@ -349,6 +357,9 @@ export function registerAdminInviteRoutes(app: Express) {
         password: hashed,
         role: invite.role,
         displayName: displayName || invite.displayName || invite.email.split("@")[0],
+        // Task #2944 — prefilled stilling/team fra invitasjonen
+        title: invite.title ?? null,
+        team: invite.team ?? null,
         active: true,
       }).returning({
         id: users.id,
