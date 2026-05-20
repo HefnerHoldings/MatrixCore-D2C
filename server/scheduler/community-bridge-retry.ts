@@ -8,7 +8,8 @@
 //   - Best-effort: bounded antall pr kjøring (50) for å unngå
 //     thundering herd mot Discord/Slack.
 import { logger } from "../logger";
-import { db, sql } from "../db";
+import { sql } from "drizzle-orm";
+import { db } from "../db";
 import { syncMembershipRoles } from "../services/membership/community-bridge";
 
 export async function runCommunityBridgeRetry(): Promise<{ retried: number; ok: number; failed: number }> {
