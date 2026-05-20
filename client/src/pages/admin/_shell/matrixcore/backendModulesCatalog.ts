@@ -3,6 +3,14 @@
 // utgjør MatrixCORE som plattform-backend. Brukes av Moduler-siden til å vise
 // status, aktiverings-lenke, dokumentasjons-modal og dev-detaljer (env-vars,
 // avhengigheter, oppsett-steg) per modul.
+//
+// NB: `envVars`-feltet under er beskrivende tekst beregnet for admin-UI-et.
+// Den AUTORITATIVE listen over runtime-env-vars (det `GET /api/admin/matrixcore/
+// modules/health` faktisk sjekker mot `process.env`) ligger i
+// `shared/matrixcore/modules-runtime-meta.ts`. Hold disse to i synk når
+// nye env-vars introduseres.
+
+export { MODULE_RUNTIME_META } from "@shared/matrixcore/modules-runtime-meta";
 
 export type BackendStatus = "Levert" | "Delvis" | "Ikke startet";
 

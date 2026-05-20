@@ -539,6 +539,22 @@ export async function applyToggleUpdates(
   for (const u of updates) {
     invalidateFeatureToggleCache(u.scope, u.targetId ?? null);
   }
+  // Task #2937 — admin-module-toggle påvirker perTenantEnabled-feltet i
+  // matrixCORE-modul-helse-snapshotet. Invalider den shared cachen så
+  // admin-UI-et ser den nye statusen umiddelbart i stedet for å vente på
+  // 45s TTL-utløp. Best-effort: feiler stille hvis modulen ikke kan
+  // lastes (ingen sirkulær import i praksis, men import er dynamisk for
+  // å holde feature-toggles fri for matrixcore-avhengighet).
+  if (updates.some((u) => u.scope === "admin_module")) {
+    try {
+      const mod = await import("./matrixcore/modules-health");
+      mod.invalidateModulesHealthCache();
+    } catch (err) {
+      logger.warn("FeatureToggles", "invalidateModulesHealthCache feilet", {
+        error: String(err),
+      });
+    }
+  }
 }
 
 export async function applyPreset(
