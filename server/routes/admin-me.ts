@@ -292,6 +292,64 @@ async function setAvatar(req: Request, res: Response) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Task #2933 — PATCH /api/admin/users/:id/avatar
+//
+// Superadmin kan sette eller fjerne profilbilde på en annen admin-bruker
+// (nyttig ved onboarding av kundebehandlere). Gjenbruker samme to-stegs
+// upload-flyt og normaliserings/ACL-logikk som `/api/admin/me/avatar`,
+// men målbrukeren oppgis som path-param og guarden krever superadmin.
+// ---------------------------------------------------------------------------
+async function setUserAvatar(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const targetId = req.params.id;
+    if (!targetId) return res.status(400).json({ error: "Mangler bruker-id" });
+    const parsed = setAvatarSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const [target] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, targetId))
+      .limit(1);
+    if (!target) return res.status(404).json({ error: "Bruker ikke funnet" });
+
+    const raw = parsed.data.avatarUrl;
+    let normalized: string | null = null;
+    if (raw && raw.trim().length > 0) {
+      const svc = new ObjectStorageService();
+      try {
+        normalized = await svc.trySetObjectEntityAclPolicy(raw, {
+          owner: targetId,
+          visibility: "public",
+        }, {
+          refType: "admin_avatar",
+          refId: targetId,
+          subCategory: "admin_avatar",
+        });
+      } catch (err) {
+        logger.error("AdminMe", "Kunne ikke normalisere avatar-URL", { error: String(err) });
+        return res.status(400).json({ error: "Ugyldig opplastings-URL" });
+      }
+    }
+    await db
+      .update(users)
+      .set({ avatarUrl: normalized })
+      .where(eq(users.id, targetId));
+    logAudit(req, "update", "user_avatar", targetId, {
+      avatarUrl: normalized,
+      targetUserId: targetId,
+      actorUserId: req.session.userId,
+    });
+    res.json({ ok: true, userId: targetId, avatarUrl: normalized });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke lagre profilbilde for bruker", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke lagre profilbilde" });
+  }
+}
+
 async function setActiveFront(req: Request, res: Response) {
   try {
     if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
@@ -606,6 +664,9 @@ export function registerAdminMeRoutes(app: Express) {
   // Task #2929 — Profilbilde for innlogget admin (vises i admin-header og
   // i kunde-vendt chat-widget når agenten har overtatt samtalen).
   app.patch("/api/admin/me/avatar", requireAdmin, setAvatar);
+  // Task #2933 — Superadmin kan sette/fjerne profilbilde på andre admin-brukere
+  // direkte fra `TeamMedlemDetaljDrawer` i Team & roller.
+  app.patch("/api/admin/users/:id/avatar", requireSuperAdmin, setUserAvatar);
   app.get("/api/admin/network/fronts", requireSuperAdmin, networkFrontsOverview);
   app.get("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, listFrontUsersForFront);
   app.post("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, grantAccess);

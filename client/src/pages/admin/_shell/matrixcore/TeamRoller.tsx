@@ -25,11 +25,13 @@ const tabs = [
 type Role = "Admin" | "Redaktør" | "Analytiker" | "Lese";
 
 type Member = {
+  id: string;
   name: string;
   email: string;
   role: Role;
   last: string;
   mfa: boolean;
+  avatarUrl: string | null;
 };
 
 const ROLLE_MAP: Record<string, Role> = {
@@ -51,11 +53,13 @@ function mapRolle(role: string): Role {
 
 function teamMedlemTilMember(t: AdminTeamMember): Member {
   return {
+    id: t.id,
     name: t.name,
     email: t.email,
     role: mapRolle(t.role),
     last: "—",
     mfa: false,
+    avatarUrl: t.avatarUrl ?? null,
   };
 }
 
@@ -97,7 +101,7 @@ export default function TeamRoller() {
     [teamQuery.data],
   );
   const buildMember = useCallback((m: Member, idx: number): TeamMedlemRecord => ({
-    id: m.email,
+    id: m.id,
     name: m.name,
     email: m.email,
     role: m.role,
@@ -105,9 +109,10 @@ export default function TeamRoller() {
     mfa: m.mfa,
     initials: initials(m.name),
     color: memberColors[idx % memberColors.length],
+    avatarUrl: m.avatarUrl,
   }), []);
   const resolveMember = useCallback((id: string): TeamMedlemRecord | null => {
-    const idx = members.findIndex((x) => x.email === id);
+    const idx = members.findIndex((x) => x.id === id);
     return idx >= 0 ? buildMember(members[idx], idx) : null;
   }, [members, buildMember]);
   const [valgtMedlem, setValgtMedlem] = useOverlayParam<TeamMedlemRecord>("medlem", resolveMember);
@@ -236,17 +241,26 @@ export default function TeamRoller() {
                   <tr
                     key={m.email}
                     className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
-                    onClick={() => setValgtMedlem(buildMember(m, i), m.email)}
+                    onClick={() => setValgtMedlem(buildMember(m, i), m.id)}
                     data-testid={`row-member-${i}`}
                   >
                     <td className="py-2.5">
                       <div className="flex items-center gap-3">
-                        <div
-                          className="w-8 h-8 rounded-full grid place-items-center text-white text-[11px] font-semibold shrink-0"
-                          style={{ background: memberColors[i % memberColors.length] }}
-                        >
-                          {initials(m.name)}
-                        </div>
+                        {m.avatarUrl ? (
+                          <img
+                            src={m.avatarUrl}
+                            alt=""
+                            className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                            data-testid={`img-member-avatar-${i}`}
+                          />
+                        ) : (
+                          <div
+                            className="w-8 h-8 rounded-full grid place-items-center text-white text-[11px] font-semibold shrink-0"
+                            style={{ background: memberColors[i % memberColors.length] }}
+                          >
+                            {initials(m.name)}
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
                           <div className="text-[11px] text-slate-500 truncate">{m.email}</div>

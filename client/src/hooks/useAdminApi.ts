@@ -3753,6 +3753,9 @@ export interface AdminTeamMember {
   name: string;
   email: string;
   role: string;
+  // Task #2933 — Profilbilde for admin-medlemmer. Vises i Team-listen og
+  // i `TeamMedlemDetaljDrawer` der superadmin også kan endre bildet.
+  avatarUrl?: string | null;
 }
 
 export function useAdminTeam() {
