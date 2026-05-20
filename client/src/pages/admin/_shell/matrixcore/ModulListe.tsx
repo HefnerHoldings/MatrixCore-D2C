@@ -1,11 +1,26 @@
 // Task #2951 — Tabell/liste-visning for Moduler-siden. Filtrerte moduler
 // rendres som rader med sorterbare kolonner. Komponenten er fil-isolert
 // fra `Moduler.tsx` for å minimere merge-konflikt med parallell-redesign.
+//
+// Task #2961 — Kompakt-modus: brukeren kan veksle mellom "Full" og
+// "Kompakt" rad-tetthet. Valget lagres pr. bruker i localStorage. I
+// kompakt-modus skjules sekundærlinjen og hver rad får en chevron som
+// ekspanderer detaljer (kategori, type, status, sist kjørt). Sortering
+// og pin-favoritt fungerer i begge moduser.
 
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ExternalLink, Star, ArrowUp, ArrowDown } from "lucide-react";
+import {
+  ExternalLink,
+  Star,
+  ArrowUp,
+  ArrowDown,
+  ChevronDown,
+  ChevronRight,
+  Rows3,
+  Rows2,
+} from "lucide-react";
 import type { ModulRad, Kategori } from "./Moduler";
 import { deriveHealth, formatLastRun, type ModuleHealthMap } from "@/hooks/useModuleHealth";
 
@@ -44,8 +59,42 @@ function typeKortLabel(t: ModulRad["type"]): string {
   return t === "Innebygd + integrasjon" ? "Hybrid" : t;
 }
 
+// Task #2961 — localStorage-nøkkel for kompakt-modus. Per-bruker via
+// admin-prefs er overkill her — lokalt valg er nok for ren UI-tetthet.
+const KOMPAKT_LS_KEY = "matrixcore:moduler:liste-kompakt:v1";
+
+function lesKompaktFraLocalStorage(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(KOMPAKT_LS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function ModulListe(props: ModulListeProps) {
   const { moduler, kategoriById, healthById, healthAvailable, sort, setSort, isFavorite, onToggleFavorite, onOpen } = props;
+
+  const [kompakt, setKompakt] = useState<boolean>(() => lesKompaktFraLocalStorage());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(KOMPAKT_LS_KEY, kompakt ? "1" : "0");
+    } catch {
+      // ignorer — quota/private-mode
+    }
+  }, [kompakt]);
+
+  const toggleExpanded = (id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const rader = useMemo(() => {
     const enriched = moduler.map((m) => {
@@ -120,11 +169,198 @@ export function ModulListe(props: ModulListeProps) {
     );
   };
 
+  // Task #2961 — Toggle øverst. "Full" og "Kompakt" rad-tetthet.
+  const tetthetToggle = (
+    <div
+      className="inline-flex rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden"
+      role="group"
+      aria-label="Rad-tetthet"
+      data-testid="toggle-tetthet"
+    >
+      <button
+        type="button"
+        data-testid="toggle-tetthet-full"
+        aria-pressed={!kompakt}
+        onClick={() => setKompakt(false)}
+        className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors ${
+          !kompakt
+            ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+            : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+        }`}
+        title="Full rad-tetthet"
+      >
+        <Rows3 className="w-3 h-3" />
+        <span className="hidden sm:inline">Full</span>
+      </button>
+      <button
+        type="button"
+        data-testid="toggle-tetthet-kompakt"
+        aria-pressed={kompakt}
+        onClick={() => setKompakt(true)}
+        className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors border-l border-zinc-200/70 dark:border-zinc-800/60 ${
+          kompakt
+            ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+            : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+        }`}
+        title="Kompakt rad-tetthet"
+      >
+        <Rows2 className="w-3 h-3" />
+        <span className="hidden sm:inline">Kompakt</span>
+      </button>
+    </div>
+  );
+
+  // ============ KOMPAKT-MODUS ============
+  if (kompakt) {
+    return (
+      <div
+        data-testid="tabell-moduler"
+        data-tetthet="kompakt"
+        className="rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden bg-white/70 dark:bg-zinc-900/40"
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-zinc-200/70 dark:border-zinc-800/60 bg-zinc-50/60 dark:bg-zinc-900/60">
+          <div className="flex items-center gap-3 overflow-x-auto whitespace-nowrap">
+            <span className="text-[10px] uppercase tracking-wider font-mono text-zinc-400 shrink-0">Sortér:</span>
+            {headerBtn("navn", "Navn")}
+            {headerBtn("status", "Status")}
+            {headerBtn("sistKjort", "Sist kjørt")}
+          </div>
+          {tetthetToggle}
+        </div>
+
+        {rader.length === 0 && (
+          <div className="px-3 py-6 text-center text-xs text-zinc-500">Ingen moduler matcher.</div>
+        )}
+
+        {rader.map(({ m, kategori, kategoriNavn, statusRank, sistKjortLabel }) => {
+          const accentHex = kategori?.accent.hex ?? "#9CA3AF";
+          const s = statusLabel(statusRank);
+          const favPath = m.rute ? `/admin/${m.rute}` : null;
+          const fav = favPath ? isFavorite(favPath) : false;
+          const isOpen = expanded.has(m.id);
+          const handleOpen = () => onOpen(m);
+          return (
+            <div
+              key={m.id}
+              data-testid={`tabell-rad-${m.id}`}
+              data-kompakt="true"
+              data-ekspandert={isOpen ? "true" : "false"}
+              className="border-b border-zinc-100 dark:border-zinc-800/40 last:border-b-0"
+            >
+              <div
+                role="row"
+                className="grid grid-cols-[20px_16px_minmax(0,1fr)_auto] gap-2 items-center px-2 py-1 text-[12px] border-l-4 hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40"
+                style={{ borderLeftColor: accentHex }}
+              >
+                <button
+                  type="button"
+                  data-testid={`btn-pin-${m.id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (favPath) onToggleFavorite(favPath);
+                  }}
+                  disabled={!favPath}
+                  title={fav ? "Fjern fra pinnede" : "Pin øverst"}
+                  className={`inline-flex items-center justify-center w-5 h-5 rounded ${
+                    fav ? "text-amber-500" : "text-zinc-300 hover:text-zinc-500"
+                  } ${!favPath ? "opacity-30 cursor-not-allowed" : ""}`}
+                >
+                  <Star className={`w-3 h-3 ${fav ? "fill-amber-400" : ""}`} />
+                </button>
+                <button
+                  type="button"
+                  data-testid={`btn-ekspander-${m.id}`}
+                  onClick={() => toggleExpanded(m.id)}
+                  aria-expanded={isOpen}
+                  aria-label={isOpen ? "Skjul detaljer" : "Vis detaljer"}
+                  title={isOpen ? "Skjul detaljer" : "Vis detaljer"}
+                  className="inline-flex items-center justify-center w-4 h-4 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                >
+                  {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+                <div className="min-w-0 flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`}
+                    title={`Status: ${s.label}`}
+                    aria-label={`Status: ${s.label}`}
+                  />
+                  <span className="truncate font-medium tracking-tight">{m.navn}</span>
+                </div>
+                <div className="flex justify-end">
+                  {m.rute ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px]"
+                      data-testid={`tabell-aapne-${m.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpen();
+                      }}
+                    >
+                      Åpne
+                    </Button>
+                  ) : m.ekstern ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px]"
+                      data-testid={`tabell-ekstern-${m.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.open(m.ekstern, "_blank", "noopener,noreferrer");
+                      }}
+                    >
+                      <ExternalLink className="w-3 h-3 mr-1" /> Leverandør
+                    </Button>
+                  ) : (
+                    <span className="text-[10px] text-zinc-400 pr-1">—</span>
+                  )}
+                </div>
+              </div>
+
+              {isOpen && (
+                <div
+                  data-testid={`tabell-detaljer-${m.id}`}
+                  className="px-3 pb-2 pl-[44px] pt-1 text-[11px] text-zinc-600 dark:text-zinc-400 flex flex-wrap items-center gap-x-3 gap-y-1 border-l-4"
+                  style={{ borderLeftColor: accentHex }}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: accentHex }} />
+                    <span className="text-zinc-700 dark:text-zinc-300">{kategoriNavn}</span>
+                  </span>
+                  <Badge variant="secondary" className="text-[9px] uppercase tracking-wider px-1 py-0">
+                    {typeKortLabel(m.type)}
+                  </Badge>
+                  <span className={`inline-flex items-center gap-1 ${s.text}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
+                    <span>{s.label}</span>
+                  </span>
+                  <span className="font-mono text-zinc-500" data-testid={`tabell-sistkjort-${m.id}`}>
+                    {sistKjortLabel}
+                  </span>
+                  {m.beskrivelse && (
+                    <span className="w-full text-zinc-500 dark:text-zinc-500 mt-0.5">{m.beskrivelse}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // ============ FULL-MODUS (eksisterende layout) ============
   return (
     <div
       data-testid="tabell-moduler"
+      data-tetthet="full"
       className="rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden bg-white/70 dark:bg-zinc-900/40"
     >
+      <div className="flex items-center justify-end px-3 py-1.5 border-b border-zinc-200/70 dark:border-zinc-800/60 bg-zinc-50/40 dark:bg-zinc-900/40">
+        {tetthetToggle}
+      </div>
       <div
         role="row"
         className="hidden md:grid grid-cols-[24px_minmax(0,3fr)_minmax(0,2fr)_120px_140px_140px_140px] gap-3 items-center px-3 py-2 border-b border-zinc-200/70 dark:border-zinc-800/60 bg-zinc-50/60 dark:bg-zinc-900/60"
