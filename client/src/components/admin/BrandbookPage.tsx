@@ -742,7 +742,11 @@ function renderSection(key: string, data: any) {
   }
 }
 
-export default function BrandbookPage() {
+interface BrandbookPageProps {
+  brandbookId?: string | null;
+}
+
+export default function BrandbookPage({ brandbookId }: BrandbookPageProps = {}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const SECTION_LABELS: Record<string, { label: string; desc: string }> = {
@@ -768,7 +772,9 @@ export default function BrandbookPage() {
     queryKey: ["/api/creative-intelligence/brandbooks"],
   });
 
-  const selectedBrandbook = brandbooksData?.[0];
+  const selectedBrandbook = brandbookId
+    ? brandbooksData?.find((b) => b.id === brandbookId) ?? null
+    : brandbooksData?.[0];
 
   const { data: fullData, isLoading } = useQuery<BrandbookData>({
     queryKey: ["/api/brandbook/full", selectedBrandbook?.id],
