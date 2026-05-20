@@ -516,6 +516,111 @@ export function registerAdminMarketplaceRoutes(app: Express) {
     ids: z.array(z.string().uuid()).min(1).max(100),
   });
 
+  // Task #3008 — Vendor-aggregat over utsatte splitter. Gir drift en
+  // oversikt over hvor lenge hver vendor har hatt problemer slik at de
+  // kan prioritere hvem de skal ringe først. Trend-feltet er en 24-bin
+  // hourly histogram over pending+failed startedAt i de siste 24 timene
+  // (eldst → nyest), egnet for en liten sparkline i UI.
+  app.get("/api/admin/marketplace/fulfillment-split-retries/by-vendor", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const frontId = req.front?.front?.id ?? null;
+      const now = Date.now();
+      const twentyFourHoursAgo = new Date(now - 24 * 60 * 60 * 1000);
+
+      const cond = and(
+        eq(automationRuns.kind, "fulfillment_split_retry"),
+        frontId
+          ? or(eq(automationRuns.frontId, frontId), isNull(automationRuns.frontId))
+          : undefined,
+        tenantId
+          ? sql`(${automationRuns.details}->>'tenantId') = ${tenantId}`
+          : undefined,
+        // Hent kun rader vi trenger: alt som ikke er fullført, eller alt
+        // som er innenfor 24t-vinduet (for trend-bins). Et "completed"-
+        // rad fra i fjor er irrelevant.
+        or(
+          sql`${automationRuns.status} IN ('pending','failed')`,
+          sql`${automationRuns.startedAt} >= ${twentyFourHoursAgo}`,
+        ),
+      );
+
+      const rows = await db.select({
+        status: automationRuns.status,
+        startedAt: automationRuns.startedAt,
+        details: automationRuns.details,
+      }).from(automationRuns).where(cond);
+
+      type Bucket = {
+        vendorId: string | null;
+        pendingCount: number;
+        failedCount: number;
+        oldestStartedAt: Date | null;
+        trend: number[]; // 24 bins, index 0 = 23-24h ago, 23 = 0-1h ago
+      };
+      const byVendor = new Map<string, Bucket>();
+      for (const r of rows) {
+        const vendorId = ((r.details ?? {}) as Record<string, unknown>).vendorId as string | undefined ?? null;
+        const key = vendorId ?? "__unknown__";
+        let b = byVendor.get(key);
+        if (!b) {
+          b = { vendorId, pendingCount: 0, failedCount: 0, oldestStartedAt: null, trend: Array(24).fill(0) };
+          byVendor.set(key, b);
+        }
+        if (r.status === "pending" || r.status === "failed") {
+          if (r.status === "pending") b.pendingCount += 1;
+          else b.failedCount += 1;
+          if (!b.oldestStartedAt || r.startedAt < b.oldestStartedAt) {
+            b.oldestStartedAt = r.startedAt;
+          }
+        }
+        const startedMs = new Date(r.startedAt).getTime();
+        const hoursAgo = (now - startedMs) / (60 * 60 * 1000);
+        if (hoursAgo >= 0 && hoursAgo < 24 && (r.status === "pending" || r.status === "failed")) {
+          const binFromNow = Math.floor(hoursAgo); // 0 = sist time, 23 = 23-24t siden
+          const idx = 23 - binFromNow; // venstre → eldst
+          if (idx >= 0 && idx < 24) b.trend[idx] += 1;
+        }
+      }
+
+      // Slå opp vendor-navn for de id-ene vi faktisk har.
+      const vendorIds = Array.from(byVendor.values())
+        .map((b) => b.vendorId).filter((v): v is string => !!v);
+      const nameMap = new Map<string, string>();
+      if (vendorIds.length > 0) {
+        const vrows = await db.select({ id: vendors.id, name: vendors.name })
+          .from(vendors)
+          .where(and(eq(vendors.tenantId, tenantId), sql`${vendors.id} = ANY(${vendorIds})`));
+        for (const v of vrows) nameMap.set(v.id, v.name);
+      }
+
+      const items = Array.from(byVendor.values())
+        // Skjul rader uten åpne pending/failed (de havnet kun i 24t-vinduet
+        // som "completed" — irrelevante her).
+        .filter((b) => b.pendingCount + b.failedCount > 0)
+        .map((b) => ({
+          vendorId: b.vendorId,
+          vendorName: b.vendorId ? (nameMap.get(b.vendorId) ?? null) : null,
+          pendingCount: b.pendingCount,
+          failedCount: b.failedCount,
+          oldestStartedAt: b.oldestStartedAt ? b.oldestStartedAt.toISOString() : null,
+          oldestAgeSeconds: b.oldestStartedAt
+            ? Math.max(0, Math.floor((now - new Date(b.oldestStartedAt).getTime()) / 1000))
+            : null,
+          trend24h: b.trend,
+        }))
+        .sort((a, b) => {
+          // Eldste utsatte først — det er den drift bør ringe.
+          const aAge = a.oldestAgeSeconds ?? 0;
+          const bAge = b.oldestAgeSeconds ?? 0;
+          if (bAge !== aAge) return bAge - aAge;
+          return (b.pendingCount + b.failedCount) - (a.pendingCount + a.failedCount);
+        });
+
+      res.json({ items, generatedAt: new Date(now).toISOString() });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
   app.post("/api/admin/marketplace/fulfillment-split-retries/bulk-retry", requireAdmin, async (req, res) => {
     const parsed = bulkSchema.safeParse(req.body);
     if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());

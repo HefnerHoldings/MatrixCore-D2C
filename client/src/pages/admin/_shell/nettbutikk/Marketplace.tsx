@@ -725,6 +725,54 @@ function VendorSnoozeDialog(props: {
   );
 }
 
+// Task #3008 — Vendor-aggregat over utsatte splitter.
+interface VendorBacklog {
+  vendorId: string | null;
+  vendorName: string | null;
+  pendingCount: number;
+  failedCount: number;
+  oldestStartedAt: string | null;
+  oldestAgeSeconds: number | null;
+  trend24h: number[];
+}
+
+function formatAge(seconds: number | null): string {
+  if (seconds === null || seconds < 0) return "—";
+  const m = Math.floor(seconds / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}t ${m % 60}m`;
+  const d = Math.floor(h / 24);
+  return `${d}d ${h % 24}t`;
+}
+
+function Sparkline({ values, testId }: { values: number[]; testId?: string }) {
+  const w = 96;
+  const h = 24;
+  const max = Math.max(1, ...values);
+  const n = values.length;
+  const stepX = n > 1 ? w / (n - 1) : w;
+  const pts = values.map((v, i) => {
+    const x = i * stepX;
+    const y = h - (v / max) * (h - 2) - 1;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const last = values[values.length - 1] ?? 0;
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible" data-testid={testId}>
+      <polyline
+        points={pts}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        className={last > 0 ? "text-amber-300" : "text-white/30"}
+      />
+    </svg>
+  );
+}
+
 function SplitRetriesTab() {
   const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState<"pending" | "failed" | "completed" | "all">("pending");
@@ -747,6 +795,23 @@ function SplitRetriesTab() {
     queryFn: () => getJSON(url),
   });
   const items = data?.items ?? [];
+
+  // Task #3008 — Vendor-aggregat. Egen query slik at det oppdateres
+  // uavhengig av status/søk-filteret på detalj-listen.
+  const vendorBacklogUrl = `/api/admin/marketplace/fulfillment-split-retries/by-vendor`;
+  const { data: vendorBacklog, isLoading: isLoadingBacklog } = useQuery<{ items: VendorBacklog[]; generatedAt: string }>({
+    queryKey: [vendorBacklogUrl],
+    queryFn: () => getJSON(vendorBacklogUrl),
+  });
+  const vendorRows = vendorBacklog?.items ?? [];
+
+  // Klikk på vendor-rad åpner detalj-listen filtrert på vendor-id.
+  const focusVendor = (vendorId: string | null) => {
+    if (!vendorId) return;
+    setSearchInput(vendorId);
+    setSearch(vendorId);
+    setStatusFilter("all");
+  };
 
   // Rens utvalget når lasten endrer seg slik at vi aldri sender id-er
   // bruker ikke lenger ser. Speiler tab-bytte / filter-bytte / refetch.
@@ -799,6 +864,7 @@ function SplitRetriesTab() {
       });
       setSelectedIds(new Set());
       queryClient.invalidateQueries({ queryKey: [url] });
+      queryClient.invalidateQueries({ queryKey: [vendorBacklogUrl] });
     },
     onError: (e: Error) => toast({ title: "Bulk-retry feilet", description: e.message, variant: "destructive" }),
   });
@@ -817,6 +883,7 @@ function SplitRetriesTab() {
       });
       setSelectedIds(new Set());
       queryClient.invalidateQueries({ queryKey: [url] });
+      queryClient.invalidateQueries({ queryKey: [vendorBacklogUrl] });
     },
     onError: (e: Error) => toast({ title: "Markering feilet", description: e.message, variant: "destructive" }),
   });
@@ -832,6 +899,7 @@ function SplitRetriesTab() {
         variant: res.outcome === "failed" ? "destructive" : undefined,
       });
       queryClient.invalidateQueries({ queryKey: [url] });
+      queryClient.invalidateQueries({ queryKey: [vendorBacklogUrl] });
     },
     onError: (e: Error) => toast({ title: "Re-trigger feilet", description: e.message, variant: "destructive" }),
   });
@@ -896,6 +964,72 @@ function SplitRetriesTab() {
         <KpiCard label="Failed" value={String(failedCount)} accent={accent} />
         <KpiCard label="Totalt vist" value={String(items.length)} accent={accent} />
       </div>
+
+      {/* Task #3008 — Vendor-aggregat: hvor lenge har hver vendor hatt
+          utsatte ordrer? Klikk en rad for å filtrere detalj-listen. */}
+      <Card title="Backlog pr. vendor" accent={accent}>
+        {isLoadingBacklog ? (
+          <div className="text-white/60 text-sm">Laster…</div>
+        ) : vendorRows.length === 0 ? (
+          <div className="text-white/60 text-sm" data-testid="text-empty-vendor-backlog">
+            Ingen vendorer har åpne pending/failed-rader akkurat nå.
+          </div>
+        ) : (
+          <table className="w-full text-sm" data-testid="table-vendor-backlog">
+            <thead className="text-left text-white/60">
+              <tr>
+                <th className="py-2">Vendor</th>
+                <th>Pending</th>
+                <th>Failed</th>
+                <th>Eldste rad</th>
+                <th>Trend siste 24t</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vendorRows.map((v) => {
+                const key = v.vendorId ?? "__unknown__";
+                const trend24Sum = v.trend24h.reduce((a, b) => a + b, 0);
+                return (
+                  <tr
+                    key={key}
+                    className={`border-t border-white/10 ${v.vendorId ? "cursor-pointer hover:bg-white/5" : ""}`}
+                    onClick={() => focusVendor(v.vendorId)}
+                    data-testid={`row-vendor-backlog-${key}`}
+                  >
+                    <td className="py-2 text-white">
+                      <div data-testid={`text-vendor-backlog-name-${key}`}>
+                        {v.vendorName ?? (v.vendorId ? "Ukjent vendor" : "Uten vendor-id")}
+                      </div>
+                      {v.vendorId && (
+                        <div className="text-xs text-white/40 font-mono" data-testid={`text-vendor-backlog-id-${key}`}>
+                          {v.vendorId}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-amber-300" data-testid={`text-vendor-backlog-pending-${key}`}>
+                      {v.pendingCount}
+                    </td>
+                    <td className="text-rose-300" data-testid={`text-vendor-backlog-failed-${key}`}>
+                      {v.failedCount}
+                    </td>
+                    <td className="text-white/80" data-testid={`text-vendor-backlog-age-${key}`}>
+                      {formatAge(v.oldestAgeSeconds)}
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <Sparkline values={v.trend24h} testId={`sparkline-vendor-backlog-${key}`} />
+                        <span className="text-xs text-white/50" data-testid={`text-vendor-backlog-trend-sum-${key}`}>
+                          {trend24Sum}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </Card>
 
       <Card title="Filter" accent={accent}>
         <div className="flex flex-wrap gap-3 items-end text-sm">
