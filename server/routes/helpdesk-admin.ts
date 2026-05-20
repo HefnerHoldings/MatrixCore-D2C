@@ -432,11 +432,19 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     const t = requireTenant(req, res); if (!t) return;
     const userId = req.session?.userId;
     if (!userId) return res.status(401).json({ error: "auth" });
+    // Task #2918 — agent kan sende et valgfritt åpningssvar i samme
+    // handling. Tomt felt = oppfør deg som før (kun system-melding).
+    const openingReplyRaw = typeof req.body?.openingReply === "string" ? req.body.openingReply : "";
+    const openingReply = openingReplyRaw.trim();
+    if (openingReply.length > 5000) {
+      return res.status(400).json({ error: "opening_reply_too_long" });
+    }
     try {
-      const result = await takeoverChatTicket(t, req.params.id, userId);
+      const result = await takeoverChatTicket(t, req.params.id, userId, openingReply || null);
       if (!result) return res.status(404).json({ error: "ikke funnet" });
       await logAudit(req, "helpdesk_chat_takeover", "helpdesk_ticket", result.ticket.id, {
         chatSessionId: result.chatSessionId,
+        openingReply: openingReply.length > 0,
       });
       res.json({ ticket: result.ticket, chatSessionId: result.chatSessionId });
     } catch (err) {

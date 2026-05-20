@@ -1147,6 +1147,11 @@ function TicketDetail({
   const qc = useQueryClient();
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
+  // Task #2918 — "Ta over fra Orb" kan ta med et valgfritt åpningssvar
+  // (fritekst eller hurtigvalg fra macros) som postes som agent-melding
+  // rett etter system-meldingen.
+  const [showTakeoverForm, setShowTakeoverForm] = useState(false);
+  const [takeoverOpening, setTakeoverOpening] = useState("");
   // Task #2828 — la agenten skille reelle svar fra dry-run-loggede svar.
   // "all": alle, "real": skjul dry-run, "dryRun": kun dry-run.
   const [dispatchFilter, setDispatchFilter] = useState<"all" | "real" | "dryRun">("all");
@@ -1195,8 +1200,16 @@ function TicketDetail({
   // pågående web_chat-sesjonen, claim-er saken og varsler kunden i
   // widgeten via en system-melding.
   const takeoverM = useMutation({
-    mutationFn: async () => apiRequest("POST", `/api/admin/helpdesk/tickets/${ticket.id}/takeover`, {}),
-    onSuccess: invalidate,
+    mutationFn: async (openingReply: string) => apiRequest(
+      "POST",
+      `/api/admin/helpdesk/tickets/${ticket.id}/takeover`,
+      { openingReply },
+    ),
+    onSuccess: () => {
+      setShowTakeoverForm(false);
+      setTakeoverOpening("");
+      invalidate();
+    },
     onError: (e) => onError(String(e instanceof Error ? e.message : e)),
   });
 
@@ -1287,11 +1300,11 @@ function TicketDetail({
           <button
             data-testid="button-takeover-orb"
             className="rounded border border-emerald-500/50 bg-emerald-500/10 px-2 py-1 hover:bg-emerald-500/20 disabled:opacity-50"
-            onClick={() => takeoverM.mutate()}
+            onClick={() => setShowTakeoverForm((v) => !v)}
             disabled={takeoverM.isPending}
-            title="Stopper Orb og overtar samtalen umiddelbart"
+            title="Stopper Orb og overtar samtalen. Du kan også sende et åpningssvar samtidig."
           >
-            {takeoverM.isPending ? "Overtar…" : "Ta over fra Orb"}
+            {takeoverM.isPending ? "Overtar…" : showTakeoverForm ? "Avbryt overta" : "Ta over fra Orb"}
           </button>
         )}
         {ticket.assigneeUserId && (
@@ -1327,6 +1340,59 @@ function TicketDetail({
             Kundens kommentar{csat.answeredAt ? ` · ${fmtTime(csat.answeredAt)}` : ""}
           </div>
           <div className="whitespace-pre-wrap">{csat.comment}</div>
+        </div>
+      )}
+      {showTakeoverForm && ticket.channel === "web_chat" && ticket.status !== "in_progress" && (
+        <div
+          data-testid="takeover-form"
+          className="mb-3 rounded border border-emerald-500/40 bg-emerald-500/5 p-3 space-y-2"
+        >
+          <div className="text-xs text-emerald-100/80">
+            Kunden får en system-melding om at en kollega har overtatt. Skriv et åpningssvar
+            om du vil sende noe samtidig — eller la feltet stå tomt.
+          </div>
+          <textarea
+            data-testid="textarea-takeover-opening"
+            value={takeoverOpening}
+            onChange={(e) => setTakeoverOpening(e.target.value)}
+            placeholder="Valgfritt åpningssvar til kunden…"
+            rows={3}
+            maxLength={5000}
+            className="w-full rounded border border-emerald-700/40 bg-black/30 px-2 py-1 text-sm"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            {macros.length > 0 && (
+              <select
+                data-testid="select-takeover-macro"
+                value=""
+                onChange={(e) => {
+                  const m = macros.find((mm) => mm.id === e.target.value);
+                  if (m) {
+                    setTakeoverOpening((prev) =>
+                      prev ? `${prev}\n${m.bodyTemplate}` : m.bodyTemplate,
+                    );
+                  }
+                }}
+                className="text-xs rounded border border-emerald-700/40 bg-black/20 px-2 py-1"
+              >
+                <option value="">Sett inn makro…</option>
+                {macros.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            )}
+            <button
+              type="button"
+              data-testid="button-takeover-confirm"
+              disabled={takeoverM.isPending}
+              onClick={() => takeoverM.mutate(takeoverOpening)}
+              className="ml-auto rounded border border-emerald-500/60 bg-emerald-500/20 px-3 py-1 text-sm text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50"
+            >
+              {takeoverM.isPending
+                ? "Overtar…"
+                : takeoverOpening.trim()
+                  ? "Overta + send svar"
+                  : "Overta uten svar"}
+            </button>
+          </div>
         </div>
       )}
       {dryRunCount > 0 && (

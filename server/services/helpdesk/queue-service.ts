@@ -76,6 +76,7 @@ export async function takeoverChatTicket(
   tenantId: string,
   ticketId: string,
   userId: string,
+  openingReply?: string | null,
 ): Promise<TakeoverResult | null> {
   const [existing] = await db.select().from(helpdeskTickets)
     .where(and(eq(helpdeskTickets.tenantId, tenantId), eq(helpdeskTickets.id, ticketId)))
@@ -111,6 +112,19 @@ export async function takeoverChatTicket(
     authorKind: "system",
     bodyText: "En kollega har overtatt samtalen.",
   });
+
+  // Task #2918 — agent kan sende et åpningssvar i samme handling så
+  // kunden ikke må vente på en tom samtale rett etter system-meldingen.
+  const trimmedOpening = typeof openingReply === "string" ? openingReply.trim() : "";
+  if (trimmedOpening.length > 0) {
+    await appendMessage({
+      tenantId,
+      ticketId,
+      authorKind: "agent",
+      authorUserId: userId,
+      bodyText: trimmedOpening,
+    });
+  }
 
   emitUpdate(ticket, { change: "takeover" });
   if (session) {
