@@ -13,8 +13,10 @@
 // Hub-route-moduler som tilhører en backend-kategori får et lite "A"-glyph
 // ved tittelen + kobling til A–O-dialogen.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
+import { useAdminUserPrefs, saveModulerPinned } from "@/hooks/useAdminApi";
+import { queryClient } from "@/lib/queryClient";
 import { ACCENTS, NerveShell, matrixcoreNav, type NerveAccent } from "../shared/_shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -637,7 +639,26 @@ function serializeFilters(
 // Task #2956 — Pinned er nå en ordnet liste (string[]) for å støtte
 // drag-and-drop reorder. LS-formatet er fortsatt JSON-array, så eksisterende
 // data fra v1 leses uten migrering.
+// Task #2957 — Server-side persistens: favoritt-listen + rekkefølge lagres
+// per bruker i `admin_user_prefs.moduler_pinned` slik at den følger
+// brukeren mellom nettlesere og enheter. Klienten leser fra server ved
+// oppstart og faller tilbake til localStorage offline / før innlogging,
+// og skriver lokale endringer debounced til server uten å blokkere UI.
 const PINNED_LS_KEY = "matrixcore.moduler.pinned.v1";
+const PINNED_SAVE_DEBOUNCE_MS = 600;
+
+function sanitizePinnedList(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of input) {
+    if (typeof v === "string" && v && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  return out;
+}
 
 function lesPinnedFraLocalStorage(): string[] {
   if (typeof window === "undefined") return [];
@@ -834,7 +855,26 @@ export default function Moduler() {
   const [kategoriFilter, setKategoriFilter] = useState<string>(initial.kat);
   const [aapne, setAapne] = useState<Set<string>>(initial.aapne);
   const [vis, setVis] = useState<VisModus>(initial.vis);
+  // Task #2957 — Server-prefs henter pinnede moduler for innlogget bruker.
+  // localStorage brukes som initial fallback (offline / før innlogging)
+  // og som vedvarende kopi så favorittene fortsatt vises selv om
+  // server-kallet feiler.
+  const userPrefsQ = useAdminUserPrefs();
+  const serverPinnedRaw = userPrefsQ.data?.modulerPinned;
   const [pinned, setPinned] = useState<string[]>(() => lesPinnedFraLocalStorage());
+  // Når server-data har kommet inn første gang, hydrér lokal state med
+  // server-rekkefølgen (også senere endringer fra en annen enhet).
+  // Vi sammenligner med en stringified versjon for å unngå at en lik
+  // refetch resetter mid-edit-state.
+  const lastHydratedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!Array.isArray(serverPinnedRaw)) return;
+    const next = sanitizePinnedList(serverPinnedRaw);
+    const key = next.join("|");
+    if (lastHydratedRef.current === key) return;
+    lastHydratedRef.current = key;
+    setPinned((prev) => (prev.join("|") === key ? prev : next));
+  }, [serverPinnedRaw]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [valgtBackendModul, setValgtBackendModul] = useState<BackendModul | null>(null);
   const [backendOversikt, setBackendOversikt] = useState(false);
@@ -846,9 +886,34 @@ export default function Moduler() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, typeFilter, kategoriFilter, aapne, vis]);
 
+  // Task #2957 — Skriv lokalt umiddelbart (offline-fallback) og debounce
+  // server-skriv så pinne/unpinne/dra-mange ikke spammer backend. Vi
+  // hopper over første render etter server-hydrering for å unngå et
+  // unødvendig ekko-skriv av server-data tilbake til server.
+  const lastSavedRef = useRef<string>(pinned.join("|"));
   useEffect(() => {
     skrivPinnedTilLocalStorage(pinned);
-  }, [pinned]);
+    const key = pinned.join("|");
+    if (key === lastSavedRef.current) return;
+    // Ikke skriv før vi har hørt fra serveren minst én gang (unngår å
+    // overskrive en server-verdi vi ennå ikke vet om med en tom LS-
+    // initialisering). `userPrefsQ.isLoading` er false både ved suksess
+    // og feil, så vi sender også når server-kallet feilet — det er
+    // forventet at neste mutasjon skal forsøke å persistere.
+    if (userPrefsQ.isLoading) return;
+    const handle = window.setTimeout(() => {
+      lastSavedRef.current = key;
+      void saveModulerPinned(pinned).then((ok) => {
+        if (ok) {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+        } else {
+          // Tillat ny retry ved neste endring.
+          lastSavedRef.current = "";
+        }
+      });
+    }, PINNED_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [pinned, userPrefsQ.isLoading]);
 
   const togglePin = (id: string) => {
     setPinned((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));

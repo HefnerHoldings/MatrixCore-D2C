@@ -73,6 +73,13 @@ async function ensureHomeTables(): Promise<void> {
     ALTER TABLE admin_user_prefs
     ADD COLUMN IF NOT EXISTS home_prefs jsonb
   `);
+  // Task #2957 — per-bruker pinnede moduler + rekkefølge fra
+  // Modul-katalog-siden, slik at favoritter følger brukeren mellom
+  // nettlesere/enheter.
+  await db.execute(sql`
+    ALTER TABLE admin_user_prefs
+    ADD COLUMN IF NOT EXISTS moduler_pinned text[] NOT NULL DEFAULT ARRAY[]::text[]
+  `);
 }
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -317,6 +324,8 @@ export function registerAdminHomeRoutes(app: Express) {
         // Task #1653 — hjemskjerm-preferanser som skal synke på tvers av
         // nettlesere/enheter (klient-koden er kilde til form-tolkning).
         homePrefs: row?.homePrefs ?? null,
+        // Task #2957 — pinnede moduler + rekkefølge fra Modul-katalogen.
+        modulerPinned: row?.modulerPinned ?? [],
       });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke hente preferanser", { error: String(error) });
@@ -425,6 +434,50 @@ export function registerAdminHomeRoutes(app: Express) {
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke oppdatere rekkefølge på favoritter", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere rekkefølge" });
+    }
+  });
+
+  // Task #2957 — Per-bruker pinnede moduler + rekkefølge fra
+  // Modul-katalog-siden (`/admin/matrixcore/moduler`). Body:
+  // { pinned: string[] }. Vi tar imot hele lista (debounced fra klienten)
+  // — duplikater fjernes, ikke-strenger forkastes, og lista trimmes til
+  // et fornuftig tak slik at en buggy klient ikke kan fylle radens
+  // text[] med flere tusen entries.
+  app.post("/api/admin/user-prefs/moduler-pinned", requireAdmin, async (req, res) => {
+    try {
+      await ensureReady();
+      const userId = req.session.userId;
+      if (!userId) return res.status(401).json({ error: "Ikke autorisert" });
+      const raw = req.body?.pinned;
+      if (!Array.isArray(raw)) return res.status(400).json({ error: "Ugyldig liste" });
+      const seen = new Set<string>();
+      const next: string[] = [];
+      for (const v of raw) {
+        if (typeof v !== "string") continue;
+        const trimmed = v.trim().slice(0, 200);
+        if (!trimmed) continue;
+        if (seen.has(trimmed)) continue;
+        seen.add(trimmed);
+        next.push(trimmed);
+        if (next.length >= 200) break;
+      }
+      const [row] = await db.select().from(adminUserPrefs).where(eq(adminUserPrefs.userId, userId)).limit(1);
+      if (row) {
+        await db.update(adminUserPrefs)
+          .set({ modulerPinned: next, updatedAt: new Date() })
+          .where(eq(adminUserPrefs.userId, userId));
+      } else {
+        await db.insert(adminUserPrefs).values({
+          userId,
+          modulerPinned: next,
+          recentRoutes: [],
+          favorites: [],
+        });
+      }
+      res.json({ ok: true, modulerPinned: next });
+    } catch (error) {
+      logger.error("AdminHome", "Kunne ikke lagre moduler-pinned", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre pinnede moduler" });
     }
   });
 

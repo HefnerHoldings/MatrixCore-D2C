@@ -1554,6 +1554,13 @@ export const adminUserPrefs = pgTable("admin_user_prefs", {
   // på tvers av nettlesere/enheter (f.eks. «bekreft før fjerning via
   // søppelkasse-dra»). Form: { confirmTrashRemoval?: boolean }.
   homePrefs: jsonb("home_prefs"),
+  // Task #2957 — Per-bruker pinnede moduler + rekkefølge på
+  // Modul-katalog-siden (`/admin/matrixcore/moduler`). Lagres som ordnet
+  // string[] av modul-IDer (f.eks. "matrixcore/ai") slik at favoritter
+  // og drag-and-drop-rekkefølgen følger brukeren mellom nettlesere og
+  // enheter. localStorage brukes som offline-fallback før innlogging /
+  // ved hentefeil.
+  modulerPinned: text("moduler_pinned").array().notNull().default(sql`ARRAY[]::text[]`),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

@@ -3404,6 +3404,25 @@ export interface AdminUserPrefs {
   recentRoutes: string[];
   favorites: string[];
   nettbutikkLayout?: NettbutikkLayout | null;
+  // Task #2957 — pinnede moduler + rekkefølge fra Modul-katalogen.
+  modulerPinned?: string[];
+}
+
+// Task #2957 — Persist pinned modules + ordering from Modul-katalogen.
+// Returnerer true ved suksess slik at klienten kan rulle tilbake til
+// forrige rekkefølge og varsle brukeren ved feil.
+export async function saveModulerPinned(pinned: string[]): Promise<boolean> {
+  try {
+    const res = await fetch("/api/admin/user-prefs/moduler-pinned", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pinned }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export function useAdminUserPrefs() {
