@@ -254,17 +254,28 @@ async function runQuickTasks(): Promise<void> {
     // Engine-en bruker `helpdesk_escalation_events` for cooldown og
     // idempotens, så å kalle hver quick-tikk (5 min) er trygt.
     const { processHelpdeskEscalations } = await import("./helpdesk-escalation-runner");
+    // Task #2969 — Resume-state for tunge jobber. `withHeavyJobClaim`
+    // claimer en `automation_runs`-rad per tikk og slipper den når
+    // jobben er ferdig. En annen tikk eller en krasj-restart innenfor
+    // `HEAVY_JOB_RESUME_WINDOW_MIN` (default 10 min) som ser en
+    // uferdig rad, hopper over. PID-OR-clausen sørger for at en run
+    // i samme prosess også blokkerer (forrige tikk er fortsatt i
+    // gang); etter en graceful restart vil forrige PID alltid ha satt
+    // `finished_at`, så normal-restart blokkerer ikke første kjøring.
+    const { withHeavyJobClaim } = await import("./run-claim");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
-      processAbandonedCartsJob(),
+      withHeavyJobClaim("abandoned_cart", () => processAbandonedCartsJob()),
       processExpiredCheckouts(),
       processTryOnCleanup(),
       processConversionRetry(),
       processReviewRequests(),
       (await import("./ecommerce-jobs")).processWinbackQueue(),
       processScheduledRuns(),
-      processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
+      withHeavyJobClaim("subscription_renewal", () =>
+        processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
+      ),
       processBehavioralSessionAggregation(),
       processSourceHealthChecks(),
       processDriftskoAlerts(),
@@ -296,7 +307,7 @@ async function runQuickTasks(): Promise<void> {
       // Task #1976 — Sesong-scheduler for bundles (auto-flip status
       // basert på valid_from/valid_to). Logges i automation_runs.
       (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
-      processPendingWebhookDeliveries(50),
+      withHeavyJobClaim("webhook_deliveries", () => processPendingWebhookDeliveries(50)),
       processChannelQuickSync(),
       processMembershipLifecycle(),
       processHelpdeskEscalations(),
