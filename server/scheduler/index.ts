@@ -1135,6 +1135,19 @@ export async function runScheduler(): Promise<void> {
     await processAiCitationCheck();
     await processCannibalizationAnalysis();
 
+    // Task #2967 — PM-agent: daglig sammendrag (kjøres via runDailyTasks-vinduet
+    // litt ovenfor; vi pinger her best-effort så orb-puls + e-post går ut én
+    // gang per døgn selv om vi ikke har fullstendig kalender-cron).
+    try {
+      const { runDailySummary } = await import("../services/pm-agent");
+      const r = await runDailySummary();
+      if (r.tenantsSummarized > 0) {
+        logger.info("Scheduler", "PMAgent.dailySummary", r);
+      }
+    } catch (e) {
+      logger.warn("Scheduler", "PMAgent.dailySummary feilet", { error: String(e) });
+    }
+
     const now = Date.now();
     const SIX_HOURS = 6 * 60 * 60 * 1000;
     if (now - lastFullHistorySync > SIX_HOURS) {
@@ -1189,6 +1202,9 @@ let isHelpdeskDmTokenAlertRunning = false;
 // trigger fra admin-knapp.
 let designProgressScanInterval: NodeJS.Timeout | null = null;
 let isDesignProgressScanRunning = false;
+// Task #2967 — PM-agent signal-skann hver 15. min.
+let pmAgentSignalsInterval: NodeJS.Timeout | null = null;
+let isPmAgentSignalsRunning = false;
 let isTrackingFlushRunning = false;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
@@ -1383,6 +1399,37 @@ export function startScheduler(intervalMinutes: number = 180): void {
     }
   })();
 
+  // Task #2967 — PM-agent signal-skann. Hvert 15. min sjekkes alle
+  // signal-adaptere (helpdesk SLA, e-post, lager, connectors, marked,
+  // svindel) og det opprettes inbox-tasks. Idempotens og kjøre-historikk
+  // ligger i automation_runs (kind='pm_signal_*').
+  pmAgentSignalsInterval = setInterval(async () => {
+    if (isPmAgentSignalsRunning) return;
+    isPmAgentSignalsRunning = true;
+    try {
+      const { runAllSignals } = await import("../services/pm-agent");
+      const r = await runAllSignals();
+      if (r.totalCreated > 0 || r.errors > 0) {
+        logger.info("Scheduler", "PMAgent.signals", r);
+      }
+    } catch (e) {
+      logger.warn("Scheduler", "PMAgent.signals feilet", { error: String(e) });
+    } finally {
+      isPmAgentSignalsRunning = false;
+    }
+  }, 15 * 60 * 1000);
+
+  // Seed agent-registry én gang ved oppstart (idempotent).
+  void (async () => {
+    try {
+      const { seedAgentCapabilities } = await import("../services/pm-agent");
+      const r = await seedAgentCapabilities();
+      logger.info("Scheduler", "PMAgent.bootstrap", r);
+    } catch (e) {
+      logger.warn("Scheduler", "PMAgent.bootstrap feilet", { error: String(e) });
+    }
+  })();
+
   designProgressScanInterval = setInterval(async () => {
     if (isDesignProgressScanRunning) return;
     isDesignProgressScanRunning = true;
@@ -1441,6 +1488,10 @@ export function stopScheduler(): void {
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);
     designProgressScanInterval = null;
+  }
+  if (pmAgentSignalsInterval) {
+    clearInterval(pmAgentSignalsInterval);
+    pmAgentSignalsInterval = null;
   }
   logger.info("Scheduler", "Stopped");
 }

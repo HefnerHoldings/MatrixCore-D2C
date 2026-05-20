@@ -502,6 +502,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       start: "ProsjekterListe",
       mine: "MineOppgaver",
       detalj: "ProsjektDetalj",
+      // Task #2967 — PM-agent: innboks, agent-registry, møte-notater.
+      innboks: "Innboks",
+      agenter: "Agenter",
+      "mote-notater": "MoteNotater",
     },
   },
 };

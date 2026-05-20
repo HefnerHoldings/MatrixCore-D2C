@@ -1381,6 +1381,9 @@ export async function registerRoutes(
   // Task #2966 — Team-prosjekter + multi-view + samarbeid.
   const { registerAdminProjectsCollabRoutes } = await import("./routes/admin-projects-collab");
   registerAdminProjectsCollabRoutes(app);
+  // Task #2967 — PM-agent admin-API (inbox, agents, plan, signals, meeting-notes).
+  const { registerAdminPmAgentRoutes } = await import("./routes/admin-pm-agent");
+  registerAdminPmAgentRoutes(app);
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);

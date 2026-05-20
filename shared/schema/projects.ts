@@ -49,21 +49,39 @@ export const TASK_STATUSES = ["todo", "in_progress", "blocked", "done", "cancell
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 // Oppgave-kind: personlig (privat To-Do), team (i et prosjekt), eller
-// agent_run (autogenerert av PM-agenten — kommer i påfølgende task).
-export const TASK_KINDS = ["personal", "team", "agent_run"] as const;
+// agent_run (autogenerert av PM-agenten). Task #2967 utvider med
+// kategori-kinds som speiler tverr-funksjonelle teamer.
+export const TASK_KINDS = [
+  "personal",
+  "team",
+  "agent_run",
+  "agent",
+  "support",
+  "ops",
+  "marketing",
+  "fraud",
+] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
 // Hvor kom oppgaven fra? `manual` er default. Resten brukes av
-// auto-ingestion-pipelinen som kommer i påfølgende task.
+// auto-ingestion-pipelinen (#2967). Spesifikke under-kinds
+// (sla_breach, action_required, trending) lagres i source_meta.
 export const TASK_SOURCE_KINDS = [
   "manual",
   "helpdesk",
+  "helpdesk_sla_breach",
   "email",
+  "email_action_required",
   "low_stock",
   "connector_health",
   "fraud",
+  "fraud_alert",
   "autopilot",
+  "autopilot_review",
+  "trending_product",
   "agent",
+  "pm_agent_error",
+  "meeting_notes",
   "calendar",
   "review",
 ] as const;
@@ -102,6 +120,11 @@ export const projects = pgTable(
     // Når prosjektet er ferdig/arkivert.
     archivedAt: timestamp("archived_at"),
     settings: jsonb("settings").default(sql`'{}'::jsonb`),
+    // Task #2967 — Budsjett pr prosjekt. Når runneren oppdager at brukt
+    // kost/minutter krysser 80 % av budsjettet sendes advarsel; ved 100 %
+    // blokkeres nye agent-kjøringer. NULL = ubegrenset (default).
+    budgetOre: integer("budget_ore"),
+    budgetMinutes: integer("budget_minutes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -423,6 +446,11 @@ export const taskAgentRuns = pgTable(
     costOre: integer("cost_ore"),
     tokensInput: integer("tokens_input"),
     tokensOutput: integer("tokens_output"),
+    // Task #2967 — Idempotens-nøkkel for runner. Samme (task_id +
+    // capability_slug + idempotency_key) skal aldri kjøre to ganger;
+    // ny call returnerer eksisterende rad i stedet for å lage en ny.
+    idempotencyKey: text("idempotency_key"),
+    durationMs: integer("duration_ms"),
     startedAt: timestamp("started_at"),
     finishedAt: timestamp("finished_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -430,6 +458,7 @@ export const taskAgentRuns = pgTable(
   (t) => [
     index("task_agent_runs_task_idx").on(t.taskId),
     index("task_agent_runs_status_idx").on(t.status),
+    uniqueIndex("task_agent_runs_idem_uq").on(t.taskId, t.capabilitySlug, t.idempotencyKey),
   ],
 );
 
