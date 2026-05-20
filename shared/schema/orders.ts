@@ -119,6 +119,9 @@ export const customers = pgTable("customers", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("customers_tenant_idx").on(table.tenantId),
+  // Task #2978 (DB T-C) — Composite (tenant_id, email) for checkout-
+  // identifisering: lookup på e-post er ALLTID scope-et per tenant.
+  index("customers_tenant_email_idx").on(table.tenantId, table.email),
   uniqueIndex("customers_source_per_front_uq")
     .on(table.sourceFrontId, table.sourcePlatform, table.sourceId)
     .where(sql`source_platform IS NOT NULL AND source_id IS NOT NULL AND source_front_id IS NOT NULL`),
@@ -242,6 +245,9 @@ export const subscriptions = pgTable("subscriptions", {
   index("subscriptions_status_next_billing_idx").on(table.status, table.nextBillingAt),
   index("subscriptions_front_status_idx").on(table.frontId, table.status),
   index("subscriptions_customer_status_idx").on(table.customerId, table.status),
+  // Task #2978 (DB T-C) — GIN på metadata for filter-spørringer som
+  // matcher på `agreementId` (Vipps) og `customerId` (Stripe/Klarna).
+  index("subscriptions_metadata_gin_idx").using("gin", table.metadata),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
@@ -784,6 +790,9 @@ export const orders = pgTable("orders", {
   index("orders_tenant_idx").on(table.tenantId),
   index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
   index("orders_warehouse_idx").on(table.warehouseId),
+  // Task #2978 (DB T-C) — Composite (tenant_id, created_at desc) for
+  // dashboard-tidsrange-spørringer pr. tenant.
+  index("orders_tenant_created_idx").on(table.tenantId, table.createdAt.desc()),
   // Task #1861 — composite indexes for admin Ordre-listen.
   // (status, createdAt desc) dekker default-listen som filtrerer på status
   // og sorterer på `created_at desc`. (frontId, status) dekker per-front

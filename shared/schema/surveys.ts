@@ -55,6 +55,9 @@ export const surveys = pgTable(
     uniqueIndex("surveys_front_slug_uq").on(table.frontId, table.slug),
     index("surveys_front_idx").on(table.frontId),
     index("surveys_status_idx").on(table.status),
+    // Task #2978 (DB T-C) — GIN på config for filter-spørringer på
+    // subjectVariants-nøkler og andre eier-styrte felter.
+    index("surveys_config_gin_idx").using("gin", table.config),
   ],
 );
 export const insertSurveySchema = createInsertSchema(surveys).omit({

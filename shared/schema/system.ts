@@ -868,12 +868,20 @@ export const auditLogs = pgTable("audit_logs", {
   entityId: text("entity_id"),
   details: jsonb("details"),
   ipAddress: text("ip_address"),
+  // Task #2867 — tenant-id lagt til av `ensureTenantRlsPolicies` for
+  // RLS-isolasjon. Speilet i Drizzle-schema (#2978) slik at fremtidige
+  // db:push ikke dropper composite-indeksen under.
+  tenantId: varchar("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("audit_logs_created_at_idx").on(table.createdAt),
   index("audit_logs_action_idx").on(table.action),
   index("audit_logs_entity_type_idx").on(table.entityType),
   index("audit_logs_admin_user_idx").on(table.adminUser),
+  index("audit_logs_tenant_idx").on(table.tenantId),
+  // Task #2978 (DB T-C) — Composite (tenant_id, created_at desc) for
+  // compliance-lookups som filtrerer på tenant og sorterer på tid.
+  index("audit_logs_tenant_created_idx").on(table.tenantId, table.createdAt.desc()),
   // Hot-pattern: WHERE entity_type=X AND entity_id=Y ORDER BY created_at DESC
   // (engine-api, inbox-admin, cross-front-publishing). Single-col-indeksene
   // alene tvinger Bitmap-OR + sort; composite gir indeks-only-traversering.

@@ -667,6 +667,17 @@ export async function registerRoutes(
     logger.error("MultiTenant", "ensureMultiTenantBootstrap failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2978 (DB T-C) — Hot-tabell-indekser med CONCURRENTLY for å
+  // unngå tabell-lås i prod. Speiler indeks-deklarasjonene i
+  // shared/schema/*.ts. MÅ kjøres utenfor transaksjon.
+  try {
+    const { ensureHotIndexes } = await import("./services/ensure-hot-indexes");
+    const result = await ensureHotIndexes();
+    logger.info("HotIndexes", "ensured", result);
+  } catch (err: unknown) {
+    logger.error("HotIndexes", "ensureHotIndexes failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #2489 — Observability + cost-attribution. Idempotent CREATE TABLE
   // IF NOT EXISTS speiler shared/schema/observability.ts.
   try {
