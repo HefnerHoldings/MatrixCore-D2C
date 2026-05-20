@@ -132,8 +132,10 @@ export async function recomputeLtvSegments(tenantId: string | null = null): Prom
 
   // Hent ordre-rader fra DB. Vi trenger customer-id eller email som kunde-nøkkel,
   // ordre-verdi i øre, opprettelses-dato, abo-flagg, og om kunden er B2B
-  // (har en business_account-rad). For å unngå tunge joins gjør vi en LEFT
-  // JOIN mot business_accounts via customers.email.
+  // (knyttet til en bedriftskonto). business_accounts har ingen direkte
+  // e-post-kolonne for innkjøperne — bruker derfor business_users → customers
+  // for å matche bestillerens e-post, og faller tilbake til bedriftens
+  // billing_email for bestillinger fra hovedkontoen.
   const rows = await db.execute(sql`
     SELECT
       o.customer_id,
@@ -143,10 +145,21 @@ export async function recomputeLtvSegments(tenantId: string | null = null): Prom
       COALESCE(o.is_renewal, false) as is_renewal,
       o.subscription_id,
       o.status,
-      EXISTS(
-        SELECT 1 FROM business_accounts ba
-        WHERE LOWER(ba.contact_email) = LOWER(o.email)
-          ${tenantId ? sql`AND ba.tenant_id = ${tenantId}` : sql``}
+      (
+        EXISTS(
+          SELECT 1
+          FROM business_users bu
+          JOIN customers c ON c.id = bu.customer_id
+          JOIN business_accounts ba ON ba.id = bu.business_account_id
+          WHERE bu.is_active = true
+            AND LOWER(c.email) = LOWER(o.email)
+            ${tenantId ? sql`AND ba.tenant_id = ${tenantId}` : sql``}
+        )
+        OR EXISTS(
+          SELECT 1 FROM business_accounts ba
+          WHERE LOWER(ba.billing_email) = LOWER(o.email)
+            ${tenantId ? sql`AND ba.tenant_id = ${tenantId}` : sql``}
+        )
       ) as is_b2b
     FROM orders o
     WHERE o.created_at >= ${cutoff}
