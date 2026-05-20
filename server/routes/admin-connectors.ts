@@ -497,6 +497,11 @@ export function registerAdminConnectorRoutes(app: Express): void {
       updatedAt: new Date(),
     }).where(eq(connectorsInstalled.id, id));
     await recordAudit({ connectorId: id, action: "tested", actorUserId: userId(req), details: { ok: result.ok } });
+    // Task #2940 — test-flyten flipper connectors_installed.status til
+    // 'active'/'error', som påvirker perTenantEnabled i modul-helse.
+    try { invalidateModulesHealthCache(); } catch (err) {
+      logger.warn(TAG, `modules-health invalidate failed: ${String(err)}`);
+    }
     res.json(result);
   });
 

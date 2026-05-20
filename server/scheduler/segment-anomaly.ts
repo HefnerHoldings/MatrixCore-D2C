@@ -10,6 +10,7 @@ import { db } from "../db";
 import { sql } from "drizzle-orm";
 import { logger } from "../logger";
 import { processAudienceAnomalyDetection } from "../services/segment-anomaly";
+import { invalidateModulesHealthCache } from "../services/matrixcore/modules-health";
 
 const TAG = "AudienceAnomalyJob";
 const KIND = "audience_anomaly_detection";
@@ -84,6 +85,10 @@ export async function processAudienceAnomalyDaily(): Promise<{
           details = ${JSON.stringify(result)}::jsonb
       WHERE id = ${runId}
     `);
+    // Task #2940 — fersk modul-status med en gang kjøringen er ferdig.
+    try { invalidateModulesHealthCache(); } catch (e) {
+      logger.warn(TAG, `modules-health invalidate failed: ${String(e)}`);
+    }
     return { status: "completed", ...result };
   } catch (err: any) {
     const errMsg = String(err?.message ?? err);
@@ -96,6 +101,10 @@ export async function processAudienceAnomalyDaily(): Promise<{
           details = ${JSON.stringify({ error: errMsg })}::jsonb
       WHERE id = ${runId}
     `);
+    // Task #2940 — fersk modul-status også når kjøringen feiler.
+    try { invalidateModulesHealthCache(); } catch (e) {
+      logger.warn(TAG, `modules-health invalidate failed: ${String(e)}`);
+    }
     return { status: "failed" };
   }
 }
