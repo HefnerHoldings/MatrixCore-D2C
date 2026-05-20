@@ -35,6 +35,10 @@ export type TeamMedlemRecord = {
   color: string;
   // Task #2933 — Profilbilde-URL fra `/api/admin/team`. null = ikke satt.
   avatarUrl?: string | null;
+  // Task #2938 — Stilling/team fra `/api/admin/team`. Forhåndsutfylles i
+  // superadmin-input-feltene under profilbilde-seksjonen.
+  title?: string | null;
+  team?: string | null;
 };
 
 const standardRecord: TeamMedlemRecord = {
@@ -47,6 +51,8 @@ const standardRecord: TeamMedlemRecord = {
   initials: "—",
   color: "#0891B2",
   avatarUrl: null,
+  title: null,
+  team: null,
 };
 
 const roleTone: Record<TeamMedlemRecord["role"], string> = {
@@ -72,6 +78,36 @@ export function TeamMedlemDetaljDrawerOverlay({ onClose, record }: { onClose: ()
   const targetId = r.id;
   const isValidTarget = targetId && targetId !== "—";
   const currentAvatar = localAvatar !== undefined ? localAvatar : r.avatarUrl ?? null;
+  // Task #2938 — Lokal state for stilling/team-input. Initialiseres fra
+  // record og resettes når man bytter medlem (via key på drawer-mounting).
+  const [titleInput, setTitleInput] = useState<string>(r.title ?? "");
+  const [teamInput, setTeamInput] = useState<string>(r.team ?? "");
+  const [savingProfileInfo, setSavingProfileInfo] = useState(false);
+  const initialTitle = r.title ?? "";
+  const initialTeam = r.team ?? "";
+  const profileInfoDirty = titleInput !== initialTitle || teamInput !== initialTeam;
+
+  const onSaveProfileInfo = async () => {
+    if (!isValidTarget || !profileInfoDirty) return;
+    setSavingProfileInfo(true);
+    try {
+      await apiRequest("PATCH", `/api/admin/users/${targetId}/profile-info`, {
+        title: titleInput,
+        team: teamInput,
+      });
+      void qc.invalidateQueries({ queryKey: ["/api/admin/team"] });
+      toast({ title: "Stilling og team lagret", duration: 1800 });
+    } catch (err) {
+      toast({
+        title: "Kunne ikke lagre stilling/team",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 2800,
+      });
+    } finally {
+      setSavingProfileInfo(false);
+    }
+  };
 
   const persistAvatar = async (next: string | null) => {
     if (!isValidTarget) return;
@@ -254,6 +290,57 @@ export function TeamMedlemDetaljDrawerOverlay({ onClose, record }: { onClose: ()
               </div>
               <div className="text-[11px] text-slate-500 mt-2">
                 Endringen logges i admin-audit-loggen og vises i admin-menyen og kunde-vendt chat når medlemmet tar over.
+              </div>
+            </section>
+          )}
+
+          {/* Task #2938 — Superadmin kan sette stilling/tittel og team på
+              andre kollegaer for raskere onboarding. Verdiene vises i den
+              kunde-vendte chat-popoveren under agentens navn. */}
+          {isSuperadmin && (
+            <section data-testid="section-medlem-profile-info">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Stilling og team</div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-slate-500">Stilling</span>
+                  <input
+                    type="text"
+                    value={titleInput}
+                    onChange={(e) => setTitleInput(e.target.value)}
+                    disabled={!isValidTarget || savingProfileInfo}
+                    maxLength={120}
+                    placeholder="f.eks. Kundebehandler"
+                    className="text-sm border border-slate-200 rounded-md px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40 disabled:bg-slate-50 disabled:text-slate-400"
+                    data-testid="input-medlem-title"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-slate-500">Team</span>
+                  <input
+                    type="text"
+                    value={teamInput}
+                    onChange={(e) => setTeamInput(e.target.value)}
+                    disabled={!isValidTarget || savingProfileInfo}
+                    maxLength={120}
+                    placeholder="f.eks. Kundestøtte"
+                    className="text-sm border border-slate-200 rounded-md px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40 disabled:bg-slate-50 disabled:text-slate-400"
+                    data-testid="input-medlem-team"
+                  />
+                </label>
+              </div>
+              <div className="flex items-center justify-between mt-2">
+                <div className="text-[11px] text-slate-500">
+                  Tomt felt fjerner verdien. Logges i admin-audit-loggen.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void onSaveProfileInfo()}
+                  disabled={!isValidTarget || !profileInfoDirty || savingProfileInfo}
+                  className="text-xs font-medium px-3 py-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed"
+                  data-testid="btn-save-medlem-profile-info"
+                >
+                  {savingProfileInfo ? "Lagrer …" : "Lagre"}
+                </button>
               </div>
             </section>
           )}

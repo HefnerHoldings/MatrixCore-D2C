@@ -32,6 +32,9 @@ type Member = {
   last: string;
   mfa: boolean;
   avatarUrl: string | null;
+  // Task #2938 — Stilling/team forhåndsutfylt i drawer-inputs.
+  title: string | null;
+  team: string | null;
 };
 
 const ROLLE_MAP: Record<string, Role> = {
@@ -60,6 +63,8 @@ function teamMedlemTilMember(t: AdminTeamMember): Member {
     last: "—",
     mfa: false,
     avatarUrl: t.avatarUrl ?? null,
+    title: t.title ?? null,
+    team: t.team ?? null,
   };
 }
 
@@ -110,6 +115,8 @@ export default function TeamRoller() {
     initials: initials(m.name),
     color: memberColors[idx % memberColors.length],
     avatarUrl: m.avatarUrl,
+    title: m.title,
+    team: m.team,
   }), []);
   const resolveMember = useCallback((id: string): TeamMedlemRecord | null => {
     const idx = members.findIndex((x) => x.id === id);

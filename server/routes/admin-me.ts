@@ -228,6 +228,19 @@ const setProfileInfoSchema = z
     message: "Minst ett felt må oppgis",
   });
 
+function normalizeProfileInfoPatch(input: z.infer<typeof setProfileInfoSchema>) {
+  const patch: { title?: string | null; team?: string | null } = {};
+  if (input.title !== undefined) {
+    const trimmed = (input.title ?? "").trim();
+    patch.title = trimmed.length > 0 ? trimmed : null;
+  }
+  if (input.team !== undefined) {
+    const trimmed = (input.team ?? "").trim();
+    patch.team = trimmed.length > 0 ? trimmed : null;
+  }
+  return patch;
+}
+
 async function setProfileInfo(req: Request, res: Response) {
   try {
     if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
@@ -235,15 +248,7 @@ async function setProfileInfo(req: Request, res: Response) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
     }
-    const patch: { title?: string | null; team?: string | null } = {};
-    if (parsed.data.title !== undefined) {
-      const trimmed = (parsed.data.title ?? "").trim();
-      patch.title = trimmed.length > 0 ? trimmed : null;
-    }
-    if (parsed.data.team !== undefined) {
-      const trimmed = (parsed.data.team ?? "").trim();
-      patch.team = trimmed.length > 0 ? trimmed : null;
-    }
+    const patch = normalizeProfileInfoPatch(parsed.data);
     await db.update(users).set(patch).where(eq(users.id, req.session.userId));
     logAudit(req, "update", "user_profile_info", req.session.userId, patch);
     res.json({
@@ -393,6 +398,49 @@ async function setUserAvatar(req: Request, res: Response) {
   } catch (error) {
     logger.error("AdminMe", "Kunne ikke lagre profilbilde for bruker", { error: String(error) });
     res.status(500).json({ error: "Kunne ikke lagre profilbilde" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Task #2938 — PATCH /api/admin/users/:id/profile-info
+//
+// Superadmin kan sette stilling/tittel og team/avdeling på en annen admin-
+// bruker (gjenbruker `setProfileInfoSchema` fra `/api/admin/me/profile-info`
+// slik at validering og normalisering er identisk). Brukes fra
+// `TeamMedlemDetaljDrawer` ved onboarding av kundebehandlere.
+// ---------------------------------------------------------------------------
+async function setUserProfileInfo(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const targetId = req.params.id;
+    if (!targetId) return res.status(400).json({ error: "Mangler bruker-id" });
+    const parsed = setProfileInfoSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const [target] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, targetId))
+      .limit(1);
+    if (!target) return res.status(404).json({ error: "Bruker ikke funnet" });
+
+    const patch = normalizeProfileInfoPatch(parsed.data);
+    await db.update(users).set(patch).where(eq(users.id, targetId));
+    logAudit(req, "update", "user_profile_info", targetId, {
+      ...patch,
+      targetUserId: targetId,
+      actorUserId: req.session.userId,
+    });
+    res.json({
+      ok: true,
+      userId: targetId,
+      title: patch.title ?? null,
+      team: patch.team ?? null,
+    });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke lagre profil-info for bruker", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke lagre profil-info" });
   }
 }
 
@@ -716,6 +764,10 @@ export function registerAdminMeRoutes(app: Express) {
   // Task #2933 — Superadmin kan sette/fjerne profilbilde på andre admin-brukere
   // direkte fra `TeamMedlemDetaljDrawer` i Team & roller.
   app.patch("/api/admin/users/:id/avatar", requireSuperAdmin, setUserAvatar);
+  // Task #2938 — Superadmin kan sette stilling/team på andre admin-brukere
+  // direkte fra `TeamMedlemDetaljDrawer` (gjenbruker valideringen fra
+  // `/api/admin/me/profile-info`).
+  app.patch("/api/admin/users/:id/profile-info", requireSuperAdmin, setUserProfileInfo);
   app.get("/api/admin/network/fronts", requireSuperAdmin, networkFrontsOverview);
   app.get("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, listFrontUsersForFront);
   app.post("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, grantAccess);

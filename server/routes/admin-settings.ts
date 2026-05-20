@@ -892,6 +892,8 @@ export function registerAdminSettingsRoutes(app: Express) {
         role: users.role,
         active: users.active,
         avatarUrl: users.avatarUrl,
+        title: users.title,
+        team: users.team,
       }).from(users).where(eq(users.active, true)).orderBy(users.displayName);
       res.json(team.map((u) => ({
         id: u.id,
@@ -899,6 +901,10 @@ export function registerAdminSettingsRoutes(app: Express) {
         email: u.email,
         role: u.role,
         avatarUrl: u.avatarUrl ?? null,
+        // Task #2938 — Stilling/team eksponert til drawer slik at superadmin
+        // ser eksisterende verdier i innput-feltene før de oppdaterer.
+        title: u.title ?? null,
+        team: u.team ?? null,
       })));
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke hente team", { error: String(error) });

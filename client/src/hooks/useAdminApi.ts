@@ -3756,6 +3756,10 @@ export interface AdminTeamMember {
   // Task #2933 — Profilbilde for admin-medlemmer. Vises i Team-listen og
   // i `TeamMedlemDetaljDrawer` der superadmin også kan endre bildet.
   avatarUrl?: string | null;
+  // Task #2938 — Stilling/team for admin-medlemmer. Settes av brukeren selv
+  // via `/innstillinger` eller av superadmin via `TeamMedlemDetaljDrawer`.
+  title?: string | null;
+  team?: string | null;
 }
 
 export function useAdminTeam() {
