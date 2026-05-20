@@ -1554,6 +1554,27 @@ export const adminUserPrefs = pgTable("admin_user_prefs", {
   // på tvers av nettlesere/enheter (f.eks. «bekreft før fjerning via
   // søppelkasse-dra»). Form: { confirmTrashRemoval?: boolean }.
   homePrefs: jsonb("home_prefs"),
+  // Task #2957 — Per-bruker pinnede moduler + rekkefølge på
+  // Modul-katalog-siden (`/admin/matrixcore/moduler`). Lagres som ordnet
+  // string[] av modul-IDer (f.eks. "matrixcore/ai") slik at favoritter
+  // og drag-and-drop-rekkefølgen følger brukeren mellom nettlesere og
+  // enheter. localStorage brukes som offline-fallback før innlogging /
+  // ved hentefeil.
+  modulerPinned: text("moduler_pinned").array().notNull().default(sql`ARRAY[]::text[]`),
+  // Task #2962 — Per-bruker valg av kompakt rad-tetthet i modul-listen
+  // på Modul-katalog-siden. Lagret som boolean (default false = full).
+  // localStorage brukes som offline-fallback før innlogging / ved
+  // hentefeil slik at valget reflekteres umiddelbart i UI.
+  modulerListeKompakt: boolean("moduler_liste_kompakt").notNull().default(false),
+  // Task #2963 — Per-bruker valg av sorterings-kolonne+retning og
+  // visnings-modus (kort/liste) på modul-listen. URL beholdes som
+  // delbar-lenke-fallback, men sannhetskilden flyttes hit slik at en
+  // bruker som åpner siden på en ny enhet får samme visning.
+  // Format på `modulerListeSort`: "<kolonne>:<retning>", f.eks.
+  // "navn:asc". `modulerVisModus`: "kort" eller "liste". NULL = ikke
+  // satt enda — klienten faller tilbake til URL / default.
+  modulerListeSort: text("moduler_liste_sort"),
+  modulerVisModus: text("moduler_vis_modus"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

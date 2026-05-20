@@ -4,9 +4,19 @@
 // kategori/tags der vi vil ha det penere; resten faller tilbake til en
 // humanisert slug + standard-kategori for huben. Eksterne integrasjoner uten
 // admin-flate (Resend, Twilio, Stripe, OpenAI osv.) legges på toppen.
+//
+// Task #2950 — kort-forenkling, layout-konsolidering og backend A–O-farger.
+// Tre konkurrerende navigasjons-systemer (backend-grid, tilstand-stripe,
+// kategori-chips) er slått sammen til én sticky kategori-navigator. Backend
+// A–O har egen kategori-farge per modul (ikke enhetlig violet) og er ikke
+// lenger en stor grid på siden — kuratert liste i en drawer i stedet.
+// Hub-route-moduler som tilhører en backend-kategori får et lite "A"-glyph
+// ved tittelen + kobling til A–O-dialogen.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
+import { useAdminUserPrefs, saveModulerPinned, saveModulerListeVisning } from "@/hooks/useAdminApi";
+import { queryClient } from "@/lib/queryClient";
 import { ACCENTS, NerveShell, matrixcoreNav, type NerveAccent } from "../shared/_shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -19,12 +29,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import {
   ExternalLink,
   Search,
   BookOpen,
-  Power,
   Wrench,
   ShoppingCart,
   Package,
@@ -43,16 +59,26 @@ import {
   Activity,
   Settings,
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
   Filter,
+  Star,
+  LayoutGrid,
+  List as ListIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
   useModuleHealth,
   deriveHealth,
-  formatLastRun,
   type DerivedHealth,
-  type ModuleHealthEntry,
 } from "@/hooks/useModuleHealth";
+import { toggleFavoriteRoute } from "@/hooks/useAdminApi";
+import { useQueryClient } from "@tanstack/react-query";
+import { ModulListe, type ListeSort, type ListeSortKolonne, type ListeSortRetning } from "./ModulListe";
 import { HUB_ROUTES, HUB_SLUGS, type HubSlug } from "../../_routes";
 import {
   BACKEND_MODULER,
@@ -60,12 +86,18 @@ import {
   type BackendModul,
   type BackendStatus,
 } from "./backendModulesCatalog";
+import {
+  BackendLiveHealthRow,
+  ModulKort,
+  ModulRad,
+  type ModulStatus,
+} from "./ModulKort";
 
 const accent = ACCENTS.violet;
 
 type ModulType = "Innebygd" | "Integrasjon" | "Innebygd + integrasjon";
 
-interface Modul {
+export interface Modul {
   id: string;
   navn: string;
   beskrivelse: string;
@@ -76,7 +108,10 @@ interface Modul {
   kategori: string;
 }
 
-interface Kategori {
+// Task #2951 — Alias eksportert for `ModulListe.tsx`.
+export type ModulRad = Modul;
+
+export interface Kategori {
   id: string;
   navn: string;
   undertittel: string;
@@ -84,9 +119,6 @@ interface Kategori {
   icon: LucideIcon;
 }
 
-// Task #2936 — Kategori-definisjoner med aksent-farge og ikon. Brukes i
-// kort-venstre-kant, kategori-overskrift og kategori-chips. Rekkefølgen
-// styrer visningsrekkefølgen på siden.
 const KATEGORIER: Kategori[] = [
   { id: "ehandel",       navn: "E-handel og ordre",           undertittel: "Salgs-flyt fra ordre til retur",            accent: ACCENTS.blue,    icon: ShoppingCart },
   { id: "produkt",       navn: "Produkt, lager og innkjøp",   undertittel: "PIM, DAM, lager og leverandør-flyt",        accent: ACCENTS.emerald, icon: Package },
@@ -114,8 +146,6 @@ function kategoriFor(id: string): Kategori {
 
 const KATEGORI_IDS = new Set(KATEGORIER.map((k) => k.id));
 
-// META — overstyrer kategori/navn/beskrivelse/type/tags/ekstern per
-// `hub/slug`. Det som ikke ligger her får humanisert slug + default-kategori.
 type Meta = Partial<Omit<Modul, "id" | "rute">> & { skip?: boolean };
 
 const META: Record<string, Meta> = {
@@ -346,13 +376,10 @@ const META: Record<string, Meta> = {
   "koblinger/auto-sync-hoppet-over": { kategori: "multifront", navn: "Auto-sync hoppet over", beskrivelse: "Kopier sync har hoppet over." },
 };
 
-// Aliaser: slugs som peker til samme komponent som en annen slug. Hoppes over
-// så vi ikke får duplikater (eks. `nettbutikk/stripe` og `nettbutikk/vipps`
-// som begge gir Betalinger). Beholder canonical-slugen i META.
 const ALIAS_SKIP: Record<string, true> = {
-  "nettbutikk/smart-inboks": true, // → KundeserviceInnboks (canonical: innboks)
-  "matrixcore/start": true, // → HjemskjermRouter (samme som hub-start)
-  "koblinger/butikker": true, // → KoblingerHub
+  "nettbutikk/smart-inboks": true,
+  "matrixcore/start": true,
+  "koblinger/butikker": true,
   "koblinger/landings": true,
   "koblinger/kanaler": true,
   "koblinger/import": true,
@@ -364,21 +391,19 @@ const ALIAS_SKIP: Record<string, true> = {
   "koblinger/klarna": true,
   "koblinger/betalinger/replay": true,
   "koblinger/koblinger-helse-feil": true,
-  "nettbutikk/okonomi-detaljer": true, // → Avstemming alias
-  "innhold/prod": true, // → Artikler alias
+  "nettbutikk/okonomi-detaljer": true,
+  "innhold/prod": true,
   "innhold/ko": true,
   "innhold/review": true,
-  "marked/kamp": true, // → MarkedsPlassen alias
-  "marked/epost": true, // → MeldingsFlyter alias
+  "marked/kamp": true,
+  "marked/epost": true,
   "marked/sms": true,
   "marked/push": true,
-  "marked/kalender": true, // → Publiseringsplan (Innhold-canonical)
-  "marked/rapport": true, // → RapportBygger (matrixcore-canonical)
-  "marked/undersokelse-bygger": true, // → UndersokelseBygger alias
+  "marked/kalender": true,
+  "marked/rapport": true,
+  "marked/undersokelse-bygger": true,
 };
 
-// Eksterne integrasjoner uten egen admin-rute. Vises sammen med innebygde
-// moduler så bildet blir komplett.
 const INTEGRASJONER_UTEN_RUTE: Modul[] = [
   { id: "int-anthropic", navn: "Anthropic Claude", beskrivelse: "AI-modell for tekst og analyse.", type: "Integrasjon", kategori: "ai", ekstern: "https://www.anthropic.com", tags: ["claude", "ai"] },
   { id: "int-openai", navn: "OpenAI (GPT-4o)", beskrivelse: "AI-modell for tekst, bilde og embeddings.", type: "Integrasjon", kategori: "ai", ekstern: "https://platform.openai.com", tags: ["gpt-4o", "ai"] },
@@ -403,7 +428,6 @@ const INTEGRASJONER_UTEN_RUTE: Modul[] = [
   { id: "int-mcp", navn: "Model Context Protocol (MCP)", beskrivelse: "Agentic-handel: ChatGPT/Copilot/Gemini.", type: "Integrasjon", kategori: "ai", ekstern: "https://modelcontextprotocol.io", tags: ["agentic"] },
 ];
 
-// Default-kategori per hub for ruter som ikke har META.
 const DEFAULT_KATEGORI: Record<HubSlug, string> = {
   matrixcore: "drift",
   nettbutikk: "ehandel",
@@ -424,13 +448,8 @@ function humanizeSlug(slug: string): string {
     .join(" / ");
 }
 
-// Bygg full modul-liste fra HUB_ROUTES + META + integrasjoner. Memoiseres
-// utenfor komponenten siden HUB_ROUTES er statisk på client-siden. Eksporteres
-// for at unit-tester kan validere at hver `rute` peker til en gyldig (hub,
-// slug) i HUB_ROUTES.
 export const ALLE_MODULER: Modul[] = (() => {
   const acc: Modul[] = [];
-  // Dedupe innen hub på komponent-navn (første slug vinner som canonical).
   const seenComponentPerHub = new Map<HubSlug, Set<string>>();
   HUB_SLUGS.forEach((hub) => seenComponentPerHub.set(hub, new Set()));
 
@@ -442,7 +461,7 @@ export const ALLE_MODULER: Modul[] = (() => {
       if (ALIAS_SKIP[key]) return;
       const meta = META[key] ?? {};
       if (meta.skip) return;
-      if (seen.has(component)) return; // alias for canonical
+      if (seen.has(component)) return;
       seen.add(component);
 
       const kategori = meta.kategori && KATEGORI_IDS.has(meta.kategori) ? meta.kategori : DEFAULT_KATEGORI[hub];
@@ -463,9 +482,78 @@ export const ALLE_MODULER: Modul[] = (() => {
   return acc;
 })();
 
-// Rute-dekning: hvor mange registrerte HUB_ROUTES-slugs er skjult som alias
-// eller `skip`. Eksponeres i UI for transparens slik at totalsummen i
-// stats-kortene kan reconcile-es mot router-tabellen.
+// Task #2950 — Mapping fra A–O-modul-id til hub-route-modul-id-er som
+// "tilhører" den. Brukes til å sette `backendLetter`-glyph på hub-route-
+// kortene + til å åpne riktig A–O-dialog når brukeren klikker på glyph-en.
+const BACKEND_TO_MODUL_IDS: Record<string, string[]> = {
+  baas: ["matrixcore-utvikler"],
+  "multi-channel": [
+    "nettbutikk-kanaler",
+    "nettbutikk-kanal",
+    "nettbutikk-pos-terminaler",
+    "nettbutikk-pos-kasse",
+    "nettbutikk-pos-kiosk",
+    "marked-live",
+  ],
+  "pim-dam": [
+    "nettbutikk-produkt-master",
+    "nettbutikk-produkt-bibliotek",
+    "nettbutikk-produkt-feeds",
+  ],
+  b2b: ["nettbutikk-b2b"],
+  "booking-events": [
+    "nettbutikk-booking-kalender",
+    "nettbutikk-booking-tjenester",
+    "nettbutikk-booking-no-show",
+    "nettbutikk-events",
+    "nettbutikk-event-scan",
+  ],
+  membership: ["matrixcore-medlemskap", "nettbutikk-loyal"],
+  "sok-anbefalinger": ["nettbutikk-sokeanalyse", "nettbutikk-sok-status"],
+  cdp: [
+    "marked-cdp-profiler",
+    "marked-cdp-segmenter",
+    "marked-cdp-destinasjoner",
+    "marked-cdp-prediksjoner",
+    "marked-cdp-eventstream",
+    "marked-cdp-identitet",
+  ],
+  helpdesk: [
+    "nettbutikk-helpdesk-innboks",
+    "nettbutikk-helpdesk-makroer",
+    "nettbutikk-helpdesk-sla",
+    "nettbutikk-helpdesk-apningstider",
+    "nettbutikk-helpdesk-kb",
+    "nettbutikk-helpdesk-rapporter",
+    "nettbutikk-helpdesk-eskaleringer",
+    "matrixcore-innboks-makroer",
+    "matrixcore-kunnskapsbase",
+  ],
+  compliance: ["matrixcore-gdpr", "innhold-cmp"],
+  mobile: ["nettbutikk-mobil-app"],
+  "tax-currency": [
+    "matrixcore-skatte-rapporter",
+    "matrixcore-skatt-konfig",
+    "nettbutikk-mva-land",
+  ],
+  marketplace: ["nettbutikk-marketplace"],
+  "app-marketplace": ["matrixcore-app-marketplace"],
+  observability: [
+    "matrixcore-status-incidenter",
+    "matrixcore-perf-budsjett",
+    "matrixcore-tenant-feil",
+    "matrixcore-kost-forbruk",
+    "matrixcore-status-side",
+  ],
+};
+
+// Snu mappingen: hub-route-modul-id → backend-modul
+const MODUL_TO_BACKEND = new Map<string, BackendModul>();
+for (const backend of BACKEND_MODULER) {
+  const ids = BACKEND_TO_MODUL_IDS[backend.id] ?? [];
+  for (const modulId of ids) MODUL_TO_BACKEND.set(modulId, backend);
+}
+
 const ROUTE_COVERAGE = (() => {
   let totaltRouter = 0;
   let aliasSkjult = 0;
@@ -482,18 +570,6 @@ const ROUTE_COVERAGE = (() => {
 
 type TypeFilter = "alle" | "Innebygd" | "Integrasjon" | "Innebygd + integrasjon";
 
-// Task #2936 — felles status-vokabular. Dot + label til venstre i ModulKort.
-type ModulStatus = "Levert" | "Delvis" | "Ikke startet" | "Aktiv" | "Advarsel" | "Ukjent";
-
-const STATUS_META: Record<ModulStatus, { label: string; dotClass: string; textClass: string }> = {
-  Levert:        { label: "Levert",        dotClass: "bg-emerald-500", textClass: "text-emerald-700 dark:text-emerald-400" },
-  Delvis:        { label: "Delvis",        dotClass: "bg-amber-500",   textClass: "text-amber-700 dark:text-amber-400" },
-  "Ikke startet":{ label: "Ikke startet",  dotClass: "bg-zinc-400",    textClass: "text-zinc-500" },
-  Aktiv:         { label: "Aktiv",         dotClass: "bg-emerald-500", textClass: "text-emerald-700 dark:text-emerald-400" },
-  Advarsel:      { label: "Advarsel",      dotClass: "bg-amber-500",   textClass: "text-amber-700 dark:text-amber-400" },
-  Ukjent:        { label: "Ukjent",        dotClass: "bg-zinc-300",    textClass: "text-zinc-500" },
-};
-
 function statusFromBackend(s: BackendStatus): ModulStatus {
   return s;
 }
@@ -504,319 +580,152 @@ function statusFromHealth(h: DerivedHealth): ModulStatus {
   return "Ukjent";
 }
 
-// Letter-prerequisites på backend-moduler refererer til andre backend-modul-bokstaver.
-const BACKEND_BY_LETTER = new Map<string, BackendModul>(
-  BACKEND_MODULER.map((m) => [m.bokstav, m]),
-);
+const STATUS_BADGE: Record<BackendStatus, { klass: string; label: string }> = {
+  Levert: { klass: "border-emerald-500 text-emerald-700", label: "Levert" },
+  Delvis: { klass: "border-amber-500 text-amber-700", label: "Delvis" },
+  "Ikke startet": { klass: "border-zinc-400 text-zinc-500", label: "Ikke startet" },
+};
 
-interface ModulKortProps {
-  id: string;
-  kategori: Kategori;
-  leadGlyph: { text?: string; icon?: LucideIcon };
-  navn: string;
-  beskrivelse: string;
-  status?: ModulStatus;
-  typeLabel?: string;
-  tags?: string[];
-  testIdPrefix: "backend" | "modul";
-  // Hover-overlay (dependency graph)
-  prereqIds?: string[];
-  blockedBy?: string[]; // navn på prereq som mangler / ikke er klar
-  isHovered: boolean;
-  isPrereqOfHovered: boolean;
-  anyHovered: boolean;
-  onHover: (id: string | null) => void;
-  // Actions
-  primary?: { label: string; onClick: () => void; disabled?: boolean; title?: string; testid: string };
-  secondary?: { label: string; onClick: () => void; testid: string; icon?: LucideIcon };
-  // Task #2939 — Live overlay-rad fra /api/admin/matrixcore/modules/health.
-  liveHealth?: ReactNode;
+// Task #2950 — Per-modul glyph. Bruker backend-bokstav når satt, ellers
+// første bokstav i tittel.
+function glyphFor(modul: Modul, backendLetter?: string): { text: string } {
+  if (backendLetter) return { text: backendLetter };
+  const first = modul.navn.trim().charAt(0).toUpperCase();
+  return { text: first || "·" };
 }
 
-function ModulKort(props: ModulKortProps) {
-  const {
-    id, kategori, leadGlyph, navn, beskrivelse, status, typeLabel, tags,
-    testIdPrefix, prereqIds, blockedBy, isHovered, isPrereqOfHovered, anyHovered,
-    onHover, primary, secondary, liveHealth,
-  } = props;
-  const accent = kategori.accent;
-  const Icon = leadGlyph.icon;
-  const SecIcon = secondary?.icon;
-  const dimmed = anyHovered && !isHovered && !isPrereqOfHovered;
-  const highlighted = isHovered || isPrereqOfHovered;
-  return (
-    <div
-      data-testid={`card-${testIdPrefix}-${id}`}
-      onMouseEnter={() => onHover(id)}
-      onMouseLeave={() => onHover(null)}
-      onFocus={() => onHover(id)}
-      onBlur={() => onHover(null)}
-      tabIndex={0}
-      className={[
-        "group relative flex flex-col gap-2 rounded-md border bg-white/70 dark:bg-zinc-900/40 px-3 py-2.5 transition-all outline-none",
-        "border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300 dark:hover:border-zinc-700",
-        "border-l-4",
-        dimmed ? "opacity-40" : "opacity-100",
-        highlighted ? "ring-2 ring-offset-0" : "",
-      ].join(" ")}
-      style={{
-        borderLeftColor: accent.hex,
-        boxShadow: highlighted ? `0 0 0 1px ${accent.hex}55, 0 6px 18px -8px ${accent.hex}80` : undefined,
-      }}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className="inline-flex items-center justify-center w-6 h-6 rounded text-[11px] font-mono font-semibold shrink-0"
-            style={{ background: `${accent.hex}18`, color: accent.hex }}
-            data-testid={`glyph-${testIdPrefix}-${id}`}
-          >
-            {Icon ? <Icon className="w-3.5 h-3.5" /> : leadGlyph.text}
-          </span>
-          <div className="min-w-0 flex flex-col">
-            <span className="text-[13px] font-medium tracking-tight truncate">{navn}</span>
-            {status && (
-              <span
-                className={`flex items-center gap-1.5 text-[10px] mt-0.5 ${STATUS_META[status].textClass}`}
-                data-testid={`status-${id}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${STATUS_META[status].dotClass}`} />
-                {STATUS_META[status].label}
-              </span>
-            )}
-          </div>
-        </div>
-        {typeLabel && (
-          <Badge variant="secondary" className="text-[9px] uppercase tracking-wider shrink-0">
-            {typeLabel}
-          </Badge>
-        )}
-      </div>
+// ===========================================================================
+// URL state: q, type, kat, aapne, vis, sort
+// ===========================================================================
 
-      <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug line-clamp-2">{beskrivelse}</p>
+// NB: Den inline ModulKort-implementasjonen fra Task #2951 ble flyttet til
+// `./ModulKort` (importert øverst) og er derfor fjernet her under rebasen.
+// Den følgende blokken beholdes som dead-code kommentar for å bevare git-historikken.
 
-      {liveHealth}
+type VisModus = "kort" | "liste";
 
-      {tags && tags.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {tags.slice(0, 5).map((t) => (
-            <Badge key={t} variant="outline" className="text-[9px] font-mono">
-              {t}
-            </Badge>
-          ))}
-        </div>
-      )}
+// Task #2951 — Sortering for ModulListe-visning (kolonne + retning).
+const SORT_KOLONNER: ListeSortKolonne[] = ["navn", "kategori", "type", "status", "sistKjort"];
+const DEFAULT_SORT: ListeSort = { kolonne: "navn", retning: "asc" };
 
-      {blockedBy && blockedBy.length > 0 && isHovered && (
-        <div
-          className="flex items-center gap-1.5 text-[10px] text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded px-1.5 py-1"
-          data-testid={`blocked-by-${id}`}
-        >
-          <AlertTriangle className="w-3 h-3 shrink-0" />
-          <span className="truncate">Blokkert av: {blockedBy.join(", ")}</span>
-        </div>
-      )}
-
-      {(primary || secondary) && (
-        <div className="flex flex-wrap gap-1.5 mt-auto pt-0.5">
-          {primary && (
-            <Button
-              data-testid={primary.testid}
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-[11px]"
-              onClick={primary.onClick}
-              disabled={primary.disabled}
-              title={primary.title}
-            >
-              <Power className="w-3 h-3 mr-1" /> {primary.label}
-            </Button>
-          )}
-          {secondary && (
-            <Button
-              data-testid={secondary.testid}
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-[11px]"
-              onClick={secondary.onClick}
-            >
-              {SecIcon ? <SecIcon className="w-3 h-3 mr-1" /> : <BookOpen className="w-3 h-3 mr-1" />}
-              {secondary.label}
-            </Button>
-          )}
-          {prereqIds && prereqIds.length > 0 && (
-            <span
-              className="text-[9px] font-mono text-zinc-400 ml-auto self-center"
-              title={`Bygger på: ${prereqIds.join(", ")}`}
-            >
-              bygger på {prereqIds.length}
-            </span>
-          )}
-        </div>
-      )}
-    </div>
+function parseFilters(search: string): {
+  q: string;
+  type: TypeFilter;
+  kat: string;
+  aapne: Set<string>;
+  vis: VisModus;
+  sort: ListeSort;
+} {
+  const sp = new URLSearchParams(search);
+  const rawType = sp.get("type") ?? "alle";
+  const type: TypeFilter = (["alle", "Innebygd", "Integrasjon", "Innebygd + integrasjon"] as TypeFilter[])
+    .includes(rawType as TypeFilter)
+    ? (rawType as TypeFilter)
+    : "alle";
+  const rawKat = sp.get("kat") ?? "alle";
+  const kat = rawKat === "alle" || KATEGORI_BY_ID.has(rawKat) ? rawKat : "alle";
+  const rawAapne = sp.get("aapne") ?? "";
+  const aapne = new Set(
+    rawAapne
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => KATEGORI_BY_ID.has(s)),
   );
+  const vis: VisModus = sp.get("vis") === "liste" ? "liste" : "kort";
+  const rawSort = sp.get("sort");
+  let sort: ListeSort = DEFAULT_SORT;
+  if (rawSort) {
+    const [k, r] = rawSort.split(":");
+    if (SORT_KOLONNER.includes(k as ListeSortKolonne)) {
+      const retning: ListeSortRetning = r === "desc" ? "desc" : "asc";
+      sort = { kolonne: k as ListeSortKolonne, retning };
+    }
+  }
+  return { q: sp.get("q") ?? "", type, kat, aapne, vis, sort };
 }
 
-// Task #2936 — BackendModulKort er nå en tynn adapter rundt felles `ModulKort`.
-// Beholder samme `data-testid`-konvensjon (`card-backend-*`, `btn-aktiver-*`,
-// `btn-doku-*`) slik at eksisterende e2e-tester ikke brytes.
-// Task #2939 — Bygger live status-rad fra health-entry: status-pill med
-// "Sist kjørt", evt. feilmelding, env-mangler-badge og per-tenant-toggle-
-// indikator. Returnerer null hvis vi ikke har data eller hele endepunktet
-// er nede (fail-soft til hardkodet visning).
-function BackendLiveHealthRow({
-  id,
-  entry,
-  available,
-}: {
-  id: string;
-  entry: ModuleHealthEntry | undefined;
-  available: boolean;
-}) {
-  if (!available || !entry) return null;
-  const derived = deriveHealth(entry);
-  const sist = formatLastRun(entry.lastRunAt);
-  const envMangler = entry.envOk === false;
-  const harFeil = Boolean(entry.lastError);
-  const tenant = entry.perTenantEnabled;
-
-  const pillMeta =
-    derived === "advarsel"
-      ? { dot: "bg-amber-500", text: "text-amber-700 dark:text-amber-400", label: "Advarsel" }
-      : derived === "ok"
-      ? { dot: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400", label: "Aktiv" }
-      : { dot: "bg-zinc-300", text: "text-zinc-500", label: "Ukjent" };
-
-  return (
-    <div
-      className="flex flex-wrap items-center gap-1.5 text-[10px] pt-0.5 border-t border-dashed border-zinc-200/70 dark:border-zinc-800/60 mt-0.5"
-      data-testid={`live-health-${id}`}
-    >
-      <span
-        className={`inline-flex items-center gap-1 ${pillMeta.text}`}
-        data-testid={`live-pill-${id}`}
-      >
-        <span className={`w-1.5 h-1.5 rounded-full ${pillMeta.dot}`} />
-        <span className="font-medium">{pillMeta.label}</span>
-      </span>
-      <span className="text-zinc-400">·</span>
-      <span className="text-zinc-500" data-testid={`live-last-run-${id}`}>
-        Sist kjørt: <span className="font-mono">{sist ?? "—"}</span>
-      </span>
-      {tenant !== null && tenant !== undefined && (
-        <Badge
-          variant="outline"
-          className={`text-[9px] font-mono px-1 py-0 h-4 ${
-            tenant
-              ? "text-emerald-700 border-emerald-300 dark:text-emerald-400"
-              : "text-zinc-500 border-zinc-300"
-          }`}
-          data-testid={`live-tenant-${id}`}
-          title={tenant ? "Aktivert for denne tenanten" : "Av for denne tenanten"}
-        >
-          Tenant: {tenant ? "På" : "Av"}
-        </Badge>
-      )}
-      {envMangler && (
-        <Badge
-          variant="outline"
-          className="text-[9px] font-mono px-1 py-0 h-4 text-amber-700 border-amber-300 dark:text-amber-400"
-          data-testid={`live-env-${id}`}
-          title="Én eller flere påkrevde env-vars mangler"
-        >
-          Env mangler
-        </Badge>
-      )}
-      {harFeil && (
-        <div
-          className="w-full flex items-start gap-1 text-amber-700 dark:text-amber-400 mt-0.5"
-          data-testid={`live-error-${id}`}
-          title={entry.lastError ?? undefined}
-        >
-          <AlertTriangle className="w-3 h-3 shrink-0 mt-px" />
-          <span className="truncate">{entry.lastError}</span>
-        </div>
-      )}
-    </div>
-  );
+function serializeFilters(
+  q: string,
+  type: TypeFilter,
+  kat: string,
+  aapne: Set<string>,
+  vis: VisModus,
+  sort: ListeSort,
+): string {
+  const sp = new URLSearchParams();
+  if (q.trim()) sp.set("q", q.trim());
+  if (type !== "alle") sp.set("type", type);
+  if (kat !== "alle") sp.set("kat", kat);
+  if (aapne.size > 0) sp.set("aapne", Array.from(aapne).join(","));
+  if (vis === "liste") sp.set("vis", "liste");
+  if (sort.kolonne !== DEFAULT_SORT.kolonne || sort.retning !== DEFAULT_SORT.retning) {
+    sp.set("sort", `${sort.kolonne}:${sort.retning}`);
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
 }
 
-function BackendModulKort({
-  modul,
-  kategori,
-  onAktiver,
-  onAapneDoku,
-  hoveredId,
-  setHoveredId,
-  healthEntry,
-  healthAvailable,
-}: {
-  modul: BackendModul;
-  kategori: Kategori;
-  onAktiver: (m: BackendModul) => void;
-  onAapneDoku: (m: BackendModul) => void;
-  hoveredId: string | null;
-  setHoveredId: (id: string | null) => void;
-  healthEntry: ModuleHealthEntry | undefined;
-  healthAvailable: boolean;
-}) {
-  // Prereqs er bokstaver — slå opp til faktiske moduler/IDer.
-  const prereqIds = (modul.avhengerAv ?? [])
-    .map((b) => BACKEND_BY_LETTER.get(b))
-    .filter((m): m is BackendModul => !!m)
-    .map((m) => m.id);
-  const blockedBy = (modul.avhengerAv ?? [])
-    .map((b) => BACKEND_BY_LETTER.get(b))
-    .filter((m): m is BackendModul => !!m && m.status === "Ikke startet")
-    .map((m) => m.navn);
+const CHIPS_PER_ROW = 8;
 
-  const isHovered = hoveredId === modul.id;
-  const isPrereqOfHovered = hoveredId !== null && hoveredId !== modul.id &&
-    (BACKEND_MODULER.find((x) => x.id === hoveredId)?.avhengerAv ?? [])
-      .map((b) => BACKEND_BY_LETTER.get(b)?.id)
-      .includes(modul.id);
+// Task #2952 — Per-bruker favoritt-pinning. Lagres i localStorage som første
+// runde; server-side persistens er en naturlig oppfølger.
+// Task #2956 — Pinned er nå en ordnet liste (string[]) for å støtte
+// drag-and-drop reorder. LS-formatet er fortsatt JSON-array, så eksisterende
+// data fra v1 leses uten migrering.
+// Task #2957 — Server-side persistens: favoritt-listen + rekkefølge lagres
+// per bruker i `admin_user_prefs.moduler_pinned` slik at den følger
+// brukeren mellom nettlesere og enheter. Klienten leser fra server ved
+// oppstart og faller tilbake til localStorage offline / før innlogging,
+// og skriver lokale endringer debounced til server uten å blokkere UI.
+const PINNED_LS_KEY = "matrixcore.moduler.pinned.v1";
+const PINNED_SAVE_DEBOUNCE_MS = 600;
 
-  return (
-    <ModulKort
-      id={modul.id}
-      kategori={kategori}
-      leadGlyph={{ text: modul.bokstav }}
-      navn={modul.navn}
-      beskrivelse={modul.kortBeskrivelse}
-      status={statusFromBackend(modul.status)}
-      testIdPrefix="backend"
-      prereqIds={prereqIds}
-      blockedBy={blockedBy}
-      isHovered={isHovered}
-      isPrereqOfHovered={isPrereqOfHovered}
-      anyHovered={hoveredId !== null}
-      onHover={setHoveredId}
-      primary={{
-        label: "Aktiver",
-        onClick: () => onAktiver(modul),
-        disabled: modul.status === "Ikke startet",
-        title: modul.status === "Ikke startet"
-          ? "Modulen er ikke implementert ennå"
-          : modul.statusDetalj,
-        testid: `btn-aktiver-${modul.id}`,
-      }}
-      secondary={{
-        label: "Detaljer",
-        onClick: () => onAapneDoku(modul),
-        testid: `btn-doku-${modul.id}`,
-        icon: BookOpen,
-      }}
-      liveHealth={
-        <BackendLiveHealthRow
-          id={modul.id}
-          entry={healthEntry}
-          available={healthAvailable}
-        />
+function sanitizePinnedList(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of input) {
+    if (typeof v === "string" && v && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function lesPinnedFraLocalStorage(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PINNED_LS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const v of parsed) {
+      if (typeof v === "string" && !seen.has(v)) {
+        seen.add(v);
+        out.push(v);
       }
-    />
-  );
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
+
+function skrivPinnedTilLocalStorage(pinned: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PINNED_LS_KEY, JSON.stringify(pinned));
+  } catch {
+    // ignorer quota/private mode-feil
+  }
+}
+
+// ===========================================================================
+// Backend-oversikt drawer + A–O-dialog (uendret innhold)
+// ===========================================================================
 
 function BackendModulDialog({
   modul,
@@ -829,6 +738,7 @@ function BackendModulDialog({
 }) {
   if (!modul) return null;
   const status = STATUS_BADGE[modul.status];
+  const kat = kategoriFor(modul.kategori);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -837,7 +747,10 @@ function BackendModulDialog({
       >
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-violet-500/10 text-violet-700">
+            <span
+              className="text-xs font-mono font-semibold px-2 py-0.5 rounded"
+              style={{ background: `${kat.accent.hex}18`, color: kat.accent.hex }}
+            >
               {modul.bokstav}
             </span>
             <DialogTitle className="text-base">{modul.navn}</DialogTitle>
@@ -898,7 +811,10 @@ function BackendModulDialog({
               </h3>
               <div className="flex flex-wrap gap-1">
                 {modul.envVars.map((v) => (
-                  <code key={v} className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono">
+                  <code
+                    key={v}
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono"
+                  >
                     {v}
                   </code>
                 ))}
@@ -959,54 +875,265 @@ function BackendModulDialog({
   );
 }
 
-// Task #2936 — `?q=`/`?type=`/`?kat=` speiler søk/type/kategori i URL via wouter,
-// slik at filtere kan bookmarkes og deles. `parseFilters` leser URL-en, og
-// `serializeFilters` produserer søke-strengen.
-function parseFilters(search: string): { q: string; type: TypeFilter; kat: string } {
-  const sp = new URLSearchParams(search);
-  const rawType = sp.get("type") ?? "alle";
-  const type: TypeFilter = (["alle", "Innebygd", "Integrasjon", "Innebygd + integrasjon"] as TypeFilter[])
-    .includes(rawType as TypeFilter) ? (rawType as TypeFilter) : "alle";
-  const rawKat = sp.get("kat") ?? "alle";
-  const kat = rawKat === "alle" || KATEGORI_BY_ID.has(rawKat) ? rawKat : "alle";
-  return { q: sp.get("q") ?? "", type, kat };
-}
-
-function serializeFilters(q: string, type: TypeFilter, kat: string): string {
-  const sp = new URLSearchParams();
-  if (q.trim()) sp.set("q", q.trim());
-  if (type !== "alle") sp.set("type", type);
-  if (kat !== "alle") sp.set("kat", kat);
-  const s = sp.toString();
-  return s ? `?${s}` : "";
-}
-
-const CHIPS_PER_ROW = 8; // 16 kategorier deles i 2 rader
+// ===========================================================================
+// Hovedkomponent
+// ===========================================================================
 
 export default function Moduler() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const initial = useMemo(() => parseFilters(search), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Task #2963 — Vi husker om URL-en EKSPLISITT hadde `sort` / `vis` ved
+  // første mount slik at en delbar lenke vinner over server-prefs på
+  // åpning. Senere endringer fra en annen enhet hydrérer fortsatt over
+  // lokal state (URL skrives da på nytt fra ny state).
+  const urlExplicit = useMemo(() => {
+    const sp = new URLSearchParams(search);
+    return { sort: sp.has("sort"), vis: sp.has("vis") };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [query, setQuery] = useState(initial.q);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(initial.type);
   const [kategoriFilter, setKategoriFilter] = useState<string>(initial.kat);
+  const [aapne, setAapne] = useState<Set<string>>(initial.aapne);
+  const [vis, setVis] = useState<VisModus>(initial.vis);
+  // Task #2957 — Server-prefs henter pinnede moduler for innlogget bruker.
+  // localStorage brukes som initial fallback (offline / før innlogging)
+  // og som vedvarende kopi så favorittene fortsatt vises selv om
+  // server-kallet feiler.
+  const userPrefsQ = useAdminUserPrefs();
+  const serverPinnedRaw = userPrefsQ.data?.modulerPinned;
+  const [pinned, setPinned] = useState<string[]>(() => lesPinnedFraLocalStorage());
+  // Når server-data har kommet inn første gang, hydrér lokal state med
+  // server-rekkefølgen (også senere endringer fra en annen enhet).
+  // Vi sammenligner med en stringified versjon for å unngå at en lik
+  // refetch resetter mid-edit-state.
+  const lastHydratedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!Array.isArray(serverPinnedRaw)) return;
+    const next = sanitizePinnedList(serverPinnedRaw);
+    const key = next.join("|");
+    if (lastHydratedRef.current === key) return;
+    lastHydratedRef.current = key;
+    setPinned((prev) => (prev.join("|") === key ? prev : next));
+  }, [serverPinnedRaw]);
+  const [dragId, setDragId] = useState<string | null>(null);
   const [valgtBackendModul, setValgtBackendModul] = useState<BackendModul | null>(null);
+  const [backendOversikt, setBackendOversikt] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [listeSort, setListeSort] = useState<ListeSort>(initial.sort);
   const { byId: healthById, available: healthAvailable } = useModuleHealth();
 
-  // Speil filter-state til URL (uten å trigge full-side-nav — bare oppdater query)
-  useEffect(() => {
-    const next = serializeFilters(query, typeFilter, kategoriFilter);
-    const current = search.startsWith("?") || search === "" ? search : `?${search}`;
-    const normalized = current === "" ? "" : current;
-    if (next !== normalized && next !== `?${normalized.replace(/^\?/, "")}`) {
-      setLocation(`/admin/matrixcore/moduler${next}`, { replace: true });
+  // Task #2951 — Hent server-favoritter via samme hook som kommando-paletten
+  // bruker. `userFavorites` er en string[] med fulle admin-paths (f.eks.
+  // `/admin/matrixcore/funksjoner`). Toggling går via samme REST-endepunkt
+  // og invalideres her etter mutasjon. `userPrefsQ` er allerede deklarert
+  // høyere oppe i komponenten (brukt av pinned-state), så vi gjenbruker den.
+  const queryClient = useQueryClient();
+  const userFavorites = userPrefsQ.data?.favorites ?? [];
+  const favoriteSet = useMemo(() => new Set(userFavorites), [userFavorites]);
+  const isFavorite = (path: string) => favoriteSet.has(path);
+  const toggleFavoritePath = async (path: string) => {
+    await toggleFavoriteRoute(path, isFavorite(path) ? "remove" : "add");
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+  };
+
+  // Task #2951 — "Nylig brukt" lagres lokalt pr. nettleser. Vi leser kun ved
+  // mount og holder lokal kopi i state, slik at stripen oppdateres med en
+  // gang brukeren åpner en modul fra siden.
+  const RECENT_KEY = "matrixcore:moduler:nylig";
+  const RECENT_MAX = 5;
+  const [recentIds, setRecentIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(RECENT_KEY);
+      const arr = raw ? (JSON.parse(raw) as unknown) : null;
+      return Array.isArray(arr) ? (arr.filter((x) => typeof x === "string") as string[]) : [];
+    } catch {
+      return [];
     }
-  }, [query, typeFilter, kategoriFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
+  const pushRecent = (id: string) => {
+    setRecentIds((prev) => {
+      const next = [id, ...prev.filter((p) => p !== id)].slice(0, RECENT_MAX);
+      try {
+        window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const next = serializeFilters(query, typeFilter, kategoriFilter, aapne, vis, listeSort);
+    setLocation(`/admin/matrixcore/moduler${next}`, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, typeFilter, kategoriFilter, aapne, vis, listeSort]);
+
+  // Task #2963 — Hydrér sortering + visnings-modus fra admin-user-prefs.
+  // På første mount vinner en eksplisitt URL-verdi (delbar lenke); ved
+  // senere endringer fra en annen enhet hydrérer vi alltid lokal state.
+  // `lastHydrated*Ref` lagrer siste server-verdi vi behandlet slik at en
+  // refetch som gir samme svar ikke resetter mid-edit-state.
+  const serverListeSort = userPrefsQ.data?.modulerListeSort ?? null;
+  const serverVisModus = userPrefsQ.data?.modulerVisModus ?? null;
+  const lastHydratedSortRef = useRef<string | null | undefined>(undefined);
+  const lastHydratedVisRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    if (lastHydratedSortRef.current === serverListeSort) return;
+    const wasFirst = lastHydratedSortRef.current === undefined;
+    lastHydratedSortRef.current = serverListeSort;
+    if (wasFirst && urlExplicit.sort) return;
+    if (!serverListeSort) return;
+    const [k, r] = serverListeSort.split(":");
+    if (!SORT_KOLONNER.includes(k as ListeSortKolonne)) return;
+    const retning: ListeSortRetning = r === "desc" ? "desc" : "asc";
+    setListeSort((prev) =>
+      prev.kolonne === k && prev.retning === retning
+        ? prev
+        : { kolonne: k as ListeSortKolonne, retning },
+    );
+  }, [serverListeSort, userPrefsQ.isLoading, urlExplicit.sort]);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    if (lastHydratedVisRef.current === serverVisModus) return;
+    const wasFirst = lastHydratedVisRef.current === undefined;
+    lastHydratedVisRef.current = serverVisModus;
+    if (wasFirst && urlExplicit.vis) return;
+    if (serverVisModus !== "kort" && serverVisModus !== "liste") return;
+    setVis((prev) => (prev === serverVisModus ? prev : serverVisModus));
+  }, [serverVisModus, userPrefsQ.isLoading, urlExplicit.vis]);
+
+  // Task #2963 — Debounced server-skriv ved endring av sortering / vis.
+  // Vi sammenligner med siste verdi vi har sett fra serveren for å unngå
+  // ekko-skriv av hydrerte verdier tilbake til server. URL-state holder
+  // delbar-lenke-fallback uavhengig av dette.
+  const VISNING_SAVE_DEBOUNCE_MS = 400;
+  const lastSavedSortRef = useRef<string | null | undefined>(undefined);
+  const lastSavedVisRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    const sortStr = `${listeSort.kolonne}:${listeSort.retning}`;
+    const baseline = lastSavedSortRef.current === undefined
+      ? serverListeSort
+      : lastSavedSortRef.current;
+    if (baseline === sortStr) {
+      lastSavedSortRef.current = sortStr;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      lastSavedSortRef.current = sortStr;
+      void saveModulerListeVisning({ sort: sortStr }).then((ok) => {
+        if (ok) {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+        } else {
+          lastSavedSortRef.current = undefined;
+        }
+      });
+    }, VISNING_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [listeSort, userPrefsQ.isLoading, serverListeSort]);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    const baseline = lastSavedVisRef.current === undefined
+      ? serverVisModus
+      : lastSavedVisRef.current;
+    if (baseline === vis) {
+      lastSavedVisRef.current = vis;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      lastSavedVisRef.current = vis;
+      void saveModulerListeVisning({ vis }).then((ok) => {
+        if (ok) {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+        } else {
+          lastSavedVisRef.current = undefined;
+        }
+      });
+    }, VISNING_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [vis, userPrefsQ.isLoading, serverVisModus]);
+
+  // Task #2957 — Skriv lokalt umiddelbart (offline-fallback) og debounce
+  // server-skriv så pinne/unpinne/dra-mange ikke spammer backend. Vi
+  // hopper over første render etter server-hydrering for å unngå et
+  // unødvendig ekko-skriv av server-data tilbake til server.
+  const lastSavedRef = useRef<string>(pinned.join("|"));
+  useEffect(() => {
+    skrivPinnedTilLocalStorage(pinned);
+    const key = pinned.join("|");
+    if (key === lastSavedRef.current) return;
+    // Ikke skriv før vi har hørt fra serveren minst én gang (unngår å
+    // overskrive en server-verdi vi ennå ikke vet om med en tom LS-
+    // initialisering). `userPrefsQ.isLoading` er false både ved suksess
+    // og feil, så vi sender også når server-kallet feilet — det er
+    // forventet at neste mutasjon skal forsøke å persistere.
+    if (userPrefsQ.isLoading) return;
+    const handle = window.setTimeout(() => {
+      lastSavedRef.current = key;
+      void saveModulerPinned(pinned).then((ok) => {
+        if (ok) {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+        } else {
+          // Tillat ny retry ved neste endring.
+          lastSavedRef.current = "";
+        }
+      });
+    }, PINNED_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [pinned, userPrefsQ.isLoading]);
+
+  const togglePin = (id: string) => {
+    setPinned((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  // Task #2956 — Flytt favoritt opp/ned (tastatur-tilgjengelig alternativ til
+  // drag-and-drop). delta=-1 = opp, delta=1 = ned. No-op hvis vi er ved kanten.
+  const movePin = (id: string, delta: -1 | 1) => {
+    setPinned((prev) => {
+      const idx = prev.indexOf(id);
+      if (idx < 0) return prev;
+      const newIdx = idx + delta;
+      if (newIdx < 0 || newIdx >= prev.length) return prev;
+      const next = prev.slice();
+      [next[idx], next[newIdx]] = [next[newIdx], next[idx]];
+      return next;
+    });
+  };
+
+  // Task #2956 — Flytt `fromId` til posisjonen til `toId` (brukes ved drop).
+  // Ved nedover-drag må vi justere mål-indeksen med -1 etter splice-fjerning,
+  // ellers havner elementet ETTER drop-målet i stedet for på dens posisjon.
+  const reorderPin = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    setPinned((prev) => {
+      const from = prev.indexOf(fromId);
+      const to = prev.indexOf(toId);
+      if (from < 0 || to < 0 || from === to) return prev;
+      const next = prev.slice();
+      const [moved] = next.splice(from, 1);
+      const adjustedTo = from < to ? to - 1 : to;
+      next.splice(adjustedTo, 0, moved);
+      return next;
+    });
+  };
 
   const aapneBackendDoku = (m: BackendModul) => setValgtBackendModul(m);
   const aktiverBackendModul = (m: BackendModul) =>
     setLocation(`/admin/matrixcore/funksjoner?modul=${m.id}`);
+
+  const aapneModulForBackend = (modulId: string) => {
+    const b = MODUL_TO_BACKEND.get(modulId);
+    if (b) setValgtBackendModul(b);
+  };
+  const aapneModul = (m: Modul) => {
+    if (!m.rute) return;
+    pushRecent(m.id);
+    setLocation(`/admin/${m.rute}`);
+  };
 
   const filtrerteModuler = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1029,11 +1156,29 @@ export default function Moduler() {
       if (arr) arr.push(m);
       else map.set(m.kategori, [m]);
     });
-    return KATEGORIER.map((k) => ({ kategori: k, moduler: map.get(k.id) ?? [] })).filter((g) => g.moduler.length > 0);
+    return KATEGORIER.map((k) => ({ kategori: k, moduler: map.get(k.id) ?? [] })).filter(
+      (g) => g.moduler.length > 0,
+    );
   }, [filtrerteModuler]);
 
-  // Antall pr. kategori basert på søk + type-filter (men ikke kategori-filteret
-  // selv), slik at chip-tallene viser hvor mye som ligger bak hvert valg.
+  // Per-kategori tilstand basert på health (grønn/gul/grå). Brukes både i
+  // kategori-navigator og i sammendrags-radene under progressive disclosure.
+  const tilstandPerKategori = useMemo(() => {
+    const out = new Map<string, { gronn: number; gul: number; graa: number; total: number }>();
+    KATEGORIER.forEach((k) => out.set(k.id, { gronn: 0, gul: 0, graa: 0, total: 0 }));
+    for (const m of ALLE_MODULER) {
+      const bucket = out.get(m.kategori) ?? out.get(FALLBACK_KATEGORI.id)!;
+      const health = deriveHealth(healthById.get(m.id));
+      const st = healthAvailable ? statusFromHealth(health) : "Ukjent";
+      if (st === "Aktiv") bucket.gronn += 1;
+      else if (st === "Advarsel") bucket.gul += 1;
+      else bucket.graa += 1;
+      bucket.total += 1;
+    }
+    return out;
+  }, [healthById, healthAvailable]);
+
+  // Antall pr. kategori basert på søk + type-filter.
   const kategoriCounts = useMemo(() => {
     const q = query.trim().toLowerCase();
     const counts = new Map<string, number>();
@@ -1052,24 +1197,87 @@ export default function Moduler() {
     return { counts, totalt };
   }, [query, typeFilter]);
 
-  // Task #2936 — pr.-kategori "tilstand-stripe" erstatter de 5 grå stat-kortene.
-  // For hver kategori teller vi grønn (Levert/Aktiv) / gul (Delvis/Advarsel) /
-  // grå (Ikke startet/Ukjent) basert på hub-route-modulene og — der det finnes
-  // — `useModuleHealth`. Hvis health-endepunktet er nede, faller alt til grå.
-  const tilstandPerKategori = useMemo(() => {
-    const out = new Map<string, { gronn: number; gul: number; graa: number; total: number }>();
-    KATEGORIER.forEach((k) => out.set(k.id, { gronn: 0, gul: 0, graa: 0, total: 0 }));
-    for (const m of ALLE_MODULER) {
-      const bucket = out.get(m.kategori) ?? out.get(FALLBACK_KATEGORI.id)!;
-      const health = deriveHealth(healthById.get(m.id));
-      const st = statusFromHealth(health);
-      if (st === "Aktiv") bucket.gronn += 1;
-      else if (st === "Advarsel") bucket.gul += 1;
-      else bucket.graa += 1;
-      bucket.total += 1;
+  // Task #2951 — Map fra admin-rute (`/admin/<hub>/<slug>`) til Modul-objekt.
+  const modulByPath = useMemo(() => {
+    const m = new Map<string, Modul>();
+    for (const mod of ALLE_MODULER) {
+      if (mod.rute) m.set(`/admin/${mod.rute}`, mod);
+    }
+    return m;
+  }, []);
+  const modulById = useMemo(() => {
+    const m = new Map<string, Modul>();
+    for (const mod of ALLE_MODULER) m.set(mod.id, mod);
+    return m;
+  }, []);
+  const recentModuler = useMemo(() => {
+    const out: Modul[] = [];
+    for (const id of recentIds) {
+      const mod = modulById.get(id);
+      if (mod) out.push(mod);
     }
     return out;
-  }, [healthById]);
+  }, [recentIds, modulById]);
+  const kategoriByIdMap = useMemo(() => KATEGORI_BY_ID, []);
+
+  // Trenger oppmerksomhet — moduler med lastError, envOk=false eller advarsel.
+  const trengerOppmerksomhet = useMemo(() => {
+    if (!healthAvailable) return [] as Modul[];
+    const out: Modul[] = [];
+    for (const m of ALLE_MODULER) {
+      const e = healthById.get(m.id);
+      if (!e) continue;
+      const d = deriveHealth(e);
+      if (d === "advarsel" || e.lastError || e.envOk === false) {
+        out.push(m);
+        if (out.length >= 8) break;
+      }
+    }
+    return out;
+  }, [healthById, healthAvailable]);
+
+  // Task #2956 — Bevarer eksplisitt rekkefølge fra `pinned` (ikke alfabetisk),
+  // slik at drag-and-drop / opp-ned-flytting reflekteres umiddelbart.
+  const pinnedModuler = useMemo(() => {
+    if (pinned.length === 0) return [] as Modul[];
+    const byId = new Map(ALLE_MODULER.map((m) => [m.id, m]));
+    const out: Modul[] = [];
+    for (const id of pinned) {
+      const m = byId.get(id);
+      if (m) out.push(m);
+    }
+    return out;
+  }, [pinned]);
+
+  const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
+
+  const renderCtx: RenderCtx = {
+    healthById,
+    healthAvailable,
+    setLocation,
+    aapneModulForBackend,
+    vis,
+    pinned: pinnedSet,
+    togglePin,
+  };
+
+  const toggleAapne = (id: string) => {
+    setAapne((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const nullstillFilter = () => {
+    setQuery("");
+    setTypeFilter("alle");
+    setKategoriFilter("alle");
+    setAapne(new Set());
+  };
+
+  const ingenTreff = grupperte.length === 0;
 
   return (
     <NerveShell
@@ -1082,42 +1290,278 @@ export default function Moduler() {
       accent={accent}
       nav={matrixcoreNav("moduler")}
     >
-      <div className="space-y-6">
-        <section data-testid="seksjon-backend-moduler" className="space-y-3">
-          <div className="flex items-end justify-between">
-            <div>
-              <h2 className="text-base font-semibold tracking-tight">Strategiske backend-moduler (A–O)</h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                Plattform-kategoriene fra <code className="font-mono">docs/utvidelsesmuligheter-backend.md</code>.
-                Hver modul har aktiverings-snarvei til Funksjons-bryteren og full dev-doku med oppsett, env-vars og avhengigheter.
-              </p>
-            </div>
-            <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-zinc-500 font-mono">
-              <span className="text-emerald-700" data-testid="stat-backend-levert">{BACKEND_MODUL_STATS.levert} levert</span>
-              <span>·</span>
-              <span className="text-amber-700" data-testid="stat-backend-delvis">{BACKEND_MODUL_STATS.delvis} delvis</span>
-              <span>·</span>
-              <span className="text-zinc-500" data-testid="stat-backend-ikke-startet">{BACKEND_MODUL_STATS.ikkeStartet} ikke startet</span>
-              <span>·</span>
-              <span data-testid="stat-backend-total">{BACKEND_MODUL_STATS.total} totalt</span>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-            {BACKEND_MODULER.map((m) => (
-              <BackendModulKort
-                key={m.id}
-                modul={m}
-                kategori={ACCENTS.violet ? { ...FALLBACK_KATEGORI, accent: ACCENTS.violet, icon: Sparkles } : FALLBACK_KATEGORI}
-                onAktiver={aktiverBackendModul}
-                onAapneDoku={aapneBackendDoku}
-                hoveredId={hoveredId}
-                setHoveredId={setHoveredId}
-                healthEntry={healthById.get(m.id)}
-                healthAvailable={healthAvailable}
+      <div className="space-y-4">
+        {/* Trenger oppmerksomhet-stripe */}
+        {trengerOppmerksomhet.length > 0 && (
+          <Card data-testid="needs-attention" className="border-amber-300/70 bg-amber-50/40 dark:bg-amber-950/10">
+            <CardContent className="p-3 space-y-2">
+              <div className="flex items-center gap-2 text-[12px] font-semibold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Trenger oppmerksomhet ({trengerOppmerksomhet.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {trengerOppmerksomhet.map((m) => {
+                  const e = healthById.get(m.id);
+                  const tip = e?.lastError ?? (e?.envOk === false ? "Env-vars mangler" : "Advarsel");
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`needs-attention-chip-${m.id}`}
+                      title={tip}
+                      onClick={() => {
+                        if (m.rute) setLocation(`/admin/${m.rute}`);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-[11px] rounded-full border border-amber-300/70 bg-white/60 dark:bg-amber-950/30 px-2 py-1 hover:bg-white"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      <span className="font-medium">{m.navn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Task #2951 — "Nylig brukt" stripe. */}
+        {recentModuler.length > 0 && (
+          <Card data-testid="stripe-nylig">
+            <CardContent className="p-3 space-y-2">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono">
+                Nylig brukt ({recentModuler.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {recentModuler.map((m) => {
+                  const kat = kategoriByIdMap.get(m.kategori) ?? FALLBACK_KATEGORI;
+                  const KIcon = kat.icon;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`stripe-nylig-${m.id}`}
+                      onClick={() => aapneModul(m)}
+                      className="inline-flex items-center gap-1.5 rounded border border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300 px-2 py-1 text-[11px]"
+                    >
+                      <KIcon className="w-3 h-3" style={{ color: kat.accent.hex }} />
+                      <span className="truncate max-w-[160px]">{m.navn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Søk + type-filter + backend-oversikt + nullstill */}
+        <Card>
+          <CardContent className="p-3 flex flex-col md:flex-row gap-2 items-stretch md:items-center">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+              <Input
+                data-testid="input-search-moduler"
+                placeholder="Søk etter modul, funksjon, tag eller leverandør"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="pl-9"
               />
-            ))}
-          </div>
-        </section>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(["alle", "Innebygd", "Integrasjon", "Innebygd + integrasjon"] as TypeFilter[]).map((t) => (
+                <Button
+                  key={t}
+                  data-testid={`filter-type-${t}`}
+                  variant={typeFilter === t ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setTypeFilter(t)}
+                >
+                  {t === "alle" ? "Alle typer" : t}
+                </Button>
+              ))}
+              <Sheet open={backendOversikt} onOpenChange={setBackendOversikt}>
+                <SheetTrigger asChild>
+                  <Button size="sm" variant="outline" data-testid="btn-backend-oversikt">
+                    <Layers className="w-3.5 h-3.5 mr-1" /> Se backend-oversikt (A–O)
+                  </Button>
+                </SheetTrigger>
+                <SheetContent className="w-full sm:max-w-lg overflow-y-auto" data-testid="drawer-backend-oversikt">
+                  <SheetHeader>
+                    <SheetTitle>Strategiske backend-moduler (A–O)</SheetTitle>
+                    <SheetDescription>
+                      {BACKEND_MODUL_STATS.levert} levert · {BACKEND_MODUL_STATS.delvis} delvis ·{" "}
+                      {BACKEND_MODUL_STATS.ikkeStartet} ikke startet · {BACKEND_MODUL_STATS.total} totalt
+                    </SheetDescription>
+                  </SheetHeader>
+                  <div className="mt-4 space-y-2">
+                    {BACKEND_MODULER.map((m) => {
+                      const kat = kategoriFor(m.kategori);
+                      return (
+                        <ModulKort
+                          key={m.id}
+                          id={m.id}
+                          testIdPrefix="backend"
+                          accent={kat.accent}
+                          leadGlyph={{ text: m.bokstav }}
+                          navn={m.navn}
+                          beskrivelse={m.kortBeskrivelse}
+                          status={statusFromBackend(m.status)}
+                          prereqIds={m.avhengerAv}
+                          primary={{
+                            label: "Aktiver",
+                            onClick: () => {
+                              setBackendOversikt(false);
+                              aktiverBackendModul(m);
+                            },
+                            disabled: m.status === "Ikke startet",
+                            testid: `btn-aktiver-${m.id}`,
+                          }}
+                          secondary={{
+                            label: "Detaljer",
+                            onClick: () => aapneBackendDoku(m),
+                            testid: `btn-doku-${m.id}`,
+                            icon: BookOpen,
+                          }}
+                          liveHealth={
+                            <BackendLiveHealthRow
+                              id={m.id}
+                              entry={healthById.get(m.id)}
+                              available={healthAvailable}
+                            />
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </SheetContent>
+              </Sheet>
+              {(query.trim() !== "" || typeFilter !== "alle" || kategoriFilter !== "alle" || aapne.size > 0) && (
+                <Button data-testid="button-nullstill-filter" variant="ghost" size="sm" onClick={nullstillFilter}>
+                  Nullstill filter
+                </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Kategori-navigator: erstatter både tilstand-stripe og kategori-chip-radene. */}
+        <Card data-testid="tilstand-stripe">
+          <CardContent className="p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-semibold tracking-tight">Kategorier</div>
+                <div className="text-[11px] text-zinc-500">
+                  Velg en kategori for å fokusere — eller la "Alle" stå og åpne hver kategori du vil se nærmere på.
+                  {!healthAvailable && " Live helse-data er ikke tilgjengelig — alt vises som ukjent."}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div
+                  className="inline-flex rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden"
+                  role="group"
+                  aria-label="Visning"
+                  data-testid="toggle-vis"
+                >
+                  <button
+                    type="button"
+                    data-testid="toggle-vis-kort"
+                    aria-pressed={vis === "kort"}
+                    onClick={() => setVis("kort")}
+                    className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors ${
+                      vis === "kort"
+                        ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                        : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                    }`}
+                    title="Kort-visning"
+                  >
+                    <LayoutGrid className="w-3 h-3" />
+                    <span className="hidden sm:inline">Kort</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="toggle-vis-liste"
+                    aria-pressed={vis === "liste"}
+                    onClick={() => setVis("liste")}
+                    className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors border-l border-zinc-200/70 dark:border-zinc-800/60 ${
+                      vis === "liste"
+                        ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                        : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                    }`}
+                    title="Liste-visning"
+                  >
+                    <List className="w-3 h-3" />
+                    <span className="hidden sm:inline">Liste</span>
+                  </button>
+                </div>
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono hidden md:block">
+                  {kategoriCounts.totalt} moduler · {KATEGORIER.length} kategorier
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" data-testid="filter-kategori-grid">
+              <button
+                type="button"
+                data-testid="filter-kategori-alle"
+                onClick={() => setKategoriFilter("alle")}
+                className={`text-left rounded border px-2 py-2 transition-colors ${
+                  kategoriFilter === "alle"
+                    ? "border-zinc-400 bg-zinc-50 dark:bg-zinc-800/40"
+                    : "border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300"
+                }`}
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium tracking-tight">Alle</span>
+                  <span className="ml-auto text-[10px] font-mono text-zinc-500">{kategoriCounts.totalt}</span>
+                </div>
+                <div className="text-[10px] text-zinc-500 mt-0.5">Vis sammendrag pr. kategori</div>
+              </button>
+              {KATEGORIER.map((k) => {
+                const t = tilstandPerKategori.get(k.id) ?? { gronn: 0, gul: 0, graa: 0, total: 0 };
+                const tot = t.total || 1;
+                const gPct = (t.gronn / tot) * 100;
+                const yPct = (t.gul / tot) * 100;
+                const aPct = (t.graa / tot) * 100;
+                const n = kategoriCounts.counts.get(k.id) ?? 0;
+                const KIcon = k.icon;
+                const active = kategoriFilter === k.id;
+                return (
+                  <button
+                    key={k.id}
+                    type="button"
+                    data-testid={`filter-kategori-${k.id}`}
+                    onClick={() => setKategoriFilter(active ? "alle" : k.id)}
+                    disabled={n === 0}
+                    className={`text-left rounded border px-2 py-2 transition-colors ${
+                      active
+                        ? "border-zinc-400 bg-zinc-50 dark:bg-zinc-800/40"
+                        : "border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300"
+                    } ${n === 0 ? "opacity-40" : ""}`}
+                  >
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <KIcon className="w-3.5 h-3.5 shrink-0" style={{ color: k.accent.hex }} />
+                      <span className="text-[11px] font-medium tracking-tight truncate">{k.navn}</span>
+                      <span className="ml-auto text-[10px] font-mono text-zinc-500" data-testid={`stripe-kategori-${k.id}`}>
+                        {n}
+                      </span>
+                    </div>
+                    <div className="h-1 w-full rounded-full overflow-hidden bg-zinc-200/70 dark:bg-zinc-800 flex">
+                      {gPct > 0 && <div className="h-full bg-emerald-500" style={{ width: `${gPct}%` }} />}
+                      {yPct > 0 && <div className="h-full bg-amber-500" style={{ width: `${yPct}%` }} />}
+                      {aPct > 0 && <div className="h-full bg-zinc-300 dark:bg-zinc-700" style={{ width: `${aPct}%` }} />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono pt-1"
+              data-testid="text-route-coverage"
+            >
+              Rute-dekning: {ROUTE_COVERAGE.totaltRouter - ROUTE_COVERAGE.aliasSkjult} canonical av{" "}
+              {ROUTE_COVERAGE.totaltRouter} registrerte ruter ({ROUTE_COVERAGE.aliasSkjult} alias skjult) +{" "}
+              {INTEGRASJONER_UTEN_RUTE.length} eksterne integrasjoner.
+            </div>
+          </CardContent>
+        </Card>
 
         <BackendModulDialog
           modul={valgtBackendModul}
@@ -1127,208 +1571,7 @@ export default function Moduler() {
           }}
         />
 
-        {/* Task #2936 — Tilstand-stripe pr. kategori erstatter de 5 grå stat-kortene. */}
-        <Card data-testid="tilstand-stripe">
-          <CardContent className="p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-sm font-semibold tracking-tight">Tilstand pr. kategori</div>
-                <div className="text-[11px] text-zinc-500">
-                  Andel aktive (grønn), advarsel (gul) og ukjent (grå) pr. kategori.
-                  {!healthAvailable && " Live helse-data er ikke tilgjengelig — alt vises som ukjent."}
-                </div>
-              </div>
-              <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono hidden md:block">
-                {ALLE_MODULER.length} moduler totalt · {KATEGORIER.length} kategorier
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              {KATEGORIER.map((k) => {
-                const t = tilstandPerKategori.get(k.id) ?? { gronn: 0, gul: 0, graa: 0, total: 0 };
-                const tot = t.total || 1;
-                const gPct = (t.gronn / tot) * 100;
-                const yPct = (t.gul / tot) * 100;
-                const aPct = (t.graa / tot) * 100;
-                const KIcon = k.icon;
-                return (
-                  <button
-                    key={k.id}
-                    type="button"
-                    data-testid={`stripe-kategori-${k.id}`}
-                    onClick={() => setKategoriFilter(kategoriFilter === k.id ? "alle" : k.id)}
-                    className={`text-left rounded border px-2 py-2 transition-colors ${
-                      kategoriFilter === k.id
-                        ? "border-zinc-400 bg-zinc-50 dark:bg-zinc-800/40"
-                        : "border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300"
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 mb-1.5">
-                      <KIcon className="w-3.5 h-3.5 shrink-0" style={{ color: k.accent.hex }} />
-                      <span className="text-[11px] font-medium tracking-tight truncate">{k.navn}</span>
-                      <span className="ml-auto text-[10px] font-mono text-zinc-500">{t.total}</span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full overflow-hidden bg-zinc-200/70 dark:bg-zinc-800 flex">
-                      {gPct > 0 && <div className="h-full bg-emerald-500" style={{ width: `${gPct}%` }} />}
-                      {yPct > 0 && <div className="h-full bg-amber-500" style={{ width: `${yPct}%` }} />}
-                      {aPct > 0 && <div className="h-full bg-zinc-300 dark:bg-zinc-700" style={{ width: `${aPct}%` }} />}
-                    </div>
-                    <div className="flex items-center gap-2 mt-1 text-[10px] font-mono text-zinc-500">
-                      <span className="text-emerald-700 dark:text-emerald-400">{t.gronn}</span>
-                      <span className="text-amber-700 dark:text-amber-400">{t.gul}</span>
-                      <span>{t.graa}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 space-y-3">
-            <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-                <Input
-                  data-testid="input-search-moduler"
-                  placeholder="Søk etter modul, funksjon, tag eller leverandør"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(["alle", "Innebygd", "Integrasjon", "Innebygd + integrasjon"] as TypeFilter[]).map((t) => (
-                  <Button
-                    key={t}
-                    data-testid={`filter-type-${t}`}
-                    variant={typeFilter === t ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setTypeFilter(t)}
-                  >
-                    {t === "alle" ? "Alle" : t}
-                  </Button>
-                ))}
-                {(query.trim() !== "" || typeFilter !== "alle" || kategoriFilter !== "alle") && (
-                  <Button
-                    data-testid="button-nullstill-filter"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setQuery("");
-                      setTypeFilter("alle");
-                      setKategoriFilter("alle");
-                    }}
-                  >
-                    Nullstill filter
-                  </Button>
-                )}
-              </div>
-            </div>
-            {/* Task #2936 — 16 kategori-chips deles i to rader, og overskytende
-                vises i en popover så filter-baren ikke flyter over. Ikon pr.
-                kategori, fargemerket prikk i aksent-farge. */}
-            <div className="space-y-1.5" data-testid="filter-kategori-grid">
-              <div className="flex flex-wrap gap-1.5">
-                <Button
-                  data-testid="filter-kategori-alle"
-                  size="sm"
-                  variant={kategoriFilter === "alle" ? "default" : "outline"}
-                  onClick={() => setKategoriFilter("alle")}
-                >
-                  Alle kategorier ({kategoriCounts.totalt})
-                </Button>
-                {KATEGORIER.slice(0, CHIPS_PER_ROW).map((k) => {
-                  const n = kategoriCounts.counts.get(k.id) ?? 0;
-                  const KIcon = k.icon;
-                  const active = kategoriFilter === k.id;
-                  return (
-                    <Button
-                      key={k.id}
-                      data-testid={`filter-kategori-${k.id}`}
-                      size="sm"
-                      variant={active ? "default" : "outline"}
-                      onClick={() => setKategoriFilter(k.id)}
-                      disabled={n === 0}
-                      className={`gap-1.5 ${n === 0 ? "opacity-40" : ""}`}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ background: k.accent.hex }}
-                      />
-                      <KIcon className="w-3 h-3" />
-                      {k.navn} ({n})
-                    </Button>
-                  );
-                })}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {KATEGORIER.slice(CHIPS_PER_ROW, CHIPS_PER_ROW * 2).map((k) => {
-                  const n = kategoriCounts.counts.get(k.id) ?? 0;
-                  const KIcon = k.icon;
-                  const active = kategoriFilter === k.id;
-                  return (
-                    <Button
-                      key={k.id}
-                      data-testid={`filter-kategori-${k.id}`}
-                      size="sm"
-                      variant={active ? "default" : "outline"}
-                      onClick={() => setKategoriFilter(k.id)}
-                      disabled={n === 0}
-                      className={`gap-1.5 ${n === 0 ? "opacity-40" : ""}`}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ background: k.accent.hex }}
-                      />
-                      <KIcon className="w-3 h-3" />
-                      {k.navn} ({n})
-                    </Button>
-                  );
-                })}
-                {KATEGORIER.length > CHIPS_PER_ROW * 2 && (
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button size="sm" variant="ghost" data-testid="filter-kategori-mer">
-                        <Filter className="w-3 h-3 mr-1" /> Flere
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-64 p-2">
-                      <div className="grid grid-cols-1 gap-1">
-                        {KATEGORIER.slice(CHIPS_PER_ROW * 2).map((k) => {
-                          const n = kategoriCounts.counts.get(k.id) ?? 0;
-                          const KIcon = k.icon;
-                          return (
-                            <Button
-                              key={k.id}
-                              data-testid={`filter-kategori-${k.id}`}
-                              size="sm"
-                              variant={kategoriFilter === k.id ? "default" : "ghost"}
-                              onClick={() => setKategoriFilter(k.id)}
-                              disabled={n === 0}
-                              className="justify-start gap-2"
-                            >
-                              <KIcon className="w-3.5 h-3.5" style={{ color: k.accent.hex }} />
-                              {k.navn} ({n})
-                            </Button>
-                          );
-                        })}
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-                )}
-              </div>
-            </div>
-            <div
-              className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono pt-1"
-              data-testid="text-route-coverage"
-            >
-              Rute-dekning: {ROUTE_COVERAGE.totaltRouter - ROUTE_COVERAGE.aliasSkjult} canonical av {ROUTE_COVERAGE.totaltRouter} registrerte ruter ({ROUTE_COVERAGE.aliasSkjult} alias skjult) + {INTEGRASJONER_UTEN_RUTE.length} eksterne integrasjoner.
-            </div>
-          </CardContent>
-        </Card>
-
-        {grupperte.length === 0 && (
+        {ingenTreff && (
           <Card data-testid="empty-moduler">
             <CardContent className="p-8 text-center text-zinc-500 space-y-3">
               <div>Ingen moduler matcher søket eller filteret.</div>
@@ -1336,11 +1579,7 @@ export default function Moduler() {
                 data-testid="button-nullstill-filter-empty"
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setQuery("");
-                  setTypeFilter("alle");
-                  setKategoriFilter("alle");
-                }}
+                onClick={nullstillFilter}
               >
                 Nullstill filter
               </Button>
@@ -1348,66 +1587,311 @@ export default function Moduler() {
           </Card>
         )}
 
-        {grupperte.map(({ kategori, moduler }) => {
-          const KIcon = kategori.icon;
-          return (
-            <div key={kategori.id} data-testid={`kategori-${kategori.id}`}>
-              <div className="flex items-end justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="inline-flex items-center justify-center w-7 h-7 rounded"
-                    style={{ background: `${kategori.accent.hex}18`, color: kategori.accent.hex }}
-                  >
-                    <KIcon className="w-4 h-4" />
-                  </span>
-                  <div>
-                    <h2 className="text-base font-semibold tracking-tight">{kategori.navn}</h2>
-                    <p className="text-xs text-zinc-500 mt-0.5">{kategori.undertittel}</p>
-                  </div>
-                </div>
-                <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono">
-                  {moduler.length} {moduler.length === 1 ? "modul" : "moduler"}
-                </span>
+        {/* Task #2952 — Favoritter-stripe: pinnede moduler vises øverst,
+            uavhengig av kategori-filter. Speiler valgt visnings-modus. */}
+        {pinnedModuler.length > 0 && (
+          <Card data-testid="favoritter-stripe" className="border-amber-300/70 bg-amber-50/30 dark:bg-amber-950/10">
+            <CardContent className="p-3 space-y-2">
+              <div className="flex items-center gap-2 text-[12px] font-semibold text-amber-800 dark:text-amber-300">
+                <Star className="w-3.5 h-3.5 fill-current" />
+                Favoritter ({pinnedModuler.length})
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {moduler.map((m) => {
-                  const health = deriveHealth(healthById.get(m.id));
-                  const st = healthAvailable ? statusFromHealth(health) : undefined;
+              <div
+                className={
+                  vis === "liste"
+                    ? "flex flex-col gap-1.5"
+                    : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"
+                }
+                data-testid="favoritter-innhold"
+              >
+                {pinnedModuler.map((m, idx) => {
+                  const draggesNa = dragId === m.id;
                   return (
-                    <ModulKort
+                    <div
                       key={m.id}
-                      id={m.id}
-                      kategori={kategori}
-                      leadGlyph={{ icon: kategori.icon }}
-                      navn={m.navn}
-                      beskrivelse={m.beskrivelse}
-                      status={st}
-                      typeLabel={m.type === "Innebygd + integrasjon" ? "Hybrid" : m.type}
-                      tags={m.tags}
-                      testIdPrefix="modul"
-                      isHovered={hoveredId === m.id}
-                      isPrereqOfHovered={false}
-                      anyHovered={hoveredId !== null}
-                      onHover={setHoveredId}
-                      primary={m.rute ? {
-                        label: "Åpne",
-                        onClick: () => setLocation(`/admin/${m.rute}`),
-                        testid: `btn-aapne-${m.id}`,
-                      } : undefined}
-                      secondary={m.ekstern ? {
-                        label: "Leverandør",
-                        onClick: () => window.open(m.ekstern, "_blank", "noopener,noreferrer"),
-                        testid: `btn-ekstern-${m.id}`,
-                        icon: ExternalLink,
-                      } : undefined}
-                    />
+                      draggable
+                      onDragStart={(e) => {
+                        setDragId(m.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        try {
+                          e.dataTransfer.setData("text/plain", m.id);
+                        } catch {
+                          // Safari kan kaste på setData i visse moduser — ignorer.
+                        }
+                      }}
+                      onDragOver={(e) => {
+                        if (!dragId || dragId === m.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const fromId = e.dataTransfer.getData("text/plain") || dragId;
+                        if (fromId) reorderPin(fromId, m.id);
+                        setDragId(null);
+                      }}
+                      onDragEnd={() => setDragId(null)}
+                      data-testid={`favoritt-wrap-${m.id}`}
+                      data-drag-active={draggesNa ? "true" : "false"}
+                      className={`group/fav relative ${
+                        draggesNa ? "opacity-50" : ""
+                      } ${dragId && dragId !== m.id ? "outline-dashed outline-1 outline-amber-300/60 outline-offset-2 rounded-md" : ""}`}
+                    >
+                      <div className="absolute -top-2 right-2 z-10 flex items-center gap-0.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded shadow-sm px-1 py-0.5 opacity-0 group-hover/fav:opacity-100 focus-within:opacity-100 transition-opacity">
+                        <span
+                          className="cursor-grab text-zinc-400 px-0.5"
+                          title="Dra for å endre rekkefølge"
+                          aria-hidden="true"
+                          data-testid={`favoritt-drag-handle-${m.id}`}
+                        >
+                          <GripVertical className="w-3 h-3" />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => movePin(m.id, -1)}
+                          disabled={idx === 0}
+                          data-testid={`btn-favoritt-opp-${m.id}`}
+                          aria-label={`Flytt ${m.navn} opp i favoritter`}
+                          title="Flytt opp"
+                          className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed p-0.5"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => movePin(m.id, 1)}
+                          disabled={idx === pinnedModuler.length - 1}
+                          data-testid={`btn-favoritt-ned-${m.id}`}
+                          aria-label={`Flytt ${m.navn} ned i favoritter`}
+                          title="Flytt ned"
+                          className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed p-0.5"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {renderModulKort(m, kategoriFor(m.kategori), renderCtx)}
+                    </div>
                   );
                 })}
               </div>
-            </div>
-          );
-        })}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Task #2951 — Liste-modus erstatter grupperings-blokken med en
+            sorterbar tabell. Pinnede/nylig stripes vises i begge modus. */}
+        {!ingenTreff && vis === "liste" && (
+          <ModulListe
+            moduler={filtrerteModuler}
+            kategoriById={kategoriByIdMap}
+            healthById={healthById}
+            healthAvailable={healthAvailable}
+            sort={listeSort}
+            setSort={setListeSort}
+            isFavorite={isFavorite}
+            onToggleFavorite={(p) => void toggleFavoritePath(p)}
+            onOpen={aapneModul}
+          />
+        )}
+
+        {/* Progressive disclosure: når "alle", vis hver kategori som sammendrags-rad
+            som ekspanderer. Når en kategori er valgt, vis den i full grid. */}
+        {vis !== "liste" && !ingenTreff && kategoriFilter === "alle" && (
+          <div className="space-y-2">
+            {grupperte.map(({ kategori, moduler }) => {
+              const KIcon = kategori.icon;
+              const t = tilstandPerKategori.get(kategori.id) ?? { gronn: 0, gul: 0, graa: 0, total: 0 };
+              const tot = t.total || 1;
+              const gPct = (t.gronn / tot) * 100;
+              const yPct = (t.gul / tot) * 100;
+              const aPct = (t.graa / tot) * 100;
+              const open = aapne.has(kategori.id);
+              const topp3 = moduler.slice(0, 3).map((m) => m.navn).join(" · ");
+              return (
+                <div
+                  key={kategori.id}
+                  data-testid={`kategori-row-${kategori.id}`}
+                  className="rounded-md border border-zinc-200/70 dark:border-zinc-800/60 bg-white/70 dark:bg-zinc-900/40"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleAapne(kategori.id)}
+                    data-testid={`kategori-toggle-${kategori.id}`}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40 rounded-md"
+                  >
+                    {open ? (
+                      <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                    )}
+                    <span
+                      className="inline-flex items-center justify-center w-7 h-7 rounded shrink-0"
+                      style={{ background: `${kategori.accent.hex}18`, color: kategori.accent.hex }}
+                    >
+                      <KIcon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-semibold tracking-tight">{kategori.navn}</span>
+                        <span className="text-[10px] font-mono text-zinc-500">
+                          {moduler.length} {moduler.length === 1 ? "modul" : "moduler"}
+                        </span>
+                      </div>
+                      {!open && (
+                        <div className="text-[11px] text-zinc-500 truncate mt-0.5">{topp3}</div>
+                      )}
+                    </div>
+                    <div className="hidden sm:flex flex-col gap-1 items-end shrink-0">
+                      <div className="h-1 w-24 rounded-full overflow-hidden bg-zinc-200/70 dark:bg-zinc-800 flex">
+                        {gPct > 0 && <div className="h-full bg-emerald-500" style={{ width: `${gPct}%` }} />}
+                        {yPct > 0 && <div className="h-full bg-amber-500" style={{ width: `${yPct}%` }} />}
+                        {aPct > 0 && <div className="h-full bg-zinc-300 dark:bg-zinc-700" style={{ width: `${aPct}%` }} />}
+                      </div>
+                    </div>
+                  </button>
+                  {open && (
+                    <div
+                      className={
+                        vis === "liste"
+                          ? "px-3 pb-3 flex flex-col gap-1.5"
+                          : "px-3 pb-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"
+                      }
+                    >
+                      {moduler.map((m) => renderModulKort(m, kategori, renderCtx))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Når en enkelt kategori er filtrert, vis full kort-grid uten ekspander-state. */}
+        {vis !== "liste" && !ingenTreff && kategoriFilter !== "alle" &&
+          grupperte.map(({ kategori, moduler }) => {
+            const KIcon = kategori.icon;
+            return (
+              <div key={kategori.id} data-testid={`kategori-${kategori.id}`}>
+                <div className="flex items-end justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="inline-flex items-center justify-center w-7 h-7 rounded"
+                      style={{ background: `${kategori.accent.hex}18`, color: kategori.accent.hex }}
+                    >
+                      <KIcon className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-semibold tracking-tight">{kategori.navn}</h2>
+                      <p className="text-xs text-zinc-500 mt-0.5">{kategori.undertittel}</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono">
+                    {moduler.length} {moduler.length === 1 ? "modul" : "moduler"}
+                  </span>
+                </div>
+                <div
+                  className={
+                    vis === "liste"
+                      ? "flex flex-col gap-1.5"
+                      : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"
+                  }
+                >
+                  {moduler.map((m) => renderModulKort(m, kategori, renderCtx))}
+                </div>
+              </div>
+            );
+          })}
       </div>
     </NerveShell>
+  );
+}
+
+interface RenderCtx {
+  healthById: Map<string, import("@/hooks/useModuleHealth").ModuleHealthEntry>;
+  healthAvailable: boolean;
+  setLocation: (path: string) => void;
+  aapneModulForBackend: (modulId: string) => void;
+  vis: VisModus;
+  pinned: Set<string>;
+  togglePin: (id: string) => void;
+}
+
+function renderModulKort(m: Modul, kategori: Kategori, ctx: RenderCtx): ReactNode {
+  const backend = MODUL_TO_BACKEND.get(m.id);
+  const backendLetter = backend?.bokstav;
+  const health = deriveHealth(ctx.healthById.get(m.id));
+  const st: ModulStatus | undefined = ctx.healthAvailable ? statusFromHealth(health) : undefined;
+  const glyph = glyphFor(m, backendLetter);
+  const primary = m.rute
+    ? {
+        label: "Åpne",
+        onClick: () => ctx.setLocation(`/admin/${m.rute}`),
+        testid: `btn-aapne-${m.id}`,
+      }
+    : undefined;
+  const secondary = backend
+    ? {
+        label: "Detaljer",
+        onClick: () => ctx.aapneModulForBackend(m.id),
+        testid: `btn-doku-${m.id}`,
+        icon: BookOpen,
+      }
+    : m.ekstern
+    ? {
+        label: "Leverandør",
+        onClick: () => window.open(m.ekstern, "_blank", "noopener,noreferrer"),
+        testid: `btn-ekstern-${m.id}`,
+        icon: ExternalLink,
+      }
+    : undefined;
+  const isPinned = ctx.pinned.has(m.id);
+  const togglePin = () => ctx.togglePin(m.id);
+
+  if (ctx.vis === "liste") {
+    return (
+      <ModulRad
+        key={m.id}
+        id={m.id}
+        testIdPrefix="modul"
+        accent={kategori.accent}
+        leadGlyph={glyph}
+        backendLetter={backendLetter}
+        navn={m.navn}
+        beskrivelse={m.beskrivelse}
+        status={st}
+        kategoriNavn={kategori.navn}
+        primary={primary}
+        secondary={secondary}
+        pinned={isPinned}
+        onTogglePin={togglePin}
+      />
+    );
+  }
+
+  return (
+    <ModulKort
+      key={m.id}
+      id={m.id}
+      testIdPrefix="modul"
+      accent={kategori.accent}
+      leadGlyph={glyph}
+      backendLetter={backendLetter}
+      navn={m.navn}
+      beskrivelse={m.beskrivelse}
+      status={st}
+      typeLabel={m.type === "Innebygd + integrasjon" ? "Hybrid" : m.type}
+      tags={m.tags}
+      liveHealth={
+        <BackendLiveHealthRow
+          id={m.id}
+          entry={ctx.healthById.get(m.id)}
+          available={ctx.healthAvailable}
+        />
+      }
+      primary={primary}
+      secondary={secondary}
+      pinned={isPinned}
+      onTogglePin={togglePin}
+    />
   );
 }

@@ -21,6 +21,9 @@ export interface BackendModul {
   id: string;
   navn: string;
   kortBeskrivelse: string;
+  /** Task #2950 — Kategori-id (matcher KATEGORIER i Moduler.tsx). Brukes til
+   * aksent-farge i venstre-kant og til å flette A-O inn på rett hub-route-modul. */
+  kategori: string;
   status: BackendStatus;
   statusDetalj: string;
   /** Konkrete features som er MERGED (med task-nummer der det er kjent). */
@@ -47,6 +50,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "baas",
     navn: "Backend-as-a-Service (BaaS)",
     kortBeskrivelse: "Public API-lag så enhver frontend (web/mobil/POS/kiosk) kan bygges på MatrixCORE.",
+    kategori: "integrasjoner",
     status: "Levert",
     statusDetalj: "MVP-1 (#2438) + full produksjons-bredde (#2750): REST, GraphQL, WebSocket+SSE, OAuth 2.0 og utgående webhook-abonnement med HMAC, retry og dead-letter.",
     leverteFeatures: [
@@ -79,6 +83,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "multi-channel",
     navn: "Multi-channel salg",
     kortBeskrivelse: "Selg samme katalog på marketplaces, social commerce, live shopping, POS og kiosk.",
+    kategori: "kanaler",
     status: "Levert",
     statusDetalj: "MVP-1 (#2443) + #2327/#2495/#2759: feed-generator, kanal-mapping, sync-status, fullt sett av kanal-adaptere (Google Shopping, Meta Commerce, Amazon, eBay, TikTok Shop, Pinterest, Etsy, Komplett, Bambuser), POS-PWA og kiosk-modus.",
     leverteFeatures: [
@@ -113,6 +118,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "pim-dam",
     navn: "PIM + DAM",
     kortBeskrivelse: "Sentralt produkt-master + bilde-bibliotek som sannhetskilde for multi-channel.",
+    kategori: "produkt",
     status: "Levert",
     statusDetalj: "MVP-1 (#2439) + #2496/#2751: bulk-variant-editor, AI-oversetting per locale med post-edit-bevaring, DAM rights med 30d-varsel og auto-skjult ved utløp.",
     leverteFeatures: [
@@ -142,6 +148,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "b2b",
     navn: "B2B-funksjonalitet",
     kortBeskrivelse: "Bedriftskontoer, kundespesifikke priser, kreditt-sjekk, RFQ → tilbud.",
+    kategori: "ehandel",
     status: "Levert",
     statusDetalj: "Fullført i #2752 — bedriftskontoer med godkjennings-hierarki + ett-klikks e-post, kontrakts-pris-trapper med volum-tracking, RFQ→tilbud-PDF med branding, og forfalls-pipeline med inkasso-eksport.",
     leverteFeatures: [
@@ -176,6 +183,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "booking-events",
     navn: "Booking, events, tjenester",
     kortBeskrivelse: "Klinikker, frisører, restauranter, kurs, gym — booking-flyt, kalender, no-show.",
+    kategori: "ehandel",
     status: "Levert",
     statusDetalj: "Levert (#2753): kalender-ressurser, tilgjengelighetsmotor, storefront-booking med Stripe-deposit, e-post/SMS-reminders, no-show-debit og event-billetter med QR-scan.",
     leverteFeatures: [
@@ -208,6 +216,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "membership",
     navn: "Membership + paid community",
     kortBeskrivelse: "Medlemskaps-tier, gated content, donor-management, abonnements-medlemskap.",
+    kategori: "kunde",
     status: "Levert",
     statusDetalj: "Levert (#2754): tiers, gating, Stripe + Vipps recurring med agreementId, Discourse SSO, Discord/Slack OAuth, donor-management (kampanjer, kvitteringer, Skatteetaten-XML), gifting + transfer av medlemskap.",
     leverteFeatures: [
@@ -237,6 +246,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "sok-anbefalinger",
     navn: "Søk + anbefalinger",
     kortBeskrivelse: "Typesense-basert søk med stavekontroll, fuzzy match, click-tracking, synonym-editor, recommendation engine, A/B-relevans-tuning og merchandising.",
+    kategori: "innhold",
     status: "Levert",
     statusDetalj: "MVP-1 (#2444) + #2459 + #2760: synonym-editor (per språk + bransje), recommendation engine (kjøpt sammen / lignende / personlig / trending), A/B for relevans-vekter med konvertering pr. variant, merchandising-regler (pin/boost/bury) med kategori-targeting.",
     leverteFeatures: [
@@ -271,6 +281,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "cdp",
     navn: "Customer Data Platform (CDP)",
     kortBeskrivelse: "Identity resolution, event-stream, audience-eksport til Meta/Google/Klaviyo, reverse ETL.",
+    kategori: "kunde",
     status: "Levert",
     statusDetalj: "Fullført #2761: Unified Profile API m/ event-paginering, drag-drop segment-builder, prediksjons-filter, churn/CLV/next-purchase ML scoret nattlig, event-explorer m/ søk + CSV-eksport.",
     leverteFeatures: [
@@ -303,6 +314,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "helpdesk",
     navn: "Helpdesk + live chat med Orb-handoff",
     kortBeskrivelse: "Tickets, SLA, Orb førstelinje med menneske-handoff, knowledge base, CSAT.",
+    kategori: "helpdesk",
     status: "Levert",
     statusDetalj: "MVP-1 (#2445): tickets, SLA, Orb-handoff. KB + Orb auto-svar (#2466), CSAT-pakke (#2465, #2472, #2479, #2480, #2471, #2473). Live-chat-widget, macros-bibliotek, eskalerings-regler og IG/FB/TikTok DM-integrasjon (#2762).",
     leverteFeatures: [
@@ -335,6 +347,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "compliance",
     navn: "Compliance + tilgjengelighet",
     kortBeskrivelse: "GDPR DSR, cookie-orchestrator, WCAG 2.2-skann, data-residency per tenant, DPA-håndtering.",
+    kategori: "innstillinger",
     status: "Levert",
     statusDetalj: "GDPR DSR-pipeline (#2488), CMP-editor, nattlig WCAG 2.2-skann (axe-core), per-tenant residency (EU/US/global) og DPA-acceptance-gate på connector-aktivering (#2755).",
     leverteFeatures: [
@@ -363,6 +376,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "mobile",
     navn: "Mobile + native-app-backend",
     kortBeskrivelse: "Device-registry, deep-linking, remote app-config, in-app purchase, app store metadata.",
+    kategori: "kanaler",
     status: "Levert",
     statusDetalj: "MVP-1 (#2491) + App Store / Play metadata-sync (#2756). Native-app kan nå bygges på MatrixCORE — registrere devices, motta push, hente remote-config, validere IAP og synke app-butikk-metadata via API.",
     leverteFeatures: [
@@ -428,6 +442,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "tax-currency",
     navn: "Tax + multi-currency",
     kortBeskrivelse: "Tax-engine for utland, multi-MVA, multi-currency med lokal prisrunding, tolldeklarasjon.",
+    kategori: "okonomi",
     status: "Levert",
     statusDetalj: "Tripletex (#2376), multi-currency pris-lister (#2441), tax-engine for utland med Avalara/TaxJar/built-in EU/UK/US (#2493), kvartalsvis EU OSS-rapport, CN22/CN23 tolldeklarasjon med ekte HS-koder + ECB-kurs, storefront valuta-konvertering med per-valuta rundings-regel (#2757).",
     leverteFeatures: [
@@ -462,6 +477,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "marketplace",
     navn: "Marketplace / multi-vendor",
     kortBeskrivelse: "Vendor-onboarding, splittet payout via Stripe Connect, kommisjons-motor, vendor-portal.",
+    kategori: "ehandel",
     status: "Levert",
     statusDetalj: "Full multi-vendor: onboarding med KYC + IBAN/BIC-validering, vendor-portal (dashboard/ordrer/pakker/produkter/lager/payouts/compliance), felles handlekurv splittes til per-vendor fulfillment-ordrer, kommisjons-motor (% per kategori og per vendor) og splittet payout via Stripe Connect.",
     leverteFeatures: [
@@ -490,6 +506,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "app-marketplace",
     navn: "App marketplace + extensions",
     kortBeskrivelse: "Tredjeparts-apper kjørt i sandbox, app-katalog, inntekts-deling, theme-marketplace.",
+    kategori: "integrasjoner",
     status: "Delvis",
     statusDetalj: "Task #2764 — sikkerhets-policy + datalag + admin-flate levert. Sandbox-runtime, Stripe Connect-payouts og iframe-extension-points er gated bak APP_MARKETPLACE_ENABLED inntil policy-sign-off.",
     leverteFeatures: [
@@ -523,6 +540,7 @@ export const BACKEND_MODULER: BackendModul[] = [
     id: "observability",
     navn: "Observability for tenanter",
     kortBeskrivelse: "Status-side, performance-budsjett, error-tracking, cost-attribution per tenant.",
+    kategori: "drift",
     status: "Levert",
     statusDetalj: "Tenant-roller + audit + cross-org-access-log + automation-runs + status-page + Sentry-stil dedup + cost-dashboard + Parquet-DWH-eksport.",
     leverteFeatures: [
