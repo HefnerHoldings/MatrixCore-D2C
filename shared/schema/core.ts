@@ -10,6 +10,12 @@ export const users = pgTable("users", {
   password: text("password").notNull(),
   role: text("role").notNull().default("admin"),
   displayName: text("display_name"),
+  // Task #2926 — Per-bruker avatar-URL som vises i kunde-vendt chat-widget
+  // (storefront ChatBubble) når agenten har overtatt samtalen. NULL = vis
+  // generisk ikon. Lagres som ekstern URL (CDN/objects-path); selve
+  // opplastingen håndteres separat. Vi eksponerer aldri e-post eller intern
+  // user-id i widget-svaret — kun displayName + avatarUrl.
+  avatarUrl: text("avatar_url"),
   active: boolean("active").notNull().default(true),
   // Multi-front: knytter en admin-bruker til én front. NULL = global tilgang
   // (typisk superadmin). Brukes til å hindre kryss-front-tilgang på

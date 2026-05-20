@@ -39,6 +39,24 @@ export async function buildMacroVars(ticket: HelpdeskTicket): Promise<Record<str
   return vars;
 }
 
+// Task #2925 — Preview macro: render body med variabler uten å bumpe
+// usage-count, append meldinger eller kjøre side-effekter. Brukes av
+// takeover-formen for å vise agenten hva kunden faktisk vil få.
+export async function previewMacro(ticketId: string, macroId: string, tenantId: string): Promise<{
+  body: string;
+}> {
+  const macroRows = await db.select().from(helpdeskTicketMacros)
+    .where(and(eq(helpdeskTicketMacros.id, macroId), eq(helpdeskTicketMacros.tenantId, tenantId))).limit(1);
+  const macro = macroRows[0];
+  if (!macro) throw new Error("macro not found");
+  const ticketRows = await db.select().from(helpdeskTickets)
+    .where(and(eq(helpdeskTickets.id, ticketId), eq(helpdeskTickets.tenantId, tenantId))).limit(1);
+  const ticket = ticketRows[0];
+  if (!ticket) throw new Error("ticket not found");
+  const vars = await buildMacroVars(ticket);
+  return { body: renderMacro(macro.bodyTemplate, vars) };
+}
+
 export async function applyMacro(ticketId: string, macroId: string, tenantId: string): Promise<{
   body: string;
   appliedActions: MacroAction[];
