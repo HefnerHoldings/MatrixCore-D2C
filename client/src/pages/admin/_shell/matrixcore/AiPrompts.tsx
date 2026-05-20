@@ -74,7 +74,7 @@ export default function AiPrompts(): JSX.Element {
 
   if (list.isLoading) {
     return (
-      <NerveShell hub="matrixcore" title="AI-prompts" accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
+      <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle="" accent={accent} nav={matrixcoreNav("ai-prompts")}>
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
         <LoadingPanel label={t("adminPages.aiPrompts.loading")} />
       </NerveShell>
@@ -82,7 +82,7 @@ export default function AiPrompts(): JSX.Element {
   }
   if (list.error || !list.data) {
     return (
-      <NerveShell hub="matrixcore" title="AI-prompts" accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
+      <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle="" accent={accent} nav={matrixcoreNav("ai-prompts")}>
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
         <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
       </NerveShell>
@@ -91,7 +91,7 @@ export default function AiPrompts(): JSX.Element {
   const templates = list.data.templates;
 
   return (
-    <NerveShell hub="matrixcore" title="AI-prompts" subtitle={"Rediger system+user-prompts for survey-AI-assistenten"} accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
+    <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle={"Rediger system+user-prompts for survey-AI-assistenten"} accent={accent} nav={matrixcoreNav("ai-prompts")}>
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
       <SuggestionLatencyPanel />
       <div className="grid grid-cols-[280px_1fr] gap-3" style={{ minHeight: "calc(100vh - 220px)" }}>

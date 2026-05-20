@@ -60,7 +60,10 @@ export default function LtvSegments() {
 
   return (
     <NerveShell
-      hub="nettbutikk"
+      activeHub="nettbutikk"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "LTV-segmenter"]}
       pageTitle="LTV-segmenter"
       pageSubtitle="Observert livssyklus-verdi pr. kunde-segment. Brukes til kampanje-CAC-tak og abo-pris-validering."
       nav={nav}

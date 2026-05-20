@@ -416,7 +416,7 @@ export default function GodkjenningsKo(): JSX.Element {
   const allChecked = !!detail && detail.row.checkQuality && detail.row.checkRepresentable && detail.row.checkRelevant;
 
   return (
-    <NerveShell title={"Undersøkelser — Godkjennings-kø"} subtitle="Survey-tilbud — UGC + intervju + negativ-svar" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
+    <NerveShell activeHub="marked" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Marked", "Undersøkelser", "Godkjennings-kø"]} pageTitle={"Undersøkelser — Godkjennings-kø"} pageSubtitle="Survey-tilbud — UGC + intervju + negativ-svar" accent={ACCENT} nav={markedNav("godkjennings-ko")}>
       <HubTabs activeId="godkjennings-ko" tabs={UNDERSOKELSER_HUB_TABS} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 16 }}>
         <KpiCard label={"I kø (pending)"} value={String(rows.filter((r) => r.status === "pending").length)} accent={ACCENT} />

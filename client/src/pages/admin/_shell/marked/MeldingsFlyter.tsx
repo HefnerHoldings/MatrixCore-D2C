@@ -79,9 +79,12 @@ export default function MeldingsFlyter() {
 
   return (
     <NerveShell
-      hub="marked"
-      title="Meldings-flyter"
-      subtitle="Alle e-post-, SMS- og push-flyter i ett bilde"
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Marked", "Meldings-flyter"]}
+      pageTitle="Meldings-flyter"
+      pageSubtitle="Alle e-post-, SMS- og push-flyter i ett bilde"
       nav={markedNav("meldinger")}
       accent={accent}
     >

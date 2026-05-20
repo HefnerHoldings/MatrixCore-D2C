@@ -191,14 +191,18 @@ export default function Tilbud() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      sidebar={nav}
-      title="Tilbud / Drafts"
-      subtitle="Salgs-tilbud med betalingslenke (Task #451)"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "Tilbud"]}
+      pageTitle="Tilbud / Drafts"
+      pageSubtitle="Salgs-tilbud med betalingslenke (Task #451)"
+      nav={nav}
+      accent={accent}
     >
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label="Utkast" value={String(stats.drafts)} accent={accent} testId="kpi-drafts" />
         <KpiCard label="Sendt" value={String(stats.sent)} accent={accent} testId="kpi-sent" />
-        <KpiCard label="Akseptert" value={String(stats.accepted)} accent={ACCENTS.green ?? accent} testId="kpi-accepted" />
+        <KpiCard label="Akseptert" value={String(stats.accepted)} accent={ACCENTS.emerald ?? accent} testId="kpi-accepted" />
         <KpiCard
           label={t("tilbud.aapenVerdi")}
           value={formatCurrency(stats.valueOpen, "NOK")}

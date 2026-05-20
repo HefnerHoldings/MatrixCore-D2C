@@ -357,12 +357,14 @@ function WorkflowByggerInner() {
 
   return (
     <NerveShell
-      hub="matrixcore"
-      title={`Workflow: ${name}`}
-      subtitle={`v${wf.version} · ${wf.isActive ? "Aktiv" : "Pauset"}`}
+      activeHub="matrixcore"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["MatrixCore", "Workflows", "Bygger"]}
+      pageTitle={`Workflow: ${name}`}
+      pageSubtitle={`v${wf.version} · ${wf.isActive ? "Aktiv" : "Pauset"}`}
       accent={accent}
-      navSections={matrixcoreNav("workflows-bygger")}
-      activePageId="workflows-bygger"
+      nav={matrixcoreNav("workflows-bygger")}
     >
       {/* Topp-bar */}
       <div className="flex items-center justify-between border border-stone-200 bg-white px-3 py-2 mb-3">

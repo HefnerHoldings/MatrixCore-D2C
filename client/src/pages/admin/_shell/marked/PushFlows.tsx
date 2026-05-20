@@ -93,9 +93,12 @@ export default function PushFlows() {
 
   return (
     <NerveShell
-      hub="marked"
-      title="Push-flows"
-      subtitle="Web push og PWA-meldinger"
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Marked", "Push-flows"]}
+      pageTitle="Push-flows"
+      pageSubtitle="Web push og PWA-meldinger"
       nav={markedNav("push")}
       accent={accent}
     >

@@ -107,7 +107,7 @@ function statusVariant(status: string): "success" | "warning" | "danger" | "neut
 export default function Marketplace() {
   const [tab, setTab] = useState<TabId>("vendors");
   return (
-    <NerveShell hub="nettbutikk" sidebar={nav} accent={accent} title="Marketplace" testId="page-marketplace">
+    <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Marketplace"]} pageTitle="Marketplace" pageSubtitle="" nav={nav} accent={accent}>
       <div className="flex flex-col gap-4">
         <div className="flex gap-1 border-b border-white/10" data-testid="tabs-marketplace">
           {TABS.map((t) => (
