@@ -138,6 +138,19 @@ export function ModulListe(props: ModulListeProps) {
         <span className="text-right text-[10px] uppercase tracking-wider font-mono text-zinc-500">Åpne</span>
       </div>
 
+      <div
+        role="row"
+        data-testid="tabell-sort-mobil"
+        className="md:hidden flex items-center gap-3 overflow-x-auto px-3 py-2 border-b border-zinc-200/70 dark:border-zinc-800/60 bg-zinc-50/60 dark:bg-zinc-900/60 whitespace-nowrap"
+      >
+        <span className="text-[10px] uppercase tracking-wider font-mono text-zinc-400 shrink-0">Sortér:</span>
+        {headerBtn("navn", "Navn")}
+        {headerBtn("kategori", "Kategori")}
+        {headerBtn("type", "Type")}
+        {headerBtn("status", "Status")}
+        {headerBtn("sistKjort", "Sist kjørt")}
+      </div>
+
       {rader.length === 0 && (
         <div className="px-3 py-6 text-center text-xs text-zinc-500">Ingen moduler matcher.</div>
       )}
@@ -161,7 +174,7 @@ export function ModulListe(props: ModulListeProps) {
             role="row"
             tabIndex={0}
             onKeyDown={handleKey}
-            className="grid grid-cols-[24px_1fr] md:grid-cols-[24px_minmax(0,3fr)_minmax(0,2fr)_120px_140px_140px_140px] gap-3 items-center px-3 py-2 border-b border-zinc-100 dark:border-zinc-800/40 last:border-b-0 hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40 focus:outline-none focus:ring-2 focus:ring-violet-400/50 text-[12px] border-l-4"
+            className="grid grid-cols-[24px_minmax(0,1fr)_auto] md:grid-cols-[24px_minmax(0,3fr)_minmax(0,2fr)_120px_140px_140px_140px] gap-3 items-center px-3 py-2 border-b border-zinc-100 dark:border-zinc-800/40 last:border-b-0 hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40 focus:outline-none focus:ring-2 focus:ring-violet-400/50 text-[12px] border-l-4"
             style={{ borderLeftColor: accentHex }}
           >
             <button
@@ -181,8 +194,33 @@ export function ModulListe(props: ModulListeProps) {
             </button>
 
             <div className="min-w-0 flex flex-col">
-              <span className="font-medium tracking-tight truncate">{m.navn}</span>
-              <span className="text-[11px] text-zinc-500 truncate md:hidden">{kategoriNavn} · {typeKortLabel(m.type)}</span>
+              <span className="font-medium tracking-tight truncate flex items-center gap-1.5">
+                <span
+                  className={`md:hidden w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`}
+                  title={s.label}
+                  aria-label={`Status: ${s.label}`}
+                />
+                <span className="truncate">{m.navn}</span>
+              </span>
+              <div
+                className="md:hidden mt-0.5 flex items-center gap-x-2 gap-y-1 flex-wrap text-[11px] text-zinc-500"
+                data-testid={`tabell-mobil-meta-${m.id}`}
+              >
+                <span className="inline-flex items-center gap-1 min-w-0 max-w-[55%]">
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: accentHex }} />
+                  <span className="truncate text-zinc-700 dark:text-zinc-300">{kategoriNavn}</span>
+                </span>
+                <Badge variant="secondary" className="text-[9px] uppercase tracking-wider px-1 py-0">
+                  {typeKortLabel(m.type)}
+                </Badge>
+                <span className={`inline-flex items-center gap-1 ${s.text}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
+                  <span>{s.label}</span>
+                </span>
+                <span className="font-mono text-zinc-500" data-testid={`tabell-mobil-sistkjort-${m.id}`}>
+                  {sistKjortLabel}
+                </span>
+              </div>
             </div>
 
             <div className="hidden md:flex items-center gap-1.5 min-w-0">
@@ -205,7 +243,7 @@ export function ModulListe(props: ModulListeProps) {
               {sistKjortLabel}
             </div>
 
-            <div className="hidden md:flex justify-end">
+            <div className="flex justify-end">
               {m.rute ? (
                 <Button
                   size="sm"
