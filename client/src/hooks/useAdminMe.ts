@@ -24,6 +24,10 @@ export interface AdminMe {
   // kunde-vendte chat-widgeten når agenten har overtatt samtalen. null =
   // ikke satt; UI faller tilbake til initialer.
   avatarUrl?: string | null;
+  // Task #2935 — Stilling/tittel og team/avdeling. Vises i chat-popoveren
+  // hos kunden under agentens navn. Begge er valgfrie; null = ikke satt.
+  title?: string | null;
+  team?: string | null;
   // Task #2182 — ISO-tidsstempel for siste innlogging; brukes av
   // useOrbPersona som første-besøk-anker for inaktivitets-deteksjon.
   lastActiveAt?: string | null;

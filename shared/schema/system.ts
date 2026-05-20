@@ -1392,6 +1392,12 @@ export const userInvites = pgTable("user_invites", {
   // Task #480 — per-front rolle-tildelinger som påføres ved aksept.
   // Format: [{ frontId: string, role: "owner"|"editor"|"viewer"|"custom", customLabel?: string }]
   frontRoles: jsonb("front_roles"),
+  // Task #2944 — Forhåndsutfylt stilling og team. Superadmin kan sette disse
+  // allerede ved invitasjon slik at `users.title`/`users.team` blir prefilled
+  // når mottakeren aksepterer. Begge er valgfrie; tomme felter beholder
+  // dagens flyt (brukeren kan selv fylle inn i `/innstillinger` senere).
+  title: text("title"),
+  team: text("team"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("user_invites_email_idx").on(table.email),

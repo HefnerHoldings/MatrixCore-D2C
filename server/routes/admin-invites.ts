@@ -79,6 +79,10 @@ const createInviteSchema = z.object({
   role: z.enum(inviteRoles).default("viewer"),
   displayName: z.string().max(100).optional(),
   frontRoles: z.array(frontRoleEntrySchema).optional(),
+  // Task #2944 — Forhåndsutfylt stilling og team. Tomme strenger
+  // behandles som "ikke satt" så dagens flyt bevares.
+  title: z.string().max(100).optional(),
+  team: z.string().max(100).optional(),
 });
 
 const acceptInviteSchema = z.object({
@@ -113,9 +117,25 @@ function publicInvite(invite: Awaited<ReturnType<typeof storage.getUserInviteByT
     revokedAt: invite.revokedAt,
     emailSentAt: invite.emailSentAt,
     createdAt: invite.createdAt,
+    // Task #2946 — vis forhåndsutfylt stilling/team i invite-listen.
+    // Task #2945 — frontRoles eksponeres så edit-modalen kan prefille.
+    title: invite.title ?? null,
+    team: invite.team ?? null,
+    frontRoles: (invite.frontRoles as FrontRoleEntry[] | null) ?? null,
     status,
   };
 }
+
+// Task #2945 — PATCH-payload for redigering. Alle felter er valgfrie; kun
+// medsendte felter oppdateres. `email`/`token`/`expiresAt` er bevisst utelatt
+// så invitasjonslenken som allerede er sendt fortsatt fungerer.
+const updateInviteSchema = z.object({
+  role: z.enum(inviteRoles).optional(),
+  displayName: z.string().max(100).nullable().optional(),
+  title: z.string().max(100).nullable().optional(),
+  team: z.string().max(100).nullable().optional(),
+  frontRoles: z.array(frontRoleEntrySchema).nullable().optional(),
+});
 
 export function registerAdminInviteRoutes(app: Express) {
   // Liste over invitasjoner — super-admin ser alle. Front-eiere ser kun
@@ -152,7 +172,7 @@ export function registerAdminInviteRoutes(app: Express) {
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const { email, role, displayName, frontRoles } = parsed.data;
+      const { email, role, displayName, frontRoles, title, team } = parsed.data;
 
       // Privilegie-tak for ikke-super-admin: kan ikke utstede admin/superadmin
       if (inviter.scope !== "*" && (role === "superadmin" || role === "admin")) {
@@ -199,6 +219,10 @@ export function registerAdminInviteRoutes(app: Express) {
         expiresAt,
         // Task #480 — per-front roller påføres ved aksept
         frontRoles: frontRoles && frontRoles.length > 0 ? frontRoles : null,
+        // Task #2944 — prefilled stilling/team. Tomme strenger lagres som null
+        // så accept-flyten faller tilbake til dagens oppførsel.
+        title: title?.trim() ? title.trim() : null,
+        team: team?.trim() ? team.trim() : null,
       });
 
       const acceptUrl = buildAcceptUrl(req, token);
@@ -268,6 +292,95 @@ export function registerAdminInviteRoutes(app: Express) {
     } catch (error) {
       logger.error("Admin", "Kunne ikke sende invitasjon på nytt", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke sende invitasjon på nytt" });
+    }
+  });
+
+  // Task #2945 — Rediger en utestående invitasjon uten å rotere tokenet.
+  // Lar superadmin/front-eier rette opp rolle, stilling, team, displayName og
+  // per-front-roller på `pending`-invitasjoner. Email/token/expiresAt endres
+  // ikke, så lenken som allerede er sendt fortsatt fungerer.
+  app.patch("/api/admin/invites/:id", requireAdmin, async (req, res) => {
+    try {
+      const inviter = await requireInviter(req, res);
+      if (!inviter) return;
+      const { id } = req.params;
+      const invite = await storage.getUserInviteById(id);
+      if (!invite) return res.status(404).json({ error: "Invitasjon ikke funnet" });
+
+      // Samme tilgangskontroll som resend/revoke: super-admin, inviter selv,
+      // eller front-eier på en av invitasjonens fronter.
+      if (inviter.scope !== "*") {
+        const inviteFronts = ((invite.frontRoles as FrontRoleEntry[] | null) ?? []).map((fr) => fr.frontId);
+        const ownsSome = inviteFronts.some((f) => (inviter.scope as Set<string>).has(f));
+        const isInviter = invite.invitedByUserId === inviter.userId;
+        if (!isInviter && !ownsSome) {
+          return res.status(403).json({ error: "Du har ikke tilgang til denne invitasjonen" });
+        }
+      }
+
+      if (invite.acceptedAt) return res.status(400).json({ error: "Invitasjonen er allerede akseptert" });
+      if (invite.revokedAt) return res.status(400).json({ error: "Invitasjonen er trukket tilbake" });
+      if (invite.expiresAt.getTime() < Date.now()) {
+        return res.status(400).json({ error: "Invitasjonen er utløpt" });
+      }
+
+      const parsed = updateInviteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const patch = parsed.data;
+
+      // Effektive verdier etter patch — brukes til authz-sjekk slik at en
+      // front-eier ikke kan eskalere til admin/superadmin eller flytte invitasjonen
+      // til en front utenfor egen scope.
+      const effectiveRole = patch.role ?? invite.role;
+      const effectiveFrontRoles =
+        patch.frontRoles === undefined
+          ? ((invite.frontRoles as FrontRoleEntry[] | null) ?? undefined)
+          : (patch.frontRoles ?? undefined);
+      const authz = checkInviteAuth({
+        scope: inviter.scope,
+        role: effectiveRole,
+        frontRoles: effectiveFrontRoles,
+      });
+      if (!authz.ok) {
+        if (authz.reason === "role_not_allowed") {
+          return res.status(403).json({ error: "Bare super-admin kan invitere admins" });
+        }
+        return res.status(403).json({
+          error: `Du har ikke owner-tilgang til ${authz.detail ?? "noen"} av valgte fronter`,
+        });
+      }
+
+      // Bygg storage-patch. Tomme strenger normaliseres til null så de
+      // matcher dagens convention i createUserInvite.
+      const storagePatch: {
+        role?: string;
+        displayName?: string | null;
+        title?: string | null;
+        team?: string | null;
+        frontRoles?: FrontRoleEntry[] | null;
+      } = {};
+      if (patch.role !== undefined) storagePatch.role = patch.role;
+      if (patch.displayName !== undefined) {
+        storagePatch.displayName = patch.displayName?.trim() ? patch.displayName.trim() : null;
+      }
+      if (patch.title !== undefined) {
+        storagePatch.title = patch.title?.trim() ? patch.title.trim() : null;
+      }
+      if (patch.team !== undefined) {
+        storagePatch.team = patch.team?.trim() ? patch.team.trim() : null;
+      }
+      if (patch.frontRoles !== undefined) {
+        storagePatch.frontRoles = patch.frontRoles && patch.frontRoles.length > 0 ? patch.frontRoles : null;
+      }
+
+      const updated = await storage.updateUserInvite(id, storagePatch);
+      logAudit(req, "update", "user_invite", id, { action: "edit", fields: Object.keys(storagePatch) });
+      res.json({ invite: publicInvite(updated) });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke redigere invitasjon", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke redigere invitasjon" });
     }
   });
 
@@ -349,6 +462,9 @@ export function registerAdminInviteRoutes(app: Express) {
         password: hashed,
         role: invite.role,
         displayName: displayName || invite.displayName || invite.email.split("@")[0],
+        // Task #2944 — prefilled stilling/team fra invitasjonen
+        title: invite.title ?? null,
+        team: invite.team ?? null,
         active: true,
       }).returning({
         id: users.id,

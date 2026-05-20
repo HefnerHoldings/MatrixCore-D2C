@@ -36,6 +36,7 @@ import { listConnectorMetadata, getConnector } from "../services/connectors/regi
 import { listActions } from "../services/connectors/action-catalog";
 import type { ConnectorKind } from "../services/connectors/base-connector";
 import { setSecret, deleteSecret, listSecretsForConnector, getSecrets, deleteAllSecretsFor } from "../services/connectors/secret-store";
+import { invalidateModulesHealthCache } from "../services/matrixcore/modules-health";
 import { connectorSecrets } from "@shared/schema/connectors";
 import { users } from "@shared/schema/core";
 import { recordAudit } from "../services/connectors/audit";
@@ -314,6 +315,10 @@ export function registerAdminConnectorRoutes(app: Express): void {
       const auditDetails: Record<string, unknown> = { provider, kind };
       if (strippedSecretKeys.length > 0) auditDetails.strippedSecretKeys = strippedSecretKeys;
       await recordAudit({ connectorId: row.id, action: "installed", actorUserId: userId(req), details: auditDetails });
+      // Task #2937 — connector-mutasjon kan endre perTenantEnabled for en
+      // matrixCORE-modul. Invalider helse-cachen så admin-UI ser ny status
+      // umiddelbart (cross-process via SharedCache/postgres-notify).
+      invalidateModulesHealthCache();
       res.status(201).json({ connector: row });
     } catch (err: unknown) {
       logger.error(TAG, "install failed", { error: String(err) });
@@ -390,6 +395,8 @@ export function registerAdminConnectorRoutes(app: Express): void {
       connectorId: row.id, action: "updated", actorUserId: userId(req),
       details: auditDetails,
     });
+    // Task #2937 — status/config-endring kan flippe perTenantEnabled.
+    invalidateModulesHealthCache();
     res.json({ connector: row });
   });
 
@@ -400,6 +407,8 @@ export function registerAdminConnectorRoutes(app: Express): void {
     const [row] = await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, id)).returning();
     if (!row) return res.status(404).json({ ok: false });
     await recordAudit({ connectorId: id, action: "uninstalled", actorUserId: userId(req) });
+    // Task #2937 — uninstall fjerner per-tenant aktivering.
+    invalidateModulesHealthCache();
     res.json({ ok: true });
   });
 
@@ -488,6 +497,11 @@ export function registerAdminConnectorRoutes(app: Express): void {
       updatedAt: new Date(),
     }).where(eq(connectorsInstalled.id, id));
     await recordAudit({ connectorId: id, action: "tested", actorUserId: userId(req), details: { ok: result.ok } });
+    // Task #2940 — test-flyten flipper connectors_installed.status til
+    // 'active'/'error', som påvirker perTenantEnabled i modul-helse.
+    try { invalidateModulesHealthCache(); } catch (err) {
+      logger.warn(TAG, `modules-health invalidate failed: ${String(err)}`);
+    }
     res.json(result);
   });
 

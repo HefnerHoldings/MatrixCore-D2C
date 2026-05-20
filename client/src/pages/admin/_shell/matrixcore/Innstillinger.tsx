@@ -114,6 +114,46 @@ function MinePreferanserCard() {
   const avatarUrl = user?.avatarUrl ?? null;
   const [savingAvatar, setSavingAvatar] = useState(false);
 
+  // Task #2935 — Tittel og team. Vises i den kunde-vendte chat-popoveren
+  // under agentens navn (a la Intercom). Lagres på `users.title`/`users.team`
+  // via PATCH /api/admin/me/profile-info; tom streng tolkes som NULL slik
+  // at popoveren faller tilbake til generisk "Kundestøtte".
+  const [titleDraft, setTitleDraft] = useState<string>(user?.title ?? "");
+  const [teamDraft, setTeamDraft] = useState<string>(user?.team ?? "");
+  const [savingProfileInfo, setSavingProfileInfo] = useState(false);
+  useEffect(() => {
+    setTitleDraft(user?.title ?? "");
+    setTeamDraft(user?.team ?? "");
+  }, [user?.id, user?.title, user?.team]);
+  const profileInfoDirty =
+    titleDraft.trim() !== (user?.title ?? "") ||
+    teamDraft.trim() !== (user?.team ?? "");
+
+  const saveProfileInfo = async () => {
+    if (!user?.id) return;
+    setSavingProfileInfo(true);
+    try {
+      await apiRequest("PATCH", "/api/admin/me/profile-info", {
+        title: titleDraft,
+        team: teamDraft,
+      });
+      void qc.invalidateQueries({ queryKey: ["/api/admin/me"] });
+      toast({
+        title: t("settings.myPreferences.profileInfoSaved", "Tittel og team lagret"),
+        duration: 1800,
+      });
+    } catch (err) {
+      toast({
+        title: t("settings.myPreferences.profileInfoSaveError", "Kunne ikke lagre tittel og team"),
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 2800,
+      });
+    } finally {
+      setSavingProfileInfo(false);
+    }
+  };
+
   const persistAvatar = async (next: string | null) => {
     setSavingAvatar(true);
     try {
@@ -376,6 +416,67 @@ function MinePreferanserCard() {
                   {t("settings.myPreferences.notSignedIn")}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+
+        {/* Task #2935 — Tittel og team: vises i den kunde-vendte chat-
+            popoveren under agentens navn (a la Intercom). Begge er valgfrie. */}
+        <div className="col-span-4 mt-3 pt-3 border-t border-slate-100">
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+            {t("settings.myPreferences.profileInfoLabel", "Tittel og team")}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {t(
+              "settings.myPreferences.profileInfoHint",
+              "Vises i chat-vinduet hos kunden under navnet ditt når du tar over en samtale.",
+            )}
+          </div>
+        </div>
+        <div className="col-span-8 mt-3 pt-3 border-t border-slate-100">
+          <div className="flex flex-col gap-2 max-w-md">
+            <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+              <span className="text-[11px] text-slate-500">
+                {t("settings.myPreferences.titleField", "Stilling / tittel")}
+              </span>
+              <input
+                type="text"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                disabled={savingProfileInfo || !user?.id}
+                maxLength={120}
+                placeholder={t("settings.myPreferences.titlePlaceholder", "F.eks. Kundebehandler")}
+                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-cyan-500 disabled:opacity-60"
+                data-testid="input-profile-title"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+              <span className="text-[11px] text-slate-500">
+                {t("settings.myPreferences.teamField", "Team / avdeling")}
+              </span>
+              <input
+                type="text"
+                value={teamDraft}
+                onChange={(e) => setTeamDraft(e.target.value)}
+                disabled={savingProfileInfo || !user?.id}
+                maxLength={120}
+                placeholder={t("settings.myPreferences.teamPlaceholder", "F.eks. Support")}
+                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-cyan-500 disabled:opacity-60"
+                data-testid="input-profile-team"
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                onClick={() => void saveProfileInfo()}
+                disabled={savingProfileInfo || !user?.id || !profileInfoDirty}
+                className="inline-flex items-center justify-center text-xs font-medium px-3 py-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed"
+                data-testid="btn-save-profile-info"
+              >
+                {savingProfileInfo
+                  ? t("common.saving")
+                  : t("settings.myPreferences.profileInfoSave", "Lagre tittel og team")}
+              </button>
             </div>
           </div>
         </div>

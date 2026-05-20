@@ -32,6 +32,9 @@ type Member = {
   last: string;
   mfa: boolean;
   avatarUrl: string | null;
+  // Task #2938 — Stilling/team forhåndsutfylt i drawer-inputs.
+  title: string | null;
+  team: string | null;
 };
 
 const ROLLE_MAP: Record<string, Role> = {
@@ -60,6 +63,8 @@ function teamMedlemTilMember(t: AdminTeamMember): Member {
     last: "—",
     mfa: false,
     avatarUrl: t.avatarUrl ?? null,
+    title: t.title ?? null,
+    team: t.team ?? null,
   };
 }
 
@@ -110,6 +115,8 @@ export default function TeamRoller() {
     initials: initials(m.name),
     color: memberColors[idx % memberColors.length],
     avatarUrl: m.avatarUrl,
+    title: m.title,
+    team: m.team,
   }), []);
   const resolveMember = useCallback((id: string): TeamMedlemRecord | null => {
     const idx = members.findIndex((x) => x.id === id);
@@ -262,8 +269,32 @@ export default function TeamRoller() {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
-                          <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
+                            {m.team ? (
+                              <span
+                                className="inline-flex items-center text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 shrink-0"
+                                data-testid={`badge-member-team-${i}`}
+                              >
+                                {m.team}
+                              </span>
+                            ) : (
+                              <span
+                                className="text-[10px] text-slate-300 shrink-0"
+                                data-testid={`badge-member-team-${i}`}
+                                aria-label="Ingen team"
+                              >
+                                —
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="text-[11px] text-slate-500 truncate"
+                            data-testid={`text-member-title-${i}`}
+                          >
+                            {m.title ? m.title : <span className="text-slate-300">—</span>}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">{m.email}</div>
                         </div>
                       </div>
                     </td>
@@ -335,6 +366,8 @@ function InvitasjonerKort({
   error: string | null;
 }) {
   const queryClient = useQueryClient();
+  // Task #2945 — Hold rede på hvilken invitasjon som redigeres.
+  const [redigerInvitasjon, setRedigerInvitasjon] = useState<UserInviteRow | null>(null);
 
   const resendMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -386,6 +419,8 @@ function InvitasjonerKort({
             <tr>
               <th className="text-left py-2">E-post</th>
               <th className="text-left">Rolle</th>
+              <th className="text-left">Stilling</th>
+              <th className="text-left">Team</th>
               <th className="text-left">Status</th>
               <th className="text-left">Sendt</th>
               <th className="text-left">Utløper</th>
@@ -397,6 +432,18 @@ function InvitasjonerKort({
               <tr key={inv.id} className="border-b border-slate-50 last:border-0" data-testid={`row-invite-${inv.id}`}>
                 <td className="py-2.5 text-slate-800" data-testid={`text-invite-email-${inv.id}`}>{inv.email}</td>
                 <td className="text-[12px] text-slate-700">{inv.role}</td>
+                <td className="text-[12px] text-slate-700" data-testid={`text-invite-title-${inv.id}`}>
+                  {inv.title ? inv.title : <span className="text-slate-300">—</span>}
+                </td>
+                <td className="text-[12px]" data-testid={`text-invite-team-${inv.id}`}>
+                  {inv.team ? (
+                    <span className="inline-flex items-center text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">
+                      {inv.team}
+                    </span>
+                  ) : (
+                    <span className="text-slate-300">—</span>
+                  )}
+                </td>
                 <td>
                   <StatusPill tone={
                     inv.status === "pending" ? "info" :
@@ -413,6 +460,14 @@ function InvitasjonerKort({
                 <td className="text-right">
                   {inv.status === "pending" ? (
                     <div className="inline-flex gap-1">
+                      {/* Task #2945 — Rediger utestående invitasjon uten å rotere tokenet. */}
+                      <button
+                        onClick={() => setRedigerInvitasjon(inv)}
+                        className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 text-slate-700"
+                        data-testid={`btn-invite-edit-${inv.id}`}
+                      >
+                        Rediger
+                      </button>
                       <button
                         onClick={() => resendMutation.mutate(inv.id)}
                         disabled={resendMutation.isPending}
@@ -438,6 +493,13 @@ function InvitasjonerKort({
             ))}
           </tbody>
         </table>
+      )}
+      {redigerInvitasjon && (
+        <InviterMedlemModal
+          editInvite={redigerInvitasjon}
+          onClose={() => setRedigerInvitasjon(null)}
+          onUpdated={() => setRedigerInvitasjon(null)}
+        />
       )}
     </Card>
   );

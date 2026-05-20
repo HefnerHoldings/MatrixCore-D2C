@@ -571,6 +571,9 @@ export async function getAdminMe(req: Request, res: Response) {
         // Task #2929 — Profilbilde for admin (vises i admin-header og i
         // kunde-vendt chat-widget når agenten har overtatt samtalen).
         avatarUrl: users.avatarUrl,
+        // Task #2935 — Tittel og team vises i chat-popoveren hos kunden.
+        title: users.title,
+        team: users.team,
         // Task #2182 — Sist aktive (proxy: siste innlogging) brukes av
         // OrbPersona til å trigge "velkommen tilbake"-tilstand.
         lastActiveAt: users.lastLoginAt,
@@ -609,6 +612,10 @@ export async function getAdminMe(req: Request, res: Response) {
       // Task #2929 — Profilbilde-URL (typisk /objects/uploads/<uuid> med
       // public-ACL). null = ikke satt; UI faller tilbake til initialer.
       avatarUrl: user.avatarUrl ?? null,
+      // Task #2935 — Tittel/team brukes både for å forhåndsfylle skjemaet i
+      // `/innstillinger` og for å vise agentens kontekst i chat-popoveren.
+      title: user.title ?? null,
+      team: user.team ?? null,
       // Task #2182 — ISO-tidsstempel for siste kjente innlogging.
       lastActiveAt: user.lastActiveAt ? user.lastActiveAt.toISOString() : null,
     });

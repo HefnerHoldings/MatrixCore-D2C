@@ -1141,6 +1141,37 @@ export async function markInviteEmailSent(id: string): Promise<void> {
   await db.update(userInvites).set({ emailSentAt: new Date() }).where(eq(userInvites.id, id));
 }
 
+// Task #2945 — Tillat superadmin å redigere en utestående invitasjon uten
+// å invalidere tokenet. Kun hvit-listede felter (rolle, displayName, title,
+// team, frontRoles) kan oppdateres — token/email/expiresAt/status er bevisst
+// utelatt så lenken som allerede er sendt fortsatt fungerer.
+export async function updateUserInvite(
+  id: string,
+  patch: {
+    role?: string;
+    displayName?: string | null;
+    title?: string | null;
+    team?: string | null;
+    frontRoles?: unknown;
+  },
+): Promise<UserInvite | undefined> {
+  const set: Record<string, unknown> = {};
+  if (patch.role !== undefined) set.role = patch.role;
+  if (patch.displayName !== undefined) set.displayName = patch.displayName;
+  if (patch.title !== undefined) set.title = patch.title;
+  if (patch.team !== undefined) set.team = patch.team;
+  if (patch.frontRoles !== undefined) set.frontRoles = patch.frontRoles;
+  if (Object.keys(set).length === 0) {
+    return getUserInviteById(id);
+  }
+  const [invite] = await db
+    .update(userInvites)
+    .set(set)
+    .where(eq(userInvites.id, id))
+    .returning();
+  return invite;
+}
+
 export async function revokeUserInvite(id: string): Promise<UserInvite | undefined> {
   const [invite] = await db
     .update(userInvites)

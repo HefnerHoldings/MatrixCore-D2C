@@ -14,6 +14,7 @@ import { automationRuns } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { createAdminNotification } from "../../notifications";
 import { logger } from "../../logger";
+import { invalidateModulesHealthCache } from "../matrixcore/modules-health";
 
 export type AutomationRunKind =
   | "sms_flow"
@@ -77,6 +78,18 @@ export async function finishRun(args: FinishRunArgs): Promise<void> {
       finishedAt: new Date(),
     })
     .where(eq(automationRuns.id, args.runId));
+
+  // Task #2940 — fersk modul-status så snart en kjøring blir ferdig.
+  // `automation_runs` har ingen tenant_id-kolonne, så vi clearer hele
+  // cachen via SharedCache (postgres-notify i prod) — det er rimelig
+  // billig og repopuleres ved neste GET.
+  if (args.status === "completed" || args.status === "failed") {
+    try {
+      invalidateModulesHealthCache();
+    } catch (err) {
+      logger.warn("AutomationRun", `modules-health invalidate failed: ${String(err)}`);
+    }
+  }
 
   if (args.status === "failed" && !args.suppressNotification) {
     try {

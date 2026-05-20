@@ -16,6 +16,12 @@ export const users = pgTable("users", {
   // opplastingen håndteres separat. Vi eksponerer aldri e-post eller intern
   // user-id i widget-svaret — kun displayName + avatarUrl.
   avatarUrl: text("avatar_url"),
+  // Task #2935 — Stilling/tittel og team/avdeling for admin-brukeren. Vises i
+  // den kunde-vendte chat-popoveren (ChatBubble) under agentens navn, og kan
+  // settes av brukeren selv i `/innstillinger`. Begge er valgfrie — popoveren
+  // faller pent tilbake til generisk "Kundestøtte" hvis ingen er satt.
+  title: text("title"),
+  team: text("team"),
   active: boolean("active").notNull().default(true),
   // Multi-front: knytter en admin-bruker til én front. NULL = global tilgang
   // (typisk superadmin). Brukes til å hindre kryss-front-tilgang på

@@ -28,7 +28,7 @@ interface ChatMessage {
   // Task #2930 — per-melding agent-info (kun for agent-meldinger der
   // forfatteren er kjent). Brukes for å vise navn over hver bobble når
   // saken går mellom flere kollegaer.
-  agent?: { displayName: string; avatarUrl: string | null } | null;
+  agent?: { displayName: string; avatarUrl: string | null; title?: string | null; team?: string | null } | null;
 }
 
 // Task #2919 — session-status fra polling-endepunktet brukes til å vise
@@ -42,7 +42,10 @@ interface ChatSessionInfo {
 
 // Task #2926 — Agent-info (navn + evt. avatar) eksponert av messages-
 // endepunktet. Kun displayName + avatarUrl — aldri e-post eller intern id.
-interface AgentInfo { displayName: string; avatarUrl: string | null }
+// Task #2935 — tittel/team vises i popoveren under navnet for å gi kunden
+// mer tillit (a la Intercom). Begge er valgfrie og serveren sender null
+// når feltet ikke er satt; UI faller pent tilbake til generisk linje.
+interface AgentInfo { displayName: string; avatarUrl: string | null; title?: string | null; team?: string | null }
 
 // Task #2912 — Bilde-vedlegg-grenser, må matche serveren
 // (server/routes/storefront-chat.ts).
@@ -938,9 +941,32 @@ export function ChatBubble() {
                                 >
                                   {displayName}
                                 </div>
-                                <div style={{ color: "#6b7280", fontSize: 11, marginTop: 2 }}>
-                                  Kundestøtte
-                                </div>
+                                {/* Task #2935 — Tittel og team vises under
+                                    navnet for å gi kunden mer kontekst om
+                                    hvem de snakker med (a la Intercom). Når
+                                    feltene mangler faller vi pent tilbake
+                                    til generisk "Kundestøtte". */}
+                                {m.agent?.title ? (
+                                  <div
+                                    data-testid={`chat-msg-agent-popover-title-${m.id}`}
+                                    style={{ color: "#374151", fontSize: 11, marginTop: 2, lineHeight: 1.3 }}
+                                  >
+                                    {m.agent.title}
+                                  </div>
+                                ) : null}
+                                {m.agent?.team ? (
+                                  <div
+                                    data-testid={`chat-msg-agent-popover-team-${m.id}`}
+                                    style={{ color: "#6b7280", fontSize: 11, marginTop: 1, lineHeight: 1.3 }}
+                                  >
+                                    {m.agent.team}
+                                  </div>
+                                ) : null}
+                                {!m.agent?.title && !m.agent?.team ? (
+                                  <div style={{ color: "#6b7280", fontSize: 11, marginTop: 2 }}>
+                                    Kundestøtte
+                                  </div>
+                                ) : null}
                               </div>
                             </div>
                           </div>
