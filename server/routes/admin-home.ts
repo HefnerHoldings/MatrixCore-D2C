@@ -80,6 +80,13 @@ async function ensureHomeTables(): Promise<void> {
     ALTER TABLE admin_user_prefs
     ADD COLUMN IF NOT EXISTS moduler_pinned text[] NOT NULL DEFAULT ARRAY[]::text[]
   `);
+  // Task #2962 — per-bruker valg av kompakt rad-tetthet på modul-listen,
+  // slik at valget følger brukeren mellom nettlesere/enheter (localStorage
+  // brukes som offline-fallback i klienten).
+  await db.execute(sql`
+    ALTER TABLE admin_user_prefs
+    ADD COLUMN IF NOT EXISTS moduler_liste_kompakt boolean NOT NULL DEFAULT false
+  `);
 }
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -326,6 +333,9 @@ export function registerAdminHomeRoutes(app: Express) {
         homePrefs: row?.homePrefs ?? null,
         // Task #2957 — pinnede moduler + rekkefølge fra Modul-katalogen.
         modulerPinned: row?.modulerPinned ?? [],
+        // Task #2962 — kompakt rad-tetthet på modul-listen, synket på tvers
+        // av enheter via prefs i tillegg til localStorage-fallback.
+        modulerListeKompakt: row?.modulerListeKompakt ?? false,
       });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke hente preferanser", { error: String(error) });
@@ -478,6 +488,36 @@ export function registerAdminHomeRoutes(app: Express) {
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke lagre moduler-pinned", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke lagre pinnede moduler" });
+    }
+  });
+
+  // Task #2962 — Per-bruker valg av kompakt rad-tetthet i modul-listen
+  // (`/admin/matrixcore/moduler`). Body: { kompakt: boolean }. localStorage
+  // beholdes som offline-fallback før innlogging / ved hentefeil.
+  app.post("/api/admin/user-prefs/moduler-liste-kompakt", requireAdmin, async (req, res) => {
+    try {
+      await ensureReady();
+      const userId = req.session.userId;
+      if (!userId) return res.status(401).json({ error: "Ikke autorisert" });
+      const raw = req.body?.kompakt;
+      if (typeof raw !== "boolean") return res.status(400).json({ error: "Ugyldig verdi" });
+      const [row] = await db.select().from(adminUserPrefs).where(eq(adminUserPrefs.userId, userId)).limit(1);
+      if (row) {
+        await db.update(adminUserPrefs)
+          .set({ modulerListeKompakt: raw, updatedAt: new Date() })
+          .where(eq(adminUserPrefs.userId, userId));
+      } else {
+        await db.insert(adminUserPrefs).values({
+          userId,
+          modulerListeKompakt: raw,
+          recentRoutes: [],
+          favorites: [],
+        });
+      }
+      res.json({ ok: true, modulerListeKompakt: raw });
+    } catch (error) {
+      logger.error("AdminHome", "Kunne ikke lagre moduler-liste-kompakt", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre kompakt-valg" });
     }
   });
 

@@ -3406,6 +3406,9 @@ export interface AdminUserPrefs {
   nettbutikkLayout?: NettbutikkLayout | null;
   // Task #2957 — pinnede moduler + rekkefølge fra Modul-katalogen.
   modulerPinned?: string[];
+  // Task #2962 — kompakt rad-tetthet på modul-listen, synket på tvers
+  // av enheter via prefs i tillegg til localStorage-fallback.
+  modulerListeKompakt?: boolean;
 }
 
 // Task #2957 — Persist pinned modules + ordering from Modul-katalogen.
@@ -3418,6 +3421,23 @@ export async function saveModulerPinned(pinned: string[]): Promise<boolean> {
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pinned }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Task #2962 — Persist kompakt-valget for modul-listen. localStorage
+// brukes som offline-fallback i klienten — denne funksjonen lagrer
+// preferansen på server slik at den følger brukeren mellom enheter.
+export async function saveModulerListeKompakt(kompakt: boolean): Promise<boolean> {
+  try {
+    const res = await fetch("/api/admin/user-prefs/moduler-liste-kompakt", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kompakt }),
     });
     return res.ok;
   } catch {

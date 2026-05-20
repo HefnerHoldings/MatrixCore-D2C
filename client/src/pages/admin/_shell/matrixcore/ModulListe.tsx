@@ -8,7 +8,8 @@
 // ekspanderer detaljer (kategori, type, status, sist kjørt). Sortering
 // og pin-favoritt fungerer i begge moduser.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import type { ModulRad, Kategori } from "./Moduler";
 import { deriveHealth, formatLastRun, type ModuleHealthMap } from "@/hooks/useModuleHealth";
+import { useAdminUserPrefs, saveModulerListeKompakt } from "@/hooks/useAdminApi";
 
 export type ListeSortKolonne = "navn" | "kategori" | "type" | "status" | "sistKjort";
 export type ListeSortRetning = "asc" | "desc";
@@ -59,9 +61,13 @@ function typeKortLabel(t: ModulRad["type"]): string {
   return t === "Innebygd + integrasjon" ? "Hybrid" : t;
 }
 
-// Task #2961 — localStorage-nøkkel for kompakt-modus. Per-bruker via
-// admin-prefs er overkill her — lokalt valg er nok for ren UI-tetthet.
+// Task #2961 — localStorage-nøkkel for kompakt-modus. Task #2962 flyttet
+// sannhetskilden til admin-user-prefs på serveren slik at valget følger
+// brukeren mellom enheter; localStorage beholdes som offline-fallback
+// før prefs-respons er hentet (eller ved feil).
 const KOMPAKT_LS_KEY = "matrixcore:moduler:liste-kompakt:v1";
+// Debounce-vindu for å unngå at rask veksling spammer backend.
+const KOMPAKT_SAVE_DEBOUNCE_MS = 350;
 
 function lesKompaktFraLocalStorage(): boolean {
   if (typeof window === "undefined") return false;
@@ -75,17 +81,58 @@ function lesKompaktFraLocalStorage(): boolean {
 export function ModulListe(props: ModulListeProps) {
   const { moduler, kategoriById, healthById, healthAvailable, sort, setSort, isFavorite, onToggleFavorite, onOpen } = props;
 
+  const userPrefsQ = useAdminUserPrefs();
+  const queryClient = useQueryClient();
+  const serverKompakt = userPrefsQ.data?.modulerListeKompakt;
   const [kompakt, setKompakt] = useState<boolean>(() => lesKompaktFraLocalStorage());
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
+  // Task #2962 — Hydrér fra server-prefs første gang (og ved senere endring
+  // fra annen enhet). Vi sammenligner kun verdien selv så vi ikke resetter
+  // mid-edit etter en refetch som gir samme svar.
+  const lastHydratedRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(KOMPAKT_LS_KEY, kompakt ? "1" : "0");
-    } catch {
-      // ignorer — quota/private-mode
+    if (typeof serverKompakt !== "boolean") return;
+    if (lastHydratedRef.current === serverKompakt) return;
+    lastHydratedRef.current = serverKompakt;
+    setKompakt((prev) => (prev === serverKompakt ? prev : serverKompakt));
+  }, [serverKompakt]);
+
+  // Lokal LS-skriv skjer alltid umiddelbart (offline-fallback). Server-skriv
+  // er debounced og hopper over første render etter server-hydrering for å
+  // unngå et unødvendig ekko-skriv av server-data tilbake til server.
+  const lastSavedRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(KOMPAKT_LS_KEY, kompakt ? "1" : "0");
+      } catch {
+        // ignorer — quota/private-mode
+      }
     }
-  }, [kompakt]);
+    if (lastSavedRef.current === kompakt) return;
+    // Ikke skriv før vi har hørt fra serveren minst én gang (unngår å
+    // overskrive en server-verdi vi ennå ikke vet om med en tom LS-
+    // initialisering).
+    if (userPrefsQ.isLoading) return;
+    // Hvis lokal verdi allerede matcher serveren, ingen vits å POSTE.
+    if (typeof serverKompakt === "boolean" && serverKompakt === kompakt) {
+      lastSavedRef.current = kompakt;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      lastSavedRef.current = kompakt;
+      void saveModulerListeKompakt(kompakt).then((ok) => {
+        if (ok) {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+        } else {
+          // Tillat ny retry ved neste endring.
+          lastSavedRef.current = null;
+        }
+      });
+    }, KOMPAKT_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [kompakt, userPrefsQ.isLoading, serverKompakt, queryClient]);
 
   const toggleExpanded = (id: string) => {
     setExpanded((prev) => {

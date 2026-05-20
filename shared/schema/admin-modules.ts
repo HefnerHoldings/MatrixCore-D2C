@@ -1561,6 +1561,11 @@ export const adminUserPrefs = pgTable("admin_user_prefs", {
   // enheter. localStorage brukes som offline-fallback før innlogging /
   // ved hentefeil.
   modulerPinned: text("moduler_pinned").array().notNull().default(sql`ARRAY[]::text[]`),
+  // Task #2962 — Per-bruker valg av kompakt rad-tetthet i modul-listen
+  // på Modul-katalog-siden. Lagret som boolean (default false = full).
+  // localStorage brukes som offline-fallback før innlogging / ved
+  // hentefeil slik at valget reflekteres umiddelbart i UI.
+  modulerListeKompakt: boolean("moduler_liste_kompakt").notNull().default(false),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
