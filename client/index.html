@@ -292,10 +292,29 @@
         position: fixed; inset: 0; z-index: 9999;
         background: #050508;
         display: flex; align-items: center; justify-content: center;
-        flex-direction: column; gap: 16px;
+        flex-direction: column; gap: 28px;
+        animation: splash-fadein 0.45s ease both;
         transition: opacity 0.6s ease, visibility 0.6s ease;
       }
       #splash.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+      #splash-rain {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        opacity: 0.65; z-index: 0; pointer-events: none;
+      }
+      #splash-scanlines {
+        position: absolute; inset: 0; pointer-events: none; z-index: 1;
+        background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.07) 2px, rgba(0,0,0,0.07) 4px);
+      }
+      #splash-glow {
+        position: absolute; width: 420px; height: 220px; border-radius: 50%;
+        background: radial-gradient(ellipse at center, rgba(16,185,129,0.22) 0%, transparent 70%);
+        animation: splash-pulse-glow 2.8s ease-in-out infinite;
+        z-index: 2; pointer-events: none;
+      }
+      #splash-content {
+        position: relative; z-index: 3;
+        display: flex; flex-direction: column; align-items: center; gap: 22px;
+      }
       #splash-wordmark {
         display: flex; align-items: baseline; gap: 10px;
         font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -307,6 +326,7 @@
       #splash-rule {
         position: relative;
         width: 240px; height: 12px;
+        margin-top: 6px;
       }
       #splash-rule .mc-track {
         position: absolute; left: 0; right: 0; top: 50%;
@@ -325,7 +345,20 @@
       }
       #splash-rule .mc-tick-left  { left: 0;  background: #10b981; box-shadow: 0 0 3px #10b981; }
       #splash-rule .mc-tick-right { right: 0; background: #3f3f46; }
+      #splash-loading {
+        font-family: 'Courier New', Courier, monospace;
+        font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase;
+        color: #10b981; opacity: 0.72;
+        min-width: 22ch; text-align: center;
+        user-select: none;
+      }
+      #splash-loading .mc-dots { display: inline-block; width: 3ch; text-align: left; }
       @keyframes splash-rule-load { from { width: 0%; } to { width: 28%; } }
+      @keyframes splash-fadein { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes splash-pulse-glow {
+        0%, 100% { opacity: 0.18; }
+        50%      { opacity: 0.38; }
+      }
     </style>
   </head>
   <body>
@@ -385,17 +418,88 @@
     <noscript><img height="1" width="1" style="display:none"
     src="https://www.facebook.com/tr?id=1455176852611917&ev=PageView&noscript=1"
     /></noscript>
-    <div id="splash" role="img" aria-label="MATRIX CORE">
-      <div id="splash-wordmark">
-        <span class="mc-matrix">Matrix</span><span class="mc-core">Core</span>
-      </div>
-      <div id="splash-rule" aria-hidden="true">
-        <div class="mc-track"></div>
-        <div class="mc-fill"></div>
-        <div class="mc-tick-left"></div>
-        <div class="mc-tick-right"></div>
+    <div id="splash" role="img" aria-busy="true" aria-label="Laster MatrixCORE">
+      <canvas id="splash-rain" aria-hidden="true"></canvas>
+      <div id="splash-scanlines" aria-hidden="true"></div>
+      <div id="splash-glow" aria-hidden="true"></div>
+      <div id="splash-content">
+        <div id="splash-wordmark">
+          <span class="mc-matrix">Matrix</span><span class="mc-core">Core</span>
+        </div>
+        <div id="splash-rule" aria-hidden="true">
+          <div class="mc-track"></div>
+          <div class="mc-fill"></div>
+          <div class="mc-tick-left"></div>
+          <div class="mc-tick-right"></div>
+        </div>
+        <p id="splash-loading" aria-live="polite">Laster MatrixCORE<span class="mc-dots" aria-hidden="true"></span></p>
       </div>
     </div>
+    <script>
+      (function () {
+        var canvas = document.getElementById('splash-rain');
+        var dots = document.querySelector('#splash-loading .mc-dots');
+        if (!canvas) return;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        var CHARS = '01アイウエオカキクケコサシスセソタチツテトナニヌネノ\u2234\u2235\u2261\u2248\u221E';
+        var FONT = 13;
+        var columns = 0;
+        var drops = [];
+        var rafId = 0;
+        var dotsTimer = 0;
+        var dotCount = 0;
+        function resize() {
+          canvas.width = window.innerWidth;
+          canvas.height = window.innerHeight;
+          columns = Math.floor(canvas.width / FONT);
+          drops = [];
+          for (var i = 0; i < columns; i++) {
+            drops.push(Math.floor(Math.random() * -canvas.height / FONT));
+          }
+        }
+        function draw() {
+          ctx.fillStyle = 'rgba(5, 5, 8, 0.18)';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.font = FONT + "px 'Courier New', monospace";
+          for (var i = 0; i < drops.length; i++) {
+            var y = drops[i] * FONT;
+            if (y < 0 || y > canvas.height) {
+              if (y > canvas.height) drops[i] = Math.floor(Math.random() * -20);
+              drops[i]++;
+              continue;
+            }
+            var ch = CHARS.charAt(Math.floor(Math.random() * CHARS.length));
+            var leading = drops[i] >= 0;
+            ctx.fillStyle = leading
+              ? 'rgba(16,185,129,' + (Math.random() * 0.3 + 0.08) + ')'
+              : 'rgba(16,185,129,' + (Math.random() * 0.12 + 0.03) + ')';
+            ctx.fillText(ch, i * FONT, y);
+            drops[i]++;
+          }
+          rafId = requestAnimationFrame(draw);
+        }
+        resize();
+        window.addEventListener('resize', resize);
+        rafId = requestAnimationFrame(draw);
+        if (dots) {
+          dotsTimer = setInterval(function () {
+            dotCount = (dotCount + 1) % 4;
+            dots.textContent = new Array(dotCount + 1).join('.');
+          }, 500);
+        }
+        // Tear down when splash is removed (main.tsx fjerner #splash etter 700ms).
+        var observer = new MutationObserver(function () {
+          if (!document.getElementById('splash')) {
+            cancelAnimationFrame(rafId);
+            window.removeEventListener('resize', resize);
+            if (dotsTimer) clearInterval(dotsTimer);
+            observer.disconnect();
+          }
+        });
+        observer.observe(document.body, { childList: true });
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
