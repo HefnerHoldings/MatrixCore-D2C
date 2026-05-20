@@ -927,8 +927,8 @@ export default function Moduler() {
   // Task #2951 — Hent server-favoritter via samme hook som kommando-paletten
   // bruker. `userFavorites` er en string[] med fulle admin-paths (f.eks.
   // `/admin/matrixcore/funksjoner`). Toggling går via samme REST-endepunkt
-  // og invalideres her etter mutasjon.
-  const userPrefsQ = useAdminUserPrefs();
+  // og invalideres her etter mutasjon. `userPrefsQ` er allerede deklarert
+  // høyere oppe i komponenten (brukt av pinned-state), så vi gjenbruker den.
   const queryClient = useQueryClient();
   const userFavorites = userPrefsQ.data?.favorites ?? [];
   const favoriteSet = useMemo(() => new Set(userFavorites), [userFavorites]);
