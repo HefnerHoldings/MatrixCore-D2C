@@ -269,8 +269,32 @@ export default function TeamRoller() {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
-                          <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
+                            {m.team ? (
+                              <span
+                                className="inline-flex items-center text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 shrink-0"
+                                data-testid={`badge-member-team-${i}`}
+                              >
+                                {m.team}
+                              </span>
+                            ) : (
+                              <span
+                                className="text-[10px] text-slate-300 shrink-0"
+                                data-testid={`badge-member-team-${i}`}
+                                aria-label="Ingen team"
+                              >
+                                —
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="text-[11px] text-slate-500 truncate"
+                            data-testid={`text-member-title-${i}`}
+                          >
+                            {m.title ? m.title : <span className="text-slate-300">—</span>}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">{m.email}</div>
                         </div>
                       </div>
                     </td>
