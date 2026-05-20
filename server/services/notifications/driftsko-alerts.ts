@@ -89,6 +89,23 @@ export const driftskoAlertThresholdsSchema = z.object({
   fulfillmentSplitBacklogPendingThreshold: z.number().int().min(1).max(1000).default(10),
   fulfillmentSplitBacklogFailedThreshold: z.number().int().min(1).max(1000).default(3),
   fulfillmentSplitBacklogWindowMinutes: z.number().int().min(5).max(1440 * 7).default(60),
+  // Task #3009 — varsel også når den eldste pending-raden har stått fast i
+  // mer enn N minutter (default 24t). Dette fanger vendors med få, men
+  // svært gamle blokkerte ordrer — som ellers ikke ville trigget
+  // pending/failed-tellerne. Sett 0 for å skru av age-grenen.
+  fulfillmentSplitBacklogOldestPendingMinutes: z.number().int().min(0).max(1440 * 30).default(24 * 60),
+  // Task #3009 — per-tenant overrides for tersklene over. Nøkkel = tenantId.
+  // Felter som ikke er satt arver default-verdiene over. Lar drift skrue opp
+  // toleransen for én SaaS-kunde uten å tweake globalt.
+  fulfillmentSplitBacklogPerTenant: z.record(
+    z.string(),
+    z.object({
+      pendingThreshold: z.number().int().min(1).max(1000).optional(),
+      failedThreshold: z.number().int().min(1).max(1000).optional(),
+      windowMinutes: z.number().int().min(5).max(1440 * 7).optional(),
+      oldestPendingMinutes: z.number().int().min(0).max(1440 * 30).optional(),
+    }),
+  ).default({}),
 });
 
 export const driftskoAlertSettingsSchema = z.object({
@@ -133,6 +150,8 @@ const DEFAULT_SETTINGS: DriftskoAlertSettings = {
     fulfillmentSplitBacklogPendingThreshold: 10,
     fulfillmentSplitBacklogFailedThreshold: 3,
     fulfillmentSplitBacklogWindowMinutes: 60,
+    fulfillmentSplitBacklogOldestPendingMinutes: 24 * 60,
+    fulfillmentSplitBacklogPerTenant: {},
   },
   dedupWindowMinutes: 30,
 };
@@ -776,6 +795,10 @@ interface AlertCandidate {
   // kan stappe inn for at processDriftskoAlerts skal logge mer presist
   // (f.eks. totalGroups + totalExtraRows for consent-duplikat-vakten).
   logMeta?: Record<string, unknown>;
+  // Task #3009 — overstyr `settings.dedupWindowMinutes` for denne ene
+  // kandidaten. Brukes av fulfillment-split-backlog-vakten som krever
+  // maks 1 varsel pr. vendor pr. døgn (vs. 30 min globalt).
+  dedupWindowMinutesOverride?: number;
 }
 
 function escapeHtml(str: string): string {
@@ -1609,14 +1632,11 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
     )));
   }
 
-  // Task #3001 — Vendor-split backlog. Lett aggregat-spørring; kjøres
-  // hver tikk og dedupes på vendor-id via standard dispatch-vinduet.
+  // Task #3001 / Task #3009 — Vendor-split backlog. Lett aggregat-spørring;
+  // kjøres hver tikk men dedupes pr. (tenant, vendor) i et 24t-vindu via
+  // `dedupWindowMinutesOverride` slik at samme vendor maks varsler 1x/døgn.
   if (settings.thresholds.fulfillmentSplitBacklogEnabled) {
-    candidates.push(...(await findFulfillmentSplitBacklog(
-      settings.thresholds.fulfillmentSplitBacklogPendingThreshold,
-      settings.thresholds.fulfillmentSplitBacklogFailedThreshold,
-      settings.thresholds.fulfillmentSplitBacklogWindowMinutes,
-    )));
+    candidates.push(...(await findFulfillmentSplitBacklog(settings.thresholds)));
   }
 
   // Task #2396 — Lønnsomhets-vakt. Tung aggregat-spørring; throttles til
@@ -1688,7 +1708,8 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
     const already = await isAlreadyDispatched(
       candidate.kind,
       candidate.entityKey,
-      settings.dedupWindowMinutes,
+      // Task #3009 — fulfillment-split-backlog krever 24t dedup, ikke 30 min.
+      candidate.dedupWindowMinutesOverride ?? settings.dedupWindowMinutes,
     );
     if (already) {
       skipped += 1;
@@ -2223,55 +2244,105 @@ async function findUnprofitableProducts(
 // vendor-rad faller vi tilbake til id.
 interface FulfillmentSplitBacklogRow {
   vendor_id: string;
+  tenant_id: string | null;
   pending_count: number;
   failed_count: number;
   oldest_pending_at: Date | string | null;
 }
 
+// Task #3009 — dedup-vindu for vendor-split-backlog: maks 1 varsel pr.
+// vendor pr. døgn (vs. 30 min globalt for andre alert-kinds). Eksportert
+// så testene kan verifisere kravet uten å bygge full settings.
+export const FULFILLMENT_SPLIT_BACKLOG_DEDUP_MINUTES = 24 * 60;
+
+// Task #3009 — bygger deep-link til Marketplace → Utsatte splitter-fanen
+// med vendor-id pre-fylt i søkefeltet. Eksportert for test.
+export function buildFulfillmentSplitBacklogLink(vendorId: string): string {
+  return `/admin/nettbutikk/marketplace?tab=splitter&vendor=${encodeURIComponent(vendorId)}`;
+}
+
 async function findFulfillmentSplitBacklog(
-  pendingThreshold: number,
-  failedThreshold: number,
-  windowMinutes: number,
+  thresholds: DriftskoAlertSettings["thresholds"],
 ): Promise<AlertCandidate[]> {
+  const defaultPending = thresholds.fulfillmentSplitBacklogPendingThreshold;
+  const defaultFailed = thresholds.fulfillmentSplitBacklogFailedThreshold;
+  const defaultWindow = thresholds.fulfillmentSplitBacklogWindowMinutes;
+  const defaultAge = thresholds.fulfillmentSplitBacklogOldestPendingMinutes;
+  const perTenant = thresholds.fulfillmentSplitBacklogPerTenant ?? {};
+
+  // Vi må kunne bruke per-tenant-vinduer for failed-tellingen, så vi
+  // henter rådata pr. (tenant, vendor) i ett sveip og aggregerer i JS i
+  // stedet for å pre-filtrere i SQL. Dette er trygt fordi pending+failed
+  // er småtall (max-tak ~ MAX_ATTEMPTS-rader pr. ordre × N ordrer i
+  // backlog) og filtrert til relevant kind. For å beskytte mot
+  // patologiske datasett ber vi DB-en om en romslig max-grense.
   try {
-    // Vinduet gjelder for FAILED-rader (når vi gav opp). PENDING-rader
-    // teller vi uansett alder — en gammel pending er ekstra alvorlig og
-    // skal absolutt med. `details->>'vendorId'` er stringly typed; rader
-    // uten vendorId (eldre data) filtreres bort så vi ikke grupperer
-    // alle NULL-er sammen.
     const rows = (await db.execute(sql`
       SELECT
+        COALESCE(details->>'tenantId', '') AS tenant_id,
         (details->>'vendorId') AS vendor_id,
-        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END)::int AS pending_count,
-        SUM(CASE
-              WHEN status = 'failed'
-               AND COALESCE(finished_at, started_at) > NOW() - (${windowMinutes} || ' minutes')::interval
-              THEN 1 ELSE 0 END)::int AS failed_count,
-        MIN(CASE WHEN status = 'pending' THEN started_at END) AS oldest_pending_at
+        status,
+        started_at,
+        finished_at
       FROM automation_runs
       WHERE kind = 'fulfillment_split_retry'
         AND (details->>'vendorId') IS NOT NULL
         AND (
           status = 'pending'
           OR (status = 'failed'
-              AND COALESCE(finished_at, started_at) > NOW() - (${windowMinutes} || ' minutes')::interval)
+              AND COALESCE(finished_at, started_at) > NOW() - INTERVAL '7 days')
         )
-      GROUP BY (details->>'vendorId')
-      HAVING
-        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) >= ${pendingThreshold}
-        OR SUM(CASE
-                 WHEN status = 'failed'
-                  AND COALESCE(finished_at, started_at) > NOW() - (${windowMinutes} || ' minutes')::interval
-                 THEN 1 ELSE 0 END) >= ${failedThreshold}
-      ORDER BY pending_count DESC, failed_count DESC
-      LIMIT 50
-    `)).rows as unknown as FulfillmentSplitBacklogRow[];
+      LIMIT 5000
+    `)).rows as Array<{
+      tenant_id: string;
+      vendor_id: string;
+      status: string;
+      started_at: Date | string | null;
+      finished_at: Date | string | null;
+    }>;
 
     if (rows.length === 0) return [];
 
+    interface Bucket {
+      tenantId: string;
+      vendorId: string;
+      pending: number;
+      failed: number;
+      oldestPendingAt: number | null;
+    }
+    const buckets = new Map<string, Bucket>();
+    const now = Date.now();
+
+    for (const r of rows) {
+      const tenantId = r.tenant_id || "default";
+      const cfg = perTenant[tenantId] ?? {};
+      const windowMinutes = cfg.windowMinutes ?? defaultWindow;
+      const cutoffMs = now - windowMinutes * 60_000;
+      const ts = r.finished_at ?? r.started_at;
+      const tsMs = ts ? new Date(ts).getTime() : 0;
+
+      if (r.status === "failed" && tsMs < cutoffMs) continue;
+
+      const key = `${tenantId}::${r.vendor_id}`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = { tenantId, vendorId: r.vendor_id, pending: 0, failed: 0, oldestPendingAt: null };
+        buckets.set(key, b);
+      }
+      if (r.status === "pending") {
+        b.pending += 1;
+        const startedMs = r.started_at ? new Date(r.started_at).getTime() : null;
+        if (startedMs && (b.oldestPendingAt === null || startedMs < b.oldestPendingAt)) {
+          b.oldestPendingAt = startedMs;
+        }
+      } else if (r.status === "failed") {
+        b.failed += 1;
+      }
+    }
+
     // Slå opp vendor-navn én gang for hele batchen — billig og gir
     // leselig melding. Best-effort; mangler navn faller vi til id.
-    const vendorIds = rows.map((r) => r.vendor_id).filter(Boolean);
+    const vendorIds = Array.from(new Set(Array.from(buckets.values()).map((b) => b.vendorId)));
     const nameById = new Map<string, string>();
     if (vendorIds.length > 0) {
       try {
@@ -2284,30 +2355,76 @@ async function findFulfillmentSplitBacklog(
       } catch { /* best-effort */ }
     }
 
-    return rows.map((r) => {
-      const pending = Number(r.pending_count) || 0;
-      const failed = Number(r.failed_count) || 0;
-      const name = nameById.get(r.vendor_id) ?? r.vendor_id;
-      const oldestAgeMin = r.oldest_pending_at
-        ? Math.round((Date.now() - new Date(r.oldest_pending_at).getTime()) / 60_000)
-        : null;
-      const ageNote = oldestAgeMin !== null && oldestAgeMin > 0
+    const candidates: AlertCandidate[] = [];
+    for (const b of buckets.values()) {
+      const cfg = perTenant[b.tenantId] ?? {};
+      const pendingThreshold = cfg.pendingThreshold ?? defaultPending;
+      const failedThreshold = cfg.failedThreshold ?? defaultFailed;
+      const windowMinutes = cfg.windowMinutes ?? defaultWindow;
+      const ageThresholdMin = cfg.oldestPendingMinutes ?? defaultAge;
+
+      const oldestAgeMin = b.oldestPendingAt
+        ? Math.round((now - b.oldestPendingAt) / 60_000)
+        : 0;
+
+      const triggers: string[] = [];
+      if (b.pending >= pendingThreshold) {
+        triggers.push(`${b.pending} pending (terskel ${pendingThreshold})`);
+      }
+      if (b.failed >= failedThreshold) {
+        triggers.push(`${b.failed} failed siste ${windowMinutes} min (terskel ${failedThreshold})`);
+      }
+      // Task #3009 — age-grenen: én lang-fastlåst ordre er nok til varsel.
+      if (ageThresholdMin > 0 && oldestAgeMin >= ageThresholdMin) {
+        const hours = Math.round(oldestAgeMin / 60);
+        const thresholdHours = Math.round(ageThresholdMin / 60);
+        triggers.push(`eldste pending er ${hours}t gammel (terskel ${thresholdHours}t)`);
+      }
+      if (triggers.length === 0) continue;
+
+      const name = nameById.get(b.vendorId) ?? b.vendorId;
+      const ageNote = oldestAgeMin > 0
         ? ` Eldste pending-rad er ${oldestAgeMin} min gammel.`
         : "";
-      const reasons: string[] = [];
-      if (pending >= pendingThreshold) reasons.push(`${pending} pending (terskel ${pendingThreshold})`);
-      if (failed >= failedThreshold) reasons.push(`${failed} failed siste ${windowMinutes} min (terskel ${failedThreshold})`);
-      return {
+      // entityKey inkluderer tenant så samme vendor-id i to tenants ikke
+      // krasjer i dedup-tabellen. For default-tenant beholder vi rå
+      // vendor-id-form for bakoverkompat med eksisterende snoozes/UI.
+      const entityKey = b.tenantId === "default"
+        ? b.vendorId
+        : `${b.tenantId}:${b.vendorId}`;
+
+      candidates.push({
         kind: "fulfillment_split_backlog" as const,
-        entityKey: r.vendor_id,
+        entityKey,
         title: `Vendor "${name}" har utsatte splittinger`,
         message:
-          `${reasons.join(" og ")} for fulfillment_split_retry.${ageNote} ` +
+          `${triggers.join(" · ")} for fulfillment_split_retry.${ageNote} ` +
           `Sjekk vendor-status (aktiv? KYC? Stripe payouts?) og prøv på nytt fra "Utsatte splitter"-fanen.`,
-        link: "/admin/nettbutikk/marketplace",
-        logMeta: { vendorId: r.vendor_id, pending, failed, windowMinutes },
-      };
+        // Task #3009 — deep-link med vendor-filter pre-utfylt så drift
+        // lander rett på den aktuelle vendoren.
+        link: buildFulfillmentSplitBacklogLink(b.vendorId),
+        logMeta: {
+          tenantId: b.tenantId,
+          vendorId: b.vendorId,
+          pending: b.pending,
+          failed: b.failed,
+          oldestPendingAgeMin: oldestAgeMin,
+          windowMinutes,
+        },
+        // Task #3009 — maks 1 varsel pr. vendor pr. døgn.
+        dedupWindowMinutesOverride: FULFILLMENT_SPLIT_BACKLOG_DEDUP_MINUTES,
+      });
+    }
+
+    // Stabil sortering: eldste fastlåste først, så høyest pending-tall.
+    candidates.sort((a, b) => {
+      const ageA = Number(a.logMeta?.oldestPendingAgeMin ?? 0);
+      const ageB = Number(b.logMeta?.oldestPendingAgeMin ?? 0);
+      if (ageB !== ageA) return ageB - ageA;
+      return Number(b.logMeta?.pending ?? 0) - Number(a.logMeta?.pending ?? 0);
     });
+
+    return candidates.slice(0, 50);
   } catch (err) {
     logger.error("DriftskoAlerts", "findFulfillmentSplitBacklog feilet", { error: String(err) });
     return [];

@@ -125,17 +125,79 @@ nodeTest("fulfillment_split_backlog er registrert som AlertKind", () => {
   assert.match(ALERTS_SRC, /fulfillment_split_backlog:\s*"Vendor-split hoper seg opp"/);
 });
 
-nodeTest("findFulfillmentSplitBacklog grupperer pr. vendor og bruker vendor-id som entityKey", () => {
+nodeTest("findFulfillmentSplitBacklog aggregerer pr. vendor (filtrert til fulfillment_split_retry)", () => {
   assert.match(ALERTS_SRC, /async function findFulfillmentSplitBacklog\(/);
   assert.match(ALERTS_SRC, /kind\s*=\s*'fulfillment_split_retry'/);
-  assert.match(ALERTS_SRC, /GROUP BY \(details->>'vendorId'\)/);
-  // entityKey = vendor_id → dedup pr. vendor (ikke pr. ordre).
-  assert.match(ALERTS_SRC, /entityKey:\s*r\.vendor_id/);
-  // Deep-link mot marketplace-siden (Utsatte splitter-fanen ligger der).
-  assert.match(ALERTS_SRC, /link:\s*"\/admin\/nettbutikk\/marketplace"/);
+  // Aggregeringen skjer pr. vendor-id — uansett om vi bøtter i SQL eller JS,
+  // må vendor-id-feltet fra `details` være med i utvalget.
+  assert.match(ALERTS_SRC, /details->>'vendorId'/);
 });
 
 nodeTest("processDriftskoAlerts wirer fulfillment_split_backlog-scan", () => {
   assert.match(ALERTS_SRC, /fulfillmentSplitBacklogEnabled/);
   assert.match(ALERTS_SRC, /findFulfillmentSplitBacklog\(/);
+});
+
+// Task #3009 — driftsko-varsel for vendor-backlog skal:
+//   1. Ha en aldersterskel (default 24t) i tillegg til pending/failed-tellerne.
+//   2. Støtte per-tenant overrides for terskelene.
+//   3. Dedupe maks 1 varsel pr. vendor pr. døgn (24t = 1440 min), uavhengig
+//      av det globale 30-min dedup-vinduet.
+//   4. Deep-linke til "Utsatte splitter"-fanen MED vendor-id pre-utfylt.
+//   5. Aggregere pr. (tenant, vendor) så samme vendor-id i to tenants ikke
+//      kolliderer i dedup-tabellen.
+nodeTest("#3009: aldersterskel finnes som konfigurerbar setting", () => {
+  assert.match(ALERTS_SRC, /fulfillmentSplitBacklogOldestPendingMinutes/);
+  // Default = 24t = 1440 min. Tillat enten `24 * 60` eller `1440`.
+  assert.match(ALERTS_SRC, /fulfillmentSplitBacklogOldestPendingMinutes[\s\S]{0,200}default\((?:24\s*\*\s*60|1440)\)/);
+});
+
+nodeTest("#3009: per-tenant overrides finnes i thresholds-schemaet", () => {
+  assert.match(ALERTS_SRC, /fulfillmentSplitBacklogPerTenant/);
+  // Schemaet må eksponere alle fire feltene som overstyrbare pr. tenant.
+  assert.match(ALERTS_SRC, /pendingThreshold:\s*z\.number/);
+  assert.match(ALERTS_SRC, /failedThreshold:\s*z\.number/);
+  assert.match(ALERTS_SRC, /oldestPendingMinutes:\s*z\.number/);
+});
+
+nodeTest("#3009: dedup-vinduet er 24t (1440 min) for vendor-backlog", () => {
+  // Konstanten må eksistere og være 24 * 60 / 1440.
+  assert.match(
+    ALERTS_SRC,
+    /FULFILLMENT_SPLIT_BACKLOG_DEDUP_MINUTES\s*=\s*(?:24\s*\*\s*60|1440)/,
+  );
+  // Kandidatene må sette `dedupWindowMinutesOverride` slik at dispatch-
+  // loopen faktisk bruker 24t-vinduet i stedet for settings.dedupWindowMinutes.
+  assert.match(
+    ALERTS_SRC,
+    /dedupWindowMinutesOverride:\s*FULFILLMENT_SPLIT_BACKLOG_DEDUP_MINUTES/,
+  );
+  // Dispatch-loopen MÅ respektere overriden.
+  assert.match(
+    ALERTS_SRC,
+    /candidate\.dedupWindowMinutesOverride\s*\?\?\s*settings\.dedupWindowMinutes/,
+  );
+});
+
+nodeTest("#3009: deep-link inneholder vendor-id som pre-utfylt filter", () => {
+  // buildFulfillmentSplitBacklogLink må peke til Utsatte splitter-fanen
+  // med vendor-id som query-parameter.
+  assert.match(ALERTS_SRC, /buildFulfillmentSplitBacklogLink/);
+  assert.match(
+    ALERTS_SRC,
+    /\/admin\/nettbutikk\/marketplace\?tab=splitter&vendor=/,
+  );
+});
+
+nodeTest("#3009: Marketplace-frontend leser ?tab= og ?vendor= og sender til SplitRetriesTab", () => {
+  const marketplaceSrc = readFileSync(
+    path.join(ROOT, "client/src/pages/admin/_shell/nettbutikk/Marketplace.tsx"),
+    "utf8",
+  );
+  assert.match(marketplaceSrc, /readInitialUrlState/);
+  assert.match(marketplaceSrc, /params\.get\("tab"\)/);
+  assert.match(marketplaceSrc, /params\.get\("vendor"\)/);
+  // SplitRetriesTab må akseptere initialVendor og pre-fylle søket.
+  assert.match(marketplaceSrc, /SplitRetriesTab\s+initialVendor=\{initialVendor\}/);
+  assert.match(marketplaceSrc, /initialVendor\s*\?\?\s*""/);
 });

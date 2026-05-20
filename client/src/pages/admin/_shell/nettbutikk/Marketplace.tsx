@@ -106,8 +106,22 @@ function statusVariant(status: string): "success" | "warning" | "danger" | "neut
   return "neutral";
 }
 
+// Task #3009 — leser ?tab= og ?vendor= fra URL-en så drift-varselet kan
+// dyplinke rett inn på "Utsatte splitter"-fanen med vendor-id pre-utfylt.
+function readInitialUrlState(): { tab: TabId; vendor: string | null } {
+  if (typeof window === "undefined") return { tab: "vendors", vendor: null };
+  const params = new URLSearchParams(window.location.search);
+  const rawTab = params.get("tab");
+  const validTabs: TabId[] = ["vendors", "kyc", "kommisjon", "payouts", "splitter"];
+  const tab = (validTabs as string[]).includes(rawTab ?? "") ? (rawTab as TabId) : "vendors";
+  const vendor = params.get("vendor");
+  return { tab, vendor: vendor && vendor.trim().length > 0 ? vendor.trim() : null };
+}
+
 export default function Marketplace() {
-  const [tab, setTab] = useState<TabId>("vendors");
+  const initial = readInitialUrlState();
+  const [tab, setTab] = useState<TabId>(initial.tab);
+  const initialVendor = initial.vendor;
   return (
     <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Marketplace"]} pageTitle="Marketplace" pageSubtitle="" nav={nav} accent={accent}>
       <div className="flex flex-col gap-4">
@@ -130,7 +144,7 @@ export default function Marketplace() {
         {tab === "kyc" && <KycTab />}
         {tab === "kommisjon" && <CommissionTab />}
         {tab === "payouts" && <PayoutsTab />}
-        {tab === "splitter" && <SplitRetriesTab />}
+        {tab === "splitter" && <SplitRetriesTab initialVendor={initialVendor} />}
       </div>
     </NerveShell>
   );
@@ -773,11 +787,17 @@ function Sparkline({ values, testId }: { values: number[]; testId?: string }) {
   );
 }
 
-function SplitRetriesTab() {
+function SplitRetriesTab({ initialVendor = null }: { initialVendor?: string | null }) {
   const { toast } = useToast();
-  const [statusFilter, setStatusFilter] = useState<"pending" | "failed" | "completed" | "all">("pending");
-  const [search, setSearch] = useState("");
-  const [searchInput, setSearchInput] = useState("");
+  // Task #3009 — `initialVendor` kommer fra ?vendor= i URL-en (lenke fra
+  // drift-varselet). Når satt, åpner vi med vendor-id i søket og "alle
+  // statuser" så drift ser hele backloggen for den vendoren, ikke bare
+  // pending.
+  const [statusFilter, setStatusFilter] = useState<"pending" | "failed" | "completed" | "all">(
+    initialVendor ? "all" : "pending",
+  );
+  const [search, setSearch] = useState(initialVendor ?? "");
+  const [searchInput, setSearchInput] = useState(initialVendor ?? "");
   // Task #3007 — vendor-id som er åpen i snooze-modalen, eller null.
   const [snoozeTarget, setSnoozeTarget] = useState<{ vendorId: string; label: string } | null>(null);
   // Task #3002 — utvalg for bulk-aksjoner. Holder kun id-er som
