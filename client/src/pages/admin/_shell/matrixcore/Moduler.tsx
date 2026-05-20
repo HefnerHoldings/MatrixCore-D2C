@@ -15,7 +15,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
-import { useAdminUserPrefs, saveModulerPinned } from "@/hooks/useAdminApi";
+import { useAdminUserPrefs, saveModulerPinned, saveModulerListeVisning } from "@/hooks/useAdminApi";
 import { queryClient } from "@/lib/queryClient";
 import { ACCENTS, NerveShell, matrixcoreNav, type NerveAccent } from "../shared/_shell";
 import { Card, CardContent } from "@/components/ui/card";
@@ -883,6 +883,15 @@ export default function Moduler() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const initial = useMemo(() => parseFilters(search), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Task #2963 — Vi husker om URL-en EKSPLISITT hadde `sort` / `vis` ved
+  // første mount slik at en delbar lenke vinner over server-prefs på
+  // åpning. Senere endringer fra en annen enhet hydrérer fortsatt over
+  // lokal state (URL skrives da på nytt fra ny state).
+  const urlExplicit = useMemo(() => {
+    const sp = new URLSearchParams(search);
+    return { sort: sp.has("sort"), vis: sp.has("vis") };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [query, setQuery] = useState(initial.q);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(initial.type);
   const [kategoriFilter, setKategoriFilter] = useState<string>(initial.kat);
@@ -961,6 +970,92 @@ export default function Moduler() {
     setLocation(`/admin/matrixcore/moduler${next}`, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, typeFilter, kategoriFilter, aapne, vis, listeSort]);
+
+  // Task #2963 — Hydrér sortering + visnings-modus fra admin-user-prefs.
+  // På første mount vinner en eksplisitt URL-verdi (delbar lenke); ved
+  // senere endringer fra en annen enhet hydrérer vi alltid lokal state.
+  // `lastHydrated*Ref` lagrer siste server-verdi vi behandlet slik at en
+  // refetch som gir samme svar ikke resetter mid-edit-state.
+  const serverListeSort = userPrefsQ.data?.modulerListeSort ?? null;
+  const serverVisModus = userPrefsQ.data?.modulerVisModus ?? null;
+  const lastHydratedSortRef = useRef<string | null | undefined>(undefined);
+  const lastHydratedVisRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    if (lastHydratedSortRef.current === serverListeSort) return;
+    const wasFirst = lastHydratedSortRef.current === undefined;
+    lastHydratedSortRef.current = serverListeSort;
+    if (wasFirst && urlExplicit.sort) return;
+    if (!serverListeSort) return;
+    const [k, r] = serverListeSort.split(":");
+    if (!SORT_KOLONNER.includes(k as ListeSortKolonne)) return;
+    const retning: ListeSortRetning = r === "desc" ? "desc" : "asc";
+    setListeSort((prev) =>
+      prev.kolonne === k && prev.retning === retning
+        ? prev
+        : { kolonne: k as ListeSortKolonne, retning },
+    );
+  }, [serverListeSort, userPrefsQ.isLoading, urlExplicit.sort]);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    if (lastHydratedVisRef.current === serverVisModus) return;
+    const wasFirst = lastHydratedVisRef.current === undefined;
+    lastHydratedVisRef.current = serverVisModus;
+    if (wasFirst && urlExplicit.vis) return;
+    if (serverVisModus !== "kort" && serverVisModus !== "liste") return;
+    setVis((prev) => (prev === serverVisModus ? prev : serverVisModus));
+  }, [serverVisModus, userPrefsQ.isLoading, urlExplicit.vis]);
+
+  // Task #2963 — Debounced server-skriv ved endring av sortering / vis.
+  // Vi sammenligner med siste verdi vi har sett fra serveren for å unngå
+  // ekko-skriv av hydrerte verdier tilbake til server. URL-state holder
+  // delbar-lenke-fallback uavhengig av dette.
+  const VISNING_SAVE_DEBOUNCE_MS = 400;
+  const lastSavedSortRef = useRef<string | null | undefined>(undefined);
+  const lastSavedVisRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    const sortStr = `${listeSort.kolonne}:${listeSort.retning}`;
+    const baseline = lastSavedSortRef.current === undefined
+      ? serverListeSort
+      : lastSavedSortRef.current;
+    if (baseline === sortStr) {
+      lastSavedSortRef.current = sortStr;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      lastSavedSortRef.current = sortStr;
+      void saveModulerListeVisning({ sort: sortStr }).then((ok) => {
+        if (ok) {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+        } else {
+          lastSavedSortRef.current = undefined;
+        }
+      });
+    }, VISNING_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [listeSort, userPrefsQ.isLoading, serverListeSort]);
+  useEffect(() => {
+    if (userPrefsQ.isLoading) return;
+    const baseline = lastSavedVisRef.current === undefined
+      ? serverVisModus
+      : lastSavedVisRef.current;
+    if (baseline === vis) {
+      lastSavedVisRef.current = vis;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      lastSavedVisRef.current = vis;
+      void saveModulerListeVisning({ vis }).then((ok) => {
+        if (ok) {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+        } else {
+          lastSavedVisRef.current = undefined;
+        }
+      });
+    }, VISNING_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [vis, userPrefsQ.isLoading, serverVisModus]);
 
   // Task #2957 — Skriv lokalt umiddelbart (offline-fallback) og debounce
   // server-skriv så pinne/unpinne/dra-mange ikke spammer backend. Vi

@@ -1566,6 +1566,15 @@ export const adminUserPrefs = pgTable("admin_user_prefs", {
   // localStorage brukes som offline-fallback før innlogging / ved
   // hentefeil slik at valget reflekteres umiddelbart i UI.
   modulerListeKompakt: boolean("moduler_liste_kompakt").notNull().default(false),
+  // Task #2963 — Per-bruker valg av sorterings-kolonne+retning og
+  // visnings-modus (kort/liste) på modul-listen. URL beholdes som
+  // delbar-lenke-fallback, men sannhetskilden flyttes hit slik at en
+  // bruker som åpner siden på en ny enhet får samme visning.
+  // Format på `modulerListeSort`: "<kolonne>:<retning>", f.eks.
+  // "navn:asc". `modulerVisModus`: "kort" eller "liste". NULL = ikke
+  // satt enda — klienten faller tilbake til URL / default.
+  modulerListeSort: text("moduler_liste_sort"),
+  modulerVisModus: text("moduler_vis_modus"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

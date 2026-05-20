@@ -87,6 +87,18 @@ async function ensureHomeTables(): Promise<void> {
     ALTER TABLE admin_user_prefs
     ADD COLUMN IF NOT EXISTS moduler_liste_kompakt boolean NOT NULL DEFAULT false
   `);
+  // Task #2963 — per-bruker valg av sortering (kolonne+retning) og
+  // visnings-modus (kort/liste) på modul-listen, slik at valget følger
+  // brukeren mellom nettlesere/enheter. URL-state beholdes som
+  // delbar-lenke-fallback. NULL = ikke satt enda.
+  await db.execute(sql`
+    ALTER TABLE admin_user_prefs
+    ADD COLUMN IF NOT EXISTS moduler_liste_sort text
+  `);
+  await db.execute(sql`
+    ALTER TABLE admin_user_prefs
+    ADD COLUMN IF NOT EXISTS moduler_vis_modus text
+  `);
 }
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -336,6 +348,10 @@ export function registerAdminHomeRoutes(app: Express) {
         // Task #2962 — kompakt rad-tetthet på modul-listen, synket på tvers
         // av enheter via prefs i tillegg til localStorage-fallback.
         modulerListeKompakt: row?.modulerListeKompakt ?? false,
+        // Task #2963 — sortering + visnings-modus på modul-listen, synket
+        // på tvers av enheter. URL-state beholdes som delbar-lenke-fallback.
+        modulerListeSort: row?.modulerListeSort ?? null,
+        modulerVisModus: row?.modulerVisModus ?? null,
       });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke hente preferanser", { error: String(error) });
@@ -518,6 +534,66 @@ export function registerAdminHomeRoutes(app: Express) {
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke lagre moduler-liste-kompakt", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke lagre kompakt-valg" });
+    }
+  });
+
+  // Task #2963 — Per-bruker valg av sortering (kolonne+retning) og
+  // visnings-modus (kort/liste) i modul-listen
+  // (`/admin/matrixcore/moduler`). Body:
+  //   { sort?: string | null, vis?: "kort" | "liste" | null }
+  // Begge feltene er valgfrie men minst ett må være satt. URL-state
+  // beholdes som delbar-lenke-fallback i klienten.
+  app.post("/api/admin/user-prefs/moduler-liste-visning", requireAdmin, async (req, res) => {
+    try {
+      await ensureReady();
+      const userId = req.session.userId;
+      if (!userId) return res.status(401).json({ error: "Ikke autorisert" });
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const update: { modulerListeSort?: string | null; modulerVisModus?: string | null } = {};
+      if ("sort" in body) {
+        const v = body.sort;
+        if (v === null) {
+          update.modulerListeSort = null;
+        } else if (typeof v === "string" && /^(navn|kategori|type|status|sistKjort):(asc|desc)$/.test(v)) {
+          update.modulerListeSort = v;
+        } else {
+          return res.status(400).json({ error: "Ugyldig sort" });
+        }
+      }
+      if ("vis" in body) {
+        const v = body.vis;
+        if (v === null) {
+          update.modulerVisModus = null;
+        } else if (v === "kort" || v === "liste") {
+          update.modulerVisModus = v;
+        } else {
+          return res.status(400).json({ error: "Ugyldig vis" });
+        }
+      }
+      if (Object.keys(update).length === 0) {
+        return res.status(400).json({ error: "Ingen verdier oppgitt" });
+      }
+      const [row] = await db.select().from(adminUserPrefs).where(eq(adminUserPrefs.userId, userId)).limit(1);
+      if (row) {
+        await db.update(adminUserPrefs)
+          .set({ ...update, updatedAt: new Date() })
+          .where(eq(adminUserPrefs.userId, userId));
+      } else {
+        await db.insert(adminUserPrefs).values({
+          userId,
+          recentRoutes: [],
+          favorites: [],
+          ...update,
+        });
+      }
+      res.json({
+        ok: true,
+        modulerListeSort: update.modulerListeSort ?? row?.modulerListeSort ?? null,
+        modulerVisModus: update.modulerVisModus ?? row?.modulerVisModus ?? null,
+      });
+    } catch (error) {
+      logger.error("AdminHome", "Kunne ikke lagre moduler-liste-visning", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre visnings-valg" });
     }
   });
 

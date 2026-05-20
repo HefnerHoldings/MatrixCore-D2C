@@ -3409,6 +3409,11 @@ export interface AdminUserPrefs {
   // Task #2962 — kompakt rad-tetthet på modul-listen, synket på tvers
   // av enheter via prefs i tillegg til localStorage-fallback.
   modulerListeKompakt?: boolean;
+  // Task #2963 — sortering + visnings-modus på modul-listen, synket på
+  // tvers av enheter. URL-state beholdes som delbar-lenke-fallback.
+  // Format på `modulerListeSort`: "<kolonne>:<retning>", null = ikke satt.
+  modulerListeSort?: string | null;
+  modulerVisModus?: "kort" | "liste" | null;
 }
 
 // Task #2957 — Persist pinned modules + ordering from Modul-katalogen.
@@ -3438,6 +3443,26 @@ export async function saveModulerListeKompakt(kompakt: boolean): Promise<boolean
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kompakt }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Task #2963 — Persist sortering (kolonne+retning) og visnings-modus
+// (kort/liste) på modul-listen. URL-state beholdes som
+// delbar-lenke-fallback. Partial-merge: kun feltene som er med i body
+// oppdateres på server.
+export async function saveModulerListeVisning(
+  patch: { sort?: string | null; vis?: "kort" | "liste" | null },
+): Promise<boolean> {
+  try {
+    const res = await fetch("/api/admin/user-prefs/moduler-liste-visning", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
     });
     return res.ok;
   } catch {
