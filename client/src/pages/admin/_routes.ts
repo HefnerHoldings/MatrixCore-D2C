@@ -12,7 +12,8 @@ export type HubSlug =
   | "nettbutikk"
   | "innhold"
   | "marked"
-  | "koblinger";
+  | "koblinger"
+  | "prosjekter";
 
 export interface HubRouteDef {
   /** Component name (in `_shell/`) rendered when only `/admin/:hub` is hit. */
@@ -491,6 +492,18 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "auto-sync-hoppet-over": "CrossFrontAutoSkipped",
     },
   },
+  // Task #2965 — Prosjekter & Oppgaver fundament. To undersider:
+  //   /admin/prosjekter        → Prosjekter (liste + ny-modal)
+  //   /admin/prosjekter/mine   → Mine oppgaver (personlig To-Do)
+  //   /admin/prosjekter/p/:id  → Prosjekt-detalj-stub (queryparam `p`)
+  prosjekter: {
+    start: "ProsjekterListe",
+    pages: {
+      start: "ProsjekterListe",
+      mine: "MineOppgaver",
+      detalj: "ProsjektDetalj",
+    },
+  },
 };
 
 export const HUB_SLUGS: ReadonlyArray<HubSlug> = [
@@ -499,6 +512,7 @@ export const HUB_SLUGS: ReadonlyArray<HubSlug> = [
   "innhold",
   "marked",
   "koblinger",
+  "prosjekter",
 ];
 
 export function isHubSlug(value: string | null | undefined): value is HubSlug {
@@ -507,7 +521,8 @@ export function isHubSlug(value: string | null | undefined): value is HubSlug {
     value === "nettbutikk" ||
     value === "innhold" ||
     value === "marked" ||
-    value === "koblinger"
+    value === "koblinger" ||
+    value === "prosjekter"
   );
 }
 
