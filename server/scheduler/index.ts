@@ -746,6 +746,14 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`activity_log_retention`) eller env
     // (`ACTIVITY_LOG_RETENTION_DAYS`, range 30-1825).
     const { processActivityLogPrune } = await import("./activity-log-prune");
+    // Task #2980 (DB T-E) — nattlig prune av `system_events` og
+    // `referral_tracking_events` (de raskest-voksende telemetri-
+    // tabellene). Defaults: 30 d for system_events, 90 d for
+    // referral_tracking_events. Batched DELETE (10k rader pr.
+    // iterasjon). Konfig: system_settings + env-overrides. Detaljer:
+    // docs/architecture/23-telemetry-retention.md.
+    const { processSystemEventsPrune } = await import("./system-events-prune");
+    const { processReferralTrackingEventsPrune } = await import("./referral-tracking-events-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -900,6 +908,8 @@ async function runDailyTasks(): Promise<void> {
       processDriftskoSnoozeHistoryPrune(),
       processStorefrontLegacyForwardsPrune(),
       processActivityLogPrune(),
+      processSystemEventsPrune(),
+      processReferralTrackingEventsPrune(),
       processVideoReviewUploadsCleanup(),
       processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),
@@ -979,6 +989,8 @@ async function runDailyTasks(): Promise<void> {
       "DriftskoSnoozeHistoryPrune",
       "StorefrontLegacyForwardsPrune",
       "ActivityLogPrune",
+      "SystemEventsPrune",
+      "ReferralTrackingEventsPrune",
       "VideoReviewUploadsCleanup",
       "StudioLegacyVideosCleanup",
       "UploadImageOrphansCleanup",

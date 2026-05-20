@@ -215,6 +215,22 @@ export const SYSTEM_SETTING_KEYS = {
   // (range 30–730). Skjema:
   //   { retentionDays: number, updatedAt?: iso, updatedBy?: string }
   CDP_ACCURACY_HISTORY_RETENTION: "cdp_accuracy_history_retention",
+  // Task #2980 (DB T-E) — Retention-konfig for `system_events`.
+  // En nattlig prune-jobb (`processSystemEventsPrune` under
+  // `server/scheduler/system-events-prune.ts`) sletter rader eldre enn
+  // `retentionDays` (default 30) batchet i 10k rader pr. iterasjon.
+  // Konfigurerbar via env `SYSTEM_EVENTS_RETENTION_DAYS` (range 7–365).
+  // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }
+  SYSTEM_EVENTS_RETENTION: "system_events_retention",
+  // Task #2980 (DB T-E) — Retention-konfig for `referral_tracking_events`.
+  // Den raskest-voksende tracking-tabellen i MatrixCORE (én rad pr.
+  // referral-link-klikk/-deling). En nattlig prune-jobb
+  // (`processReferralTrackingEventsPrune` under
+  // `server/scheduler/referral-tracking-events-prune.ts`) sletter rader
+  // eldre enn `retentionDays` (default 90) batchet i 10k rader pr.
+  // iterasjon. Konfigurerbar via env
+  // `REFERRAL_TRACKING_EVENTS_RETENTION_DAYS` (range 30–730).
+  REFERRAL_TRACKING_EVENTS_RETENTION: "referral_tracking_events_retention",
   // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
   // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
   // (`shared/schema/customer-extras.ts`). Leses av
