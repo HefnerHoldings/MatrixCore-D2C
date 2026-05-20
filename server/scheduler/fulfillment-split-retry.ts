@@ -11,13 +11,18 @@
 //
 // Denne jobben:
 //   1. Plukker N pending-rader (FIFO på startedAt).
-//   2. Task #2998 — hvis raden har vært pending i mer enn
-//      `VENDOR_NOTIFY_AFTER_MS` (15 min) og vi ikke allerede har sendt
-//      en varsel, sender vi én e-post til vendor-kontakten med lenke
-//      til vendor-portalen. Idempotent på (vendor, ordre) via
-//      `details.vendorNotifiedAt` — flagget settes selv om e-posten
-//      feilet teknisk slik at vi ikke spammer vendoren. communication_logs-
-//      raden skrives av `sendGenericEmail`.
+//   2. Task #2998 + #2999 — vendor-varsling i opptil
+//      `MAX_VENDOR_NOTIFICATIONS` trinn:
+//        - Første varsel når raden har stått pending >= `VENDOR_NOTIFY_AFTER_MS`.
+//        - Påminnelse(r) når raden fortsatt er pending,
+//          `VENDOR_REMINDER_AFTER_MS` har gått siden forrige varsel, og
+//          totalt antall varsler < `MAX_VENDOR_NOTIFICATIONS`.
+//      Hver utsendelse claimes atomisk via et betinget UPDATE som inkrementerer
+//      `details.vendorNotificationCount` kun hvis terskelen fortsatt holder
+//      i DB-en — to parallelle tikker kan derfor ikke sende dobbelt for samme
+//      (vendor, ordre). communication_logs får én rad pr. utsendelse via
+//      `sendGenericEmail` (initial = type `vendor_fulfillment_blocked`,
+//      reminder = `vendor_fulfillment_reminder`).
 //   3. Kjører `createFulfillmentOrdersForOrder` på nytt.
 //      - Suksess → status='completed'.
 //      - Fortsatt deferrable → status='pending', attempts++, errorMessage.
@@ -43,13 +48,24 @@ const RUN_KIND = "fulfillment_split_retry";
 const BATCH_SIZE = 25;
 const MAX_ATTEMPTS = 12; // ~1 time hvis quick-tick er hvert 5. min
 
-// Task #2998 — terskel før vi varsler vendor om at en kunde-ordre står
-// fast på deres status. Må være LAVERE enn total retry-horisont
+// Task #2998 — terskel før vi sender FØRSTE vendor-varsel om at en kunde-ordre
+// står fast på deres status. Må være LAVERE enn total retry-horisont
 // (MAX_ATTEMPTS * 5 min ≈ 1 time) ellers rekker raden å bli markert
-// `failed` før vi får varslet. 15 min er kort nok til at varselet
-// sendes mens raden fortsatt er pending, og langt nok til at et
-// trivielt transient blip ikke utløser e-post.
+// `failed` før vi får varslet. 15 min er kort nok til at varselet sendes mens
+// raden fortsatt er pending, og langt nok til at et trivielt transient blip
+// ikke utløser e-post.
 export const VENDOR_NOTIFY_AFTER_MS = 15 * 60 * 1000;
+
+// Task #2999 — terskel for PÅMINNELSE. Krever at det har gått minst så lang
+// tid siden forrige varsel (initial eller tidligere påminnelse) før vi sender
+// neste. Settes lavt nok til at en påminnelse rekker innenfor retry-horisonten
+// (~1 t) men høyt nok til at vendor får tid til å reagere på forrige varsel.
+export const VENDOR_REMINDER_AFTER_MS = 25 * 60 * 1000;
+
+// Task #2999 — hard tak for hvor mange varsler vi sender pr. (vendor, ordre).
+// 1 = bare initial (gammel oppførsel). 2 = initial + én påminnelse. Vi setter
+// 2 som default; drift kan bumpe senere hvis retry-horisonten utvides.
+export const MAX_VENDOR_NOTIFICATIONS = 2;
 
 interface IntentDetails {
   code?: string;
@@ -57,10 +73,17 @@ interface IntentDetails {
   tenantId?: string;
   attempts?: number;
   lastAttemptAt?: string | null;
-  // Task #2998 — ISO-tidspunkt for når vi sendte varsel-e-post til
-  // vendor-kontakten. Sett ⇒ vi sender ikke flere varsler for samme
-  // (vendor, ordre).
+  // Task #2998 — ISO-tidspunkt for når vi sendte FØRSTE varsel-e-post til
+  // vendor-kontakten. Beholdes for bakoverkompatibilitet og for å vise
+  // første-varsel-tid i drift-UI.
   vendorNotifiedAt?: string | null;
+  // Task #2999 — utvidet idempotens. `vendorNotificationCount` teller hvor
+  // mange varsler (initial + påminnelser) som er sendt for raden.
+  // `vendorLastNotifiedAt` er tidspunktet for den siste utsendelsen og
+  // brukes som ankerpunkt for `VENDOR_REMINDER_AFTER_MS`.
+  vendorNotificationCount?: number;
+  vendorLastNotifiedAt?: string | null;
+  vendorNotifyError?: string | null;
 }
 
 function vendorPortalKycUrl(): string {
@@ -85,6 +108,8 @@ async function notifyVendorOfBlockedOrder(input: {
   tenantId: string;
   code: string | undefined;
   pendingSinceMs: number;
+  isReminder: boolean;
+  notificationNumber: number;
 }): Promise<{ sent: boolean; reason?: string }> {
   let vendor: { id: string; name: string; contactEmail: string | null; contactName: string | null; status: string } | undefined;
   try {
@@ -116,14 +141,20 @@ async function notifyVendorOfBlockedOrder(input: {
     }
   })();
 
-  const subject = `Handling kreves: kunde-ordre venter på dere`;
+  const subject = input.isReminder
+    ? `Påminnelse: kunde-ordre venter fortsatt på dere`
+    : `Handling kreves: kunde-ordre venter på dere`;
   const greeting = vendor.contactName?.trim() ? `Hei ${escapeHtml(vendor.contactName.trim())},` : "Hei,";
+  const reminderIntro = input.isReminder
+    ? `<p style="margin:0 0 16px;color:#b45309;line-height:1.5"><strong>Dette er en påminnelse</strong> — vi varslet dere tidligere, men ordren står fortsatt og venter. Hvis vi ikke får en avklaring snart må vi refundere kunden manuelt.</p>`
+    : "";
   const html = `
 <!doctype html><html lang="nb"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;padding:32px;color:#0f172a">
   <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;border:1px solid #e2e8f0;padding:32px">
     <tr><td>
       <h1 style="margin:0 0 8px;font-size:20px;color:#0f172a">En kunde-ordre venter på ${escapeHtml(vendor.name)}</h1>
       <p style="margin:0 0 16px;color:#475569;line-height:1.5">${greeting}</p>
+      ${reminderIntro}
       <p style="margin:0 0 16px;color:#475569;line-height:1.5">Ordre <strong>#${escapeHtml(orderRef)}</strong> har ventet i ca. ${hours} time(r) fordi ${escapeHtml(reasonLabel)}. Kunden er belastet og vi holder ordren klar, men vi kan ikke sende den til dere før statusen er i orden.</p>
       <p style="margin:0 0 24px;color:#475569;line-height:1.5">Logg inn i vendor-portalen for å fullføre KYC eller bekrefte at kontoen er aktiv. Når statusen er grønn plukker vi ordren opp automatisk.</p>
       <p style="margin:0 0 24px"><a href="${portalUrl}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600">Åpne vendor-portalen</a></p>
@@ -131,7 +162,10 @@ async function notifyVendorOfBlockedOrder(input: {
     </td></tr>
   </table>
 </body></html>`;
-  const text = `${greeting.replace(/<[^>]+>/g, "")}\n\nOrdre #${orderRef} har ventet ca. ${hours} time(r) fordi ${reasonLabel}. Logg inn i vendor-portalen for å fullføre KYC eller bekrefte at kontoen er aktiv: ${portalUrl}`;
+  const reminderTextIntro = input.isReminder
+    ? `PÅMINNELSE — vi varslet tidligere, men ordren står fortsatt og venter.\n\n`
+    : "";
+  const text = `${greeting.replace(/<[^>]+>/g, "")}\n\n${reminderTextIntro}Ordre #${orderRef} har ventet ca. ${hours} time(r) fordi ${reasonLabel}. Logg inn i vendor-portalen for å fullføre KYC eller bekrefte at kontoen er aktiv: ${portalUrl}`;
 
   try {
     const { sendGenericEmail } = await import("../email");
@@ -141,7 +175,7 @@ async function notifyVendorOfBlockedOrder(input: {
       html,
       text,
       recipientName: vendor.contactName ?? undefined,
-      type: "vendor_fulfillment_blocked",
+      type: input.isReminder ? "vendor_fulfillment_reminder" : "vendor_fulfillment_blocked",
       relatedEntityType: "order",
       relatedEntityId: orderId,
       metadata: {
@@ -150,6 +184,8 @@ async function notifyVendorOfBlockedOrder(input: {
         code: input.code ?? null,
         pendingHours: hours,
         portalUrl,
+        notificationNumber: input.notificationNumber,
+        isReminder: input.isReminder,
       },
     });
     if (!result.ok) {
@@ -170,13 +206,13 @@ interface RowInput {
   startedAt: Date | null;
 }
 
-// Task #2997 + #2998 — Felles per-rad-behandling. Den nattlige ticken
-// plukker flere rader, mens admin-"Prøv på nytt"-knappen kjører bare
-// én. Begge må oppdatere `automation_runs` på nøyaktig samme måte
+// Task #2997 + #2998 + #2999 — Felles per-rad-behandling. Den nattlige
+// ticken plukker flere rader, mens admin-"Prøv på nytt"-knappen kjører
+// bare én. Begge må oppdatere `automation_runs` på nøyaktig samme måte
 // (status, attempts, errorMessage, details). `skipVendorNotify` settes
-// av den manuelle retry-knappen i admin — drift har allerede sett
-// raden og tar manuelt ansvar; ingen grunn til å sende fersk
-// vendor-e-post i samme sekund.
+// av den manuelle retry-knappen i admin — drift har allerede sett raden
+// og tar manuelt ansvar; ingen grunn til å sende fersk vendor-e-post i
+// samme sekund.
 async function processSingleRow(
   row: RowInput,
   opts: { now: Date; skipVendorNotify?: boolean },
@@ -191,31 +227,81 @@ async function processSingleRow(
   const now = opts.now;
   let notified = false;
 
-  // Task #2998 — vendor-varsling før retry-forsøket. Vi sender én
-  // e-post pr. (vendor, ordre) når raden har stått pending lenger
-  // enn `VENDOR_NOTIFY_AFTER_MS`. Idempotensen er gjort
-  // CONCURRENCY-SAFE ved at vi først forsøker å "claime" raden med
-  // et atomisk UPDATE som kun lykkes hvis `details.vendorNotifiedAt`
-  // fortsatt er NULL i DB-en. Den scheduler-tikken som vinner claim-
-  // en er den eneste som sender e-posten — to parallelle tikker kan
-  // ikke begge sende, selv om de plukket samme rad samtidig.
-  // Flagget settes også når selve sendet feiler teknisk (med en
-  // `vendorNotifyError`-note) så vi ikke spammer vendoren ved
-  // gjentatte transient-feil — drift ser feilen i
-  // automation_runs.details og i log.
+  // Task #2998 + #2999 — vendor-varsling før retry-forsøket. Vi sender
+  // opptil `MAX_VENDOR_NOTIFICATIONS` e-poster pr. (vendor, ordre):
+  //   - Initial når raden har stått pending lenger enn `VENDOR_NOTIFY_AFTER_MS`.
+  //   - Påminnelse(r) når det har gått >= `VENDOR_REMINDER_AFTER_MS` siden
+  //     forrige varsel og totalt antall < `MAX_VENDOR_NOTIFICATIONS`.
+  // Idempotensen er CONCURRENCY-SAFE: vi forsøker først å "claime" raden
+  // med et atomisk UPDATE som kun lykkes hvis terskelen fortsatt holder i
+  // DB-en (count fortsatt = forventet OG (for påminnelse) forrige varsel
+  // >= GAP gammel). Den scheduler-tikken som vinner claim-en er den eneste
+  // som sender e-posten — to parallelle tikker kan ikke begge sende, selv
+  // om de plukket samme rad samtidig. Bakoverkompat: rader fra #2998 som
+  // kun har `vendorNotifiedAt` (uten count) behandles som count = 1.
+  // Vi setter også et feil-flagg `vendorNotifyError` når selve sendet
+  // feiler teknisk — men beholder claim-en så vi ikke spammer vendoren
+  // ved gjentatte transient-feil.
   const pendingSinceMs = row.startedAt ? Math.max(0, now.getTime() - row.startedAt.getTime()) : 0;
-  const alreadyNotified = Boolean(details.vendorNotifiedAt);
-  const eligibleAge = pendingSinceMs >= VENDOR_NOTIFY_AFTER_MS;
-  if (!opts.skipVendorNotify && !alreadyNotified && eligibleAge && details.vendorId) {
-    const notifiedAt = new Date().toISOString();
+  const notificationCount = details.vendorNotificationCount
+    ?? (details.vendorNotifiedAt ? 1 : 0);
+  const lastNotifiedAtIso = details.vendorLastNotifiedAt ?? details.vendorNotifiedAt ?? null;
+  const lastNotifiedMs = lastNotifiedAtIso ? Date.parse(lastNotifiedAtIso) : NaN;
+  const timeSinceLastMs = Number.isFinite(lastNotifiedMs)
+    ? Math.max(0, now.getTime() - lastNotifiedMs)
+    : Infinity;
+
+  let shouldNotify: false | { isReminder: boolean; nextCount: number } = false;
+  if (!opts.skipVendorNotify && details.vendorId
+      && notificationCount < MAX_VENDOR_NOTIFICATIONS) {
+    if (notificationCount === 0 && pendingSinceMs >= VENDOR_NOTIFY_AFTER_MS) {
+      shouldNotify = { isReminder: false, nextCount: 1 };
+    } else if (notificationCount >= 1 && timeSinceLastMs >= VENDOR_REMINDER_AFTER_MS) {
+      shouldNotify = { isReminder: true, nextCount: notificationCount + 1 };
+    }
+  }
+
+  if (shouldNotify && details.vendorId) {
+    const notifiedAtIso = new Date().toISOString();
+    const nextCount = shouldNotify.nextCount;
+    const isReminder = shouldNotify.isReminder;
+    const reminderGapSeconds = Math.floor(VENDOR_REMINDER_AFTER_MS / 1000);
+
     let claimed = false;
     try {
       const claimRows = await db.execute(sql`
         UPDATE ${automationRuns}
            SET details = COALESCE(${automationRuns.details}, '{}'::jsonb)
-                         || jsonb_build_object('vendorNotifiedAt', ${notifiedAt}::text)
+                         || jsonb_build_object(
+                              'vendorNotifiedAt',
+                              COALESCE(
+                                (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt'),
+                                ${notifiedAtIso}::text
+                              ),
+                              'vendorNotificationCount', ${nextCount}::int,
+                              'vendorLastNotifiedAt', ${notifiedAtIso}::text
+                            )
          WHERE ${automationRuns.id} = ${row.id}
-           AND (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt') IS NULL
+           AND COALESCE(
+                 (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotificationCount')::int,
+                 CASE
+                   WHEN (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt') IS NOT NULL
+                     THEN 1 ELSE 0
+                 END
+               ) = ${nextCount - 1}
+           AND (
+                 ${nextCount} = 1
+                 OR (
+                   COALESCE(
+                     (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorLastNotifiedAt'),
+                     (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt')
+                   ) IS NOT NULL
+                   AND EXTRACT(EPOCH FROM (NOW() - COALESCE(
+                         (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorLastNotifiedAt'),
+                         (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt')
+                       )::timestamptz)) >= ${reminderGapSeconds}
+                 )
+               )
          RETURNING id
       `);
       const rowsArr = Array.isArray(claimRows)
@@ -230,18 +316,23 @@ async function processSingleRow(
 
     if (claimed) {
       // Vi eier sende-retten. Speil i lokal kopi.
-      details.vendorNotifiedAt = notifiedAt;
+      details.vendorNotifiedAt = details.vendorNotifiedAt ?? notifiedAtIso;
+      details.vendorNotificationCount = nextCount;
+      details.vendorLastNotifiedAt = notifiedAtIso;
       const outcome = await notifyVendorOfBlockedOrder({
         vendorId: details.vendorId,
         orderId,
         tenantId,
         code: details.code,
         pendingSinceMs,
+        isReminder,
+        notificationNumber: nextCount,
       });
       if (outcome.sent) {
         notified = true;
-        logger.info(TAG, "vendor notified", {
+        logger.info(TAG, isReminder ? "vendor reminder notified" : "vendor notified", {
           orderId, vendorId: details.vendorId,
+          notificationNumber: nextCount,
           pendingMinutes: Math.round(pendingSinceMs / 60_000),
         });
       } else {
@@ -255,8 +346,9 @@ async function processSingleRow(
              WHERE ${automationRuns.id} = ${row.id}
           `);
         } catch { /* best-effort */ }
-        logger.warn(TAG, "vendor-varsel kunne ikke sendes", {
+        logger.warn(TAG, isReminder ? "vendor-påminnelse kunne ikke sendes" : "vendor-varsel kunne ikke sendes", {
           orderId, vendorId: details.vendorId, reason: outcome.reason,
+          notificationNumber: nextCount,
         });
       }
     }
@@ -315,9 +407,9 @@ async function processSingleRow(
 // admin-UI for én utvalgt rad. Vi nullstiller attempts-telleren slik
 // at en operatør som har reaktivert en vendor får full MAX_ATTEMPTS-
 // retry-budsjett før raden eventuelt markeres failed igjen.
-// `vendorNotifiedAt` bevares — har vendoren først blitt varslet skal
-// vi ikke sende på nytt bare fordi drift trykket knappen. Returnerer
-// null hvis raden ikke finnes / ikke er av riktig kind.
+// `vendorNotifiedAt` / `vendorNotificationCount` bevares — har vendoren
+// først blitt varslet skal vi ikke sende på nytt bare fordi drift trykket
+// knappen. Returnerer null hvis raden ikke finnes / ikke er av riktig kind.
 export async function retryFulfillmentSplitRow(rowId: string): Promise<{
   outcome: RowOutcome;
   errorMessage: string | null;
