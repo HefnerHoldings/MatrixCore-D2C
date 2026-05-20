@@ -108,3 +108,34 @@ nodeTest("scheduler/index.ts importerer og kaller processFulfillmentSplitRetry",
   );
   assert.match(idx, /processFulfillmentSplitRetry\(\)/);
 });
+
+// Task #3001 — Driftskø-alarmen for vendor-split backlog skal:
+//   1. Aggregere pr. vendor-id (gruppere på details->>'vendorId').
+//   2. Telle pending uansett alder + failed innen rullerende vindu.
+//   3. Bruke vendor-id som entityKey så dedup-vinduet treffer pr. vendor.
+//   4. Deep-linke til Marketplace (Utsatte splitter-fanen).
+//   5. Være listet i AlertKind-unionen og ALERT_KIND_LABELS.
+const ALERTS_SRC = readFileSync(
+  path.join(ROOT, "server/services/notifications/driftsko-alerts.ts"),
+  "utf8",
+);
+
+nodeTest("fulfillment_split_backlog er registrert som AlertKind", () => {
+  assert.match(ALERTS_SRC, /"fulfillment_split_backlog"/);
+  assert.match(ALERTS_SRC, /fulfillment_split_backlog:\s*"Vendor-split hoper seg opp"/);
+});
+
+nodeTest("findFulfillmentSplitBacklog grupperer pr. vendor og bruker vendor-id som entityKey", () => {
+  assert.match(ALERTS_SRC, /async function findFulfillmentSplitBacklog\(/);
+  assert.match(ALERTS_SRC, /kind\s*=\s*'fulfillment_split_retry'/);
+  assert.match(ALERTS_SRC, /GROUP BY \(details->>'vendorId'\)/);
+  // entityKey = vendor_id → dedup pr. vendor (ikke pr. ordre).
+  assert.match(ALERTS_SRC, /entityKey:\s*r\.vendor_id/);
+  // Deep-link mot marketplace-siden (Utsatte splitter-fanen ligger der).
+  assert.match(ALERTS_SRC, /link:\s*"\/admin\/nettbutikk\/marketplace"/);
+});
+
+nodeTest("processDriftskoAlerts wirer fulfillment_split_backlog-scan", () => {
+  assert.match(ALERTS_SRC, /fulfillmentSplitBacklogEnabled/);
+  assert.match(ALERTS_SRC, /findFulfillmentSplitBacklog\(/);
+});

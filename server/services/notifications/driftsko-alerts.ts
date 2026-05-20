@@ -79,6 +79,16 @@ export const driftskoAlertThresholdsSchema = z.object({
   productMarginPercent: z.number().min(-100).max(100).default(0),
   productMarginWindowDays: z.number().int().min(1).max(90).default(7),
   productMarginMinOrders: z.number().int().min(1).max(100).default(3),
+  // Task #3001 — Vendor-split backlog. Aggregerer pending/failed-rader i
+  // `automation_runs` (kind='fulfillment_split_retry') pr. vendor over et
+  // rullerende vindu. Varsel når én vendor har ≥ pendingThreshold pending
+  // ELLER ≥ failedThreshold failed innenfor vinduet. Drift ser allerede
+  // dette i admin-fanen (Task #2997), men trenger en proaktiv pinge når
+  // en deaktivert vendor begynner å samle ordrer.
+  fulfillmentSplitBacklogEnabled: z.boolean().default(true),
+  fulfillmentSplitBacklogPendingThreshold: z.number().int().min(1).max(1000).default(10),
+  fulfillmentSplitBacklogFailedThreshold: z.number().int().min(1).max(1000).default(3),
+  fulfillmentSplitBacklogWindowMinutes: z.number().int().min(5).max(1440 * 7).default(60),
 });
 
 export const driftskoAlertSettingsSchema = z.object({
@@ -119,6 +129,10 @@ const DEFAULT_SETTINGS: DriftskoAlertSettings = {
     productMarginPercent: 0,
     productMarginWindowDays: 7,
     productMarginMinOrders: 3,
+    fulfillmentSplitBacklogEnabled: true,
+    fulfillmentSplitBacklogPendingThreshold: 10,
+    fulfillmentSplitBacklogFailedThreshold: 3,
+    fulfillmentSplitBacklogWindowMinutes: 60,
   },
   dedupWindowMinutes: 30,
 };
@@ -706,7 +720,11 @@ export type AlertKind =
   // Task #2396 — Et produkt × kanal × fulfillment har gjennomsnittlig
   // contribution_margin_pct under terskel (eller absolutt-negativ margin)
   // over rullerende 7-dagers-vindu i `orders_actual_economics`.
-  | "product_margin_negative";
+  | "product_margin_negative"
+  // Task #3001 — pending/failed-rader for `fulfillment_split_retry` hoper
+  // seg opp pr. vendor. Drift må aktivere vendoren / sjekke KYC før
+  // kunden klager. Én alarm pr. vendor (dedup på vendor-id).
+  | "fulfillment_split_backlog";
 
 // Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
 // kinds. Hold synkronisert med AlertKind-unionen over.
@@ -726,6 +744,7 @@ export const ALERT_KINDS = [
   "front_brand_fallback",
   "sync_failure_rate_high",
   "product_margin_negative",
+  "fulfillment_split_backlog",
 ] as const satisfies readonly AlertKind[];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -744,6 +763,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   front_brand_fallback: "Front uten egen avsender (faller til Royal Tan)",
   sync_failure_rate_high: "Sync-feilrate over terskel",
   product_margin_negative: "Produkt taper penger",
+  fulfillment_split_backlog: "Vendor-split hoper seg opp",
 };
 
 interface AlertCandidate {
@@ -1589,6 +1609,16 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
     )));
   }
 
+  // Task #3001 — Vendor-split backlog. Lett aggregat-spørring; kjøres
+  // hver tikk og dedupes på vendor-id via standard dispatch-vinduet.
+  if (settings.thresholds.fulfillmentSplitBacklogEnabled) {
+    candidates.push(...(await findFulfillmentSplitBacklog(
+      settings.thresholds.fulfillmentSplitBacklogPendingThreshold,
+      settings.thresholds.fulfillmentSplitBacklogFailedThreshold,
+      settings.thresholds.fulfillmentSplitBacklogWindowMinutes,
+    )));
+  }
+
   // Task #2396 — Lønnsomhets-vakt. Tung aggregat-spørring; throttles til
   // én gang per døgn (eller force=true fra admin "Kjør skann nå").
   if (
@@ -2180,6 +2210,106 @@ async function findUnprofitableProducts(
     });
   } catch (err) {
     logger.error("DriftskoAlerts", "findUnprofitableProducts feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// Task #3001 — Vendor-split backlog. Aggregerer `automation_runs` med
+// kind='fulfillment_split_retry' og status pending/failed pr. vendor
+// innenfor et rullerende vindu. Emitter én alarm pr. vendor som er over
+// pending- eller failed-terskel. EntityKey = vendor-id slik at dedup-
+// vinduet (30 min default) hindrer at samme vendor varsler hvert tikk.
+// Vendor-navn slås opp best-effort så meldingen blir leselig; mangler
+// vendor-rad faller vi tilbake til id.
+interface FulfillmentSplitBacklogRow {
+  vendor_id: string;
+  pending_count: number;
+  failed_count: number;
+  oldest_pending_at: Date | string | null;
+}
+
+async function findFulfillmentSplitBacklog(
+  pendingThreshold: number,
+  failedThreshold: number,
+  windowMinutes: number,
+): Promise<AlertCandidate[]> {
+  try {
+    // Vinduet gjelder for FAILED-rader (når vi gav opp). PENDING-rader
+    // teller vi uansett alder — en gammel pending er ekstra alvorlig og
+    // skal absolutt med. `details->>'vendorId'` er stringly typed; rader
+    // uten vendorId (eldre data) filtreres bort så vi ikke grupperer
+    // alle NULL-er sammen.
+    const rows = (await db.execute(sql`
+      SELECT
+        (details->>'vendorId') AS vendor_id,
+        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END)::int AS pending_count,
+        SUM(CASE
+              WHEN status = 'failed'
+               AND COALESCE(finished_at, started_at) > NOW() - (${windowMinutes} || ' minutes')::interval
+              THEN 1 ELSE 0 END)::int AS failed_count,
+        MIN(CASE WHEN status = 'pending' THEN started_at END) AS oldest_pending_at
+      FROM automation_runs
+      WHERE kind = 'fulfillment_split_retry'
+        AND (details->>'vendorId') IS NOT NULL
+        AND (
+          status = 'pending'
+          OR (status = 'failed'
+              AND COALESCE(finished_at, started_at) > NOW() - (${windowMinutes} || ' minutes')::interval)
+        )
+      GROUP BY (details->>'vendorId')
+      HAVING
+        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) >= ${pendingThreshold}
+        OR SUM(CASE
+                 WHEN status = 'failed'
+                  AND COALESCE(finished_at, started_at) > NOW() - (${windowMinutes} || ' minutes')::interval
+                 THEN 1 ELSE 0 END) >= ${failedThreshold}
+      ORDER BY pending_count DESC, failed_count DESC
+      LIMIT 50
+    `)).rows as unknown as FulfillmentSplitBacklogRow[];
+
+    if (rows.length === 0) return [];
+
+    // Slå opp vendor-navn én gang for hele batchen — billig og gir
+    // leselig melding. Best-effort; mangler navn faller vi til id.
+    const vendorIds = rows.map((r) => r.vendor_id).filter(Boolean);
+    const nameById = new Map<string, string>();
+    if (vendorIds.length > 0) {
+      try {
+        const vendorRows = (await db.execute(sql`
+          SELECT id, name FROM vendors WHERE id IN (${sql.join(vendorIds.map((id) => sql`${id}`), sql`, `)})
+        `)).rows as Array<{ id: string; name: string | null }>;
+        for (const v of vendorRows) {
+          if (v.name) nameById.set(v.id, v.name);
+        }
+      } catch { /* best-effort */ }
+    }
+
+    return rows.map((r) => {
+      const pending = Number(r.pending_count) || 0;
+      const failed = Number(r.failed_count) || 0;
+      const name = nameById.get(r.vendor_id) ?? r.vendor_id;
+      const oldestAgeMin = r.oldest_pending_at
+        ? Math.round((Date.now() - new Date(r.oldest_pending_at).getTime()) / 60_000)
+        : null;
+      const ageNote = oldestAgeMin !== null && oldestAgeMin > 0
+        ? ` Eldste pending-rad er ${oldestAgeMin} min gammel.`
+        : "";
+      const reasons: string[] = [];
+      if (pending >= pendingThreshold) reasons.push(`${pending} pending (terskel ${pendingThreshold})`);
+      if (failed >= failedThreshold) reasons.push(`${failed} failed siste ${windowMinutes} min (terskel ${failedThreshold})`);
+      return {
+        kind: "fulfillment_split_backlog" as const,
+        entityKey: r.vendor_id,
+        title: `Vendor "${name}" har utsatte splittinger`,
+        message:
+          `${reasons.join(" og ")} for fulfillment_split_retry.${ageNote} ` +
+          `Sjekk vendor-status (aktiv? KYC? Stripe payouts?) og prøv på nytt fra "Utsatte splitter"-fanen.`,
+        link: "/admin/nettbutikk/marketplace",
+        logMeta: { vendorId: r.vendor_id, pending, failed, windowMinutes },
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findFulfillmentSplitBacklog feilet", { error: String(err) });
     return [];
   }
 }
