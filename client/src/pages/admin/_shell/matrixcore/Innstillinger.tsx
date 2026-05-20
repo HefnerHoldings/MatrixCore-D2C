@@ -106,6 +106,103 @@ function MinePreferanserCard() {
   const profileLocale = (user?.preferredLocale ?? null) as AdminLocale | null;
   const inSync = profileLocale === current;
 
+  // Task #2929 — Profilbilde-opplasting. To-stegs flyt via signert PUT-URL
+  // (POST /api/uploads/request-url → PUT direkte til GCS). Når PUT er
+  // ferdig kaller vi PATCH /api/admin/me/avatar med den signerte URL-en;
+  // serveren normaliserer til /objects/<id> og setter ACL=public slik at
+  // den kunde-vendte chat-widgeten kan vise bildet uten innlogging.
+  const avatarUrl = user?.avatarUrl ?? null;
+  const [savingAvatar, setSavingAvatar] = useState(false);
+
+  const persistAvatar = async (next: string | null) => {
+    setSavingAvatar(true);
+    try {
+      const res = await apiRequest("PATCH", "/api/admin/me/avatar", { avatarUrl: next });
+      await res.json().catch(() => null);
+      void qc.invalidateQueries({ queryKey: ["/api/admin/me"] });
+      toast({
+        title: next
+          ? t("settings.myPreferences.avatarSaved", "Profilbilde lagret")
+          : t("settings.myPreferences.avatarRemoved", "Profilbilde fjernet"),
+        duration: 1800,
+      });
+    } catch (err) {
+      toast({
+        title: t("settings.myPreferences.avatarSaveError", "Kunne ikke lagre profilbilde"),
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 2800,
+      });
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
+
+  const onAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset input value før vi awaiter slik at samme fil kan velges på nytt
+    // etter en feilet opplasting.
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast({
+        title: t("settings.myPreferences.avatarBadType", "Velg en bildefil"),
+        variant: "destructive",
+        duration: 2400,
+      });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({
+        title: t("settings.myPreferences.avatarTooLarge", "Bildet er for stort (maks 5 MB)"),
+        variant: "destructive",
+        duration: 2400,
+      });
+      return;
+    }
+    setSavingAvatar(true);
+    try {
+      // Steg 1: be om signert PUT-URL fra objektslager.
+      const reqRes = await fetch("/api/uploads/request-url", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: file.name,
+          size: file.size,
+          contentType: file.type || "application/octet-stream",
+        }),
+      });
+      if (!reqRes.ok) throw new Error(await reqRes.text());
+      const { uploadURL } = (await reqRes.json()) as { uploadURL: string };
+      // Steg 2: PUT bildet rett til GCS. Vi bruker IKKE `uploadFile`-helperen
+      // fordi den i tillegg kaller /api/uploads/complete og oppretter en
+      // media_assets-rad — vi vil ikke at profilbilder skal dukke opp i
+      // mediebiblioteket.
+      const putRes = await fetch(uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+      if (!putRes.ok) throw new Error("upload_failed");
+      // Steg 3: persister på admin-profilen (serveren normaliserer og setter ACL).
+      await persistAvatar(uploadURL);
+    } catch (err) {
+      toast({
+        title: t("settings.myPreferences.avatarSaveError", "Kunne ikke lagre profilbilde"),
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 2800,
+      });
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
+
+  const onRemoveAvatar = () => {
+    void persistAvatar(null);
+  };
+
   const persistDisplayPreferences = async (patch: {
     timezone?: string;
     dateFormat?: AdminDateFormat;
@@ -210,7 +307,80 @@ function MinePreferanserCard() {
       className="col-span-12"
     >
       <div className="grid grid-cols-12 gap-3 items-start">
+        {/* Task #2929 — Profilbilde: vises i admin-headeren og i den
+            kunde-vendte chat-widgeten når agenten har overtatt samtalen. */}
         <div className="col-span-4">
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+            {t("settings.myPreferences.avatarLabel", "Profilbilde")}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {t(
+              "settings.myPreferences.avatarHint",
+              "Vises i admin-menyen og i chat-vinduet hos kunden når du tar over.",
+            )}
+          </div>
+        </div>
+        <div className="col-span-8">
+          <div className="flex items-center gap-3">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt=""
+                className="w-14 h-14 rounded-md object-cover border border-slate-200 bg-slate-50"
+                data-testid="img-avatar-preview"
+              />
+            ) : (
+              <div
+                className="w-14 h-14 rounded-md grid place-items-center bg-slate-100 text-slate-500 text-sm font-mono"
+                data-testid="placeholder-avatar-preview"
+              >
+                {initials(user?.name)}
+              </div>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <label
+                className={`inline-flex items-center justify-center text-xs font-medium px-3 py-1.5 rounded-md border cursor-pointer transition ${
+                  savingAvatar || !user?.id
+                    ? "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+                data-testid="label-upload-avatar"
+              >
+                {savingAvatar
+                  ? t("common.saving")
+                  : avatarUrl
+                    ? t("settings.myPreferences.avatarReplace", "Bytt bilde")
+                    : t("settings.myPreferences.avatarUpload", "Last opp bilde")}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={savingAvatar || !user?.id}
+                  onChange={onAvatarFileChange}
+                  className="hidden"
+                  data-testid="input-avatar-file"
+                />
+              </label>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={onRemoveAvatar}
+                  disabled={savingAvatar}
+                  className="inline-flex items-center justify-center text-xs px-3 py-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+                  data-testid="btn-remove-avatar"
+                >
+                  {t("settings.myPreferences.avatarRemove", "Fjern bilde")}
+                </button>
+              )}
+              {!user?.id && (
+                <div className="text-[11px] text-slate-500">
+                  {t("settings.myPreferences.notSignedIn")}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="col-span-4 mt-3 pt-3 border-t border-slate-100">
           <div className="text-[11px] tracking-wider text-slate-500 uppercase">
             {t("topbar.languageMenu.label")}
           </div>

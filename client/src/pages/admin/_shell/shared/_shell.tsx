@@ -99,6 +99,9 @@ export type NerveAdminUser = {
   role: string;
   roleLabel: string;
   frontId: string | null;
+  // Task #2929 — Profilbilde for admin (vises i user-chip og chat-widget).
+  // null/undefined = ingen avatar; UI viser initialer i stedet.
+  avatarUrl?: string | null;
 };
 const NerveAdminUserContext = createContext<NerveAdminUser | null>(null);
 export const NerveAdminUserProvider = NerveAdminUserContext.Provider;
@@ -2747,17 +2750,32 @@ export function NerveShell({
         >
           <div className="relative shrink-0">
             {user ? (
-              <div
-                className="w-9 h-9 rounded-md text-white text-xs grid place-items-center font-bold font-mono tracking-wider"
-                style={{
-                  background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 120%)`,
-                  boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
-                }}
-                aria-hidden="true"
-                data-testid="avatar-user-initials"
-              >
-                {user.initials}
-              </div>
+              user.avatarUrl ? (
+                /* Task #2929 — Bruk profilbildet i user-chipen når admin har
+                   lastet opp ett. Vi beholder ramme/glow så det matcher
+                   initialer-versjonen visuelt. */
+                <img
+                  src={user.avatarUrl}
+                  alt=""
+                  className="w-9 h-9 rounded-md object-cover"
+                  style={{
+                    boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
+                  }}
+                  data-testid="avatar-user-photo"
+                />
+              ) : (
+                <div
+                  className="w-9 h-9 rounded-md text-white text-xs grid place-items-center font-bold font-mono tracking-wider"
+                  style={{
+                    background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 120%)`,
+                    boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
+                  }}
+                  aria-hidden="true"
+                  data-testid="avatar-user-initials"
+                >
+                  {user.initials}
+                </div>
+              )
             ) : (
               <div
                 className="w-9 h-9 rounded-md bg-white/[0.06] animate-pulse"

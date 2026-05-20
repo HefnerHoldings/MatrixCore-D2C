@@ -20,6 +20,10 @@ export interface AdminMe {
   // Task #2389 — Sist valgte tidsrom for lønnsomhets-rapport / dashboard
   // (i dager). null/undefined = ikke satt; UI faller tilbake til 30 dager.
   dashboardPeriodDays?: number | null;
+  // Task #2929 — Profilbilde for admin. Vises i admin-headeren og i den
+  // kunde-vendte chat-widgeten når agenten har overtatt samtalen. null =
+  // ikke satt; UI faller tilbake til initialer.
+  avatarUrl?: string | null;
   // Task #2182 — ISO-tidsstempel for siste innlogging; brukes av
   // useOrbPersona som første-besøk-anker for inaktivitets-deteksjon.
   lastActiveAt?: string | null;
