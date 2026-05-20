@@ -60,6 +60,9 @@ import {
   ChevronDown,
   ChevronRight,
   Layers,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -631,25 +634,36 @@ function serializeFilters(
 
 // Task #2952 — Per-bruker favoritt-pinning. Lagres i localStorage som første
 // runde; server-side persistens er en naturlig oppfølger.
+// Task #2956 — Pinned er nå en ordnet liste (string[]) for å støtte
+// drag-and-drop reorder. LS-formatet er fortsatt JSON-array, så eksisterende
+// data fra v1 leses uten migrering.
 const PINNED_LS_KEY = "matrixcore.moduler.pinned.v1";
 
-function lesPinnedFraLocalStorage(): Set<string> {
-  if (typeof window === "undefined") return new Set();
+function lesPinnedFraLocalStorage(): string[] {
+  if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(PINNED_LS_KEY);
-    if (!raw) return new Set();
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const v of parsed) {
+      if (typeof v === "string" && !seen.has(v)) {
+        seen.add(v);
+        out.push(v);
+      }
+    }
+    return out;
   } catch {
-    return new Set();
+    return [];
   }
 }
 
-function skrivPinnedTilLocalStorage(pinned: Set<string>) {
+function skrivPinnedTilLocalStorage(pinned: string[]) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(PINNED_LS_KEY, JSON.stringify(Array.from(pinned)));
+    window.localStorage.setItem(PINNED_LS_KEY, JSON.stringify(pinned));
   } catch {
     // ignorer quota/private mode-feil
   }
@@ -820,7 +834,8 @@ export default function Moduler() {
   const [kategoriFilter, setKategoriFilter] = useState<string>(initial.kat);
   const [aapne, setAapne] = useState<Set<string>>(initial.aapne);
   const [vis, setVis] = useState<VisModus>(initial.vis);
-  const [pinned, setPinned] = useState<Set<string>>(() => lesPinnedFraLocalStorage());
+  const [pinned, setPinned] = useState<string[]>(() => lesPinnedFraLocalStorage());
+  const [dragId, setDragId] = useState<string | null>(null);
   const [valgtBackendModul, setValgtBackendModul] = useState<BackendModul | null>(null);
   const [backendOversikt, setBackendOversikt] = useState(false);
   const { byId: healthById, available: healthAvailable } = useModuleHealth();
@@ -836,10 +851,36 @@ export default function Moduler() {
   }, [pinned]);
 
   const togglePin = (id: string) => {
+    setPinned((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  // Task #2956 — Flytt favoritt opp/ned (tastatur-tilgjengelig alternativ til
+  // drag-and-drop). delta=-1 = opp, delta=1 = ned. No-op hvis vi er ved kanten.
+  const movePin = (id: string, delta: -1 | 1) => {
     setPinned((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const idx = prev.indexOf(id);
+      if (idx < 0) return prev;
+      const newIdx = idx + delta;
+      if (newIdx < 0 || newIdx >= prev.length) return prev;
+      const next = prev.slice();
+      [next[idx], next[newIdx]] = [next[newIdx], next[idx]];
+      return next;
+    });
+  };
+
+  // Task #2956 — Flytt `fromId` til posisjonen til `toId` (brukes ved drop).
+  // Ved nedover-drag må vi justere mål-indeksen med -1 etter splice-fjerning,
+  // ellers havner elementet ETTER drop-målet i stedet for på dens posisjon.
+  const reorderPin = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    setPinned((prev) => {
+      const from = prev.indexOf(fromId);
+      const to = prev.indexOf(toId);
+      if (from < 0 || to < 0 || from === to) return prev;
+      const next = prev.slice();
+      const [moved] = next.splice(from, 1);
+      const adjustedTo = from < to ? to - 1 : to;
+      next.splice(adjustedTo, 0, moved);
       return next;
     });
   };
@@ -931,16 +972,20 @@ export default function Moduler() {
     return out;
   }, [healthById, healthAvailable]);
 
+  // Task #2956 — Bevarer eksplisitt rekkefølge fra `pinned` (ikke alfabetisk),
+  // slik at drag-and-drop / opp-ned-flytting reflekteres umiddelbart.
   const pinnedModuler = useMemo(() => {
-    if (pinned.size === 0) return [] as Modul[];
+    if (pinned.length === 0) return [] as Modul[];
     const byId = new Map(ALLE_MODULER.map((m) => [m.id, m]));
     const out: Modul[] = [];
     for (const id of pinned) {
       const m = byId.get(id);
       if (m) out.push(m);
     }
-    return out.sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
+    return out;
   }, [pinned]);
+
+  const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
 
   const renderCtx: RenderCtx = {
     healthById,
@@ -948,7 +993,7 @@ export default function Moduler() {
     setLocation,
     aapneModulForBackend,
     vis,
-    pinned,
+    pinned: pinnedSet,
     togglePin,
   };
 
@@ -1266,7 +1311,75 @@ export default function Moduler() {
                 }
                 data-testid="favoritter-innhold"
               >
-                {pinnedModuler.map((m) => renderModulKort(m, kategoriFor(m.kategori), renderCtx))}
+                {pinnedModuler.map((m, idx) => {
+                  const draggesNa = dragId === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      draggable
+                      onDragStart={(e) => {
+                        setDragId(m.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        try {
+                          e.dataTransfer.setData("text/plain", m.id);
+                        } catch {
+                          // Safari kan kaste på setData i visse moduser — ignorer.
+                        }
+                      }}
+                      onDragOver={(e) => {
+                        if (!dragId || dragId === m.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const fromId = e.dataTransfer.getData("text/plain") || dragId;
+                        if (fromId) reorderPin(fromId, m.id);
+                        setDragId(null);
+                      }}
+                      onDragEnd={() => setDragId(null)}
+                      data-testid={`favoritt-wrap-${m.id}`}
+                      data-drag-active={draggesNa ? "true" : "false"}
+                      className={`group/fav relative ${
+                        draggesNa ? "opacity-50" : ""
+                      } ${dragId && dragId !== m.id ? "outline-dashed outline-1 outline-amber-300/60 outline-offset-2 rounded-md" : ""}`}
+                    >
+                      <div className="absolute -top-2 right-2 z-10 flex items-center gap-0.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded shadow-sm px-1 py-0.5 opacity-0 group-hover/fav:opacity-100 focus-within:opacity-100 transition-opacity">
+                        <span
+                          className="cursor-grab text-zinc-400 px-0.5"
+                          title="Dra for å endre rekkefølge"
+                          aria-hidden="true"
+                          data-testid={`favoritt-drag-handle-${m.id}`}
+                        >
+                          <GripVertical className="w-3 h-3" />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => movePin(m.id, -1)}
+                          disabled={idx === 0}
+                          data-testid={`btn-favoritt-opp-${m.id}`}
+                          aria-label={`Flytt ${m.navn} opp i favoritter`}
+                          title="Flytt opp"
+                          className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed p-0.5"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => movePin(m.id, 1)}
+                          disabled={idx === pinnedModuler.length - 1}
+                          data-testid={`btn-favoritt-ned-${m.id}`}
+                          aria-label={`Flytt ${m.navn} ned i favoritter`}
+                          title="Flytt ned"
+                          className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed p-0.5"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {renderModulKort(m, kategoriFor(m.kategori), renderCtx)}
+                    </div>
+                  );
+                })}
               </div>
             </CardContent>
           </Card>
