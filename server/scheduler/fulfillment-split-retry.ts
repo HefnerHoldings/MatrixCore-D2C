@@ -11,18 +11,25 @@
 //
 // Denne jobben:
 //   1. Plukker N pending-rader (FIFO på startedAt).
-//   2. Kjører `createFulfillmentOrdersForOrder` på nytt.
+//   2. Task #2998 — hvis raden har vært pending i mer enn
+//      `VENDOR_NOTIFY_AFTER_MS` (2 timer) og vi ikke allerede har sendt
+//      en varsel, sender vi én e-post til vendor-kontakten med lenke
+//      til vendor-portalen. Idempotent på (vendor, ordre) via
+//      `details.vendorNotifiedAt` — flagget settes selv om e-posten
+//      feilet teknisk slik at vi ikke spammer vendoren. communication_logs-
+//      raden skrives av `sendGenericEmail`.
+//   3. Kjører `createFulfillmentOrdersForOrder` på nytt.
 //      - Suksess → status='completed'.
 //      - Fortsatt deferrable → status='pending', attempts++, errorMessage.
 //        Etter MAX_ATTEMPTS markeres raden 'failed' så drift ser den.
 //      - Fatal feil → status='failed' med feilmelding.
-//   3. Kjøringen er trygg å kalle hvert quick-tick (5 min) — vendor_id +
+//   4. Kjøringen er trygg å kalle hvert quick-tick (5 min) — vendor_id +
 //      order_id på unique-indeksen i `vendor_fulfillment_orders` hindrer
 //      dobbel-insert hvis to ticks plukker samme rad samtidig.
 
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
-import { automationRuns } from "@shared/schema";
+import { automationRuns, vendors, orders } from "@shared/schema";
 import { logger } from "../logger";
 
 const TAG = "FulfillmentSplitRetry";
@@ -30,32 +37,145 @@ const RUN_KIND = "fulfillment_split_retry";
 const BATCH_SIZE = 25;
 const MAX_ATTEMPTS = 12; // ~1 time hvis quick-tick er hvert 5. min
 
+// Task #2998 — terskel før vi varsler vendor om at en kunde-ordre står
+// fast på deres status. Må være LAVERE enn total retry-horisont
+// (MAX_ATTEMPTS * 5 min ≈ 1 time) ellers rekker raden å bli markert
+// `failed` før vi får varslet. 15 min er kort nok til at varselet
+// sendes mens raden fortsatt er pending, og langt nok til at et
+// trivielt transient blip ikke utløser e-post.
+export const VENDOR_NOTIFY_AFTER_MS = 15 * 60 * 1000;
+
 interface IntentDetails {
   code?: string;
   vendorId?: string;
   tenantId?: string;
   attempts?: number;
   lastAttemptAt?: string | null;
+  // Task #2998 — ISO-tidspunkt for når vi sendte varsel-e-post til
+  // vendor-kontakten. Sett ⇒ vi sender ikke flere varsler for samme
+  // (vendor, ordre).
+  vendorNotifiedAt?: string | null;
 }
 
-export async function processFulfillmentSplitRetry(): Promise<{
+function vendorPortalKycUrl(): string {
+  const admin = (process.env.STOREFRONT_ADMIN_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const pub = (process.env.STOREFRONT_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
+  const base = admin || pub;
+  return base ? `${base}/vendor/login` : "/vendor/login";
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function notifyVendorOfBlockedOrder(input: {
+  vendorId: string;
+  orderId: string;
+  tenantId: string;
+  code: string | undefined;
+  pendingSinceMs: number;
+}): Promise<{ sent: boolean; reason?: string }> {
+  let vendor: { id: string; name: string; contactEmail: string | null; contactName: string | null; status: string } | undefined;
+  try {
+    const rows = await db.select({
+      id: vendors.id,
+      name: vendors.name,
+      contactEmail: vendors.contactEmail,
+      contactName: vendors.contactName,
+      status: vendors.status,
+    }).from(vendors).where(eq(vendors.id, input.vendorId)).limit(1);
+    vendor = rows[0];
+  } catch (err) {
+    return { sent: false, reason: `vendor-oppslag feilet: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if (!vendor) return { sent: false, reason: "vendor finnes ikke" };
+  const to = vendor.contactEmail?.trim();
+  if (!to) return { sent: false, reason: "vendor mangler contactEmail" };
+
+  const orderId = input.orderId;
+  const orderRef = orderId.slice(0, 8);
+  const portalUrl = vendorPortalKycUrl();
+  const hours = Math.max(1, Math.round(input.pendingSinceMs / (60 * 60 * 1000)));
+  const reasonLabel = (() => {
+    switch (input.code) {
+      case "VENDOR_INACTIVE": return "vendor-kontoen står som inaktiv";
+      case "VENDOR_KYC_PENDING": return "KYC-godkjenningen er ikke fullført";
+      case "VENDOR_PAYOUTS_DISABLED": return "Stripe payouts er deaktivert";
+      default: return "vendor-statusen blokkerer fulfillment";
+    }
+  })();
+
+  const subject = `Handling kreves: kunde-ordre venter på dere`;
+  const greeting = vendor.contactName?.trim() ? `Hei ${escapeHtml(vendor.contactName.trim())},` : "Hei,";
+  const html = `
+<!doctype html><html lang="nb"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;padding:32px;color:#0f172a">
+  <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;border:1px solid #e2e8f0;padding:32px">
+    <tr><td>
+      <h1 style="margin:0 0 8px;font-size:20px;color:#0f172a">En kunde-ordre venter på ${escapeHtml(vendor.name)}</h1>
+      <p style="margin:0 0 16px;color:#475569;line-height:1.5">${greeting}</p>
+      <p style="margin:0 0 16px;color:#475569;line-height:1.5">Ordre <strong>#${escapeHtml(orderRef)}</strong> har ventet i ca. ${hours} time(r) fordi ${escapeHtml(reasonLabel)}. Kunden er belastet og vi holder ordren klar, men vi kan ikke sende den til dere før statusen er i orden.</p>
+      <p style="margin:0 0 24px;color:#475569;line-height:1.5">Logg inn i vendor-portalen for å fullføre KYC eller bekrefte at kontoen er aktiv. Når statusen er grønn plukker vi ordren opp automatisk.</p>
+      <p style="margin:0 0 24px"><a href="${portalUrl}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600">Åpne vendor-portalen</a></p>
+      <p style="margin:0;color:#94a3b8;font-size:12px;line-height:1.5">Hvis knappen ikke virker, kopier denne lenken inn i nettleseren:<br><span style="word-break:break-all">${portalUrl}</span></p>
+    </td></tr>
+  </table>
+</body></html>`;
+  const text = `${greeting.replace(/<[^>]+>/g, "")}\n\nOrdre #${orderRef} har ventet ca. ${hours} time(r) fordi ${reasonLabel}. Logg inn i vendor-portalen for å fullføre KYC eller bekrefte at kontoen er aktiv: ${portalUrl}`;
+
+  try {
+    const { sendGenericEmail } = await import("../email");
+    const result = await sendGenericEmail({
+      to,
+      subject,
+      html,
+      text,
+      recipientName: vendor.contactName ?? undefined,
+      type: "vendor_fulfillment_blocked",
+      relatedEntityType: "order",
+      relatedEntityId: orderId,
+      metadata: {
+        vendorId: vendor.id,
+        tenantId: input.tenantId,
+        code: input.code ?? null,
+        pendingHours: hours,
+        portalUrl,
+      },
+    });
+    if (!result.ok) {
+      return { sent: false, reason: result.error ?? "sendGenericEmail returnerte ok=false" };
+    }
+    return { sent: true };
+  } catch (err) {
+    return { sent: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function processFulfillmentSplitRetry(now: Date = new Date()): Promise<{
   picked: number;
   completed: number;
   deferred: number;
   failed: number;
+  notified: number;
 }> {
   let picked = 0;
   let completed = 0;
   let deferred = 0;
   let failed = 0;
+  let notified = 0;
 
-  let pending: Array<{ id: string; referenceId: string; details: unknown; frontId: string | null }>;
+  let pending: Array<{ id: string; referenceId: string; details: unknown; frontId: string | null; startedAt: Date | null }>;
   try {
     pending = await db.select({
       id: automationRuns.id,
       referenceId: automationRuns.referenceId,
       details: automationRuns.details,
       frontId: automationRuns.frontId,
+      startedAt: automationRuns.startedAt,
     }).from(automationRuns)
       .where(and(
         eq(automationRuns.kind, RUN_KIND),
@@ -67,10 +187,10 @@ export async function processFulfillmentSplitRetry(): Promise<{
     // Tabellen / kolonnen kan mangle i en helt fersk DB før db:push har
     // kjørt. Hopp stille — neste tick prøver igjen.
     logger.warn(TAG, "lookup feilet, hopper over tick", { error: String(err) });
-    return { picked, completed, deferred, failed };
+    return { picked, completed, deferred, failed, notified };
   }
 
-  if (pending.length === 0) return { picked, completed, deferred, failed };
+  if (pending.length === 0) return { picked, completed, deferred, failed, notified };
   picked = pending.length;
 
   const { createFulfillmentOrdersForOrder, FulfillmentDeferrableError } =
@@ -81,6 +201,77 @@ export async function processFulfillmentSplitRetry(): Promise<{
     const attempts = (details.attempts ?? 0) + 1;
     const tenantId = details.tenantId ?? "default";
     const orderId = row.referenceId;
+
+    // Task #2998 — vendor-varsling før retry-forsøket. Vi sender én
+    // e-post pr. (vendor, ordre) når raden har stått pending lenger
+    // enn `VENDOR_NOTIFY_AFTER_MS`. Idempotensen er gjort
+    // CONCURRENCY-SAFE ved at vi først forsøker å "claime" raden med
+    // et atomisk UPDATE som kun lykkes hvis `details.vendorNotifiedAt`
+    // fortsatt er NULL i DB-en. Den scheduler-tikken som vinner claim-
+    // en er den eneste som sender e-posten — to parallelle tikker kan
+    // ikke begge sende, selv om de plukket samme rad samtidig.
+    // Flagget settes også når selve sendet feiler teknisk (med en
+    // `vendorNotifyError`-note) så vi ikke spammer vendoren ved
+    // gjentatte transient-feil — drift ser feilen i
+    // automation_runs.details og i log.
+    const pendingSinceMs = row.startedAt ? Math.max(0, now.getTime() - row.startedAt.getTime()) : 0;
+    const alreadyNotified = Boolean(details.vendorNotifiedAt);
+    const eligibleAge = pendingSinceMs >= VENDOR_NOTIFY_AFTER_MS;
+    if (!alreadyNotified && eligibleAge && details.vendorId) {
+      const notifiedAt = new Date().toISOString();
+      let claimed = false;
+      try {
+        const claimRows = await db.execute(sql`
+          UPDATE ${automationRuns}
+             SET details = COALESCE(${automationRuns.details}, '{}'::jsonb)
+                           || jsonb_build_object('vendorNotifiedAt', ${notifiedAt}::text)
+           WHERE ${automationRuns.id} = ${row.id}
+             AND (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt') IS NULL
+           RETURNING id
+        `);
+        const rowsArr = Array.isArray(claimRows)
+          ? claimRows
+          : (claimRows as { rows?: unknown[] }).rows ?? [];
+        claimed = rowsArr.length > 0;
+      } catch (err) {
+        logger.warn(TAG, "kunne ikke claime vendor-varsel", {
+          orderId, error: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      if (claimed) {
+        // Vi eier sende-retten. Speil i lokal kopi.
+        details.vendorNotifiedAt = notifiedAt;
+        const outcome = await notifyVendorOfBlockedOrder({
+          vendorId: details.vendorId,
+          orderId,
+          tenantId,
+          code: details.code,
+          pendingSinceMs,
+        });
+        if (outcome.sent) {
+          notified++;
+          logger.info(TAG, "vendor notified", {
+            orderId, vendorId: details.vendorId,
+            pendingMinutes: Math.round(pendingSinceMs / 60_000),
+          });
+        } else {
+          // Lagre feilårsaken på raden, men behold claim-en så vi
+          // ikke prøver igjen og spammer vendor ved transiente feil.
+          try {
+            await db.execute(sql`
+              UPDATE ${automationRuns}
+                 SET details = COALESCE(${automationRuns.details}, '{}'::jsonb)
+                               || jsonb_build_object('vendorNotifyError', ${outcome.reason ?? "ukjent feil"}::text)
+               WHERE ${automationRuns.id} = ${row.id}
+            `);
+          } catch { /* best-effort */ }
+          logger.warn(TAG, "vendor-varsel kunne ikke sendes", {
+            orderId, vendorId: details.vendorId, reason: outcome.reason,
+          });
+        }
+      }
+    }
 
     try {
       const created = await createFulfillmentOrdersForOrder({ tenantId, orderId });
@@ -134,10 +325,11 @@ export async function processFulfillmentSplitRetry(): Promise<{
   }
 
   if (picked > 0) {
-    logger.info(TAG, `tick complete picked=${picked} completed=${completed} deferred=${deferred} failed=${failed}`);
+    logger.info(TAG, `tick complete picked=${picked} completed=${completed} deferred=${deferred} failed=${failed} notified=${notified}`);
   }
-  return { picked, completed, deferred, failed };
+  return { picked, completed, deferred, failed, notified };
 }
 
-// Suppress unused import warning for `sql` if future-uses fall away.
+// Suppress unused import warning for `sql`/`orders` if future-uses fall away.
 void sql;
+void orders;
