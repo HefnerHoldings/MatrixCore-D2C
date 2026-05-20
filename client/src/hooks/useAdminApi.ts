@@ -7306,6 +7306,12 @@ export function useDefaultFront() {
 // =====================================================================
 export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
 
+export interface InviteFrontRole {
+  frontId: string;
+  role: "owner" | "editor" | "viewer" | "custom";
+  customLabel?: string;
+}
+
 export interface UserInviteRow {
   id: string;
   email: string;
@@ -7318,8 +7324,10 @@ export interface UserInviteRow {
   emailSentAt: string | null;
   createdAt: string;
   // Task #2946 — forhåndsutfylt stilling/team vist i invite-listen.
+  // Task #2945 — frontRoles eksponeres så edit-modalen kan prefille.
   title: string | null;
   team: string | null;
+  frontRoles: InviteFrontRole[] | null;
   status: InviteStatus;
 }
 

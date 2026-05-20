@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
+import type { UserInviteRow } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 const ROLES: { value: string; label: string; sub: string }[] = [
@@ -32,21 +33,35 @@ interface InviteResult {
 export function InviterMedlemModal({
   onClose,
   onInvited,
+  editInvite,
+  onUpdated,
 }: {
   onClose: () => void;
   onInvited?: (result: InviteResult) => void;
+  // Task #2945 — Når satt, åpner modalen i redigerings-modus for en
+  // utestående invitasjon. E-post er låst og tokenet røres ikke; kun
+  // rolle, displayName, stilling, team og front-roller kan endres.
+  editInvite?: UserInviteRow;
+  onUpdated?: (invite: UserInviteRow) => void;
 }) {
   const { t } = useTranslation();
   useEscClose(onClose);
   const queryClient = useQueryClient();
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("viewer");
-  const [displayName, setDisplayName] = useState("");
+  const isEdit = !!editInvite;
+  const [email, setEmail] = useState(editInvite?.email ?? "");
+  const [role, setRole] = useState(editInvite?.role ?? "viewer");
+  const [displayName, setDisplayName] = useState(editInvite?.displayName ?? "");
   // Task #2944 — Forhåndsutfylt stilling og team. Settes på `users.title`/`users.team`
   // ved aksept så den nye kundebehandleren får riktig tittel fra første innlogging.
-  const [title, setTitle] = useState("");
-  const [team, setTeam] = useState("");
-  const [frontRoles, setFrontRoles] = useState<FrontRoleEntry[]>([]);
+  const [title, setTitle] = useState(editInvite?.title ?? "");
+  const [team, setTeam] = useState(editInvite?.team ?? "");
+  const [frontRoles, setFrontRoles] = useState<FrontRoleEntry[]>(
+    (editInvite?.frontRoles ?? []).map((fr) => ({
+      frontId: fr.frontId,
+      role: fr.role,
+      customLabel: fr.customLabel,
+    })),
+  );
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<InviteResult | null>(null);
 
@@ -92,9 +107,42 @@ export function InviterMedlemModal({
     onError: (err) => setError(err.message),
   });
 
+  // Task #2945 — PATCH-mutasjon for redigering. Token og e-post sendes ikke;
+  // backend bevarer eksisterende invitasjonslenke uendret.
+  const updateMutation = useMutation<{ invite: UserInviteRow }, Error>({
+    mutationFn: async () => {
+      if (!editInvite) throw new Error("Mangler invitasjon");
+      const res = await fetch(`/api/admin/invites/${editInvite.id}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role,
+          displayName: displayName.trim() ? displayName.trim() : null,
+          title: title.trim() ? title.trim() : null,
+          team: team.trim() ? team.trim() : null,
+          frontRoles: frontRoles.length > 0 ? frontRoles : null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "Kunne ikke oppdatere invitasjon");
+      return data as { invite: UserInviteRow };
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/invites"] });
+      onUpdated?.(data.invite);
+      onClose();
+    },
+    onError: (err) => setError(err.message),
+  });
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (isEdit) {
+      updateMutation.mutate();
+      return;
+    }
     if (!email.trim()) {
       setError("E-post er påkrevd.");
       return;
@@ -109,8 +157,12 @@ export function InviterMedlemModal({
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-lg border border-slate-200 pointer-events-auto" data-testid="modal-inviter-medlem">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">Inviter medlem</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">{"Send invitasjon på e-post — gyldig i 7 dager."}</div>
+              <div className="text-base font-semibold text-slate-900">{isEdit ? "Rediger invitasjon" : "Inviter medlem"}</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">
+                {isEdit
+                  ? "Lenken som allerede er sendt fungerer uendret."
+                  : "Send invitasjon på e-post — gyldig i 7 dager."}
+              </div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-inviter">Lukk</button>
           </div>
@@ -123,11 +175,17 @@ export function InviterMedlemModal({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  disabled={isEdit}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
                   placeholder="navn@eksempel.no"
                   required
                   data-testid="input-invite-email"
                 />
+                {isEdit && (
+                  <span className="block text-[10px] text-slate-400 mt-1">
+                    E-post kan ikke endres — invitasjonslenken er knyttet til mottakeren.
+                  </span>
+                )}
               </label>
 
               <label className="block">
@@ -244,11 +302,13 @@ export function InviterMedlemModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={inviteMutation.isPending}
+                  disabled={isEdit ? updateMutation.isPending : inviteMutation.isPending}
                   className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
                   data-testid="btn-invite-send"
                 >
-                  {inviteMutation.isPending ? "Sender …" : "Send invitasjon"}
+                  {isEdit
+                    ? (updateMutation.isPending ? "Lagrer …" : "Lagre endringer")
+                    : (inviteMutation.isPending ? "Sender …" : "Send invitasjon")}
                 </button>
               </div>
             </form>

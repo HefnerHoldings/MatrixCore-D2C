@@ -366,6 +366,8 @@ function InvitasjonerKort({
   error: string | null;
 }) {
   const queryClient = useQueryClient();
+  // Task #2945 — Hold rede på hvilken invitasjon som redigeres.
+  const [redigerInvitasjon, setRedigerInvitasjon] = useState<UserInviteRow | null>(null);
 
   const resendMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -458,6 +460,14 @@ function InvitasjonerKort({
                 <td className="text-right">
                   {inv.status === "pending" ? (
                     <div className="inline-flex gap-1">
+                      {/* Task #2945 — Rediger utestående invitasjon uten å rotere tokenet. */}
+                      <button
+                        onClick={() => setRedigerInvitasjon(inv)}
+                        className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 text-slate-700"
+                        data-testid={`btn-invite-edit-${inv.id}`}
+                      >
+                        Rediger
+                      </button>
                       <button
                         onClick={() => resendMutation.mutate(inv.id)}
                         disabled={resendMutation.isPending}
@@ -483,6 +493,13 @@ function InvitasjonerKort({
             ))}
           </tbody>
         </table>
+      )}
+      {redigerInvitasjon && (
+        <InviterMedlemModal
+          editInvite={redigerInvitasjon}
+          onClose={() => setRedigerInvitasjon(null)}
+          onUpdated={() => setRedigerInvitasjon(null)}
+        />
       )}
     </Card>
   );

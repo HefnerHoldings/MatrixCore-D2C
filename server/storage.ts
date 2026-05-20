@@ -438,6 +438,7 @@ export class DatabaseStorage implements IStorage {
   getActiveInviteByEmail = system.getActiveInviteByEmail;
   createUserInvite = system.createUserInvite;
   markInviteEmailSent = system.markInviteEmailSent;
+  updateUserInvite = system.updateUserInvite;
   revokeUserInvite = system.revokeUserInvite;
   acceptUserInvite = system.acceptUserInvite;
 
