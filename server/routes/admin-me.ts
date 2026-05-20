@@ -211,6 +211,52 @@ async function setDisplayPreferences(req: Request, res: Response) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Task #2935 — PATCH /api/admin/me/profile-info
+//
+// Lagrer agentens tittel/stilling og team/avdeling på `users.title` /
+// `users.team`. Begge er valgfrie — tomme strenger lagres som NULL slik
+// at chat-popoveren faller pent tilbake til generisk "Kundestøtte".
+// Vises i den kunde-vendte ChatBubble-popoveren under agentens navn.
+// ---------------------------------------------------------------------------
+const setProfileInfoSchema = z
+  .object({
+    title: z.string().max(120).nullable().optional(),
+    team: z.string().max(120).nullable().optional(),
+  })
+  .refine((v) => v.title !== undefined || v.team !== undefined, {
+    message: "Minst ett felt må oppgis",
+  });
+
+async function setProfileInfo(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const parsed = setProfileInfoSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const patch: { title?: string | null; team?: string | null } = {};
+    if (parsed.data.title !== undefined) {
+      const trimmed = (parsed.data.title ?? "").trim();
+      patch.title = trimmed.length > 0 ? trimmed : null;
+    }
+    if (parsed.data.team !== undefined) {
+      const trimmed = (parsed.data.team ?? "").trim();
+      patch.team = trimmed.length > 0 ? trimmed : null;
+    }
+    await db.update(users).set(patch).where(eq(users.id, req.session.userId));
+    logAudit(req, "update", "user_profile_info", req.session.userId, patch);
+    res.json({
+      ok: true,
+      title: patch.title ?? null,
+      team: patch.team ?? null,
+    });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke lagre profil-info", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke lagre profil-info" });
+  }
+}
+
 async function setPreferredLocale(req: Request, res: Response) {
   try {
     if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
@@ -661,6 +707,9 @@ export function registerAdminMeRoutes(app: Express) {
   app.patch("/api/admin/me/preferred-locale", requireAdmin, setPreferredLocale);
   // Task #1672 — Lagre/oppdater tidssone og datoformat for innlogget admin.
   app.patch("/api/admin/me/display-preferences", requireAdmin, setDisplayPreferences);
+  // Task #2935 — Lagre tittel og team for innlogget admin (vises i kunde-
+  // vendt chat-popover under agentens navn).
+  app.patch("/api/admin/me/profile-info", requireAdmin, setProfileInfo);
   // Task #2929 — Profilbilde for innlogget admin (vises i admin-header og
   // i kunde-vendt chat-widget når agenten har overtatt samtalen).
   app.patch("/api/admin/me/avatar", requireAdmin, setAvatar);

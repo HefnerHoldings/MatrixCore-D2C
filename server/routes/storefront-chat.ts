@@ -466,19 +466,33 @@ export function registerStorefrontChatRoutes(app: Express): void {
         .filter((m) => m.authorKind === "agent" && m.authorUserId)
         .map((m) => m.authorUserId as string),
     ));
-    const agentsById = new Map<string, { displayName: string; avatarUrl: string | null }>();
+    // Task #2935 — Eksponer også tittel og team så ChatBubble-popoveren
+    // kan vise agentens stilling/avdeling under navnet. Begge er valgfrie
+    // og faller pent tilbake til null i payloaden hvis ikke satt.
+    const agentsById = new Map<string, { displayName: string; avatarUrl: string | null; title: string | null; team: string | null }>();
     if (agentUserIds.length > 0) {
       const rows = await db.select({
         id: users.id,
         displayName: users.displayName,
         username: users.username,
         avatarUrl: users.avatarUrl,
+        title: users.title,
+        team: users.team,
       })
         .from(users)
         .where(inArray(users.id, agentUserIds));
       for (const u of rows) {
         const name = (u.displayName ?? u.username ?? "").trim();
-        if (name) agentsById.set(u.id, { displayName: name, avatarUrl: u.avatarUrl ?? null });
+        if (name) {
+          const title = (u.title ?? "").trim();
+          const team = (u.team ?? "").trim();
+          agentsById.set(u.id, {
+            displayName: name,
+            avatarUrl: u.avatarUrl ?? null,
+            title: title.length > 0 ? title : null,
+            team: team.length > 0 ? team : null,
+          });
+        }
       }
     }
 
@@ -501,7 +515,9 @@ export function registerStorefrontChatRoutes(app: Express): void {
     // eller intern user-id. Faller pent tilbake til null hvis det ikke er
     // satt en assignee, hvis brukeren ikke finnes lenger, eller hvis
     // displayName/username mangler — da viser widgeten generisk "Kollega".
-    let agent: { displayName: string; avatarUrl: string | null } | null = null;
+    // Task #2935 — Inkluder tittel og team på assignee-objektet så header-
+    // popoveren kan vise stilling/avdeling under navnet.
+    let agent: { displayName: string; avatarUrl: string | null; title: string | null; team: string | null } | null = null;
     const [ticket] = await db.select({ assigneeUserId: helpdeskTickets.assigneeUserId })
       .from(helpdeskTickets)
       .where(and(
@@ -514,13 +530,24 @@ export function registerStorefrontChatRoutes(app: Express): void {
         displayName: users.displayName,
         username: users.username,
         avatarUrl: users.avatarUrl,
+        title: users.title,
+        team: users.team,
       })
         .from(users)
         .where(eq(users.id, ticket.assigneeUserId))
         .limit(1);
       if (u) {
         const name = (u.displayName ?? u.username ?? "").trim();
-        if (name) agent = { displayName: name, avatarUrl: u.avatarUrl ?? null };
+        if (name) {
+          const title = (u.title ?? "").trim();
+          const team = (u.team ?? "").trim();
+          agent = {
+            displayName: name,
+            avatarUrl: u.avatarUrl ?? null,
+            title: title.length > 0 ? title : null,
+            team: team.length > 0 ? team : null,
+          };
+        }
       }
     }
 
