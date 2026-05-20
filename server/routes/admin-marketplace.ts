@@ -21,7 +21,10 @@ import {
   VENDOR_STATUSES,
   automationRuns,
 } from "@shared/schema";
-import { retryFulfillmentSplitRow } from "../scheduler/fulfillment-split-retry";
+import {
+  retryFulfillmentSplitRow,
+  markFulfillmentSplitManuallyHandled,
+} from "../scheduler/fulfillment-split-retry";
 import {
   listVendors,
   getVendor,
@@ -485,6 +488,94 @@ export function registerAdminMarketplaceRoutes(app: Express) {
         };
       });
       res.json({ items, total: totalRow[0]?.c ?? items.length });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // Task #3002 — Bulk-aksjoner. Drift kan markere flere rader på en
+  // gang ("Prøv på nytt valgte" / "Markér håndtert"). Vi verifiserer
+  // tenant-eierskap pr. id og returnerer en outcome-liste så UI-en
+  // kan vise hvilke som lyktes / feilet. Maks 100 rader pr request
+  // for å unngå at en uheldig knappetrykk binder serveren lenge.
+  async function loadOwnedSplitRetries(ids: string[], tenantId: string) {
+    if (ids.length === 0) return [] as Array<{ id: string; details: unknown }>;
+    const rows = await db.select({
+      id: automationRuns.id,
+      kind: automationRuns.kind,
+      details: automationRuns.details,
+    }).from(automationRuns).where(eq(automationRuns.kind, "fulfillment_split_retry"));
+    const idSet = new Set(ids);
+    return rows
+      .filter((r) => idSet.has(r.id))
+      .filter((r) => {
+        const rowTenant = ((r.details ?? {}) as Record<string, unknown>).tenantId;
+        return !rowTenant || rowTenant === tenantId;
+      });
+  }
+
+  const bulkSchema = z.object({
+    ids: z.array(z.string().uuid()).min(1).max(100),
+  });
+
+  app.post("/api/admin/marketplace/fulfillment-split-retries/bulk-retry", requireAdmin, async (req, res) => {
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    try {
+      const tenantId = tenantIdFor(req);
+      const owned = await loadOwnedSplitRetries(parsed.data.ids, tenantId);
+      const ownedIds = new Set(owned.map((r) => r.id));
+      const results: Array<{ id: string; ok: boolean; outcome?: string; error?: string }> = [];
+      for (const id of parsed.data.ids) {
+        if (!ownedIds.has(id)) {
+          results.push({ id, ok: false, error: "Ikke funnet" });
+          continue;
+        }
+        try {
+          const r = await retryFulfillmentSplitRow(id);
+          if (!r) results.push({ id, ok: false, error: "Ikke funnet" });
+          else results.push({ id, ok: true, outcome: r.outcome, error: r.errorMessage ?? undefined });
+        } catch (err) {
+          results.push({ id, ok: false, error: (err as Error).message });
+        }
+      }
+      const summary = {
+        total: results.length,
+        completed: results.filter((r) => r.outcome === "completed").length,
+        deferred: results.filter((r) => r.outcome === "deferred").length,
+        failed: results.filter((r) => r.outcome === "failed").length,
+        errors: results.filter((r) => !r.ok).length,
+      };
+      res.json({ results, summary });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/marketplace/fulfillment-split-retries/bulk-mark-handled", requireAdmin, async (req, res) => {
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    try {
+      const tenantId = tenantIdFor(req);
+      const actorId = (req.session?.userId as string) ?? "admin";
+      const owned = await loadOwnedSplitRetries(parsed.data.ids, tenantId);
+      const ownedIds = new Set(owned.map((r) => r.id));
+      const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+      for (const id of parsed.data.ids) {
+        if (!ownedIds.has(id)) {
+          results.push({ id, ok: false, error: "Ikke funnet" });
+          continue;
+        }
+        try {
+          const r = await markFulfillmentSplitManuallyHandled(id, actorId);
+          if (!r) results.push({ id, ok: false, error: "Ikke funnet" });
+          else results.push({ id, ok: true });
+        } catch (err) {
+          results.push({ id, ok: false, error: (err as Error).message });
+        }
+      }
+      const summary = {
+        total: results.length,
+        handled: results.filter((r) => r.ok).length,
+        errors: results.filter((r) => !r.ok).length,
+      };
+      res.json({ results, summary });
     } catch (err) { bad(res, 500, (err as Error).message); }
   });
 

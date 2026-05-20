@@ -7,7 +7,7 @@
 // DTO-felter speiler shared/schema/marketplace.ts — ikke endre uten å
 // oppdatere både route og UI.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "../shared/_shell";
 import { useToast } from "@/hooks/use-toast";
@@ -626,6 +626,10 @@ function SplitRetriesTab() {
   const [statusFilter, setStatusFilter] = useState<"pending" | "failed" | "completed" | "all">("pending");
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  // Task #3002 — utvalg for bulk-aksjoner. Holder kun id-er som
+  // fortsatt finnes i den nåværende sidens `items` — alt annet renses
+  // når data eller filter endrer seg.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const qs = new URLSearchParams();
   if (statusFilter !== "all") qs.set("status", statusFilter);
@@ -637,6 +641,79 @@ function SplitRetriesTab() {
     queryFn: () => getJSON(url),
   });
   const items = data?.items ?? [];
+
+  // Rens utvalget når lasten endrer seg slik at vi aldri sender id-er
+  // bruker ikke lenger ser. Speiler tab-bytte / filter-bytte / refetch.
+  const visibleKey = items.map((i) => i.id).join(",");
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visibleSet = new Set(items.map((i) => i.id));
+      const next = new Set<string>();
+      let changed = false;
+      prev.forEach((id) => { if (visibleSet.has(id)) next.add(id); else changed = true; });
+      return changed ? next : prev;
+    });
+    // items kommer fra samme query — visibleKey er den stabile signaturen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleKey]);
+
+  const toggleOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+  const allVisibleSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+  const toggleAllVisible = () => {
+    setSelectedIds((prev) => {
+      if (allVisibleSelected) {
+        const next = new Set(prev);
+        items.forEach((i) => next.delete(i.id));
+        return next;
+      }
+      const next = new Set(prev);
+      items.forEach((i) => next.add(i.id));
+      return next;
+    });
+  };
+
+  const bulkRetry = useMutation({
+    mutationFn: (ids: string[]) => postJSON<{
+      results: Array<{ id: string; ok: boolean; outcome?: string; error?: string }>;
+      summary: { total: number; completed: number; deferred: number; failed: number; errors: number };
+    }>(`/api/admin/marketplace/fulfillment-split-retries/bulk-retry`, { ids }),
+    onSuccess: (res) => {
+      const s = res.summary;
+      toast({
+        title: `Bulk-retry: ${s.completed}/${s.total} fullført`,
+        description: `Utsatt: ${s.deferred} · Feilet: ${s.failed} · Avvist: ${s.errors}`,
+        variant: s.failed + s.errors > 0 ? "destructive" : undefined,
+      });
+      setSelectedIds(new Set());
+      queryClient.invalidateQueries({ queryKey: [url] });
+    },
+    onError: (e: Error) => toast({ title: "Bulk-retry feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const bulkMarkHandled = useMutation({
+    mutationFn: (ids: string[]) => postJSON<{
+      results: Array<{ id: string; ok: boolean; error?: string }>;
+      summary: { total: number; handled: number; errors: number };
+    }>(`/api/admin/marketplace/fulfillment-split-retries/bulk-mark-handled`, { ids }),
+    onSuccess: (res) => {
+      const s = res.summary;
+      toast({
+        title: `Markert håndtert: ${s.handled}/${s.total}`,
+        description: s.errors > 0 ? `Avvist: ${s.errors}` : "Radene er flyttet ut av køen.",
+        variant: s.errors > 0 ? "destructive" : undefined,
+      });
+      setSelectedIds(new Set());
+      queryClient.invalidateQueries({ queryKey: [url] });
+    },
+    onError: (e: Error) => toast({ title: "Markering feilet", description: e.message, variant: "destructive" }),
+  });
 
   const retry = useMutation({
     mutationFn: (id: string) => postJSON<{ outcome: string; errorMessage: string | null }>(
@@ -713,6 +790,41 @@ function SplitRetriesTab() {
       </Card>
 
       <Card title="Utsatte vendor-splitter" accent={accent}>
+        {/* Task #3002 — Bulk-toolbar. Vises alltid når det finnes rader,
+            knappene er disabled uten utvalg så drift skjønner kjapt at
+            de må krysse av først. */}
+        {items.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 mb-3 pb-3 border-b border-white/10">
+            <span className="text-xs text-white/60" data-testid="text-split-selected-count">
+              {selectedIds.size} av {items.length} valgt
+            </span>
+            <div className="flex-1" />
+            <button
+              type="button"
+              data-testid="button-bulk-retry-splits"
+              onClick={() => bulkRetry.mutate(Array.from(selectedIds))}
+              disabled={selectedIds.size === 0 || bulkRetry.isPending || bulkMarkHandled.isPending}
+              className="text-xs rounded bg-emerald-500/30 px-3 py-1.5 hover:bg-emerald-500/50 disabled:opacity-40 text-white"
+            >
+              {bulkRetry.isPending ? "Kjører…" : "Prøv på nytt valgte"}
+            </button>
+            <button
+              type="button"
+              data-testid="button-bulk-mark-handled-splits"
+              onClick={() => {
+                if (selectedIds.size === 0) return;
+                const ok = window.confirm(
+                  `Markere ${selectedIds.size} rad(er) som manuelt håndtert? Fulfillment kjøres ikke — raden flyttes bare ut av køen.`,
+                );
+                if (ok) bulkMarkHandled.mutate(Array.from(selectedIds));
+              }}
+              disabled={selectedIds.size === 0 || bulkRetry.isPending || bulkMarkHandled.isPending}
+              className="text-xs rounded bg-amber-500/30 px-3 py-1.5 hover:bg-amber-500/50 disabled:opacity-40 text-white"
+            >
+              {bulkMarkHandled.isPending ? "Lagrer…" : "Markér håndtert"}
+            </button>
+          </div>
+        )}
         {isLoading ? (
           <div className="text-white/60 text-sm">Laster…</div>
         ) : items.length === 0 ? (
@@ -723,6 +835,15 @@ function SplitRetriesTab() {
           <table className="w-full text-sm">
             <thead className="text-left text-white/60">
               <tr>
+                <th className="py-2 w-8">
+                  <input
+                    type="checkbox"
+                    data-testid="checkbox-split-select-all"
+                    checked={allVisibleSelected}
+                    onChange={toggleAllVisible}
+                    aria-label="Velg alle synlige"
+                  />
+                </th>
                 <th className="py-2">Ordre</th>
                 <th>Vendor</th>
                 <th>Kode</th>
@@ -736,6 +857,15 @@ function SplitRetriesTab() {
             <tbody>
               {items.map((r) => (
                 <tr key={r.id} className="border-t border-white/10 align-top" data-testid={`row-split-${r.id}`}>
+                  <td className="py-2">
+                    <input
+                      type="checkbox"
+                      data-testid={`checkbox-split-${r.id}`}
+                      checked={selectedIds.has(r.id)}
+                      onChange={() => toggleOne(r.id)}
+                      aria-label={`Velg ordre ${r.orderId}`}
+                    />
+                  </td>
                   <td className="py-2 text-white font-mono text-xs" data-testid={`text-split-order-${r.id}`}>{r.orderId}</td>
                   <td className="text-white/80 font-mono text-xs" data-testid={`text-split-vendor-${r.id}`}>{r.vendorId ?? "—"}</td>
                   <td className="text-white/70 text-xs">{r.code ?? "—"}</td>

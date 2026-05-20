@@ -451,6 +451,42 @@ export async function retryFulfillmentSplitRow(rowId: string): Promise<{
   return { outcome, errorMessage: after?.errorMessage ?? null };
 }
 
+// Task #3002 — Bulk "Markér håndtert". Setter raden til 'completed'
+// uten å trigge fulfillment. Brukes når drift har løst saken utenfor
+// systemet (manuell ordre, vendor-bytte, refusjon) og bare vil få raden
+// ut av køen. Vi merker `details.manualOverride=true` så scheduler-
+// tikken aldri rører den igjen (tikken plukker uansett bare pending),
+// og slik at audit kan skille manuelle complete-rader fra retry-
+// completed. `errorMessage` nullstilles og `finishedAt` settes.
+// Returnerer null hvis raden ikke finnes eller ikke er av riktig kind.
+export async function markFulfillmentSplitManuallyHandled(
+  rowId: string,
+  actorId: string | null,
+): Promise<{ id: string; status: string } | null> {
+  const [existing] = await db.select({
+    id: automationRuns.id,
+    kind: automationRuns.kind,
+    details: automationRuns.details,
+  }).from(automationRuns).where(eq(automationRuns.id, rowId)).limit(1);
+  if (!existing || existing.kind !== RUN_KIND) return null;
+
+  const prev = (existing.details ?? {}) as IntentDetails & Record<string, unknown>;
+  const next: Record<string, unknown> = {
+    ...prev,
+    manualOverride: true,
+    manualOverrideAt: new Date().toISOString(),
+    manualOverrideBy: actorId ?? "admin",
+  };
+  await db.update(automationRuns).set({
+    status: "completed",
+    errorMessage: null,
+    finishedAt: new Date(),
+    details: next,
+  }).where(eq(automationRuns.id, rowId));
+  logger.info(TAG, "manually marked handled", { rowId, actorId });
+  return { id: rowId, status: "completed" };
+}
+
 export async function processFulfillmentSplitRetry(now: Date = new Date()): Promise<{
   picked: number;
   completed: number;
