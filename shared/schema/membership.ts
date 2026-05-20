@@ -120,7 +120,9 @@ export const memberships = pgTable("memberships", {
   tierId: varchar("tier_id").notNull().references(() => membershipTiers.id),
   // Task #2979 — kanonisk status-enum, håndhevet via CHECK i tabellen.
   // 'incomplete' dekker PSP-binding-flyten (se membership/psp-binding.ts).
-  status: text("status").notNull().default("active"),
+  // Task #2987 — typet til `MembershipStatusValue` slik at TS fanger
+  // ukjente verdier på kompileringstid.
+  status: text("status").$type<MembershipStatusValue>().notNull().default("active"),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   trialEndsAt: timestamp("trial_ends_at"),
   currentPeriodStart: timestamp("current_period_start"),

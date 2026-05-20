@@ -16,6 +16,7 @@ import {
   contentPlans, contentPlanItems, fraudProfiles, dropoutProfiles,
   visitorClusters, mlModelVersions, visitorProfiles, pageSeo,
   orders, articles,
+  ORDER_STATUSES, mapToOrderStatus,
 } from "@shared/schema";
 
 const apiV1Limiter = rateLimit({
@@ -206,8 +207,14 @@ export function registerApiV1Routes(app: Express) {
 
   app.put("/api/v1/orders/:id/status", apiKeyAuth, checkPermission('orders:write'), async (req, res) => {
     try {
-      const { status } = req.body;
-      const order = await storage.updateOrderStatus(req.params.id, status);
+      // Task #2987 — eksternt API-input MÅ rutes gjennom den sentrale
+      // mapperen så vi enten lander på en kanonisk OrderStatusValue eller
+      // avviser med 400 før CHECK-constraint-en slår til i DB.
+      const mapped = mapToOrderStatus(req.body?.status);
+      if (!mapped) {
+        return res.status(400).json({ error: 'Invalid order status', allowed: ORDER_STATUSES });
+      }
+      const order = await storage.updateOrderStatus(req.params.id, mapped);
       if (!order) {
         return res.status(404).json({ error: 'Order not found' });
       }

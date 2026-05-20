@@ -7,7 +7,13 @@ import { invalidateOrderCaches } from './cache';
 import { syncOrderItemsFromWoo } from './woocommerce';
 import { getActiveWooCredentials } from './services/woocommerce/credentials';
 import { processWooInboundEvent } from './services/woocommerce/inbound-idempotency';
+import type { OrderStatusValue } from '@shared/schema';
 
+// Woo→Woo identitets-mapping for `orders.woo_status`-feltet (som ikke er
+// CHECK-constrained og lagrer rå Woo-statuser som "on-hold").
+// For lokal `orders.status` brukes `LOCAL_SYNC_STATUSES` nedenfor som
+// returnerer kanoniske `OrderStatusValue` — det er den eneste lovlige
+// veien inn til den constraintede kolonnen.
 const WOO_STATUS_MAP: Record<string, string> = {
   'pending': 'pending',
   'processing': 'processing',
@@ -133,7 +139,7 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
     await storage.updateOrderWooStatus(localOrder.id, newStatus);
     console.log(`[WooWebhook] Updated order ${localOrder.id} wooStatus → ${newStatus}`);
 
-    const LOCAL_SYNC_STATUSES: Record<string, string> = {
+    const LOCAL_SYNC_STATUSES: Record<string, OrderStatusValue> = {
       'completed': 'completed',
       'processing': 'processing',
       'cancelled': 'cancelled',

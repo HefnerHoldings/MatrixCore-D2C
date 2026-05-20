@@ -190,12 +190,54 @@ export const SUBSCRIPTION_STATUSES = [
 ] as const;
 export type SubscriptionStatusValue = (typeof SUBSCRIPTION_STATUSES)[number];
 
+// Task #2987 — Sentral mapper for "smuglede" status-verdier som kommer fra
+// eksterne kilder (WooCommerce-imports, eldre Woo-eksporter, manuelle
+// admin-input). Alle ikke-kanoniske verdier MÅ rutes gjennom denne mapperen
+// før de skrives til `orders.status` — ellers slår CHECK-constraint-en til
+// ved DB-skrivingen (#2979). Returnerer `null` for ukjente verdier slik at
+// kall-stedet selv kan velge fallback.
+const LEGACY_ORDER_STATUS_ALIASES: Record<string, OrderStatusValue> = {
+  // WooCommerce eldre status-strenger.
+  "pending-payment": "pending",
+  "pending_payment": "pending",
+  "on-hold": "pending",
+  "on_hold": "pending",
+  "wc-pending": "pending",
+  "wc-processing": "processing",
+  "wc-completed": "completed",
+  "wc-cancelled": "cancelled",
+  "wc-refunded": "refunded",
+  "wc-failed": "failed",
+  "trash": "cancelled",
+  // Aliaser fra eldre interne flyter.
+  "fraud-held": "fraud_held",
+  "partial_refund": "partially_refunded",
+  "partial-refunded": "partially_refunded",
+};
+
+export function mapToOrderStatus(raw: string | null | undefined): OrderStatusValue | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  if ((ORDER_STATUSES as readonly string[]).includes(normalized)) {
+    return normalized as OrderStatusValue;
+  }
+  return LEGACY_ORDER_STATUS_ALIASES[normalized] ?? null;
+}
+
+export function isOrderStatus(value: unknown): value is OrderStatusValue {
+  return typeof value === "string" && (ORDER_STATUSES as readonly string[]).includes(value);
+}
+
+export function isSubscriptionStatus(value: unknown): value is SubscriptionStatusValue {
+  return typeof value === "string" && (SUBSCRIPTION_STATUSES as readonly string[]).includes(value);
+}
+
 export const subscriptions = pgTable("subscriptions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   customerId: varchar("customer_id").references(() => customers.id),
   wooSubscriptionId: text("woo_subscription_id").unique(),
   phone: text("phone"),
-  status: text("status").notNull(),
+  status: text("status").$type<SubscriptionStatusValue>().notNull(),
   startDate: timestamp("start_date"),
   endDate: timestamp("end_date"),
   cancelledDate: timestamp("cancelled_date"),
@@ -670,7 +712,10 @@ export const orders = pgTable("orders", {
   // samme språk som kunden valgte i storefronten. NULL = bruk
   // base-locale (nb-NO).
   displayLocale: text("display_locale"),
-  status: text("status").default("pending"),
+  // Task #2987 — `status` typet til `OrderStatusValue` slik at TS fanger
+  // ukjente verdier på kompileringstid (i tillegg til CHECK-constraint i DB).
+  // Eksterne/legacy-verdier MÅ gjennom `mapToOrderStatus` før skriving.
+  status: text("status").$type<OrderStatusValue>().default("pending"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
   utmCampaign: text("utm_campaign"),
