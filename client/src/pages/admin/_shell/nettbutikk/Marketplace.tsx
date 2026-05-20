@@ -621,11 +621,117 @@ interface SplitRetry {
   exhausted: boolean;
 }
 
+// Task #3007 — vendor-snooze: drift kvitterer ut én vendor som "kjent nede"
+// midlertidig. Bruker eksisterende driftsko-snooze-mekanikk
+// (kind=fulfillment_split_backlog, entityKey=vendorId).
+interface SnoozeRow {
+  kind: string;
+  entityKey: string;
+  expiresAt: string;
+  reason: string | null;
+  snoozedBy: string | null;
+  snoozedAt: string;
+}
+
+const SNOOZE_DURATIONS: Array<{ label: string; hours: number }> = [
+  { label: "4 timer", hours: 4 },
+  { label: "1 dag", hours: 24 },
+  { label: "3 dager", hours: 72 },
+];
+
+function formatSnoozeRemaining(expiresAt: string): string {
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  if (ms <= 0) return "utløpt";
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `${mins} min igjen`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours} t igjen`;
+  return `${Math.round(hours / 24)} d igjen`;
+}
+
+function VendorSnoozeDialog(props: {
+  vendorId: string;
+  vendorLabel: string;
+  onClose: () => void;
+  onSubmit: (input: { hours: number; reason: string }) => void;
+  isSubmitting: boolean;
+}) {
+  const [hours, setHours] = useState<number>(SNOOZE_DURATIONS[0].hours);
+  const [reason, setReason] = useState("");
+  const canSubmit = reason.trim().length > 0 && !props.isSubmitting;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      data-testid={`dialog-snooze-vendor-${props.vendorId}`}
+      onClick={props.onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-lg border border-white/10 bg-neutral-900 p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-white text-base font-medium mb-1">Snooze vendor-alarm</h3>
+        <p className="text-xs text-white/60 mb-4 break-words">
+          Vendor: <span className="font-mono">{props.vendorLabel}</span>
+        </p>
+
+        <label className="flex flex-col gap-1 text-sm mb-3">
+          <span className="text-white/60">Varighet</span>
+          <select
+            data-testid="select-snooze-duration"
+            value={hours}
+            onChange={(e) => setHours(Number(e.target.value))}
+            className="bg-black/30 border border-white/10 rounded px-2 py-1.5 text-white"
+          >
+            {SNOOZE_DURATIONS.map((d) => (
+              <option key={d.hours} value={d.hours}>{d.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm mb-4">
+          <span className="text-white/60">Begrunnelse (kort)</span>
+          <textarea
+            data-testid="textarea-snooze-reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={3}
+            maxLength={500}
+            placeholder="F.eks. Stripe KYC-godkjenning pågår, antatt klar i morgen."
+            className="bg-black/30 border border-white/10 rounded px-2 py-1.5 text-white text-sm"
+          />
+        </label>
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            data-testid="button-snooze-cancel"
+            onClick={props.onClose}
+            className="rounded bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/20"
+          >
+            Avbryt
+          </button>
+          <button
+            type="button"
+            data-testid="button-snooze-confirm"
+            disabled={!canSubmit}
+            onClick={() => props.onSubmit({ hours, reason: reason.trim() })}
+            className="rounded bg-amber-500/80 px-3 py-1.5 text-sm text-white hover:bg-amber-500 disabled:opacity-40"
+          >
+            {props.isSubmitting ? "Lagrer…" : "Snooze"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SplitRetriesTab() {
   const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState<"pending" | "failed" | "completed" | "all">("pending");
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  // Task #3007 — vendor-id som er åpen i snooze-modalen, eller null.
+  const [snoozeTarget, setSnoozeTarget] = useState<{ vendorId: string; label: string } | null>(null);
   // Task #3002 — utvalg for bulk-aksjoner. Holder kun id-er som
   // fortsatt finnes i den nåværende sidens `items` — alt annet renses
   // når data eller filter endrer seg.
@@ -730,6 +836,56 @@ function SplitRetriesTab() {
     onError: (e: Error) => toast({ title: "Re-trigger feilet", description: e.message, variant: "destructive" }),
   });
 
+  // Task #3007 — hent aktive vendor-snoozes for fulfillment-backlog så vi
+  // kan vise badge på rader og bytte knapp-tekst pr vendor-gruppe.
+  const snoozesUrl = "/api/admin/driftsko-alerts/snoozes?kind=fulfillment_split_backlog";
+  const { data: snoozesData } = useQuery<{ rows: SnoozeRow[] }>({
+    queryKey: [snoozesUrl],
+    queryFn: () => getJSON(snoozesUrl),
+    refetchInterval: 60_000,
+  });
+  const snoozeByVendor = new Map<string, SnoozeRow>();
+  (snoozesData?.rows ?? []).forEach((r) => snoozeByVendor.set(r.entityKey, r));
+
+  const snoozeMutation = useMutation({
+    mutationFn: (input: { vendorId: string; hours: number; reason: string }) =>
+      postJSON<{ snooze: SnoozeRow }>("/api/admin/driftsko-alerts/snooze", {
+        kind: "fulfillment_split_backlog",
+        entityKey: input.vendorId,
+        hours: input.hours,
+        reason: input.reason,
+      }),
+    onSuccess: () => {
+      toast({ title: "Vendor-alarm snoozet", description: "Alarmen er midlertidig undertrykt." });
+      setSnoozeTarget(null);
+      queryClient.invalidateQueries({ queryKey: [snoozesUrl] });
+    },
+    onError: (e: Error) => toast({ title: "Snooze feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const unsnoozeMutation = useMutation({
+    mutationFn: (vendorId: string) =>
+      apiRequest("DELETE", "/api/admin/driftsko-alerts/snooze", {
+        kind: "fulfillment_split_backlog",
+        entityKey: vendorId,
+      }).then((r) => r.json()),
+    onSuccess: () => {
+      toast({ title: "Snooze opphevet", description: "Vendor-alarmen er aktiv igjen." });
+      queryClient.invalidateQueries({ queryKey: [snoozesUrl] });
+    },
+    onError: (e: Error) => toast({ title: "Kunne ikke oppheve snooze", description: e.message, variant: "destructive" }),
+  });
+
+  // Unike vendor-id-er i den nåværende sidens rader (skip null/duplicat).
+  const vendorGroups = (() => {
+    const seen = new Map<string, number>();
+    for (const it of items) {
+      if (!it.vendorId) continue;
+      seen.set(it.vendorId, (seen.get(it.vendorId) ?? 0) + 1);
+    }
+    return Array.from(seen.entries()).map(([vendorId, count]) => ({ vendorId, count }));
+  })();
+
   const pendingCount = items.filter((i) => i.status === "pending").length;
   const failedCount = items.filter((i) => i.status === "failed").length;
 
@@ -788,6 +944,73 @@ function SplitRetriesTab() {
           )}
         </div>
       </Card>
+
+      {/* Task #3007 — vendor-snooze-panel: én rad pr vendor i kø. */}
+      {vendorGroups.length > 0 && (
+        <Card title="Vendor-alarmer" accent={accent}>
+          <div className="text-xs text-white/60 mb-2">
+            Snooze undertrykker backlog-alarmen for en vendor i en kort periode (f.eks. når Stripe KYC tar 24 t). Selve rad-køen røres ikke.
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {vendorGroups.map(({ vendorId, count }) => {
+              const snooze = snoozeByVendor.get(vendorId);
+              return (
+                <div
+                  key={vendorId}
+                  className="flex flex-wrap items-center gap-2 rounded border border-white/10 bg-black/20 px-3 py-2"
+                  data-testid={`row-vendor-snooze-${vendorId}`}
+                >
+                  <span className="font-mono text-xs text-white/80">{vendorId}</span>
+                  <span className="text-xs text-white/50">{count} rad{count === 1 ? "" : "er"} i kø</span>
+                  {snooze && (
+                    <span
+                      data-testid={`badge-snoozed-${vendorId}`}
+                      className="rounded bg-amber-500/30 px-2 py-0.5 text-xs text-amber-100"
+                      title={snooze.reason ?? undefined}
+                    >
+                      Snoozet · {formatSnoozeRemaining(snooze.expiresAt)}
+                      {snooze.reason ? ` · ${snooze.reason}` : ""}
+                    </span>
+                  )}
+                  <div className="flex-1" />
+                  {snooze ? (
+                    <button
+                      type="button"
+                      data-testid={`button-unsnooze-vendor-${vendorId}`}
+                      onClick={() => unsnoozeMutation.mutate(vendorId)}
+                      disabled={unsnoozeMutation.isPending}
+                      className="rounded bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20 disabled:opacity-40"
+                    >
+                      Aktiver alarm igjen
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid={`button-snooze-vendor-${vendorId}`}
+                      onClick={() => setSnoozeTarget({ vendorId, label: vendorId })}
+                      className="rounded bg-amber-500/30 px-3 py-1 text-xs text-white hover:bg-amber-500/50"
+                    >
+                      Snooze vendor-alarm
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {snoozeTarget && (
+        <VendorSnoozeDialog
+          vendorId={snoozeTarget.vendorId}
+          vendorLabel={snoozeTarget.label}
+          onClose={() => setSnoozeTarget(null)}
+          onSubmit={({ hours, reason }) =>
+            snoozeMutation.mutate({ vendorId: snoozeTarget.vendorId, hours, reason })
+          }
+          isSubmitting={snoozeMutation.isPending}
+        />
+      )}
 
       <Card title="Utsatte vendor-splitter" accent={accent}>
         {/* Task #3002 — Bulk-toolbar. Vises alltid når det finnes rader,
@@ -867,7 +1090,17 @@ function SplitRetriesTab() {
                     />
                   </td>
                   <td className="py-2 text-white font-mono text-xs" data-testid={`text-split-order-${r.id}`}>{r.orderId}</td>
-                  <td className="text-white/80 font-mono text-xs" data-testid={`text-split-vendor-${r.id}`}>{r.vendorId ?? "—"}</td>
+                  <td className="text-white/80 font-mono text-xs" data-testid={`text-split-vendor-${r.id}`}>
+                    {r.vendorId ?? "—"}
+                    {r.vendorId && snoozeByVendor.has(r.vendorId) && (
+                      <span
+                        data-testid={`badge-row-snoozed-${r.id}`}
+                        className="ml-1 rounded bg-amber-500/30 px-1.5 py-0.5 text-[10px] text-amber-100 align-middle"
+                      >
+                        snoozet
+                      </span>
+                    )}
+                  </td>
                   <td className="text-white/70 text-xs">{r.code ?? "—"}</td>
                   <td className="text-white/80">{r.attempts}</td>
                   <td className="text-xs text-white/60">
