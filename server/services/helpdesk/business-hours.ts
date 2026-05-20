@@ -78,6 +78,30 @@ function dateKey(p: { year: number; month: number; day: number }): string {
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
 
+// Returns the next time the business is open (or the time it closes if
+// currently open). Used by the storefront chat-widget to show "åpner kl. HH:MM"
+// when offline. Returns `null` if no scheduled hours exist within a 2-week
+// horizon — caller should treat that as "unknown".
+export function findNextTransition(
+  hours: ResolvedBusinessHours,
+  from: Date,
+  kind: "open" | "close",
+): Date | null {
+  // Step in 5-minute intervals — same granularity as `addBusinessMinutes`.
+  const stepMs = 5 * 60_000;
+  const maxIter = (14 * 24 * 60) / 5; // 2 weeks
+  let cursor = new Date(from);
+  const startOpen = isOpenAt(hours, cursor);
+  if (kind === "open" && startOpen) return cursor;
+  for (let i = 0; i < maxIter; i++) {
+    cursor = new Date(cursor.getTime() + stepMs);
+    const open = isOpenAt(hours, cursor);
+    if (kind === "open" && open) return cursor;
+    if (kind === "close" && !open) return cursor;
+  }
+  return null;
+}
+
 export function isOpenAt(hours: ResolvedBusinessHours, at: Date): boolean {
   const p = partsInTz(at, hours.timezone);
   if (hours.holidays.has(dateKey(p))) return false;

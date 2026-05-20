@@ -1,10 +1,10 @@
 // Task #2445 — Agent queue: claim/release/assign helpdeskTickets.
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { helpdeskTickets } from "@shared/schema";
+import { helpdeskTickets, helpdeskChatSessions } from "@shared/schema";
 import type { HelpdeskTicket } from "@shared/schema";
 import { helpdeskEventBus } from "./helpdesk-event-bus";
-import { maybeDispatchCsatOnClose } from "./ticket-store";
+import { appendMessage, maybeDispatchCsatOnClose } from "./ticket-store";
 
 function emitUpdate(row: HelpdeskTicket | null, change: Record<string, unknown>): void {
   if (!row) return;
@@ -61,6 +61,83 @@ export async function setTicketStatus(tenantId: string, ticketId: string, status
     void maybeDispatchCsatOnClose(tenantId, ticketId, status, previousStatus);
   }
   return row ?? null;
+}
+
+// Task #2913 — "Ta over fra Orb": agent overtar en pågående web_chat-sesjon
+// med ett klikk. Setter ticket til in_progress + claim på agent, flytter
+// tilhørende chat-sesjon til with_agent slik at Orb slutter å svare, og
+// poster en system-melding som vises i widgeten hos kunden.
+export interface TakeoverResult {
+  ticket: HelpdeskTicket;
+  chatSessionId: string | null;
+}
+
+export async function takeoverChatTicket(
+  tenantId: string,
+  ticketId: string,
+  userId: string,
+  openingReply?: string | null,
+): Promise<TakeoverResult | null> {
+  const [existing] = await db.select().from(helpdeskTickets)
+    .where(and(eq(helpdeskTickets.tenantId, tenantId), eq(helpdeskTickets.id, ticketId)))
+    .limit(1);
+  if (!existing) return null;
+  if (existing.channel !== "web_chat") {
+    throw new Error("not_web_chat");
+  }
+
+  const [ticket] = await db.update(helpdeskTickets).set({
+    assigneeUserId: userId,
+    assignedAt: new Date(),
+    status: "in_progress",
+    updatedAt: new Date(),
+  })
+    .where(and(eq(helpdeskTickets.tenantId, tenantId), eq(helpdeskTickets.id, ticketId)))
+    .returning();
+  if (!ticket) return null;
+
+  const [session] = await db.update(helpdeskChatSessions).set({
+    status: "with_agent",
+    lastActivityAt: new Date(),
+  })
+    .where(and(
+      eq(helpdeskChatSessions.tenantId, tenantId),
+      eq(helpdeskChatSessions.ticketId, ticketId),
+    ))
+    .returning();
+
+  await appendMessage({
+    tenantId,
+    ticketId,
+    authorKind: "system",
+    bodyText: "En kollega har overtatt samtalen.",
+  });
+
+  // Task #2918 — agent kan sende et åpningssvar i samme handling så
+  // kunden ikke må vente på en tom samtale rett etter system-meldingen.
+  const trimmedOpening = typeof openingReply === "string" ? openingReply.trim() : "";
+  if (trimmedOpening.length > 0) {
+    await appendMessage({
+      tenantId,
+      ticketId,
+      authorKind: "agent",
+      authorUserId: userId,
+      bodyText: trimmedOpening,
+    });
+  }
+
+  emitUpdate(ticket, { change: "takeover" });
+  if (session) {
+    helpdeskEventBus.publish({
+      kind: "chat.session.updated",
+      tenantId,
+      sessionId: session.id,
+      ticketId,
+      payload: { status: "with_agent", takeover: true },
+    });
+  }
+
+  return { ticket, chatSessionId: session?.id ?? null };
 }
 
 export async function setTicketPriority(tenantId: string, ticketId: string, priority: string): Promise<HelpdeskTicket | null> {

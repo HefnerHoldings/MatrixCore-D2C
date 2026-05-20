@@ -177,6 +177,9 @@ import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerCdpPublicRoutes } from "./routes/cdp";
 import { registerAdminCdpRoutes } from "./routes/admin-cdp";
+import { registerAdminEdgeGateRoutes } from "./routes/admin-edge-gate";
+import { registerInternalEdgeGateRoutes } from "./routes/internal-edge-gate";
+import { ensureEdgeGateTables } from "./services/edge-gate/ensure-tables";
 import { registerAdminCdpV2Routes } from "./routes/admin-cdp-v2";
 import { registerAdminCdpMvp1Routes } from "./routes/admin-cdp-mvp1";
 import { registerAdminCdpIdentityRoutes } from "./routes/admin-cdp-identity";
@@ -873,6 +876,10 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerCdpPublicRoutes(app);
   registerAdminCdpRoutes(app);
+  // Task #2864 — MatrixCORE Edge-gate (proxy-lag).
+  await ensureEdgeGateTables();
+  registerAdminEdgeGateRoutes(app);
+  registerInternalEdgeGateRoutes(app);
   registerAdminCdpV2Routes(app);
   registerAdminCdpMvp1Routes(app);
   registerAdminCdpIdentityRoutes(app);

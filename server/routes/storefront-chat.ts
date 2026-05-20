@@ -8,6 +8,7 @@ import { db } from "../db";
 import {
   helpdeskChatSessions, helpdeskTicketMessages, helpdeskTickets,
 } from "@shared/schema";
+import rateLimit from "express-rate-limit";
 import { logger } from "../logger";
 import { logAuditSystem } from "../audit";
 import {
@@ -16,8 +17,42 @@ import {
 import { decideHandoff } from "../services/helpdesk/orb-handoff";
 import { searchKbArticles, formatKbContextForPrompt } from "../services/helpdesk/kb";
 import { helpdeskEventBus } from "../services/helpdesk/helpdesk-event-bus";
+import {
+  ObjectStorageService,
+  uploadRequiredHeadersFor,
+} from "../replit_integrations/object_storage/objectStorage";
+import { findNextTransition, getBusinessHours, isOpenAt } from "../services/helpdesk/business-hours";
 
 const TAG = "StorefrontChat";
+
+// Task #2912 — Bilde-vedlegg i widgeten. Sluttkunder er anonyme, så
+// vi setter en stram rate-limit på upload-URL-endepunktet for å
+// hindre at det misbrukes til å fylle bucket-en med søppel-objekter.
+// 10 upload-URL-er per minutt per IP holder for legitim bruk (kunden
+// laster sjelden opp mer enn 1-2 skjermbilder per samtale).
+const chatAttachmentLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: "rate_limited", message: "For mange opplastinger. Prøv igjen om litt." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const ATTACHMENT_ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const attachmentRequestSchema = z.object({
+  filename: z.string().min(1).max(200),
+  contentType: z.string().min(1),
+  size: z.number().int().positive(),
+});
+
+const attachmentRefSchema = z.object({
+  objectPath: z.string().regex(/^\/objects\/[A-Za-z0-9/_-]+$/, "objectPath må starte med /objects/"),
+  filename: z.string().min(1).max(200),
+  contentType: z.string().min(1).max(100),
+  size: z.number().int().nonnegative().max(ATTACHMENT_MAX_BYTES),
+});
 
 interface FrontRow { id: string; tenantId: string | null }
 
@@ -57,8 +92,11 @@ const startSchema = z.object({
 
 const sendSchema = z.object({
   sessionId: z.string().min(1),
-  bodyText: z.string().min(1).max(4000),
+  // Task #2912 — bodyText kan være tom hvis kunden kun sender bilde(r).
+  // Tom-eller-vedlegg-validering håndteres etter parsing.
+  bodyText: z.string().max(4000).default(""),
   manualHandoff: z.boolean().optional(),
+  attachments: z.array(attachmentRefSchema).max(5).optional(),
 });
 
 async function runOrbReply(args: {
@@ -97,6 +135,54 @@ async function runOrbReply(args: {
 }
 
 export function registerStorefrontChatRoutes(app: Express): void {
+  const objectStorage = new ObjectStorageService();
+
+  // POST /api/storefront/v1/chat/attachments — Task #2912.
+  // Returnerer en signert PUT-URL slik at widgeten kan laste opp et
+  // bilde direkte til object storage. Uautentisert (chat-widgeten er
+  // åpen for alle besøkende) men strengt rate-limit-et og begrenset
+  // til bilde-typer + 5 MB. UUID-en i objectPath er uguessable, så
+  // adressen i seg selv er "security by obscurity"-tilstrekkelig for
+  // visning i widget + agent-innboks.
+  app.post(
+    "/api/storefront/v1/chat/attachments",
+    chatAttachmentLimiter,
+    async (req: Request, res: Response) => {
+      const front = await resolveFront(req);
+      if (!front?.tenantId) return res.status(503).json({ error: "no_tenant" });
+      const parsed = attachmentRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "validation", details: parsed.error.errors });
+      }
+      const { filename, contentType, size } = parsed.data;
+      if (!ATTACHMENT_ALLOWED_TYPES.has(contentType)) {
+        return res.status(400).json({
+          error: "invalid_type",
+          message: "Kun JPG, PNG og WebP er tillatt.",
+        });
+      }
+      if (size > ATTACHMENT_MAX_BYTES) {
+        return res.status(400).json({
+          error: "too_large",
+          message: "Bildet er for stort (maks 5 MB).",
+        });
+      }
+      try {
+        const uploadURL = await objectStorage.getObjectEntityUploadURL();
+        const objectPath = objectStorage.normalizeObjectEntityPath(uploadURL);
+        res.json({
+          uploadURL,
+          objectPath,
+          requiredHeaders: uploadRequiredHeadersFor(undefined),
+          metadata: { filename, contentType, size },
+        });
+      } catch (err) {
+        logger.error(TAG, "chat attachment upload-url failed", { error: String(err) });
+        res.status(500).json({ error: "upload_url_failed" });
+      }
+    },
+  );
+
   // POST /api/storefront/v1/chat/sessions — opprette eller hente sesjon.
   app.post("/api/storefront/v1/chat/sessions", async (req: Request, res: Response) => {
     const front = await resolveFront(req);
@@ -132,10 +218,40 @@ export function registerStorefrontChatRoutes(app: Express): void {
     const parsed = sendSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
 
+    // Task #2912 — meldingen må enten ha tekst eller minst ett vedlegg.
+    const attachments = parsed.data.attachments ?? [];
+    const trimmedBody = parsed.data.bodyText.trim();
+    if (!trimmedBody && attachments.length === 0) {
+      return res.status(400).json({ error: "empty_message" });
+    }
+    // Vedleggs-typer må fortsatt være i whitelist (validation-belte og bukse —
+    // klienten kan ha endret seg mellom upload-URL-utstedelse og send).
+    for (const a of attachments) {
+      if (!ATTACHMENT_ALLOWED_TYPES.has(a.contentType)) {
+        return res.status(400).json({ error: "invalid_attachment_type" });
+      }
+    }
+
     const [session] = await db.select().from(helpdeskChatSessions)
       .where(and(eq(helpdeskChatSessions.tenantId, front.tenantId), eq(helpdeskChatSessions.id, parsed.data.sessionId)))
       .limit(1);
     if (!session) return res.status(404).json({ error: "no_session" });
+
+    // Task #2913 — Agenten har tatt over: hopper over Orb-svar slik at
+    // bot-en ikke roter seg inn i samtalen. Kunden ser meldingen sin med
+    // én gang, og agenten svarer fra admin-innboksen.
+    if (session.status === "with_agent") {
+      const tid = session.ticketId;
+      if (tid) {
+        await appendMessage({
+          tenantId: front.tenantId, ticketId: tid, authorKind: "customer",
+          bodyText: parsed.data.bodyText,
+        });
+        await db.update(helpdeskChatSessions).set({ lastActivityAt: new Date() })
+          .where(eq(helpdeskChatSessions.id, session.id));
+      }
+      return res.json({ reply: null, handoff: null, withAgent: true });
+    }
 
     // Lazy-create ticket on first message so we always have a thread to log to.
     let ticketId = session.ticketId;
@@ -167,7 +283,10 @@ export function registerStorefrontChatRoutes(app: Express): void {
 
     await appendMessage({
       tenantId: front.tenantId, ticketId, authorKind: "customer",
-      bodyText: parsed.data.bodyText,
+      // Task #2912 — la kunden sende kun bilde uten tekst. Vi lagrer da
+      // en kort placeholder slik at not-null-skranken på body_text holdes.
+      bodyText: trimmedBody || (attachments.length > 0 ? "[bilde]" : ""),
+      attachments,
     });
 
     // Build transcript for Orb.
@@ -179,7 +298,7 @@ export function registerStorefrontChatRoutes(app: Express): void {
 
     // Task #2466 — slå opp KB-artikler basert på siste melding +
     // forrige kunde-melding for å gi Orb mer kontekst.
-    const kbQuery = [parsed.data.bodyText, customerMessages.slice(-2, -1).join(" ")].join(" ");
+    const kbQuery = [trimmedBody, customerMessages.slice(-2, -1).join(" ")].join(" ");
     const kbMatches = await searchKbArticles(front.tenantId, kbQuery, 3);
     const kbContext = formatKbContextForPrompt(kbMatches);
 
@@ -188,12 +307,12 @@ export function registerStorefrontChatRoutes(app: Express): void {
       frontName: "Storefront",
       customerContext: session.contactEmail ? `E-post: ${session.contactEmail}` : "Anonym besøkende",
       transcript,
-      lastMessage: parsed.data.bodyText,
+      lastMessage: trimmedBody || "(kunden sendte bilde uten tekst)",
       kbContext,
     });
 
     const decision = decideHandoff({
-      lastCustomerText: parsed.data.bodyText,
+      lastCustomerText: trimmedBody,
       recentCustomerMessages: customerMessages,
       orbConfidence: orb.confidence,
       manual: parsed.data.manualHandoff === true,
@@ -248,6 +367,79 @@ export function registerStorefrontChatRoutes(app: Express): void {
     res.json({ reply: { authorKind: "orb", body: handoffMsg }, handoff: { reason } });
   });
 
+  // GET /api/storefront/v1/chat/availability — leser business-hours
+  // + nylig snitt-svartid for web_chat-saker, og returnerer åpningstid +
+  // estimert kø-tid til widgeten. Cache-Control: 30 s for å unngå at
+  // mange samtidige besøkende hamrer DB.
+  app.get("/api/storefront/v1/chat/availability", async (req: Request, res: Response) => {
+    const front = await resolveFront(req);
+    if (!front?.tenantId) return res.status(503).json({ error: "no_tenant" });
+    try {
+      const hours = await getBusinessHours(front.tenantId);
+      const now = new Date();
+      const open = isOpenAt(hours, now);
+
+      // Snitt-svartid: hent siste 50 web_chat-saker med first_response_at
+      // i løpet av de siste 14 dagene. Faller tilbake til null hvis vi
+      // ikke har nok data — widgeten viser da bare "Online" uten ETA.
+      const avgRows = await db.execute<{ avg_minutes: number | null; samples: number }>(sql`
+        SELECT
+          AVG(EXTRACT(EPOCH FROM (first_response_at - created_at)) / 60.0)::float AS avg_minutes,
+          COUNT(*)::int AS samples
+        FROM helpdesk_tickets
+        WHERE tenant_id = ${front.tenantId}
+          AND channel = 'web_chat'
+          AND first_response_at IS NOT NULL
+          AND created_at > NOW() - INTERVAL '14 days'
+          AND (SELECT COUNT(*) FROM helpdesk_tickets t2
+               WHERE t2.tenant_id = ${front.tenantId}
+                 AND t2.channel = 'web_chat'
+                 AND t2.first_response_at IS NOT NULL
+                 AND t2.created_at > NOW() - INTERVAL '14 days') > 5
+      `);
+      const avgRow = (avgRows as unknown as { rows: Array<{ avg_minutes: number | null; samples: number }> }).rows?.[0];
+      let avgMinutes = avgRow?.avg_minutes ?? null;
+      if (avgMinutes != null && (!isFinite(avgMinutes) || avgMinutes < 1)) avgMinutes = 1;
+
+      // Aktiv kø nå: antall ubehandlede saker i `awaiting_agent` for
+      // dette tenant. Vi multipliserer ikke — bare returnerer tallet
+      // så widgeten kan vise "X foran deg" hvis vi ønsker.
+      const queueRows = await db.execute<{ count: number }>(sql`
+        SELECT COUNT(*)::int AS count FROM helpdesk_tickets
+        WHERE tenant_id = ${front.tenantId}
+          AND status IN ('new','awaiting_agent','open','pending')
+          AND assignee_user_id IS NULL
+      `);
+      const queueDepth = (queueRows as unknown as { rows: Array<{ count: number }> }).rows?.[0]?.count ?? 0;
+
+      let estimatedWaitMinutes: number | null = null;
+      if (open && avgMinutes != null) {
+        // Når køen er tom holder vi det enkelt på snitt-svartid. Med
+        // aktiv kø antar vi at hver foran-saks legger til 25 % av snitt.
+        estimatedWaitMinutes = Math.max(1, Math.round(avgMinutes * (1 + 0.25 * queueDepth)));
+      }
+
+      const nextOpenAt = open ? null : findNextTransition(hours, now, "open");
+      const nextCloseAt = open ? findNextTransition(hours, now, "close") : null;
+
+      res.setHeader("Cache-Control", "public, max-age=30");
+      res.json({
+        isOpen: open,
+        timezone: hours.timezone,
+        nextOpenAt: nextOpenAt ? nextOpenAt.toISOString() : null,
+        nextCloseAt: nextCloseAt ? nextCloseAt.toISOString() : null,
+        estimatedWaitMinutes,
+        queueDepth,
+        avgFirstResponseMinutes: avgMinutes != null ? Math.round(avgMinutes) : null,
+      });
+    } catch (err) {
+      logger.warn(TAG, "availability lookup failed", { error: String(err) });
+      // Fail-open så widgeten alltid kan rendere; widgeten faller
+      // tilbake til default-greeting når feltene mangler.
+      res.json({ isOpen: true, timezone: "Europe/Oslo", nextOpenAt: null, nextCloseAt: null, estimatedWaitMinutes: null, queueDepth: 0, avgFirstResponseMinutes: null });
+    }
+  });
+
   // GET /api/storefront/v1/chat/sessions/:id/messages — polling.
   app.get("/api/storefront/v1/chat/sessions/:id/messages", async (req: Request, res: Response) => {
     const front = await resolveFront(req);
@@ -264,6 +456,8 @@ export function registerStorefrontChatRoutes(app: Express): void {
       .orderBy(asc(helpdeskTicketMessages.sentAt));
     const visible = messages.filter((m) => !m.isInternalNote).map((m) => ({
       id: m.id, authorKind: m.authorKind, bodyText: m.bodyText, sentAt: m.sentAt,
+      // Task #2912 — eksponer bilde-vedlegg så widgeten kan vise dem.
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
     }));
     res.json({ session, messages: visible });
   });

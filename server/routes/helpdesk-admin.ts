@@ -30,6 +30,7 @@ import {
 import { gte, inArray, isNull, lte } from "drizzle-orm";
 import {
   assignTicket, claimTicket, releaseTicket, setTicketPriority, setTicketStatus,
+  takeoverChatTicket,
 } from "../services/helpdesk/queue-service";
 import { applyMacro } from "../services/helpdesk/macros";
 import {
@@ -423,6 +424,37 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     if (!row) return res.status(404).json({ error: "ikke funnet" });
     await logAudit(req, "helpdesk_ticket_claimed", "helpdesk_ticket", row.id);
     res.json({ ticket: row });
+  });
+
+  // Task #2913 — "Ta over fra Orb": kun for web_chat. Stopper Orb i den
+  // pågående sesjonen, claim-er saken og varsler kunden i widgeten.
+  app.post("/api/admin/helpdesk/tickets/:id/takeover", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const userId = req.session?.userId;
+    if (!userId) return res.status(401).json({ error: "auth" });
+    // Task #2918 — agent kan sende et valgfritt åpningssvar i samme
+    // handling. Tomt felt = oppfør deg som før (kun system-melding).
+    const openingReplyRaw = typeof req.body?.openingReply === "string" ? req.body.openingReply : "";
+    const openingReply = openingReplyRaw.trim();
+    if (openingReply.length > 5000) {
+      return res.status(400).json({ error: "opening_reply_too_long" });
+    }
+    try {
+      const result = await takeoverChatTicket(t, req.params.id, userId, openingReply || null);
+      if (!result) return res.status(404).json({ error: "ikke funnet" });
+      await logAudit(req, "helpdesk_chat_takeover", "helpdesk_ticket", result.ticket.id, {
+        chatSessionId: result.chatSessionId,
+        openingReply: openingReply.length > 0,
+      });
+      res.json({ ticket: result.ticket, chatSessionId: result.chatSessionId });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === "not_web_chat") {
+        return res.status(400).json({ error: "not_web_chat" });
+      }
+      logger.error(TAG, "chat takeover failed", { error: msg });
+      res.status(500).json({ error: "takeover_failed" });
+    }
   });
 
   app.post("/api/admin/helpdesk/tickets/:id/release", requireAdmin, async (req, res) => {
