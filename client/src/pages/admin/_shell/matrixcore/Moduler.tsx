@@ -1355,34 +1355,53 @@ export default function Moduler() {
 
         {/* Søk + type-filter + backend-oversikt + nullstill */}
         <Card>
-          <CardContent className="p-3 flex flex-col md:flex-row gap-2 items-stretch md:items-center">
+          <CardContent className="p-3 flex flex-col lg:flex-row gap-2 items-stretch lg:items-center">
             <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
               <Input
                 data-testid="input-search-moduler"
-                placeholder="Søk etter modul, funksjon, tag eller leverandør"
+                placeholder="Søk modul, funksjon, tag …"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="pl-9"
+                className="pl-9 h-8 text-[12px]"
               />
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(["alle", "Innebygd", "Integrasjon", "Innebygd + integrasjon"] as TypeFilter[]).map((t) => (
-                <Button
+            <div className="flex flex-wrap gap-1 items-center">
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mr-1 hidden md:inline">
+                Type
+              </span>
+              {(
+                [
+                  ["alle", "Alle"],
+                  ["Innebygd", "Innebygd"],
+                  ["Integrasjon", "Integrasjon"],
+                  ["Innebygd + integrasjon", "Hybrid"],
+                ] as [TypeFilter, string][]
+              ).map(([t, label]) => (
+                <button
                   key={t}
+                  type="button"
                   data-testid={`filter-type-${t}`}
-                  variant={typeFilter === t ? "default" : "outline"}
-                  size="sm"
                   onClick={() => setTypeFilter(t)}
+                  className={`h-7 px-2.5 rounded-md text-[11px] border transition-colors ${
+                    typeFilter === t
+                      ? "border-zinc-400 bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                      : "border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300"
+                  }`}
                 >
-                  {t === "alle" ? "Alle typer" : t}
-                </Button>
+                  {label}
+                </button>
               ))}
+              <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-800" aria-hidden />
               <Sheet open={backendOversikt} onOpenChange={setBackendOversikt}>
                 <SheetTrigger asChild>
-                  <Button size="sm" variant="outline" data-testid="btn-backend-oversikt">
-                    <Layers className="w-3.5 h-3.5 mr-1" /> Se backend-oversikt (A–O)
-                  </Button>
+                  <button
+                    type="button"
+                    data-testid="btn-backend-oversikt"
+                    className="h-7 px-2.5 rounded-md text-[11px] border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 inline-flex items-center gap-1.5"
+                  >
+                    <Layers className="w-3.5 h-3.5" /> Backend A–O
+                  </button>
                 </SheetTrigger>
                 <SheetContent className="w-full sm:max-w-lg overflow-y-auto" data-testid="drawer-backend-oversikt">
                   <SheetHeader>
