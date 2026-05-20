@@ -17,13 +17,15 @@ import { formatCurrency } from "@/hooks/useAdminApi";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("marketplace");
 
-type TabId = "vendors" | "kyc" | "kommisjon" | "payouts";
+type TabId = "vendors" | "kyc" | "kommisjon" | "payouts" | "splitter";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "vendors", label: "Vendors" },
   { id: "kyc", label: "KYC-kø" },
   { id: "kommisjon", label: "Kommisjon" },
   { id: "payouts", label: "Payouts" },
+  // Task #2997 — Utsatte fulfillment-splittinger (vendor inactive / KYC pending).
+  { id: "splitter", label: "Utsatte splitter" },
 ];
 
 interface Vendor {
@@ -128,6 +130,7 @@ export default function Marketplace() {
         {tab === "kyc" && <KycTab />}
         {tab === "kommisjon" && <CommissionTab />}
         {tab === "payouts" && <PayoutsTab />}
+        {tab === "splitter" && <SplitRetriesTab />}
       </div>
     </NerveShell>
   );
@@ -588,6 +591,176 @@ function PayoutsTab() {
                     {(p.status === "pending" || p.status === "failed") && (
                       <button type="button" data-testid={`button-trigger-payout-${p.id}`} onClick={() => trigger.mutate(p.id)} className="text-xs rounded bg-emerald-500/30 px-2 py-1 hover:bg-emerald-500/50">Trigger</button>
                     )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+// =====================================================================
+// Task #2997 — UTSATTE FULFILLMENT-SPLITTINGER
+// =====================================================================
+
+interface SplitRetry {
+  id: string;
+  orderId: string;
+  status: string;
+  attempts: number;
+  vendorId: string | null;
+  code: string | null;
+  errorMessage: string | null;
+  lastAttemptAt: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  fatal: boolean;
+  exhausted: boolean;
+}
+
+function SplitRetriesTab() {
+  const { toast } = useToast();
+  const [statusFilter, setStatusFilter] = useState<"pending" | "failed" | "completed" | "all">("pending");
+  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+
+  const qs = new URLSearchParams();
+  if (statusFilter !== "all") qs.set("status", statusFilter);
+  if (search) qs.set("search", search);
+  const url = `/api/admin/marketplace/fulfillment-split-retries?${qs.toString()}`;
+
+  const { data, isLoading } = useQuery<{ items: SplitRetry[]; total: number }>({
+    queryKey: [url],
+    queryFn: () => getJSON(url),
+  });
+  const items = data?.items ?? [];
+
+  const retry = useMutation({
+    mutationFn: (id: string) => postJSON<{ outcome: string; errorMessage: string | null }>(
+      `/api/admin/marketplace/fulfillment-split-retries/${id}/retry`,
+    ),
+    onSuccess: (res) => {
+      toast({
+        title: res.outcome === "completed" ? "Splittet på nytt" : res.outcome === "deferred" ? "Fortsatt utsatt" : "Feilet igjen",
+        description: res.errorMessage ?? "Fulfillment-ordrer opprettet for ordren.",
+        variant: res.outcome === "failed" ? "destructive" : undefined,
+      });
+      queryClient.invalidateQueries({ queryKey: [url] });
+    },
+    onError: (e: Error) => toast({ title: "Re-trigger feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const pendingCount = items.filter((i) => i.status === "pending").length;
+  const failedCount = items.filter((i) => i.status === "failed").length;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-3 gap-3">
+        <KpiCard label="Pending" value={String(pendingCount)} accent={accent} />
+        <KpiCard label="Failed" value={String(failedCount)} accent={accent} />
+        <KpiCard label="Totalt vist" value={String(items.length)} accent={accent} />
+      </div>
+
+      <Card title="Filter" accent={accent}>
+        <div className="flex flex-wrap gap-3 items-end text-sm">
+          <label className="flex flex-col gap-1">
+            <span className="text-white/60">Status</span>
+            <select
+              data-testid="select-split-status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white"
+            >
+              <option value="pending">Pending</option>
+              <option value="failed">Failed</option>
+              <option value="completed">Completed</option>
+              <option value="all">Alle</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 flex-1 min-w-[220px]">
+            <span className="text-white/60">Søk ordre-id eller vendor-id</span>
+            <input
+              data-testid="input-split-search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") setSearch(searchInput.trim()); }}
+              placeholder="ord_… eller vendor-uuid"
+              className="bg-black/30 border border-white/10 rounded px-2 py-1 text-white"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="button-split-search"
+            onClick={() => setSearch(searchInput.trim())}
+            className="rounded bg-blue-500/80 px-3 py-1.5 text-white hover:bg-blue-500"
+          >
+            Søk
+          </button>
+          {search && (
+            <button
+              type="button"
+              data-testid="button-split-clear-search"
+              onClick={() => { setSearchInput(""); setSearch(""); }}
+              className="rounded bg-white/10 px-3 py-1.5 text-white hover:bg-white/20"
+            >
+              Nullstill
+            </button>
+          )}
+        </div>
+      </Card>
+
+      <Card title="Utsatte vendor-splitter" accent={accent}>
+        {isLoading ? (
+          <div className="text-white/60 text-sm">Laster…</div>
+        ) : items.length === 0 ? (
+          <div className="text-white/60 text-sm" data-testid="text-empty-splits">
+            Ingen rader matcher filteret.
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-white/60">
+              <tr>
+                <th className="py-2">Ordre</th>
+                <th>Vendor</th>
+                <th>Kode</th>
+                <th>Forsøk</th>
+                <th>Sist forsøkt</th>
+                <th>Status</th>
+                <th>Siste feilmelding</th>
+                <th className="text-right">Handling</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((r) => (
+                <tr key={r.id} className="border-t border-white/10 align-top" data-testid={`row-split-${r.id}`}>
+                  <td className="py-2 text-white font-mono text-xs" data-testid={`text-split-order-${r.id}`}>{r.orderId}</td>
+                  <td className="text-white/80 font-mono text-xs" data-testid={`text-split-vendor-${r.id}`}>{r.vendorId ?? "—"}</td>
+                  <td className="text-white/70 text-xs">{r.code ?? "—"}</td>
+                  <td className="text-white/80">{r.attempts}</td>
+                  <td className="text-xs text-white/60">
+                    {r.lastAttemptAt ? new Date(r.lastAttemptAt).toLocaleString("nb-NO") : "—"}
+                  </td>
+                  <td>
+                    <StatusPill variant={statusVariant(r.status)}>{r.status}</StatusPill>
+                    {r.exhausted && <div className="text-xs text-amber-300 mt-1">Tom for retries</div>}
+                    {r.fatal && <div className="text-xs text-rose-300 mt-1">Fatal</div>}
+                  </td>
+                  <td className="text-xs text-rose-300/90 max-w-[280px] break-words" data-testid={`text-split-error-${r.id}`}>
+                    {r.errorMessage ?? "—"}
+                  </td>
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      data-testid={`button-retry-split-${r.id}`}
+                      onClick={() => retry.mutate(r.id)}
+                      disabled={retry.isPending}
+                      className="text-xs rounded bg-emerald-500/30 px-2 py-1 hover:bg-emerald-500/50 disabled:opacity-50"
+                    >
+                      Prøv på nytt
+                    </button>
                   </td>
                 </tr>
               ))}

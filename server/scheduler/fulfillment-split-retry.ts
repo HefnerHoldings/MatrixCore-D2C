@@ -12,7 +12,7 @@
 // Denne jobben:
 //   1. Plukker N pending-rader (FIFO på startedAt).
 //   2. Task #2998 — hvis raden har vært pending i mer enn
-//      `VENDOR_NOTIFY_AFTER_MS` (2 timer) og vi ikke allerede har sendt
+//      `VENDOR_NOTIFY_AFTER_MS` (15 min) og vi ikke allerede har sendt
 //      en varsel, sender vi én e-post til vendor-kontakten med lenke
 //      til vendor-portalen. Idempotent på (vendor, ordre) via
 //      `details.vendorNotifiedAt` — flagget settes selv om e-posten
@@ -26,6 +26,12 @@
 //   4. Kjøringen er trygg å kalle hvert quick-tick (5 min) — vendor_id +
 //      order_id på unique-indeksen i `vendor_fulfillment_orders` hindrer
 //      dobbel-insert hvis to ticks plukker samme rad samtidig.
+//
+// Task #2997 — Drift kan trigge én rad manuelt fra admin-UI via
+// `retryFulfillmentSplitRow(rowId)`. Den nullstiller attempts og
+// kjører `processSingleRow` synkront, men hopper over varslings-
+// claim (vendor er allerede informert eller operatøren tar manuelt
+// ansvar).
 
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -155,6 +161,204 @@ async function notifyVendorOfBlockedOrder(input: {
   }
 }
 
+type RowOutcome = "completed" | "deferred" | "failed";
+
+interface RowInput {
+  id: string;
+  referenceId: string;
+  details: unknown;
+  startedAt: Date | null;
+}
+
+// Task #2997 + #2998 — Felles per-rad-behandling. Den nattlige ticken
+// plukker flere rader, mens admin-"Prøv på nytt"-knappen kjører bare
+// én. Begge må oppdatere `automation_runs` på nøyaktig samme måte
+// (status, attempts, errorMessage, details). `skipVendorNotify` settes
+// av den manuelle retry-knappen i admin — drift har allerede sett
+// raden og tar manuelt ansvar; ingen grunn til å sende fersk
+// vendor-e-post i samme sekund.
+async function processSingleRow(
+  row: RowInput,
+  opts: { now: Date; skipVendorNotify?: boolean },
+): Promise<{ outcome: RowOutcome; notified: boolean }> {
+  const { createFulfillmentOrdersForOrder, FulfillmentDeferrableError } =
+    await import("../services/marketplace/fulfillment");
+
+  const details = (row.details ?? {}) as IntentDetails;
+  const attempts = (details.attempts ?? 0) + 1;
+  const tenantId = details.tenantId ?? "default";
+  const orderId = row.referenceId;
+  const now = opts.now;
+  let notified = false;
+
+  // Task #2998 — vendor-varsling før retry-forsøket. Vi sender én
+  // e-post pr. (vendor, ordre) når raden har stått pending lenger
+  // enn `VENDOR_NOTIFY_AFTER_MS`. Idempotensen er gjort
+  // CONCURRENCY-SAFE ved at vi først forsøker å "claime" raden med
+  // et atomisk UPDATE som kun lykkes hvis `details.vendorNotifiedAt`
+  // fortsatt er NULL i DB-en. Den scheduler-tikken som vinner claim-
+  // en er den eneste som sender e-posten — to parallelle tikker kan
+  // ikke begge sende, selv om de plukket samme rad samtidig.
+  // Flagget settes også når selve sendet feiler teknisk (med en
+  // `vendorNotifyError`-note) så vi ikke spammer vendoren ved
+  // gjentatte transient-feil — drift ser feilen i
+  // automation_runs.details og i log.
+  const pendingSinceMs = row.startedAt ? Math.max(0, now.getTime() - row.startedAt.getTime()) : 0;
+  const alreadyNotified = Boolean(details.vendorNotifiedAt);
+  const eligibleAge = pendingSinceMs >= VENDOR_NOTIFY_AFTER_MS;
+  if (!opts.skipVendorNotify && !alreadyNotified && eligibleAge && details.vendorId) {
+    const notifiedAt = new Date().toISOString();
+    let claimed = false;
+    try {
+      const claimRows = await db.execute(sql`
+        UPDATE ${automationRuns}
+           SET details = COALESCE(${automationRuns.details}, '{}'::jsonb)
+                         || jsonb_build_object('vendorNotifiedAt', ${notifiedAt}::text)
+         WHERE ${automationRuns.id} = ${row.id}
+           AND (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt') IS NULL
+         RETURNING id
+      `);
+      const rowsArr = Array.isArray(claimRows)
+        ? claimRows
+        : (claimRows as { rows?: unknown[] }).rows ?? [];
+      claimed = rowsArr.length > 0;
+    } catch (err) {
+      logger.warn(TAG, "kunne ikke claime vendor-varsel", {
+        orderId, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    if (claimed) {
+      // Vi eier sende-retten. Speil i lokal kopi.
+      details.vendorNotifiedAt = notifiedAt;
+      const outcome = await notifyVendorOfBlockedOrder({
+        vendorId: details.vendorId,
+        orderId,
+        tenantId,
+        code: details.code,
+        pendingSinceMs,
+      });
+      if (outcome.sent) {
+        notified = true;
+        logger.info(TAG, "vendor notified", {
+          orderId, vendorId: details.vendorId,
+          pendingMinutes: Math.round(pendingSinceMs / 60_000),
+        });
+      } else {
+        // Lagre feilårsaken på raden, men behold claim-en så vi
+        // ikke prøver igjen og spammer vendor ved transiente feil.
+        try {
+          await db.execute(sql`
+            UPDATE ${automationRuns}
+               SET details = COALESCE(${automationRuns.details}, '{}'::jsonb)
+                             || jsonb_build_object('vendorNotifyError', ${outcome.reason ?? "ukjent feil"}::text)
+             WHERE ${automationRuns.id} = ${row.id}
+          `);
+        } catch { /* best-effort */ }
+        logger.warn(TAG, "vendor-varsel kunne ikke sendes", {
+          orderId, vendorId: details.vendorId, reason: outcome.reason,
+        });
+      }
+    }
+  }
+
+  try {
+    const created = await createFulfillmentOrdersForOrder({ tenantId, orderId });
+    await db.update(automationRuns).set({
+      status: "completed",
+      finishedAt: new Date(),
+      errorMessage: null,
+      details: {
+        ...details,
+        attempts,
+        lastAttemptAt: new Date().toISOString(),
+        fulfillmentOrdersCreated: created.length,
+      } as Record<string, unknown>,
+    }).where(eq(automationRuns.id, row.id));
+    logger.info(TAG, "deferred split completed", { orderId, attempts, created: created.length });
+    return { outcome: "completed", notified };
+  } catch (err) {
+    const isDeferrable = err instanceof FulfillmentDeferrableError;
+    const message = err instanceof Error ? err.message : String(err);
+    if (isDeferrable && attempts < MAX_ATTEMPTS) {
+      await db.update(automationRuns).set({
+        status: "pending",
+        errorMessage: message,
+        details: {
+          ...details,
+          code: (err as any).code,
+          vendorId: (err as any).vendorId,
+          attempts,
+          lastAttemptAt: new Date().toISOString(),
+        } as Record<string, unknown>,
+      }).where(eq(automationRuns.id, row.id));
+      return { outcome: "deferred", notified };
+    }
+    await db.update(automationRuns).set({
+      status: "failed",
+      finishedAt: new Date(),
+      errorMessage: message,
+      details: {
+        ...details,
+        attempts,
+        lastAttemptAt: new Date().toISOString(),
+        fatal: !isDeferrable,
+        exhausted: isDeferrable && attempts >= MAX_ATTEMPTS,
+      } as Record<string, unknown>,
+    }).where(eq(automationRuns.id, row.id));
+    logger.error(TAG, "deferred split gave up", { orderId, attempts, fatal: !isDeferrable, error: message });
+    return { outcome: "failed", notified };
+  }
+}
+
+// Task #2997 — Drift-eksponert "Prøv på nytt"-handler. Brukes av
+// admin-UI for én utvalgt rad. Vi nullstiller attempts-telleren slik
+// at en operatør som har reaktivert en vendor får full MAX_ATTEMPTS-
+// retry-budsjett før raden eventuelt markeres failed igjen.
+// `vendorNotifiedAt` bevares — har vendoren først blitt varslet skal
+// vi ikke sende på nytt bare fordi drift trykket knappen. Returnerer
+// null hvis raden ikke finnes / ikke er av riktig kind.
+export async function retryFulfillmentSplitRow(rowId: string): Promise<{
+  outcome: RowOutcome;
+  errorMessage: string | null;
+} | null> {
+  const [existing] = await db.select({
+    id: automationRuns.id,
+    kind: automationRuns.kind,
+    referenceId: automationRuns.referenceId,
+    details: automationRuns.details,
+    startedAt: automationRuns.startedAt,
+  }).from(automationRuns).where(eq(automationRuns.id, rowId)).limit(1);
+  if (!existing || existing.kind !== RUN_KIND) return null;
+
+  const resetDetails: IntentDetails = {
+    ...((existing.details ?? {}) as IntentDetails),
+    attempts: 0,
+    lastAttemptAt: null,
+  };
+  // Nullstill tellere før vi prøver — så er state konsistent uansett
+  // utfall (selv om processSingleRow kaster en uventet feil).
+  await db.update(automationRuns).set({
+    status: "pending",
+    errorMessage: null,
+    finishedAt: null,
+    details: resetDetails as Record<string, unknown>,
+  }).where(eq(automationRuns.id, rowId));
+
+  const { outcome } = await processSingleRow(
+    {
+      id: existing.id,
+      referenceId: existing.referenceId,
+      details: resetDetails,
+      startedAt: existing.startedAt,
+    },
+    { now: new Date(), skipVendorNotify: true },
+  );
+  const [after] = await db.select({ errorMessage: automationRuns.errorMessage })
+    .from(automationRuns).where(eq(automationRuns.id, rowId)).limit(1);
+  return { outcome, errorMessage: after?.errorMessage ?? null };
+}
+
 export async function processFulfillmentSplitRetry(now: Date = new Date()): Promise<{
   picked: number;
   completed: number;
@@ -193,135 +397,12 @@ export async function processFulfillmentSplitRetry(now: Date = new Date()): Prom
   if (pending.length === 0) return { picked, completed, deferred, failed, notified };
   picked = pending.length;
 
-  const { createFulfillmentOrdersForOrder, FulfillmentDeferrableError } =
-    await import("../services/marketplace/fulfillment");
-
   for (const row of pending) {
-    const details = (row.details ?? {}) as IntentDetails;
-    const attempts = (details.attempts ?? 0) + 1;
-    const tenantId = details.tenantId ?? "default";
-    const orderId = row.referenceId;
-
-    // Task #2998 — vendor-varsling før retry-forsøket. Vi sender én
-    // e-post pr. (vendor, ordre) når raden har stått pending lenger
-    // enn `VENDOR_NOTIFY_AFTER_MS`. Idempotensen er gjort
-    // CONCURRENCY-SAFE ved at vi først forsøker å "claime" raden med
-    // et atomisk UPDATE som kun lykkes hvis `details.vendorNotifiedAt`
-    // fortsatt er NULL i DB-en. Den scheduler-tikken som vinner claim-
-    // en er den eneste som sender e-posten — to parallelle tikker kan
-    // ikke begge sende, selv om de plukket samme rad samtidig.
-    // Flagget settes også når selve sendet feiler teknisk (med en
-    // `vendorNotifyError`-note) så vi ikke spammer vendoren ved
-    // gjentatte transient-feil — drift ser feilen i
-    // automation_runs.details og i log.
-    const pendingSinceMs = row.startedAt ? Math.max(0, now.getTime() - row.startedAt.getTime()) : 0;
-    const alreadyNotified = Boolean(details.vendorNotifiedAt);
-    const eligibleAge = pendingSinceMs >= VENDOR_NOTIFY_AFTER_MS;
-    if (!alreadyNotified && eligibleAge && details.vendorId) {
-      const notifiedAt = new Date().toISOString();
-      let claimed = false;
-      try {
-        const claimRows = await db.execute(sql`
-          UPDATE ${automationRuns}
-             SET details = COALESCE(${automationRuns.details}, '{}'::jsonb)
-                           || jsonb_build_object('vendorNotifiedAt', ${notifiedAt}::text)
-           WHERE ${automationRuns.id} = ${row.id}
-             AND (COALESCE(${automationRuns.details}, '{}'::jsonb) ->> 'vendorNotifiedAt') IS NULL
-           RETURNING id
-        `);
-        const rowsArr = Array.isArray(claimRows)
-          ? claimRows
-          : (claimRows as { rows?: unknown[] }).rows ?? [];
-        claimed = rowsArr.length > 0;
-      } catch (err) {
-        logger.warn(TAG, "kunne ikke claime vendor-varsel", {
-          orderId, error: err instanceof Error ? err.message : String(err),
-        });
-      }
-
-      if (claimed) {
-        // Vi eier sende-retten. Speil i lokal kopi.
-        details.vendorNotifiedAt = notifiedAt;
-        const outcome = await notifyVendorOfBlockedOrder({
-          vendorId: details.vendorId,
-          orderId,
-          tenantId,
-          code: details.code,
-          pendingSinceMs,
-        });
-        if (outcome.sent) {
-          notified++;
-          logger.info(TAG, "vendor notified", {
-            orderId, vendorId: details.vendorId,
-            pendingMinutes: Math.round(pendingSinceMs / 60_000),
-          });
-        } else {
-          // Lagre feilårsaken på raden, men behold claim-en så vi
-          // ikke prøver igjen og spammer vendor ved transiente feil.
-          try {
-            await db.execute(sql`
-              UPDATE ${automationRuns}
-                 SET details = COALESCE(${automationRuns.details}, '{}'::jsonb)
-                               || jsonb_build_object('vendorNotifyError', ${outcome.reason ?? "ukjent feil"}::text)
-               WHERE ${automationRuns.id} = ${row.id}
-            `);
-          } catch { /* best-effort */ }
-          logger.warn(TAG, "vendor-varsel kunne ikke sendes", {
-            orderId, vendorId: details.vendorId, reason: outcome.reason,
-          });
-        }
-      }
-    }
-
-    try {
-      const created = await createFulfillmentOrdersForOrder({ tenantId, orderId });
-      await db.update(automationRuns).set({
-        status: "completed",
-        finishedAt: new Date(),
-        errorMessage: null,
-        details: {
-          ...details,
-          attempts,
-          lastAttemptAt: new Date().toISOString(),
-          fulfillmentOrdersCreated: created.length,
-        } as Record<string, unknown>,
-      }).where(eq(automationRuns.id, row.id));
-      completed++;
-      logger.info(TAG, "deferred split completed", { orderId, attempts, created: created.length });
-    } catch (err) {
-      const isDeferrable = err instanceof FulfillmentDeferrableError;
-      const message = err instanceof Error ? err.message : String(err);
-      if (isDeferrable && attempts < MAX_ATTEMPTS) {
-        await db.update(automationRuns).set({
-          status: "pending",
-          errorMessage: message,
-          details: {
-            ...details,
-            code: err.code,
-            vendorId: err.vendorId,
-            attempts,
-            lastAttemptAt: new Date().toISOString(),
-          } as Record<string, unknown>,
-        }).where(eq(automationRuns.id, row.id));
-        deferred++;
-        continue;
-      }
-      // Enten fatal feil eller tom for retries — markér failed så drift ser den.
-      await db.update(automationRuns).set({
-        status: "failed",
-        finishedAt: new Date(),
-        errorMessage: message,
-        details: {
-          ...details,
-          attempts,
-          lastAttemptAt: new Date().toISOString(),
-          fatal: !isDeferrable,
-          exhausted: isDeferrable && attempts >= MAX_ATTEMPTS,
-        } as Record<string, unknown>,
-      }).where(eq(automationRuns.id, row.id));
-      failed++;
-      logger.error(TAG, "deferred split gave up", { orderId, attempts, fatal: !isDeferrable, error: message });
-    }
+    const result = await processSingleRow(row, { now });
+    if (result.notified) notified++;
+    if (result.outcome === "completed") completed++;
+    else if (result.outcome === "deferred") deferred++;
+    else failed++;
   }
 
   if (picked > 0) {
