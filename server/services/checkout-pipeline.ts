@@ -1075,14 +1075,69 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         // samme transaksjon som ordre-inserten. En feil her ruller hele
         // ordren tilbake — ellers risikerte vi en committed ordre uten
         // tilhørende fulfillment-rad og en stille payout-feil for vendor.
+        //
+        // Task #2986 — Unntak: når feature-flagget
+        // `checkout_fulfillment_deferred_retry` er på OG feilen er en
+        // *ikke-fatal* `FulfillmentDeferrableError` (vendor inactive /
+        // KYC pending / payouts deaktivert), velger vi heller å committe
+        // ordren og skrive en intensjons-rad i `automation_runs`. En
+        // idempotent scheduler-jobb plukker raden opp og prøver splittet
+        // på nytt i bakgrunnen. Fatale feil (DB-constraint, ugyldig
+        // payload, ukjent vendor) ruller fortsatt hele ordren tilbake.
         if (enrichedItems.some((i) => i.vendor_id)) {
-          const { createFulfillmentOrdersForOrder } = await import("./marketplace/fulfillment");
+          const { createFulfillmentOrdersForOrder, FulfillmentDeferrableError } =
+            await import("./marketplace/fulfillment");
           const fulfillmentTenant = (input as { tenantId?: string }).tenantId ?? "default";
-          await createFulfillmentOrdersForOrder({
-            tenantId: fulfillmentTenant,
-            orderId,
-            tx,
-          });
+          try {
+            // Savepoint: en throw fra splittet ruller bare delvis insert av
+            // fulfillment-rader tilbake — ordren overlever i ytre tx.
+            await tx.transaction(async (sp) => {
+              await createFulfillmentOrdersForOrder({
+                tenantId: fulfillmentTenant,
+                orderId,
+                tx: sp,
+              });
+            });
+          } catch (err) {
+            const isDeferrable = err instanceof FulfillmentDeferrableError;
+            let deferEnabled = false;
+            if (isDeferrable) {
+              try {
+                const { isEnabled } = await import("./feature-flags");
+                deferEnabled = await isEnabled("checkout_fulfillment_deferred_retry", {
+                  frontId: input.frontId ?? null,
+                  subjectId: orderId,
+                });
+              } catch {
+                deferEnabled = false;
+              }
+            }
+            if (!isDeferrable || !deferEnabled) {
+              throw err;
+            }
+            // Skriv intensjons-rad i samme ytre tx. Partial unique på
+            // (kind, idempotency_key) hindrer duplikater hvis checkout
+            // retries med samme orderId (skal ikke skje, men forsvar i dybden).
+            const { automationRuns } = await import("@shared/schema");
+            await tx.insert(automationRuns).values({
+              kind: "fulfillment_split_retry",
+              referenceId: orderId,
+              frontId: input.frontId ?? null,
+              status: "pending",
+              idempotencyKey: orderId,
+              errorMessage: err.message,
+              details: {
+                code: err.code,
+                vendorId: err.vendorId,
+                tenantId: fulfillmentTenant,
+                attempts: 0,
+                lastAttemptAt: null,
+              } as Record<string, unknown>,
+            }).onConflictDoNothing();
+            logger.warn("CheckoutPipeline", "fulfillment deferred to background retry", {
+              orderId, code: err.code, vendorId: err.vendorId,
+            });
+          }
         }
       }
 
