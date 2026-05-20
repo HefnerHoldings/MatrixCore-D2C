@@ -53,7 +53,13 @@ export type UploadSource =
   // flata kan rapportere `deletedBySource` for hver Studio-flyt.
   | "studio_template_render"
   | "studio_trim"
-  | "studio_merge";
+  | "studio_merge"
+  // Task #2970 — Vedlegg lastet opp direkte i prosjekt-drawer'en. Stien
+  // er strukturert som `uploads/projects/<projectId>/<taskId>/<filnavn>`
+  // og signeres via `getTaskAttachmentUploadURL(...)` slik at orphan-
+  // cleanup-jobben kan rapportere `deletedBySource="projects"` når
+  // task'en (og dermed `task_attachments`-raden) er slettet.
+  | "projects";
 
 export const UPLOAD_SOURCE_VALUES: ReadonlySet<UploadSource> = new Set<UploadSource>([
   "returns_storefront",
@@ -65,6 +71,7 @@ export const UPLOAD_SOURCE_VALUES: ReadonlySet<UploadSource> = new Set<UploadSou
   "studio_template_render",
   "studio_trim",
   "studio_merge",
+  "projects",
 ]);
 
 // Task #2230 — Header-navnet klienter MÅ sende ved PUT for at GCS skal
@@ -226,6 +233,50 @@ export class ObjectStorageService {
       // verdien fra `requiredHeaders` i upload-URL-responsen).
       extensionHeaders: tagged ? { [UPLOAD_SOURCE_HEADER]: tagged } : undefined,
     });
+  }
+
+  // Task #2970 — Signerer en PUT-URL for et prosjekt-task-vedlegg under
+  // `uploads/projects/<projectId>/<taskId>/<safeName>`. Filnavn-segmentet
+  // sanitiseres slik at GCS-objektnavnet er trygt (kun ASCII alnum,
+  // bindestrek, understrek og punktum) og avkortes til 200 tegn.
+  // Tagging er den faste UploadSource `projects` slik at orphan-cleanup
+  // kan rapportere `deletedBySource="projects"`.
+  async getTaskAttachmentUploadURL(
+    projectId: string,
+    taskId: string,
+    filename: string,
+  ): Promise<{ uploadURL: string; objectPath: string; safeName: string }> {
+    const privateObjectDir = this.getPrivateObjectDir();
+    if (!privateObjectDir) {
+      throw new Error(
+        "PRIVATE_OBJECT_DIR not set. Create a bucket in 'Object Storage' " +
+          "tool and set PRIVATE_OBJECT_DIR env var.",
+      );
+    }
+    const safeProject = projectId.replace(/[^A-Za-z0-9_-]/g, "");
+    const safeTask = taskId.replace(/[^A-Za-z0-9_-]/g, "");
+    if (!safeProject || !safeTask) {
+      throw new Error("invalid_project_or_task_id");
+    }
+    const base = (filename || "fil").trim().replace(/[^A-Za-z0-9._-]/g, "_");
+    const safeName = (base.length > 0 ? base : "fil").slice(0, 200);
+    // Prefiks tidsstempel for å unngå kollisjon hvis samme navn lastes
+    // opp flere ganger på samme task.
+    const ts = Date.now().toString(36);
+    const finalName = `${ts}-${safeName}`;
+    const fullPath = `${privateObjectDir}/uploads/projects/${safeProject}/${safeTask}/${finalName}`;
+    const { bucketName, objectName } = parseObjectPath(fullPath);
+    const uploadURL = await signObjectURL({
+      bucketName,
+      objectName,
+      method: "PUT",
+      ttlSec: 900,
+      extensionHeaders: { [UPLOAD_SOURCE_HEADER]: "projects" },
+    });
+    const objectPath = this.normalizeObjectEntityPath(
+      `https://storage.googleapis.com${fullPath}`,
+    );
+    return { uploadURL, objectPath, safeName: finalName };
   }
 
   // Gets the object entity file from the object path.

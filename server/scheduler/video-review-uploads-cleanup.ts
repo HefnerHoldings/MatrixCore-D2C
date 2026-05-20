@@ -72,6 +72,11 @@ const KNOWN_VIDEO_SOURCES = [
   "studio_template_render",
   "studio_trim",
   "studio_merge",
+  // Task #2970 — Video-vedlegg lastet opp i prosjekt-drawer'en havner
+  // under `uploads/projects/<projectId>/<taskId>/<filnavn>` og må
+  // ekskluderes fra orphan-sletting så lenge `task_attachments.url`
+  // peker på dem.
+  "projects",
 ] as const;
 export type KnownVideoSource = typeof KNOWN_VIDEO_SOURCES[number];
 export type VideoSourceTag = KnownVideoSource | "unknown";
@@ -86,6 +91,7 @@ function emptyBySource(): Record<VideoSourceTag, number> {
     studio_template_render: 0,
     studio_trim: 0,
     studio_merge: 0,
+    projects: 0,
     unknown: 0,
   };
 }
@@ -206,6 +212,9 @@ export async function processVideoReviewUploadsCleanup(
     // under `uploads/live_shopping_clip/...`; må også ekskluderes fra
     // sletting selv om kandidat-stien er eldre enn cutoff.
     const { liveShows } = await import("@shared/schema/live-shopping");
+    // Task #2970 — Video-vedlegg lastet opp i prosjekt-drawer'en
+    // refereres via `task_attachments.url`.
+    const { taskAttachments } = await import("@shared/schema/projects");
     const { inArray, isNotNull } = await import("drizzle-orm");
 
     // privateDir har formen "/<bucket>/<path>". Splitt ut bucket og
@@ -315,6 +324,20 @@ export async function processVideoReviewUploadsCleanup(
       // Kolonnen kan mangle på helt nye miljøer før første ensure-kjøring;
       // fall tilbake til kun video-review-referansene i så fall.
       logger.warn(TAG, "Kunne ikke slå opp live_shows.replay_video_path", { error: String(err) });
+    }
+
+    // Task #2970 — Inkluder `task_attachments.url` så video-vedlegg
+    // koblet til en task ikke slettes som orphans.
+    try {
+      const attachmentRows = await db
+        .select({ path: taskAttachments.url })
+        .from(taskAttachments)
+        .where(inArray(taskAttachments.url, paths));
+      for (const r of attachmentRows) {
+        if (r.path) referenced.add(r.path);
+      }
+    } catch (err) {
+      logger.warn(TAG, "Kunne ikke slå opp task_attachments.url", { error: String(err) });
     }
 
     // Slett orphans. ignoreNotFound for å være idempotent.

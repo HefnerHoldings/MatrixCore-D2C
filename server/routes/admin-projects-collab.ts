@@ -142,6 +142,13 @@ const attachmentSchema = z.object({
   sizeBytes: z.number().int().optional().nullable(),
 });
 
+// Task #2970 — Body for å signere en PUT-URL til prosjekt-vedlegg.
+const attachmentUploadUrlSchema = z.object({
+  name: z.string().min(1).max(500),
+  size: z.number().int().nonnegative().optional().nullable(),
+  contentType: z.string().max(200).optional().nullable(),
+});
+
 // =====================================================================
 // CHECKLIST
 // =====================================================================
@@ -642,6 +649,42 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
   });
 
   // ============================== ATTACHMENTS ========================
+  // Task #2970 — Signer en PUT-URL slik at klienten kan laste opp en fil
+  // direkte til object-storage før den registreres som vedlegg. Stien er
+  // `uploads/projects/<projectId>/<taskId>/<filnavn>` og tagges med
+  // `x-goog-meta-source: projects` slik at orphan-cleanup-jobben kan
+  // rapportere kilde-fordelingen.
+  app.post("/api/admin/tasks/:taskId/attachments/upload-url", requireAdmin, async (req, res) => {
+    const ctx = ctxFor(req);
+    if (!ctx) return bad(res, 400, "missing_tenant_context");
+    const parsed = attachmentUploadUrlSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "invalid_body", parsed.error.flatten());
+    try {
+      const access = await getTaskAndProject(req.params.taskId, ctx);
+      if (!access) return bad(res, 404, "not_found");
+      if (access.task.projectId && !canWrite(access.role)) return bad(res, 403, "read_only");
+      const { ObjectStorageService, UPLOAD_SOURCE_HEADER } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
+      const svc = new ObjectStorageService();
+      const projectId = access.task.projectId ?? access.task.id;
+      const signed = await svc.getTaskAttachmentUploadURL(
+        projectId,
+        access.task.id,
+        parsed.data.name,
+      );
+      return res.json({
+        uploadURL: signed.uploadURL,
+        objectPath: signed.objectPath,
+        safeName: signed.safeName,
+        requiredHeaders: { [UPLOAD_SOURCE_HEADER]: "projects" },
+      });
+    } catch (err) {
+      logger.error("tasks/attachments/upload-url", "" + (err as Error).message);
+      return bad(res, 500, "sign_failed");
+    }
+  });
+
   app.get("/api/admin/tasks/:taskId/attachments", requireAdmin, async (req, res) => {
     const ctx = ctxFor(req);
     if (!ctx) return bad(res, 400, "missing_tenant_context");

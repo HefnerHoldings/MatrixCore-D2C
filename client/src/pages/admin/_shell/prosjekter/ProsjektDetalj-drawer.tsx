@@ -10,6 +10,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+// Task #2970 — Direkte fil-opplasting til prosjekt-vedlegg via samme
+// ObjectUploader-komponent som Studio/DAM bruker. Filene signeres
+// med en task-spesifikk PUT-URL og registreres som vedlegg på samme
+// måte som en manuelt limt-inn URL.
+import { ObjectUploader } from "@/components/ObjectUploader";
+import type { UppyFile } from "@uppy/core";
 
 type TaskDetail = {
   id: string;
@@ -368,32 +374,82 @@ export function TaskDrawer({
                   </li>
                 ))}
               </ul>
-              <div className="space-y-2 rounded border border-dashed border-slate-300 p-2">
-                <Input
-                  value={attachName}
-                  onChange={(e) => setAttachName(e.target.value)}
-                  placeholder="Filnavn"
-                  data-testid="drawer-att-name"
-                />
-                <Input
-                  value={attachUrl}
-                  onChange={(e) => setAttachUrl(e.target.value)}
-                  placeholder="URL (uploads/… eller https://…)"
-                  data-testid="drawer-att-url"
-                />
-                <Button
-                  size="sm"
-                  disabled={!attachName.trim() || !attachUrl.trim()}
-                  onClick={() => {
-                    addAttachment.mutate({ name: attachName.trim(), url: attachUrl.trim() });
-                    setAttachName("");
-                    setAttachUrl("");
-                  }}
-                  data-testid="drawer-att-add"
-                >
-                  Legg til vedlegg
-                </Button>
-              </div>
+              {/* Task #2970 — Dra-og-slipp fil-opplasting. Filene havner
+                  under uploads/projects/<projectId>/<taskId>/<filnavn>. */}
+              <ObjectUploader
+                maxNumberOfFiles={5}
+                maxFileSize={50 * 1024 * 1024}
+                onGetUploadParameters={async (
+                  file: UppyFile<Record<string, unknown>, Record<string, unknown>>,
+                ) => {
+                  const res = await apiRequest(
+                    "POST",
+                    `/api/admin/tasks/${taskId}/attachments/upload-url`,
+                    { name: file.name, size: file.size ?? null, contentType: file.type ?? null },
+                  );
+                  const data = (await res.json()) as {
+                    uploadURL: string;
+                    objectPath: string;
+                    safeName: string;
+                    requiredHeaders?: Record<string, string>;
+                  };
+                  (file.meta as Record<string, unknown>).__objectPath = data.objectPath;
+                  return {
+                    method: "PUT" as const,
+                    url: data.uploadURL,
+                    headers: {
+                      "Content-Type": file.type || "application/octet-stream",
+                      ...(data.requiredHeaders ?? {}),
+                    },
+                  };
+                }}
+                onComplete={(result) => {
+                  for (const f of result.successful ?? []) {
+                    const objectPath = (f.meta as Record<string, unknown>).__objectPath as
+                      | string
+                      | undefined;
+                    if (!objectPath) continue;
+                    addAttachment.mutate({
+                      name: f.name ?? "fil",
+                      url: objectPath,
+                    });
+                  }
+                }}
+                buttonClassName="!text-xs !px-2 !py-1 !bg-slate-100 !text-slate-700 hover:!bg-slate-200"
+              >
+                Last opp filer
+              </ObjectUploader>
+              <details className="rounded border border-dashed border-slate-300 p-2">
+                <summary className="cursor-pointer text-xs text-slate-500">
+                  …eller lim inn en URL
+                </summary>
+                <div className="mt-2 space-y-2">
+                  <Input
+                    value={attachName}
+                    onChange={(e) => setAttachName(e.target.value)}
+                    placeholder="Filnavn"
+                    data-testid="drawer-att-name"
+                  />
+                  <Input
+                    value={attachUrl}
+                    onChange={(e) => setAttachUrl(e.target.value)}
+                    placeholder="URL (uploads/… eller https://…)"
+                    data-testid="drawer-att-url"
+                  />
+                  <Button
+                    size="sm"
+                    disabled={!attachName.trim() || !attachUrl.trim()}
+                    onClick={() => {
+                      addAttachment.mutate({ name: attachName.trim(), url: attachUrl.trim() });
+                      setAttachName("");
+                      setAttachUrl("");
+                    }}
+                    data-testid="drawer-att-add"
+                  >
+                    Legg til vedlegg
+                  </Button>
+                </div>
+              </details>
             </section>
 
             {/* COMMENTS */}
