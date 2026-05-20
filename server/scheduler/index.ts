@@ -307,13 +307,18 @@ async function runQuickTasks(): Promise<void> {
       // Task #1976 — Sesong-scheduler for bundles (auto-flip status
       // basert på valid_from/valid_to). Logges i automation_runs.
       (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
+      // Task #2968 — Vipps express-hydration kjøres ut av webhook-stien
+      // og inn i scheduler. Plukker pending markører fra orders.metadata
+      // og kaller Vipps userInfo + sender bekreftelses-e-post/SMS med
+      // backoff. Idempotent på markør-state (completed/failed).
+      (await import("./vipps-express-hydration")).processVippsExpressHydration(),
       withHeavyJobClaim("webhook_deliveries", () => processPendingWebhookDeliveries(50)),
       processChannelQuickSync(),
       processMembershipLifecycle(),
       processHelpdeskEscalations(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

@@ -8,7 +8,6 @@
 import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
 import { payments, type Payment } from "@shared/schema/payments";
-import { paymentEvents } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
 import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
@@ -18,6 +17,18 @@ import { logger } from "../../logger";
 import { recordCheckoutSuccess } from "../../checkout/checkout-provider-resolver";
 import { paymentEventBus } from "./payment-event-bus";
 import { getVippsProviderOverride } from "./vipps-provider-override";
+import { processWebhookEvent } from "./webhook-idempotency";
+import { enqueueVippsExpressHydration } from "../../scheduler/vipps-express-hydration";
+
+// Task #2968 — `paymentEventBus.publish` flyttes ut av handlerne og
+// fyrer FØRST etter at dedupe-raden i `payment_events` er skrevet.
+// Hindrer at vi varsler MCP-agenter om en betaling som ikke fullføres
+// (forretningslogikken kastet før dedupe).
+interface PendingPublish {
+  orderId: string;
+  status: "succeeded" | "failed" | "cancelled";
+  provider: string;
+}
 
 const TAG = "VippsWebhookHandler";
 
@@ -178,171 +189,64 @@ export async function handleVippsEvent(
   const eventId = replay ? `replay:${replay.tag}:${baseEventId}` : baseEventId;
   const eventType = pickVippsEventType(event);
 
-  // 1) Idempotency-check + audit-log insert
   const rawPayload = replay
     ? { ...(event as unknown as Record<string, unknown>), _replay: true, _replayTag: replay.tag }
     : (event as unknown as Record<string, unknown>);
-  try {
-    await db.insert(paymentEvents).values({
-      frontId,
+
+  const pending: PendingPublish[] = [];
+  const enqueue = (p: PendingPublish) => pending.push(p);
+
+  // Task #2968 — dispatch FØR dedupe-skriv. Hvis forretningslogikken
+  // kaster, skrives ikke `payment_events`-raden og Vipps' neste retry
+  // får kjørt hele kjeden på nytt. Idempotens-sjekker per delsteg
+  // (issueInvoice + sekvensnr, decrementStockForOrder, mirrorPspRefund,
+  // markGiftPaid) sikrer at gjentatt suksess ikke gir dobbel effekt.
+  const result = await processWebhookEvent(
+    {
+      providerEventId: eventId,
       paymentMethodCode: getVippsProviderOverride("vipps"),
       eventType: replay ? `replay:${eventType}` : eventType,
-      providerEventId: eventId,
       reference: pickReference(event),
       rawPayload,
-    });
-  } catch (err: unknown) {
-    const msg = String(err);
-    if (msg.includes("payment_events_provider_event_uq") || msg.includes("duplicate key")) {
-      logger.info(TAG, `dedup ${eventId} (${eventType})`);
-      return { ok: true, deduped: true, eventType };
-    }
-    throw err;
-  }
-
-  // 2) Dispatch — rute-tabellen kommer fra `routeVippsEvent` slik at den
-  //    kan regresjons-testes som ren funksjon uten DB. Rekkefølgen og
-  //    `authorized`-grenen er beskrevet i `routeVippsEvent` (Task #258).
-  try {
-    switch (routeVippsEvent(event)) {
-      case "authorized": await onPaymentAuthorized(event); break;
-      case "captured":   await onPaymentCaptured(event); break;
-      case "refunded":   await onPaymentRefunded(event); break;
-      case "cancelled":  await onPaymentCancelled(event); break;
-      case "failed":     await onPaymentFailed(event); break;
-      case "agreement":  await onAgreementUpdated(event); break;
-      case "unknown":    logger.info(TAG, `unhandled ${eventType} (id=${eventId})`); break;
-    }
-    return { ok: true, deduped: false, eventType };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.error(TAG, `handler failed ${eventType}`, { id: eventId, error: msg });
-    return { ok: false, error: msg };
-  }
-}
-
-/**
- * Task #1369 — normaliserer et norsk telefonnummer fra Vipps userInfo til
- * vårt interne `+47XXXXXXXX`-format. Vipps' `phone_number` claim kommer
- * uten "+"-prefix (`"4791234567"`), så vi normaliserer her i stedet for
- * å spre formattering rundt i kall-stack-en.
- */
-function normalizeVippsPhone(raw: string | undefined | null): string | null {
-  if (!raw) return null;
-  const digits = String(raw).replace(/[^\d]/g, "");
-  if (!digits) return null;
-  if (digits.startsWith("47") && digits.length === 10) return `+${digits}`;
-  if (digits.length === 8) return `+47${digits}`;
-  return digits.startsWith("47") ? `+${digits}` : `+${digits}`;
-}
-
-/**
- * Task #1369 — Hydrér en express-ordre med ekte kundedata fra Vipps
- * userInfo. Express-start lager ordren med stub-felter; vi henter
- * `profile.sub` fra ePayment GET, slår opp userInfo, og overskriver
- * navn/e-post/telefon/adresse. Til slutt løftes status fra
- * `pending_express` til `pending` slik at downstream-flyten (3PL,
- * fakturering, e-post/SMS-bekreftelse) plukker den opp som en vanlig
- * ordre. Sender deretter bekreftelses-e-post + SMS til den ekte
- * mottakeren — aldri til express-pending@matrixcore.no.
- */
-async function hydrateExpressOrderFromVippsUserInfo(
-  orderId: string,
-  reference: string,
-  frontId: string | null,
-): Promise<void> {
-  const { resolveProvider } = await import("./registry");
-  const { VippsAdapter } = await import("./vipps-adapter");
-  const provider = await resolveProvider(frontId, getVippsProviderOverride("vipps"));
-  if (!(provider instanceof VippsAdapter)) {
-    logger.warn(TAG, `express hydrate: resolved provider er ikke VippsAdapter`, { orderId, frontId });
-    return;
-  }
-  const sub = await provider.getEpaymentProfileSub(reference);
-  if (!sub) {
-    logger.warn(TAG, `express hydrate: Vipps returnerte ingen profile.sub`, { orderId, reference });
-    return;
-  }
-  const userInfo = await provider.getUserInfo(sub);
-  if (!userInfo) {
-    logger.warn(TAG, `express hydrate: Vipps userInfo tom`, { orderId, sub });
-    return;
-  }
-
-  const givenName = (userInfo.given_name ?? "").trim();
-  const familyName = (userInfo.family_name ?? "").trim();
-  const fullName = (userInfo.name ?? "").trim();
-  const splitName = !givenName && fullName ? fullName.split(/\s+/) : [];
-  const firstName = givenName || splitName[0] || "";
-  const lastName = familyName || (splitName.length > 1 ? splitName.slice(1).join(" ") : "");
-  const email = (userInfo.email ?? "").trim().toLowerCase();
-  const phone = normalizeVippsPhone(userInfo.phone_number);
-  // Foretrekk `address` (Vipps' default leveringsadresse). Faller tilbake
-  // til første `other_addresses[]`-oppføring om vi mangler.
-  const addr = userInfo.address ?? userInfo.other_addresses?.[0] ?? null;
-  const street = (addr?.street_address ?? "").trim();
-  const zip = (addr?.postal_code ?? "").trim();
-  const city = (addr?.region ?? "").trim();
-
-  const updateValues: Record<string, unknown> = {};
-  if (firstName) updateValues.firstName = firstName;
-  if (lastName) updateValues.lastName = lastName;
-  if (email) updateValues.email = email;
-  if (phone) updateValues.phone = phone;
-  if (street) updateValues.address = street;
-  if (zip) updateValues.zipCode = zip;
-  if (city) updateValues.city = city;
-  // Løft fra "pending_express" til "pending" slik at downstream-flyten
-  // (woo-sync, fakturering, 3PL) behandler ordren som en vanlig ordre.
-  // Hvis status allerede har gått videre (f.eks. til "paid" via capture-
-  // grenen under) lar vi den stå — CASE WHEN i SQL.
-  updateValues.status = sql`CASE WHEN ${orders.status} = 'pending_express' THEN 'pending' ELSE ${orders.status} END`;
-
-  await db.update(orders).set(updateValues).where(eq(orders.id, orderId));
-  logger.info(TAG, `express hydrate OK`, { orderId, hasEmail: Boolean(email), hasPhone: Boolean(phone), hasAddress: Boolean(street) });
-
-  // Send bekreftelses-e-post + SMS til den ekte mottakeren. Importeres
-  // dynamisk for å unngå sirkulære avhengigheter med email/sms-modulene.
-  if (email || phone) {
-    try {
-      const [orderRow] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
-      if (orderRow) {
-        const orderNumber = orderRow.wooOrderId ? `RT-${orderRow.wooOrderId}` : `RT-${orderRow.id.slice(0, 8)}`;
-        const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
-        const minSideUrl = orderRow.phone
-          ? `${baseUrl}/min-side?phone=${encodeURIComponent(orderRow.phone)}`
-          : `${baseUrl}/min-side`;
-        if (orderRow.email && orderRow.email !== "express-pending@matrixcore.no") {
-          const { sendOrderConfirmationEmail } = await import("../../email");
-          await sendOrderConfirmationEmail({
-            customerEmail: orderRow.email,
-            firstName: orderRow.firstName,
-            orderNumber,
-            productName: "Royal Tan",
-            productDescription: "Express-kjøp",
-            productPrice: orderRow.orderValue ?? 0,
-            shippingPrice: 0,
-            totalPrice: orderRow.orderValue ?? 0,
-            customerPhone: orderRow.phone,
-            displayCurrency: orderRow.displayCurrency,
-            displayLocale: orderRow.displayLocale,
-            frontId: orderRow.frontId ?? null,
-          }).catch((err) => {
-            logger.error(TAG, `express bekreftelses-e-post feilet`, { orderId, error: String(err) });
-          });
-        }
-        if (orderRow.phone && !orderRow.phone.startsWith("+47-EXPRESS-")) {
-          const { sendOrderConfirmationSMS } = await import("../../sms");
-          await sendOrderConfirmationSMS(orderRow.phone, orderRow.firstName, orderNumber, minSideUrl).catch((err) => {
-            logger.error(TAG, `express bekreftelses-SMS feilet`, { orderId, error: String(err) });
-          });
-        }
+      frontId,
+    },
+    async () => {
+      switch (routeVippsEvent(event)) {
+        case "authorized": await onPaymentAuthorized(event); break;
+        case "captured":   await onPaymentCaptured(event, enqueue); break;
+        case "refunded":   await onPaymentRefunded(event); break;
+        case "cancelled":  await onPaymentCancelled(event, enqueue); break;
+        case "failed":     await onPaymentFailed(event, enqueue); break;
+        case "agreement":  await onAgreementUpdated(event); break;
+        case "unknown":    logger.info(TAG, `unhandled ${eventType} (id=${eventId})`); break;
       }
-    } catch (err: unknown) {
-      logger.error(TAG, `express bekreftelse-bygging feilet`, { orderId, error: String(err) });
+    },
+  );
+
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
+  if (result.deduped) {
+    return { ok: true, deduped: true, eventType };
+  }
+  // Dedupe-raden er skrevet — først NÅ varsler vi MCP-agenter.
+  for (const p of pending) {
+    try {
+      paymentEventBus.publish(p);
+    } catch (err) {
+      logger.warn(TAG, `paymentEventBus.publish feilet`, {
+        orderId: p.orderId, error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
+  return { ok: true, deduped: false, eventType };
 }
+
+// Task #2968 — `hydrateExpressOrderFromVippsUserInfo` + `normalizeVippsPhone`
+// er flyttet til `server/scheduler/vipps-express-hydration.ts`. Webhook
+// enqueuer nå en markør via `enqueueVippsExpressHydration` (over),
+// scheduler-jobben kjører selve userInfo-oppslaget + bekreftelses-
+// e-post/SMS med backoff.
 
 async function findPayment(reference: string): Promise<Payment | null> {
   // Task #835 — Vipps Senere gjenbruker dispatcheren via
@@ -378,7 +282,10 @@ async function onPaymentAuthorized(event: VippsEvent): Promise<void> {
   }).where(eq(payments.id, payment.id));
 }
 
-async function onPaymentCaptured(event: VippsEvent): Promise<void> {
+async function onPaymentCaptured(
+  event: VippsEvent,
+  enqueuePublish: (p: PendingPublish) => void,
+): Promise<void> {
   const reference = pickReference(event);
   if (!reference) return;
   const payment = await findPayment(reference);
@@ -446,12 +353,22 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
   // capture-flyten (issueInvoice, sendConfirmation, …) slik at videre
   // logikk plukker opp ekte data. Best-effort: ved feil logger vi men
   // bryter ikke capture-suksessen — admin kan reparere ordren manuelt.
+  // Task #2968 — express-hydraten er flyttet UT av webhook-stien til
+  // `scheduler/vipps-express-hydration.ts`. Webhook enqueuer bare en
+  // markør på ordren; en quick-tick-jobb kaller Vipps userInfo-API-et
+  // med backoff og sender bekreftelses-e-post/SMS. Sikrer at Vipps'
+  // webhook-respons aldri henger på userInfo-API-en, og at hydraten
+  // retries hvis Vipps er nede uten å trigge nye webhook-retries.
   const expressFlag = (payment.metadata as Record<string, unknown> | null)?.express;
   if (payment.orderId && (expressFlag === "true" || expressFlag === true)) {
     try {
-      await hydrateExpressOrderFromVippsUserInfo(payment.orderId, reference, payment.frontId ?? null);
+      await enqueueVippsExpressHydration({
+        orderId: payment.orderId,
+        reference,
+        frontId: payment.frontId ?? null,
+      });
     } catch (err: unknown) {
-      logger.error(TAG, `express userInfo-hydrering feilet`, {
+      logger.error(TAG, `enqueue express-hydration feilet`, {
         orderId: payment.orderId, reference, error: String(err),
       });
     }
@@ -523,14 +440,18 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
   }
 
   // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
-  paymentEventBus.publish({
+  // Task #2968: bus-publish fyrer ETTER at dedupe-raden er skrevet.
+  enqueuePublish({
     orderId: payment.orderId,
     status: "succeeded",
     provider: "vipps",
   });
 }
 
-async function onPaymentFailed(event: VippsEvent): Promise<void> {
+async function onPaymentFailed(
+  event: VippsEvent,
+  enqueuePublish: (p: PendingPublish) => void,
+): Promise<void> {
   const reference = pickReference(event);
   if (!reference) return;
   // Task #2321 — RECURRING.CHARGE.FAILED.V1 → past_due på medlemskap.
@@ -563,7 +484,8 @@ async function onPaymentFailed(event: VippsEvent): Promise<void> {
   if (payment.orderId) {
     await db.update(orders).set({ paymentStatus: "psp_failed" }).where(eq(orders.id, payment.orderId));
     // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
-    paymentEventBus.publish({
+    // Task #2968: bus-publish fyrer ETTER at dedupe-raden er skrevet.
+    enqueuePublish({
       orderId: payment.orderId,
       status: "failed",
       provider: "vipps",
@@ -571,7 +493,10 @@ async function onPaymentFailed(event: VippsEvent): Promise<void> {
   }
 }
 
-async function onPaymentCancelled(event: VippsEvent): Promise<void> {
+async function onPaymentCancelled(
+  event: VippsEvent,
+  enqueuePublish: (p: PendingPublish) => void,
+): Promise<void> {
   const reference = pickReference(event);
   if (!reference) return;
   const payment = await findPayment(reference);
@@ -582,7 +507,8 @@ async function onPaymentCancelled(event: VippsEvent): Promise<void> {
   }).where(eq(payments.id, payment.id));
   if (payment.orderId) {
     // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
-    paymentEventBus.publish({
+    // Task #2968: bus-publish fyrer ETTER at dedupe-raden er skrevet.
+    enqueuePublish({
       orderId: payment.orderId,
       status: "cancelled",
       provider: "vipps",
