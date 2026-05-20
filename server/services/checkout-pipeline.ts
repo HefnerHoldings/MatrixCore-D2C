@@ -988,8 +988,33 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             });
           }
         }
-        const { resolveCommission } = await import("./marketplace/commission");
-        const enrichedItems = await Promise.all(input.items.map(async (i) => {
+        // Task #2979 — Batched commission-lookup. `loadCommissionIndex`
+        // henter alle relevante product/category/vendor-regler for hele
+        // cart-en i 3 queries totalt (uansett antall linjer). Tidligere
+        // gjorde vi 3 queries pr. linje (30 ved 10-vare-cart).
+        const { loadCommissionIndex, pickRuleFromIndex } = await import("./marketplace/commission");
+        // Index-en scopes til den dominerende tenant-en blant cart-linjene
+        // (samme adferd som før: hver linje ble resolved mot sin egen
+        // meta.tenantId, men i praksis er en cart enstemmig per tenant).
+        const indexTenant = (() => {
+          for (const i of input.items) {
+            const m = i.productId ? productMeta.get(i.productId) : undefined;
+            if (m?.tenantId) return m.tenantId;
+          }
+          return "default";
+        })();
+        const commissionLines = input.items.map((i) => {
+          const meta = i.productId ? productMeta.get(i.productId) : undefined;
+          return {
+            vendorId: meta?.vendorId ?? null,
+            productId: i.productId ?? null,
+            categorySlug: meta?.categorySlug ?? null,
+          };
+        });
+        const commissionIndex = await loadCommissionIndex(indexTenant, commissionLines)
+          .catch(() => ({ productRules: new Map(), categoryRules: new Map(), vendorDefaults: new Map() }));
+
+        const enrichedItems = input.items.map((i) => {
           const meta = i.productId ? productMeta.get(i.productId) : undefined;
           const vendorId = meta?.vendorId ?? null;
           let vendorAmountOre: number | null = null;
@@ -1001,16 +1026,20 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
               platformCommissionOre = Math.round((lineTotal * meta.commissionBps) / 10000);
               vendorAmountOre = lineTotal - platformCommissionOre;
             } else {
-              const split = await resolveCommission({
-                tenantId: meta?.tenantId ?? "default",
+              const rule = pickRuleFromIndex(commissionIndex, {
                 vendorId,
+                productId: i.productId ?? null,
                 categorySlug: meta?.categorySlug ?? null,
-                lineTotalOre: lineTotal,
-              }).catch(() => null);
-              if (split) {
-                vendorAmountOre = split.vendorAmountOre;
-                platformCommissionOre = split.platformCommissionOre;
+              });
+              // Re-bruker samme prosent/floor-logikk som resolveCommission.
+              const bps = rule?.bps ?? 1500;
+              let platCom = Math.round((lineTotal * bps) / 10000);
+              const min = rule?.minAmountOre ?? 0;
+              if (min > 0 && platCom < min && lineTotal > 0) {
+                platCom = Math.min(lineTotal, min);
               }
+              platformCommissionOre = platCom;
+              vendorAmountOre = lineTotal - platCom;
             }
           }
           return {
@@ -1028,7 +1057,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             vendor_amount_ore: vendorAmountOre,
             platform_commission_ore: platformCommissionOre,
           };
-        }));
+        });
         // Task #1977 — Bundle B-4: skriver også de fire bundle-koblings-
         // kolonnene per linje (legacy-kall sender `null` på alle fire og
         // INSERT-en oppfører seg som før).
@@ -1039,24 +1068,21 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
               AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int, parent_bundle_id text, bundle_instance_id text, bundle_component_id text, variant_sku text, vendor_id text, vendor_amount_ore int, platform_commission_ore int)
         `);
 
-        // Task #2763 — Felles handlekurv: hvis noen linjer har vendor_id
-        // splittes ordren i én fulfillment-ordre pr. vendor, slik at hver
-        // vendor pakker og sender sine egne varer fra samme checkout.
+        // Task #2763 / #2979 — Felles handlekurv: hvis noen linjer har
+        // vendor_id splittes ordren i én fulfillment-ordre pr. vendor.
+        // Splittet er en ren DB-operasjon (ingen 3PL-kall her — bookning
+        // skjer senere via egen idempotent jobb), så vi kjører det INNI
+        // samme transaksjon som ordre-inserten. En feil her ruller hele
+        // ordren tilbake — ellers risikerte vi en committed ordre uten
+        // tilhørende fulfillment-rad og en stille payout-feil for vendor.
         if (enrichedItems.some((i) => i.vendor_id)) {
-          try {
-            const { createFulfillmentOrdersForOrder } = await import("./marketplace/fulfillment");
-            const fulfillmentTenant = (input as { tenantId?: string }).tenantId ?? "default";
-            await createFulfillmentOrdersForOrder({
-              tenantId: fulfillmentTenant,
-              orderId,
-              tx,
-            });
-          } catch (err) {
-            logger.warn("CheckoutPipeline", "fulfillment-split-failed", {
-              orderId,
-              error: err instanceof Error ? err.message : String(err),
-            });
-          }
+          const { createFulfillmentOrdersForOrder } = await import("./marketplace/fulfillment");
+          const fulfillmentTenant = (input as { tenantId?: string }).tenantId ?? "default";
+          await createFulfillmentOrdersForOrder({
+            tenantId: fulfillmentTenant,
+            orderId,
+            tx,
+          });
         }
       }
 

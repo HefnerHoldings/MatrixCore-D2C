@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { fronts } from "./fronts";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, check, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 // Task #1109 — FK-koblingen `orders.reorder_invitation_id → reorder_invitations(id)`
@@ -106,9 +106,12 @@ export const customers = pgTable("customers", {
   npsScore: integer("nps_score"),
   lifetimeLoyaltyTier: text("lifetime_loyalty_tier"),
   // Task #2294 — Multi-tenant. Kunder er ALLTID delt på tenant-nivå
-  // (cross-org svindel-graf). Backfilles til Hefner Holdings tenant av
-  // `ensureMultiTenantBootstrap()`. NULL inntil bootstrap har kjørt.
-  tenantId: varchar("tenant_id"),
+  // (cross-org svindel-graf). Task #2979: NOT NULL med default 'matrixcore'
+  // slik at constraint-en holder seg uten å kreve at bootstrap har kjørt
+  // før første insert. Eksisterende NULL-rader backfilles av
+  // `ensureMultiTenantBootstrap()` og av pre-push-cleanup-en i
+  // `scripts/db-push-noninteractive.sh`.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
   // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
   // `db:push` ikke dropper dem mellom store-import-jobber.
@@ -149,6 +152,43 @@ export const insertCustomerSchema = createInsertSchema(customers).omit({
 export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 export type Customer = typeof customers.$inferSelect;
 export type UpdateCustomer = Partial<InsertCustomer> & { updatedAt?: Date };
+
+// Task #2979 — Kanoniske status-verdier. CHECK-constraints på `orders.status`
+// og `subscriptions.status` håndheves nedenfor via Drizzle `check()`.
+// Settet er konservativt: union av alle eksisterende kall-steder i koden
+// (admin-labels.OrderStatus + analytics-service.VALID_ORDER_STATUSES +
+// 'partially_refunded' fra refusjons-flyten). Endring av enum-verdier er
+// utenfor scope — vi validerer KUN settet som finnes i dag.
+export const ORDER_STATUSES = [
+  "pending",
+  "fraud_held",
+  "processing",
+  "shipped",
+  "delivered",
+  "fulfilled",
+  "completed",
+  "cancelled",
+  "failed",
+  "refunded",
+  "partially_refunded",
+  "woo_created",
+  "woo_failed",
+  "woo_failed_permanent",
+] as const;
+export type OrderStatusValue = (typeof ORDER_STATUSES)[number];
+
+export const SUBSCRIPTION_STATUSES = [
+  "pending",
+  "trialing",
+  "active",
+  "paused",
+  "on-hold",
+  "past_due",
+  "pending-cancel",
+  "cancelled",
+  "expired",
+] as const;
+export type SubscriptionStatusValue = (typeof SUBSCRIPTION_STATUSES)[number];
 
 export const subscriptions = pgTable("subscriptions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -248,6 +288,14 @@ export const subscriptions = pgTable("subscriptions", {
   // Task #2978 (DB T-C) — GIN på metadata for filter-spørringer som
   // matcher på `agreementId` (Vipps) og `customerId` (Stripe/Klarna).
   index("subscriptions_metadata_gin_idx").using("gin", table.metadata),
+  // Task #2979 — håndhev kanonisk status-enum.
+  check(
+    "subscriptions_status_check",
+    sql`${table.status} IN (${sql.join(
+      SUBSCRIPTION_STATUSES.map((s) => sql`${s}`),
+      sql`, `,
+    )})`,
+  ),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
@@ -799,6 +847,15 @@ export const orders = pgTable("orders", {
   // dashboards/IDOR-skoping når Vita Pura går live.
   index("orders_status_created_idx").on(table.status, table.createdAt.desc()),
   index("orders_front_status_idx").on(table.frontId, table.status),
+  // Task #2979 — håndhev kanonisk status-enum. NULL tillates (gamle rader);
+  // ny insert/update må bruke en kjent verdi.
+  check(
+    "orders_status_check",
+    sql`${table.status} IS NULL OR ${table.status} IN (${sql.join(
+      ORDER_STATUSES.map((s) => sql`${s}`),
+      sql`, `,
+    )})`,
+  ),
 ]);
 
 // Task #1861 — Audit-spor for sensitive ordre-mutasjoner (etikett-utstedelse,
@@ -891,6 +948,9 @@ export const orderItems = pgTable("order_items", {
   index("order_items_bundle_instance_idx").on(table.bundleInstanceId),
   index("order_items_parent_bundle_idx").on(table.parentBundleId),
   index("order_items_vendor_idx").on(table.vendorId),
+  // Task #2979 — kvantum må alltid være positivt; en 0/negativ rad
+  // representerer en datafeil (skulle vært slettet eller refundert).
+  check("order_items_quantity_positive_check", sql`${table.quantity} > 0`),
 ]);
 
 export const insertOrderItemSchema = createInsertSchema(orderItems).omit({

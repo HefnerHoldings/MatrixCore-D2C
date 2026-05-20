@@ -20,7 +20,7 @@
 import { sql } from "drizzle-orm";
 import {
   pgTable, text, varchar, timestamp, integer, boolean, jsonb,
-  index, uniqueIndex,
+  index, uniqueIndex, check,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -89,6 +89,21 @@ export const insertTierFeatureSchema = createInsertSchema(tierFeatures).omit({
 export type InsertTierFeature = z.infer<typeof insertTierFeatureSchema>;
 export type TierFeature = typeof tierFeatures.$inferSelect;
 
+// Task #2979 — Kanonisk status-set for medlemskap. Eksporteres så
+// kall-steder (psp-binding, scheduler, admin-UI) deler én sannhetskilde.
+// MÅ erklæres FØR `memberships`-tabellen fordi pgTable kjører config-
+// callbacken umiddelbart (TDZ ville krasjet ved import).
+export const MEMBERSHIP_STATUSES = [
+  "incomplete",
+  "trialing",
+  "active",
+  "past_due",
+  "paused",
+  "cancelled",
+  "expired",
+] as const;
+export type MembershipStatusValue = (typeof MEMBERSHIP_STATUSES)[number];
+
 // =====================================================================
 // memberships — kundens aktive medlemskap pr tenant/brand.
 // =====================================================================
@@ -103,7 +118,8 @@ export const memberships = pgTable("memberships", {
   frontId: varchar("front_id"),
   customerId: varchar("customer_id").notNull(),
   tierId: varchar("tier_id").notNull().references(() => membershipTiers.id),
-  // 'trialing' | 'active' | 'past_due' | 'paused' | 'cancelled' | 'expired'.
+  // Task #2979 — kanonisk status-enum, håndhevet via CHECK i tabellen.
+  // 'incomplete' dekker PSP-binding-flyten (se membership/psp-binding.ts).
   status: text("status").notNull().default("active"),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   trialEndsAt: timestamp("trial_ends_at"),
@@ -126,6 +142,14 @@ export const memberships = pgTable("memberships", {
   index("memberships_tier_idx").on(t.tierId),
   index("memberships_status_idx").on(t.status),
   index("memberships_tenant_customer_idx").on(t.tenantId, t.customerId),
+  // Task #2979 — håndhev kanonisk status-enum.
+  check(
+    "memberships_status_check",
+    sql`${t.status} IN (${sql.join(
+      MEMBERSHIP_STATUSES.map((s) => sql`${s}`),
+      sql`, `,
+    )})`,
+  ),
 ]);
 
 export const insertMembershipSchema = createInsertSchema(memberships).omit({
