@@ -27,6 +27,15 @@ interface ChatMessage {
   attachments?: ChatAttachment[] | null;
 }
 
+// Task #2919 — session-status fra polling-endepunktet brukes til å vise
+// en tydelig statuslinje når agenten har overtatt samtalen, og til å
+// bytte ut Orb-avataren med en agent-indikator i header-en.
+type ChatSessionStatus = "orb" | "awaiting_agent" | "with_agent" | "closed";
+
+interface ChatSessionInfo {
+  status: ChatSessionStatus;
+}
+
 // Task #2912 — Bilde-vedlegg-grenser, må matche serveren
 // (server/routes/storefront-chat.ts).
 const ATTACHMENT_ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -136,6 +145,9 @@ export function ChatBubble() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [availability, setAvailability] = useState<Availability | null>(null);
+  // Task #2919 — session-status (orb / awaiting_agent / with_agent /
+  // closed). Brukes til å vise tydelig at en agent har overtatt.
+  const [sessionStatus, setSessionStatus] = useState<ChatSessionStatus>("orb");
   const visitorIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -196,8 +208,16 @@ export function ChatBubble() {
       try {
         const r = await fetch(`/api/storefront/v1/chat/sessions/${sessionId}/messages`);
         if (!r.ok) return;
-        const data = (await r.json()) as { messages: ChatMessage[] };
-        if (!cancelled) setMessages(data.messages);
+        // Task #2919 — vi leser også `session.status` slik at widgeten
+        // kan vise tydelig at en agent har tatt over (eller at saken
+        // venter på agent).
+        const data = (await r.json()) as { messages: ChatMessage[]; session?: { status?: ChatSessionStatus } };
+        if (cancelled) return;
+        setMessages(data.messages);
+        const nextStatus = data.session?.status;
+        if (nextStatus === "orb" || nextStatus === "awaiting_agent" || nextStatus === "with_agent" || nextStatus === "closed") {
+          setSessionStatus(nextStatus);
+        }
       } catch { /* noop */ }
     };
 
@@ -490,20 +510,53 @@ export function ChatBubble() {
         display: "flex", justifyContent: "space-between", alignItems: "center",
         background: config.primaryColor, color: "#fff", borderRadius: isMobile ? "12px 12px 0 0" : "12px 12px 0 0",
       }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <strong id="matrixcore-chat-title" style={{ fontSize: 14 }}>Kundestøtte</strong>
-          {statusText && (
+        {/* Task #2919 + #2914 — Avatar/ikon byttes basert på session-status
+            (Orb vs. menneskelig kollega), og under presence-labelen viser
+            vi åpningstid-status (statusText med farget prikk) når den
+            finnes. */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span
+            aria-hidden="true"
+            data-testid={sessionStatus === "with_agent" ? "chat-avatar-agent" : "chat-avatar-orb"}
+            style={{
+              display: "inline-flex", alignItems: "center", justifyContent: "center",
+              width: 26, height: 26, borderRadius: 999,
+              background: sessionStatus === "with_agent" ? "#16a34a" : "rgba(255,255,255,0.2)",
+              color: "#fff", fontSize: 13, fontWeight: 600, flexShrink: 0,
+              border: sessionStatus === "with_agent" ? "2px solid #fff" : "none",
+            }}
+          >
+            {sessionStatus === "with_agent" ? "👤" : "✨"}
+          </span>
+          <div style={{ display: "flex", flexDirection: "column", minWidth: 0, gap: 2 }}>
+            <strong id="matrixcore-chat-title" style={{ fontSize: 14, lineHeight: 1.2 }}>
+              {sessionStatus === "with_agent" ? "Kollega" : "Kundestøtte"}
+            </strong>
             <span
-              data-testid="text-chat-status"
-              style={{ fontSize: 11, opacity: 0.9, display: "inline-flex", alignItems: "center", gap: 6 }}
+              data-testid="chat-presence-label"
+              style={{ fontSize: 11, opacity: 0.85, lineHeight: 1.2 }}
             >
-              <span
-                aria-hidden="true"
-                style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: statusDotColor }}
-              />
-              {statusText}
+              {sessionStatus === "with_agent"
+                ? "En kollega er nå med deg"
+                : sessionStatus === "awaiting_agent"
+                ? "Henter en kollega…"
+                : sessionStatus === "closed"
+                ? "Samtalen er avsluttet"
+                : "Orb svarer deg"}
             </span>
-          )}
+            {statusText && (
+              <span
+                data-testid="text-chat-status"
+                style={{ fontSize: 11, opacity: 0.9, display: "inline-flex", alignItems: "center", gap: 6, lineHeight: 1.2 }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: statusDotColor }}
+                />
+                {statusText}
+              </span>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -513,6 +566,26 @@ export function ChatBubble() {
           style={{ background: "none", border: "none", cursor: "pointer", fontSize: 22, color: "#fff", lineHeight: 1 }}
         >×</button>
       </div>
+      {/* Task #2919 — Statuslinje rett under header-en gjør overgangen
+          ekstra tydelig (særlig viktig når kunden har scrollet opp og
+          ikke ser den nyeste system-meldingen om handoff). */}
+      {sessionStatus === "with_agent" && (
+        <div
+          role="status"
+          data-testid="agent-status-pill"
+          style={{
+            padding: "6px 12px", background: "#ecfdf5", color: "#065f46",
+            borderBottom: "1px solid #a7f3d0", fontSize: 12,
+            display: "flex", alignItems: "center", gap: 6,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{ width: 8, height: 8, borderRadius: 999, background: "#16a34a", display: "inline-block" }}
+          />
+          En kollega har overtatt og svarer deg her.
+        </div>
+      )}
       <div
         ref={scrollRef}
         role="log"
@@ -526,7 +599,35 @@ export function ChatBubble() {
             {config.greeting}
           </div>
         )}
-        {messages.map((m) => (
+        {messages.map((m) => {
+          // Task #2919 — System-meldinger (f.eks. "Agent X tok over saken")
+          // rendres som en sentrert, dempet info-linje i stedet for en
+          // vanlig melding-boble. Agent-meldinger får distinkt grønn farge
+          // så kunden umiddelbart ser at det er et menneske som svarer.
+          if (m.authorKind === "system") {
+            return (
+              <div
+                key={m.id}
+                data-testid={`chat-msg-${m.authorKind}`}
+                style={{
+                  margin: "10px 0", textAlign: "center", fontSize: 11,
+                  color: "#6b7280", fontStyle: "italic",
+                }}
+              >
+                <span style={{
+                  display: "inline-block", padding: "3px 10px", borderRadius: 999,
+                  background: "#f3f4f6", border: "1px solid #e5e7eb",
+                }}>
+                  {m.bodyText}
+                </span>
+              </div>
+            );
+          }
+          const isAgent = m.authorKind === "agent";
+          const bubbleBg = m.authorKind === "customer"
+            ? config.primaryColor
+            : isAgent ? "#dcfce7" : m.authorKind === "orb" ? "#f5f0e6" : "#eef";
+          return (
           <div
             key={m.id}
             data-testid={`chat-msg-${m.authorKind}`}
@@ -535,12 +636,21 @@ export function ChatBubble() {
               textAlign: m.authorKind === "customer" ? "right" : "left",
             }}
           >
+            {isAgent && (
+              <div
+                data-testid={`chat-msg-agent-label-${m.id}`}
+                style={{ fontSize: 10, color: "#15803d", marginBottom: 2, fontWeight: 600, letterSpacing: 0.3 }}
+              >
+                KOLLEGA
+              </div>
+            )}
             <span
               style={{
                 display: "inline-block", padding: "6px 10px", borderRadius: 10,
-                background: m.authorKind === "customer" ? config.primaryColor : m.authorKind === "orb" ? "#f5f0e6" : "#eef",
+                background: bubbleBg,
                 color: m.authorKind === "customer" ? "#fff" : "#111",
                 maxWidth: "85%", whiteSpace: "pre-wrap",
+                border: isAgent ? "1px solid #86efac" : undefined,
               }}
             >
               <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0,0,0,0)", whiteSpace: "nowrap", border: 0 }}>
@@ -575,7 +685,8 @@ export function ChatBubble() {
               )}
             </span>
           </div>
-        ))}
+          );
+        })}
         {handoff && (
           <div role="status" data-testid="handoff-banner" style={{ marginTop: 6, padding: "6px 10px", background: "#fff8e6", border: "1px solid #f3e0a8", borderRadius: 6, fontSize: 12, color: "#5b4500" }}>
             Saken er sendt videre til kundeservice. Du får svar her så snart noen er ledig.
