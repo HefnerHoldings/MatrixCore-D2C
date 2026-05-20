@@ -76,7 +76,7 @@ import {
   deriveHealth,
   type DerivedHealth,
 } from "@/hooks/useModuleHealth";
-import { useAdminUserPrefs, toggleFavoriteRoute } from "@/hooks/useAdminApi";
+import { toggleFavoriteRoute } from "@/hooks/useAdminApi";
 import { useQueryClient } from "@tanstack/react-query";
 import { ModulListe, type ListeSort, type ListeSortKolonne, type ListeSortRetning } from "./ModulListe";
 import { HUB_ROUTES, HUB_SLUGS, type HubSlug } from "../../_routes";
