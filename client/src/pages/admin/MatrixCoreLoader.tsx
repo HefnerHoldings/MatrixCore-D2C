@@ -8,7 +8,7 @@
  * - Smooth fade-in on mount; admin content fades in on top via its own CSS
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { WordmarkRule } from "./matrixcore-logos/WordmarkRule";
 
@@ -19,8 +19,12 @@ import { WordmarkRule } from "./matrixcore-logos/WordmarkRule";
 const RAIN_CHARS = "01アイウエオカキクケコサシスセソタチツテトナニヌネノ∴∵≡≈∞";
 const RAIN_COLOR = "#10b981"; // teal-500
 
-function useCharacterRain(canvasRef: React.RefObject<HTMLCanvasElement | null>) {
+function useCharacterRain(
+  canvasRef: React.RefObject<HTMLCanvasElement | null>,
+  enabled: boolean,
+) {
   useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -85,7 +89,7 @@ function useCharacterRain(canvasRef: React.RefObject<HTMLCanvasElement | null>) 
       cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
     };
-  }, [canvasRef]);
+  }, [canvasRef, enabled]);
 }
 
 // ---------------------------------------------------------------------------
@@ -138,11 +142,42 @@ const scanlineStyle: React.CSSProperties = {
 // Main component
 // ---------------------------------------------------------------------------
 
+/**
+ * Re-rendrer komponenten når #splash legges til/fjernes fra DOM-en, så vi
+ * faktisk bytter fra "ingen ting" (splash dekker oss) til ekte loader når
+ * HTML-splashen tas ned — selv hvis parent-staten ikke endrer seg
+ * (f.eks. en treg /api/admin/session). Bruker useSyncExternalStore for å
+ * få stabilt snapshot uten extra useEffect-rundganger.
+ */
+function useSplashPresent() {
+  return useSyncExternalStore(
+    (cb) => {
+      if (typeof document === "undefined") return () => {};
+      const obs = new MutationObserver(cb);
+      obs.observe(document.body, { childList: true, subtree: false });
+      return () => obs.disconnect();
+    },
+    () =>
+      typeof document !== "undefined" && !!document.getElementById("splash"),
+    () => false,
+  );
+}
+
 export function MatrixCoreLoader() {
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useCharacterRain(canvasRef);
+  // Unngå at vi stacker to identiske lasteskjermer: så lenge HTML-splashen
+  // i index.html fortsatt henger i DOM-en viser den allerede nøyaktig samme
+  // animasjon. Vi rendrer da ingenting her — og bytter til ekte loader så
+  // snart splashen fjernes (selv om parent-staten ikke endrer seg).
+  const splashStillUp = useSplashPresent();
+
+  useCharacterRain(canvasRef, !splashStillUp);
+
+  if (splashStillUp) {
+    return null;
+  }
 
   return (
     <div
