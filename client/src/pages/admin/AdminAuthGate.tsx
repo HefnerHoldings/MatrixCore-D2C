@@ -26,6 +26,14 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Når session-statusen er bestemt har vi noe ekte å vise (login eller
+  // admin-shell). Si fra til HTML-splashen at den kan fjerne seg.
+  useEffect(() => {
+    if (state.status === "loading") return;
+    const ready = (window as unknown as { __mcAdminReady?: () => void }).__mcAdminReady;
+    if (typeof ready === "function") ready();
+  }, [state.status]);
+
   if (state.status === "loading") {
     return <MatrixCoreLoader />;
   }

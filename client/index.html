@@ -337,7 +337,7 @@
         height: 2px; width: 0%;
         background: #10b981; transform: translateY(-50%); border-radius: 1px;
         box-shadow: 0 0 4px #10b981, 0 0 8px rgba(16,185,129,0.5);
-        animation: splash-rule-load 1.6s ease-out 0.2s forwards;
+        transition: width 0.35s ease-out;
       }
       #splash-rule .mc-tick-left,
       #splash-rule .mc-tick-right {
@@ -353,7 +353,6 @@
         user-select: none;
       }
       #splash-loading .mc-dots { display: inline-block; width: 3ch; text-align: left; }
-      @keyframes splash-rule-load { from { width: 0%; } to { width: 28%; } }
       @keyframes splash-fadein { from { opacity: 0; } to { opacity: 1; } }
       @keyframes splash-pulse-glow {
         0%, 100% { opacity: 0.18; }
@@ -498,6 +497,70 @@
           }
         });
         observer.observe(document.body, { childList: true });
+      })();
+    </script>
+    <script>
+      // Progress-bar styrt av faktiske milepæler (ikke fast animasjon-tid).
+      // Eksponerer:
+      //   window.__mcProgress(pct)      — sett til minst pct (monotonisk opp)
+      //   window.__mcCreep(target, ms)  — auto-kryp mot target mens vi venter
+      //   window.__mcAdminReady()       — admin-shellet (eller login/etc) er montert
+      //   window.__mcDismissSplash()    — fyll til 100% og fjern splash
+      // Hard fallback: 6 s etter `load` dismisses splash uansett.
+      (function () {
+        var fill = document.querySelector('#splash-rule .mc-fill');
+        var splash = document.getElementById('splash');
+        var current = 0;
+        var creep = 0;
+        var dismissed = false;
+        function set(pct) {
+          if (typeof pct !== 'number' || !isFinite(pct)) return;
+          if (pct < current) return;
+          current = Math.min(100, pct);
+          if (fill) fill.style.width = current + '%';
+        }
+        function creepTo(target, stepMs) {
+          if (creep) { clearInterval(creep); creep = 0; }
+          if (current >= target) return;
+          creep = setInterval(function () {
+            if (current >= target) { clearInterval(creep); creep = 0; return; }
+            set(current + 1);
+          }, stepMs || 90);
+        }
+        function dismiss() {
+          if (dismissed) return;
+          dismissed = true;
+          if (creep) { clearInterval(creep); creep = 0; }
+          set(100);
+          var root = document.getElementById('root');
+          if (root) root.classList.add('ready');
+          setTimeout(function () {
+            var node = document.getElementById('splash');
+            if (node) {
+              node.classList.add('hidden');
+              setTimeout(function () {
+                if (node && node.parentNode) node.parentNode.removeChild(node);
+              }, 650);
+            }
+          }, 220);
+        }
+        window.__mcProgress = set;
+        window.__mcCreep = creepTo;
+        window.__mcAdminReady = dismiss;
+        window.__mcDismissSplash = dismiss;
+        // Startfremgang: HTML er parset.
+        set(8);
+        creepTo(28, 110);
+        document.addEventListener('DOMContentLoaded', function () {
+          set(Math.max(current, 30));
+          creepTo(55, 110);
+        });
+        window.addEventListener('load', function () {
+          set(Math.max(current, 65));
+          creepTo(88, 140);
+          // Hard fallback hvis admin-shellet aldri rekker å rope ready.
+          setTimeout(dismiss, 6000);
+        });
       })();
     </script>
     <div id="root"></div>

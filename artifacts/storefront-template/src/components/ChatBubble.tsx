@@ -25,6 +25,10 @@ interface ChatMessage {
   sentAt: string;
   // Task #2912 — bilde-vedlegg som kunden eller agenten har lastet opp.
   attachments?: ChatAttachment[] | null;
+  // Task #2930 — per-melding agent-info (kun for agent-meldinger der
+  // forfatteren er kjent). Brukes for å vise navn over hver bobble når
+  // saken går mellom flere kollegaer.
+  agent?: { displayName: string; avatarUrl: string | null } | null;
 }
 
 // Task #2919 — session-status fra polling-endepunktet brukes til å vise
@@ -642,7 +646,7 @@ export function ChatBubble() {
             {config.greeting}
           </div>
         )}
-        {messages.map((m) => {
+        {messages.map((m, idx) => {
           // Task #2919 — System-meldinger (f.eks. "Agent X tok over saken")
           // rendres som en sentrert, dempet info-linje i stedet for en
           // vanlig melding-boble. Agent-meldinger får distinkt grønn farge
@@ -670,64 +674,179 @@ export function ChatBubble() {
           const bubbleBg = m.authorKind === "customer"
             ? config.primaryColor
             : isAgent ? "#dcfce7" : m.authorKind === "orb" ? "#f5f0e6" : "#eef";
-          return (
-          <div
-            key={m.id}
-            data-testid={`chat-msg-${m.authorKind}`}
-            style={{
-              marginBottom: 8,
-              textAlign: m.authorKind === "customer" ? "right" : "left",
-            }}
-          >
-            {isAgent && (
-              <div
-                data-testid={`chat-msg-agent-label-${m.id}`}
-                style={{ fontSize: 10, color: "#15803d", marginBottom: 2, fontWeight: 600, letterSpacing: 0.3 }}
+          // Task #2932 — Grupper konsekutive agent-meldinger fra samme
+          // kollega slik at avataren bare vises på den siste boblen i
+          // gruppa (Intercom-stil), og navnet bare på første. Brukes også
+          // til å justere bunn-margin så meldinger i samme gruppe ligger
+          // tett.
+          const prev = idx > 0 ? messages[idx - 1] : null;
+          const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+          const sameAgent = (a: ChatMessage | null, b: ChatMessage | null) =>
+            !!a && !!b && a.authorKind === "agent" && b.authorKind === "agent"
+              && (a.agent?.displayName || null) === (b.agent?.displayName || null)
+              && (a.agent?.avatarUrl || null) === (b.agent?.avatarUrl || null);
+          const isFirstOfAgentGroup = isAgent && !sameAgent(prev, m);
+          const isLastOfAgentGroup = isAgent && !sameAgent(m, next);
+          const agentInitials = (() => {
+            const name = m.agent?.displayName?.trim();
+            if (!name) return "K";
+            const parts = name.split(/\s+/).slice(0, 2);
+            const letters = parts.map((p) => p[0] ?? "").join("").toUpperCase();
+            return letters || "K";
+          })();
+          const AVATAR_SIZE = 28;
+          const AVATAR_GAP = 6;
+          const bubbleAndContent = (
+            <>
+              {isAgent && isFirstOfAgentGroup && (
+                // Task #2930 — Vis navnet til den agenten som faktisk skrev
+                // denne meldingen, slik at kunden ser hvem som svarte når
+                // saken går mellom flere kollegaer. Vises bare på første
+                // boble i en gruppe konsekutive meldinger.
+                <div
+                  data-testid={`chat-msg-agent-label-${m.id}`}
+                  style={{ marginBottom: 2 }}
+                >
+                  <span style={{ fontSize: 11, color: "#15803d", fontWeight: 600 }}>
+                    {m.agent?.displayName || "Kollega"}
+                  </span>
+                </div>
+              )}
+              <span
+                style={{
+                  display: "inline-block", padding: "6px 10px", borderRadius: 10,
+                  background: bubbleBg,
+                  color: m.authorKind === "customer" ? "#fff" : "#111",
+                  maxWidth: "85%", whiteSpace: "pre-wrap",
+                  border: isAgent ? "1px solid #86efac" : undefined,
+                }}
               >
-                KOLLEGA
+                <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0,0,0,0)", whiteSpace: "nowrap", border: 0 }}>
+                  {m.authorKind === "customer" ? "Du sa: " : m.authorKind === "agent" ? "Agent sa: " : m.authorKind === "orb" ? "Orb sa: " : "System: "}
+                </span>
+                {m.bodyText}
+                {/* Task #2912 — bilde-vedlegg, thumbnail. Klikk åpner full størrelse. */}
+                {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                  <span
+                    data-testid={`chat-msg-attachments-${m.id}`}
+                    style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}
+                  >
+                    {m.attachments.map((att, attIdx) => (
+                      <a
+                        key={`${m.id}-att-${attIdx}`}
+                        href={att.objectPath}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={att.filename}
+                        data-testid={`chat-msg-attachment-${m.id}-${attIdx}`}
+                        style={{ display: "block", border: "1px solid rgba(0,0,0,0.15)", borderRadius: 6, overflow: "hidden", lineHeight: 0 }}
+                      >
+                        <img
+                          src={att.objectPath}
+                          alt={att.filename}
+                          loading="lazy"
+                          style={{ display: "block", maxHeight: 120, maxWidth: 160, objectFit: "cover" }}
+                        />
+                      </a>
+                    ))}
+                  </span>
+                )}
+              </span>
+            </>
+          );
+
+          if (isAgent) {
+            // Task #2932 — Layout med avatar på venstre side av boblen
+            // (Intercom/Crisp-stil). Avatar vises bare på siste melding i
+            // gruppa; mellom-meldinger får en gjennomsiktig plassholder
+            // med samme bredde slik at boblene står linjert.
+            return (
+              <div
+                key={m.id}
+                data-testid={`chat-msg-${m.authorKind}`}
+                style={{
+                  display: "flex",
+                  alignItems: "flex-end",
+                  gap: AVATAR_GAP,
+                  marginBottom: isLastOfAgentGroup ? 8 : 2,
+                }}
+              >
+                <div
+                  style={{
+                    width: AVATAR_SIZE,
+                    height: AVATAR_SIZE,
+                    flexShrink: 0,
+                    visibility: isLastOfAgentGroup ? "visible" : "hidden",
+                  }}
+                  aria-hidden={!isLastOfAgentGroup}
+                >
+                  {isLastOfAgentGroup && (m.agent?.avatarUrl ? (
+                    <img
+                      src={m.agent.avatarUrl}
+                      alt={m.agent?.displayName ? `${m.agent.displayName} sitt profilbilde` : ""}
+                      data-testid={`chat-msg-agent-avatar-${m.id}`}
+                      onError={(e) => {
+                        const img = e.currentTarget as HTMLImageElement;
+                        const fb = img.nextElementSibling as HTMLElement | null;
+                        img.style.display = "none";
+                        if (fb) fb.style.display = "inline-flex";
+                      }}
+                      style={{
+                        width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
+                        objectFit: "cover", display: "block",
+                        border: "1px solid #d1fae5", background: "#16a34a",
+                      }}
+                    />
+                  ) : (
+                    <span
+                      data-testid={`chat-msg-agent-avatar-fallback-${m.id}`}
+                      aria-label={m.agent?.displayName ? `${m.agent.displayName} sitt profilbilde` : "Profilbilde"}
+                      style={{
+                        display: "inline-flex", alignItems: "center", justifyContent: "center",
+                        width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
+                        background: "#16a34a", color: "#fff",
+                        fontSize: 11, fontWeight: 700, lineHeight: 1,
+                        border: "1px solid #d1fae5",
+                      }}
+                    >
+                      {agentInitials}
+                    </span>
+                  ))}
+                  {/* Hidden initials fallback that becomes visible if the img onError fires. */}
+                  {isLastOfAgentGroup && m.agent?.avatarUrl && (
+                    <span
+                      data-testid={`chat-msg-agent-avatar-fallback-${m.id}`}
+                      aria-label={m.agent?.displayName ? `${m.agent.displayName} sitt profilbilde` : "Profilbilde"}
+                      style={{
+                        display: "none", alignItems: "center", justifyContent: "center",
+                        width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: 999,
+                        background: "#16a34a", color: "#fff",
+                        fontSize: 11, fontWeight: 700, lineHeight: 1,
+                        border: "1px solid #d1fae5",
+                      }}
+                    >
+                      {agentInitials}
+                    </span>
+                  )}
+                </div>
+                <div style={{ textAlign: "left", minWidth: 0 }}>
+                  {bubbleAndContent}
+                </div>
               </div>
-            )}
-            <span
+            );
+          }
+
+          return (
+            <div
+              key={m.id}
+              data-testid={`chat-msg-${m.authorKind}`}
               style={{
-                display: "inline-block", padding: "6px 10px", borderRadius: 10,
-                background: bubbleBg,
-                color: m.authorKind === "customer" ? "#fff" : "#111",
-                maxWidth: "85%", whiteSpace: "pre-wrap",
-                border: isAgent ? "1px solid #86efac" : undefined,
+                marginBottom: 8,
+                textAlign: m.authorKind === "customer" ? "right" : "left",
               }}
             >
-              <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0,0,0,0)", whiteSpace: "nowrap", border: 0 }}>
-                {m.authorKind === "customer" ? "Du sa: " : m.authorKind === "agent" ? "Agent sa: " : m.authorKind === "orb" ? "Orb sa: " : "System: "}
-              </span>
-              {m.bodyText}
-              {/* Task #2912 — bilde-vedlegg, thumbnail. Klikk åpner full størrelse. */}
-              {Array.isArray(m.attachments) && m.attachments.length > 0 && (
-                <span
-                  data-testid={`chat-msg-attachments-${m.id}`}
-                  style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}
-                >
-                  {m.attachments.map((att, idx) => (
-                    <a
-                      key={`${m.id}-att-${idx}`}
-                      href={att.objectPath}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={att.filename}
-                      data-testid={`chat-msg-attachment-${m.id}-${idx}`}
-                      style={{ display: "block", border: "1px solid rgba(0,0,0,0.15)", borderRadius: 6, overflow: "hidden", lineHeight: 0 }}
-                    >
-                      <img
-                        src={att.objectPath}
-                        alt={att.filename}
-                        loading="lazy"
-                        style={{ display: "block", maxHeight: 120, maxWidth: 160, objectFit: "cover" }}
-                      />
-                    </a>
-                  ))}
-                </span>
-              )}
-            </span>
-          </div>
+              {bubbleAndContent}
+            </div>
           );
         })}
         {handoff && (

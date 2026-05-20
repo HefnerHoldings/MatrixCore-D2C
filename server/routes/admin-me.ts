@@ -10,6 +10,7 @@ import { requireAdmin, requireSuperAdmin } from "../auth";
 import * as frontsStore from "../storage/fronts";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
+import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 
 // Helsestatus for en front. Pure funksjon — eksportert for testing.
 // `down`  = front er deaktivert
@@ -227,6 +228,125 @@ async function setPreferredLocale(req: Request, res: Response) {
   } catch (error) {
     logger.error("AdminMe", "Kunne ikke lagre språkvalg", { error: String(error) });
     res.status(500).json({ error: "Kunne ikke lagre språkvalg" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Task #2929 — PATCH /api/admin/me/avatar
+//
+// Lagrer en profilbilde-URL på `users.avatar_url` for innlogget admin.
+// Klient-flyt:
+//   1. POST /api/uploads/request-url  → får signed PUT-URL + objectPath
+//   2. PUT direkte til GCS med fil-bytes
+//   3. PATCH /api/admin/me/avatar { avatarUrl: <uploadURL eller objectPath> }
+//      — vi normaliserer og setter ACL public (avataren vises i kunde-vendt
+//      chat-widget der besøkende ikke er innlogget).
+// Sender `{ avatarUrl: null }` for å fjerne bildet igjen.
+// ---------------------------------------------------------------------------
+const setAvatarSchema = z.object({
+  avatarUrl: z.string().max(2048).nullable(),
+});
+
+async function setAvatar(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const parsed = setAvatarSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const raw = parsed.data.avatarUrl;
+    let normalized: string | null = null;
+    if (raw && raw.trim().length > 0) {
+      const svc = new ObjectStorageService();
+      try {
+        // Aksepter både signed PUT-URL (https://storage.googleapis.com/...)
+        // og normalisert /objects/<id>-sti. trySetObjectEntityAclPolicy
+        // setter ACL=public slik at den kunde-vendte chat-widgeten (uten
+        // innlogging) kan vise bildet, og returnerer den normaliserte
+        // /objects/<id>-stien som vi lagrer i DB.
+        normalized = await svc.trySetObjectEntityAclPolicy(raw, {
+          owner: req.session.userId,
+          visibility: "public",
+        }, {
+          // Beste-innsats cost-tracking: ingen tenant-kontekst på admin-me-
+          // endepunktet, så vi sender tom; metoden hopper over emit hvis
+          // tenantId mangler.
+          refType: "admin_avatar",
+          refId: req.session.userId,
+          subCategory: "admin_avatar",
+        });
+      } catch (err) {
+        logger.error("AdminMe", "Kunne ikke normalisere avatar-URL", { error: String(err) });
+        return res.status(400).json({ error: "Ugyldig opplastings-URL" });
+      }
+    }
+    await db
+      .update(users)
+      .set({ avatarUrl: normalized })
+      .where(eq(users.id, req.session.userId));
+    logAudit(req, "update", "user_avatar", req.session.userId, { avatarUrl: normalized });
+    res.json({ ok: true, avatarUrl: normalized });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke lagre profilbilde", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke lagre profilbilde" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Task #2933 — PATCH /api/admin/users/:id/avatar
+//
+// Superadmin kan sette eller fjerne profilbilde på en annen admin-bruker
+// (nyttig ved onboarding av kundebehandlere). Gjenbruker samme to-stegs
+// upload-flyt og normaliserings/ACL-logikk som `/api/admin/me/avatar`,
+// men målbrukeren oppgis som path-param og guarden krever superadmin.
+// ---------------------------------------------------------------------------
+async function setUserAvatar(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const targetId = req.params.id;
+    if (!targetId) return res.status(400).json({ error: "Mangler bruker-id" });
+    const parsed = setAvatarSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const [target] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, targetId))
+      .limit(1);
+    if (!target) return res.status(404).json({ error: "Bruker ikke funnet" });
+
+    const raw = parsed.data.avatarUrl;
+    let normalized: string | null = null;
+    if (raw && raw.trim().length > 0) {
+      const svc = new ObjectStorageService();
+      try {
+        normalized = await svc.trySetObjectEntityAclPolicy(raw, {
+          owner: targetId,
+          visibility: "public",
+        }, {
+          refType: "admin_avatar",
+          refId: targetId,
+          subCategory: "admin_avatar",
+        });
+      } catch (err) {
+        logger.error("AdminMe", "Kunne ikke normalisere avatar-URL", { error: String(err) });
+        return res.status(400).json({ error: "Ugyldig opplastings-URL" });
+      }
+    }
+    await db
+      .update(users)
+      .set({ avatarUrl: normalized })
+      .where(eq(users.id, targetId));
+    logAudit(req, "update", "user_avatar", targetId, {
+      avatarUrl: normalized,
+      targetUserId: targetId,
+      actorUserId: req.session.userId,
+    });
+    res.json({ ok: true, userId: targetId, avatarUrl: normalized });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke lagre profilbilde for bruker", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke lagre profilbilde" });
   }
 }
 
@@ -541,6 +661,12 @@ export function registerAdminMeRoutes(app: Express) {
   app.patch("/api/admin/me/preferred-locale", requireAdmin, setPreferredLocale);
   // Task #1672 — Lagre/oppdater tidssone og datoformat for innlogget admin.
   app.patch("/api/admin/me/display-preferences", requireAdmin, setDisplayPreferences);
+  // Task #2929 — Profilbilde for innlogget admin (vises i admin-header og
+  // i kunde-vendt chat-widget når agenten har overtatt samtalen).
+  app.patch("/api/admin/me/avatar", requireAdmin, setAvatar);
+  // Task #2933 — Superadmin kan sette/fjerne profilbilde på andre admin-brukere
+  // direkte fra `TeamMedlemDetaljDrawer` i Team & roller.
+  app.patch("/api/admin/users/:id/avatar", requireSuperAdmin, setUserAvatar);
   app.get("/api/admin/network/fronts", requireSuperAdmin, networkFrontsOverview);
   app.get("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, listFrontUsersForFront);
   app.post("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, grantAccess);

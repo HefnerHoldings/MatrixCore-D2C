@@ -6,7 +6,16 @@ import { useEffect, useRef, useState } from "react";
 const STORAGE_KEY_VISITOR = "matrixcore.chat.visitorId";
 const STORAGE_KEY_SESSION = "matrixcore.chat.sessionId";
 
-interface ChatMessage { id: string; authorKind: string; bodyText: string; sentAt: string }
+interface ChatMessage {
+  id: string;
+  authorKind: string;
+  bodyText: string;
+  sentAt: string;
+  // Task #2930 — per-melding agent-info (kun for agent-meldinger der
+  // forfatteren er kjent). Brukes for å vise navn over hver bobble når
+  // saken går mellom flere kollegaer.
+  agent?: { displayName: string; avatarUrl: string | null } | null;
+}
 
 // Task #2919 — session-status fra polling-endepunktet brukes til å vise
 // en tydelig statuslinje når agenten har overtatt samtalen.
@@ -322,8 +331,27 @@ export function ChatBubble() {
               style={{ marginBottom: 8, textAlign: m.authorKind === "customer" ? "right" : "left" }}
             >
               {isAgent && (
-                <div data-testid={`chat-msg-agent-label-${m.id}`} style={{ fontSize: 10, color: "#15803d", marginBottom: 2, fontWeight: 600, letterSpacing: 0.3 }}>
-                  KOLLEGA
+                // Task #2930 — Vis navnet (og evt. liten avatar) til den
+                // agenten som faktisk skrev denne meldingen, slik at kunden
+                // ser hvem som svarte når saken går mellom flere kollegaer.
+                // Faller pent tilbake til "Kollega" hvis navnet mangler.
+                <div
+                  data-testid={`chat-msg-agent-label-${m.id}`}
+                  style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2 }}
+                >
+                  {m.agent?.avatarUrl ? (
+                    <img
+                      src={m.agent.avatarUrl}
+                      alt=""
+                      aria-hidden="true"
+                      data-testid={`chat-msg-agent-avatar-${m.id}`}
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                      style={{ width: 16, height: 16, borderRadius: 999, objectFit: "cover", flexShrink: 0 }}
+                    />
+                  ) : null}
+                  <span style={{ fontSize: 11, color: "#15803d", fontWeight: 600 }}>
+                    {m.agent?.displayName || "Kollega"}
+                  </span>
                 </div>
               )}
               <span

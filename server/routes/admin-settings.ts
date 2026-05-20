@@ -891,12 +891,14 @@ export function registerAdminSettingsRoutes(app: Express) {
         displayName: users.displayName,
         role: users.role,
         active: users.active,
+        avatarUrl: users.avatarUrl,
       }).from(users).where(eq(users.active, true)).orderBy(users.displayName);
       res.json(team.map((u) => ({
         id: u.id,
         name: u.displayName || u.email.split("@")[0],
         email: u.email,
         role: u.role,
+        avatarUrl: u.avatarUrl ?? null,
       })));
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke hente team", { error: String(error) });
