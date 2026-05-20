@@ -809,6 +809,11 @@ export const orders = pgTable("orders", {
   // `db:push` ikke dropper dem mellom store-import-jobber.
   sourcePlatform: text("source_platform"),
   sourceId: text("source_id"),
+  // Task #2977 — Generisk jsonb-bøtte for ordre-bundne markører som
+  // ikke fortjener egne kolonner (f.eks. Vipps express-hydration-køen,
+  // se `server/scheduler/vipps-express-hydration.ts`). Default tom
+  // jsonb-objekt slik at `metadata->'...'` alltid er trygt å lese.
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),

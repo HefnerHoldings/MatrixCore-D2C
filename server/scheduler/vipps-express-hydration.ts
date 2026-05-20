@@ -87,9 +87,16 @@ export async function enqueueVippsExpressHydration(args: {
  * og kjør hydraten. Backoff er implisitt via at vi kjører maks én
  * gang per quick-tick (~5 min) og oppdaterer `attempts`.
  */
-export async function processVippsExpressHydration(): Promise<{
+export async function processVippsExpressHydration(options?: {
+  // Test-injeksjon (Task #2977): la testen overstyre hydraten slik at
+  // vi kan asserte markør-state-machinen uten å hit-e ekte Vipps userInfo,
+  // Resend eller Twilio. I prod kalles `processVippsExpressHydration()`
+  // uten argumenter og bruker den ekte hydratoren.
+  hydrator?: (orderId: string, reference: string, frontId: string | null) => Promise<void>;
+}): Promise<{
   picked: number; completed: number; failed: number;
 }> {
+  const hydrator = options?.hydrator ?? hydrateExpressOrderFromVippsUserInfo;
   // Plukker fra `orders.metadata->'vippsExpressHydration'->>'state' = 'pending'`.
   // GIN-indeks på `orders.metadata` finnes allerede (multi-tenant base);
   // jsonb-uttrykket gjør planneren glad uansett.
@@ -118,7 +125,7 @@ export async function processVippsExpressHydration(): Promise<{
     }).returning();
 
     try {
-      await hydrateExpressOrderFromVippsUserInfo(row.id, marker.reference, marker.frontId);
+      await hydrator(row.id, marker.reference, marker.frontId);
       // Suksess: oppdater markøren til completed og lukk audit-run.
       const fresh = await db.select({ metadata: orders.metadata })
         .from(orders).where(eq(orders.id, row.id)).limit(1);
