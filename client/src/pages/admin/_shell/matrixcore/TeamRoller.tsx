@@ -417,6 +417,8 @@ function InvitasjonerKort({
             <tr>
               <th className="text-left py-2">E-post</th>
               <th className="text-left">Rolle</th>
+              <th className="text-left">Stilling</th>
+              <th className="text-left">Team</th>
               <th className="text-left">Status</th>
               <th className="text-left">Sendt</th>
               <th className="text-left">Utløper</th>
@@ -428,6 +430,18 @@ function InvitasjonerKort({
               <tr key={inv.id} className="border-b border-slate-50 last:border-0" data-testid={`row-invite-${inv.id}`}>
                 <td className="py-2.5 text-slate-800" data-testid={`text-invite-email-${inv.id}`}>{inv.email}</td>
                 <td className="text-[12px] text-slate-700">{inv.role}</td>
+                <td className="text-[12px] text-slate-700" data-testid={`text-invite-title-${inv.id}`}>
+                  {inv.title ? inv.title : <span className="text-slate-300">—</span>}
+                </td>
+                <td className="text-[12px]" data-testid={`text-invite-team-${inv.id}`}>
+                  {inv.team ? (
+                    <span className="inline-flex items-center text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">
+                      {inv.team}
+                    </span>
+                  ) : (
+                    <span className="text-slate-300">—</span>
+                  )}
+                </td>
                 <td>
                   <StatusPill tone={
                     inv.status === "pending" ? "info" :

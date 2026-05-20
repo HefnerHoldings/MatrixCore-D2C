@@ -7317,6 +7317,9 @@ export interface UserInviteRow {
   revokedAt: string | null;
   emailSentAt: string | null;
   createdAt: string;
+  // Task #2946 — forhåndsutfylt stilling/team vist i invite-listen.
+  title: string | null;
+  team: string | null;
   status: InviteStatus;
 }
 

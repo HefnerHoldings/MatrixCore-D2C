@@ -117,6 +117,9 @@ function publicInvite(invite: Awaited<ReturnType<typeof storage.getUserInviteByT
     revokedAt: invite.revokedAt,
     emailSentAt: invite.emailSentAt,
     createdAt: invite.createdAt,
+    // Task #2946 — vis forhåndsutfylt stilling/team i invite-listen.
+    title: invite.title ?? null,
+    team: invite.team ?? null,
     status,
   };
 }
