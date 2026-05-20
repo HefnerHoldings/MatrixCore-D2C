@@ -36,6 +36,10 @@ interface ChatSessionInfo {
   status: ChatSessionStatus;
 }
 
+// Task #2926 — Agent-info (navn + evt. avatar) eksponert av messages-
+// endepunktet. Kun displayName + avatarUrl — aldri e-post eller intern id.
+interface AgentInfo { displayName: string; avatarUrl: string | null }
+
 // Task #2912 — Bilde-vedlegg-grenser, må matche serveren
 // (server/routes/storefront-chat.ts).
 const ATTACHMENT_ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -148,6 +152,8 @@ export function ChatBubble() {
   // Task #2919 — session-status (orb / awaiting_agent / with_agent /
   // closed). Brukes til å vise tydelig at en agent har overtatt.
   const [sessionStatus, setSessionStatus] = useState<ChatSessionStatus>("orb");
+  // Task #2926 — Agentens navn + avatar når en kollega har overtatt.
+  const [agent, setAgent] = useState<AgentInfo | null>(null);
   const visitorIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -211,13 +217,20 @@ export function ChatBubble() {
         // Task #2919 — vi leser også `session.status` slik at widgeten
         // kan vise tydelig at en agent har tatt over (eller at saken
         // venter på agent).
-        const data = (await r.json()) as { messages: ChatMessage[]; session?: { status?: ChatSessionStatus } };
+        const data = (await r.json()) as {
+          messages: ChatMessage[];
+          session?: { status?: ChatSessionStatus };
+          agent?: AgentInfo | null;
+        };
         if (cancelled) return;
         setMessages(data.messages);
         const nextStatus = data.session?.status;
         if (nextStatus === "orb" || nextStatus === "awaiting_agent" || nextStatus === "with_agent" || nextStatus === "closed") {
           setSessionStatus(nextStatus);
         }
+        // Task #2926 — Oppdater agent-info. Fjerner navn/avatar igjen
+        // hvis serveren ikke lenger returnerer noen (f.eks. ved un-assign).
+        setAgent(data.agent && data.agent.displayName ? data.agent : null);
       } catch { /* noop */ }
     };
 
@@ -515,29 +528,59 @@ export function ChatBubble() {
             vi åpningstid-status (statusText med farget prikk) når den
             finnes. */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <span
-            aria-hidden="true"
-            data-testid={sessionStatus === "with_agent" ? "chat-avatar-agent" : "chat-avatar-orb"}
-            style={{
-              display: "inline-flex", alignItems: "center", justifyContent: "center",
-              width: 26, height: 26, borderRadius: 999,
-              background: sessionStatus === "with_agent" ? "#16a34a" : "rgba(255,255,255,0.2)",
-              color: "#fff", fontSize: 13, fontWeight: 600, flexShrink: 0,
-              border: sessionStatus === "with_agent" ? "2px solid #fff" : "none",
-            }}
-          >
-            {sessionStatus === "with_agent" ? "👤" : "✨"}
-          </span>
+          {/* Task #2926 — Når en agent har overtatt og vi har en avatar-URL,
+              bytter vi ut det grønne 👤-ikonet med agentens profilbilde. Hvis
+              avatar mangler eller bildet ikke laster, faller vi tilbake til
+              det grønne ikonet. */}
+          {sessionStatus === "with_agent" && agent?.avatarUrl ? (
+            <img
+              src={agent.avatarUrl}
+              alt=""
+              aria-hidden="true"
+              data-testid="chat-avatar-agent"
+              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+              style={{
+                width: 26, height: 26, borderRadius: 999,
+                objectFit: "cover", flexShrink: 0,
+                border: "2px solid #fff", background: "#16a34a",
+              }}
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              data-testid={sessionStatus === "with_agent" ? "chat-avatar-agent" : "chat-avatar-orb"}
+              style={{
+                display: "inline-flex", alignItems: "center", justifyContent: "center",
+                width: 26, height: 26, borderRadius: 999,
+                background: sessionStatus === "with_agent" ? "#16a34a" : "rgba(255,255,255,0.2)",
+                color: "#fff", fontSize: 13, fontWeight: 600, flexShrink: 0,
+                border: sessionStatus === "with_agent" ? "2px solid #fff" : "none",
+              }}
+            >
+              {sessionStatus === "with_agent" ? "👤" : "✨"}
+            </span>
+          )}
           <div style={{ display: "flex", flexDirection: "column", minWidth: 0, gap: 2 }}>
-            <strong id="matrixcore-chat-title" style={{ fontSize: 14, lineHeight: 1.2 }}>
-              {sessionStatus === "with_agent" ? "Kollega" : "Kundestøtte"}
+            {/* Task #2926 — Når agenten er kjent viser vi navnet i header
+                ("Lise") i stedet for generisk "Kollega". Faller tilbake til
+                "Kollega" hvis navn mangler. */}
+            <strong
+              id="matrixcore-chat-title"
+              data-testid="text-chat-agent-name"
+              style={{ fontSize: 14, lineHeight: 1.2 }}
+            >
+              {sessionStatus === "with_agent"
+                ? (agent?.displayName || "Kollega")
+                : "Kundestøtte"}
             </strong>
             <span
               data-testid="chat-presence-label"
               style={{ fontSize: 11, opacity: 0.85, lineHeight: 1.2 }}
             >
               {sessionStatus === "with_agent"
-                ? "En kollega er nå med deg"
+                ? (agent?.displayName
+                    ? `${agent.displayName} svarer deg nå`
+                    : "En kollega er nå med deg")
                 : sessionStatus === "awaiting_agent"
                 ? "Henter en kollega…"
                 : sessionStatus === "closed"

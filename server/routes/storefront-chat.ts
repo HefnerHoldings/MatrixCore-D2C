@@ -6,7 +6,7 @@ import { z } from "zod";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
-  helpdeskChatSessions, helpdeskTicketMessages, helpdeskTickets,
+  helpdeskChatSessions, helpdeskTicketMessages, helpdeskTickets, users,
 } from "@shared/schema";
 import rateLimit from "express-rate-limit";
 import { logger } from "../logger";
@@ -448,7 +448,7 @@ export function registerStorefrontChatRoutes(app: Express): void {
       .where(and(eq(helpdeskChatSessions.tenantId, front.tenantId), eq(helpdeskChatSessions.id, req.params.id)))
       .limit(1);
     if (!session) return res.status(404).json({ error: "no_session" });
-    if (!session.ticketId) return res.json({ session, messages: [] });
+    if (!session.ticketId) return res.json({ session, messages: [], agent: null });
     const messages = await db.select().from(helpdeskTicketMessages)
       .where(and(
         eq(helpdeskTicketMessages.ticketId, session.ticketId),
@@ -459,6 +459,37 @@ export function registerStorefrontChatRoutes(app: Express): void {
       // Task #2912 — eksponer bilde-vedlegg så widgeten kan vise dem.
       attachments: Array.isArray(m.attachments) ? m.attachments : [],
     }));
-    res.json({ session, messages: visible });
+
+    // Task #2926 — Eksponer agentens visningsnavn + avatar slik at widgeten
+    // kan vise "Lise svarer deg nå" i stedet for generisk "Kollega". Vi
+    // henter assignee fra ticket-en (det er den agenten som har tatt over
+    // saken). Kun displayName/username + avatarUrl lekkes — aldri e-post
+    // eller intern user-id. Faller pent tilbake til null hvis det ikke er
+    // satt en assignee, hvis brukeren ikke finnes lenger, eller hvis
+    // displayName/username mangler — da viser widgeten generisk "Kollega".
+    let agent: { displayName: string; avatarUrl: string | null } | null = null;
+    const [ticket] = await db.select({ assigneeUserId: helpdeskTickets.assigneeUserId })
+      .from(helpdeskTickets)
+      .where(and(
+        eq(helpdeskTickets.tenantId, front.tenantId),
+        eq(helpdeskTickets.id, session.ticketId),
+      ))
+      .limit(1);
+    if (ticket?.assigneeUserId) {
+      const [u] = await db.select({
+        displayName: users.displayName,
+        username: users.username,
+        avatarUrl: users.avatarUrl,
+      })
+        .from(users)
+        .where(eq(users.id, ticket.assigneeUserId))
+        .limit(1);
+      if (u) {
+        const name = (u.displayName ?? u.username ?? "").trim();
+        if (name) agent = { displayName: name, avatarUrl: u.avatarUrl ?? null };
+      }
+    }
+
+    res.json({ session, messages: visible, agent });
   });
 }
