@@ -3,7 +3,7 @@
 // sparer vi til en seinere iterasjon — polling holder for MVP-1.
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   helpdeskChatSessions, helpdeskTicketMessages, helpdeskTickets, users,
@@ -454,10 +454,44 @@ export function registerStorefrontChatRoutes(app: Express): void {
         eq(helpdeskTicketMessages.ticketId, session.ticketId),
       ))
       .orderBy(asc(helpdeskTicketMessages.sentAt));
-    const visible = messages.filter((m) => !m.isInternalNote).map((m) => ({
+
+    // Task #2930 — Slå opp visningsnavn + avatar for hver unike agent-
+    // forfatter slik at widgeten kan vise "Lise" over én bobble og "Per"
+    // over neste (når en sak re-assignes til en annen kollega). Vi
+    // henter kun displayName/username + avatarUrl — aldri e-post eller
+    // intern user-id.
+    const visibleMessages = messages.filter((m) => !m.isInternalNote);
+    const agentUserIds = Array.from(new Set(
+      visibleMessages
+        .filter((m) => m.authorKind === "agent" && m.authorUserId)
+        .map((m) => m.authorUserId as string),
+    ));
+    const agentsById = new Map<string, { displayName: string; avatarUrl: string | null }>();
+    if (agentUserIds.length > 0) {
+      const rows = await db.select({
+        id: users.id,
+        displayName: users.displayName,
+        username: users.username,
+        avatarUrl: users.avatarUrl,
+      })
+        .from(users)
+        .where(inArray(users.id, agentUserIds));
+      for (const u of rows) {
+        const name = (u.displayName ?? u.username ?? "").trim();
+        if (name) agentsById.set(u.id, { displayName: name, avatarUrl: u.avatarUrl ?? null });
+      }
+    }
+
+    const visible = visibleMessages.map((m) => ({
       id: m.id, authorKind: m.authorKind, bodyText: m.bodyText, sentAt: m.sentAt,
       // Task #2912 — eksponer bilde-vedlegg så widgeten kan vise dem.
       attachments: Array.isArray(m.attachments) ? m.attachments : [],
+      // Task #2930 — per-melding agent-info (kun for agent-meldinger der
+      // vi kjenner forfatteren). Null for orb/customer/system og for
+      // agent-meldinger uten kjent forfatter.
+      agent: m.authorKind === "agent" && m.authorUserId
+        ? (agentsById.get(m.authorUserId) ?? null)
+        : null,
     }));
 
     // Task #2926 — Eksponer agentens visningsnavn + avatar slik at widgeten

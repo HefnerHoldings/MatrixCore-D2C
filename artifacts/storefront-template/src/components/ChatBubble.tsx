@@ -25,6 +25,10 @@ interface ChatMessage {
   sentAt: string;
   // Task #2912 — bilde-vedlegg som kunden eller agenten har lastet opp.
   attachments?: ChatAttachment[] | null;
+  // Task #2930 — per-melding agent-info (kun for agent-meldinger der
+  // forfatteren er kjent). Brukes for å vise navn over hver bobble når
+  // saken går mellom flere kollegaer.
+  agent?: { displayName: string; avatarUrl: string | null } | null;
 }
 
 // Task #2919 — session-status fra polling-endepunktet brukes til å vise
@@ -680,11 +684,27 @@ export function ChatBubble() {
             }}
           >
             {isAgent && (
+              // Task #2930 — Vis navnet (og evt. liten avatar) til den
+              // agenten som faktisk skrev denne meldingen, slik at kunden
+              // ser hvem som svarte når saken går mellom flere kollegaer.
+              // Faller pent tilbake til "Kollega" hvis navnet mangler.
               <div
                 data-testid={`chat-msg-agent-label-${m.id}`}
-                style={{ fontSize: 10, color: "#15803d", marginBottom: 2, fontWeight: 600, letterSpacing: 0.3 }}
+                style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 2 }}
               >
-                KOLLEGA
+                {m.agent?.avatarUrl ? (
+                  <img
+                    src={m.agent.avatarUrl}
+                    alt=""
+                    aria-hidden="true"
+                    data-testid={`chat-msg-agent-avatar-${m.id}`}
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                    style={{ width: 16, height: 16, borderRadius: 999, objectFit: "cover", flexShrink: 0 }}
+                  />
+                ) : null}
+                <span style={{ fontSize: 11, color: "#15803d", fontWeight: 600 }}>
+                  {m.agent?.displayName || "Kollega"}
+                </span>
               </div>
             )}
             <span
