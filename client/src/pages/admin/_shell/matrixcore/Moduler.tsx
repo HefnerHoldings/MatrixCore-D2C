@@ -77,8 +77,10 @@ import {
 import {
   BackendLiveHealthRow,
   ModulKort,
+  ModulRad,
   type ModulStatus,
 } from "./ModulKort";
+import { Star, LayoutGrid, List } from "lucide-react";
 
 const accent = ACCENTS.violet;
 
@@ -582,11 +584,14 @@ function glyphFor(modul: Modul, backendLetter?: string): { text: string } {
 // URL state: q, type, kat, aapne
 // ===========================================================================
 
+type VisModus = "kort" | "liste";
+
 function parseFilters(search: string): {
   q: string;
   type: TypeFilter;
   kat: string;
   aapne: Set<string>;
+  vis: VisModus;
 } {
   const sp = new URLSearchParams(search);
   const rawType = sp.get("type") ?? "alle";
@@ -603,17 +608,51 @@ function parseFilters(search: string): {
       .map((s) => s.trim())
       .filter((s) => KATEGORI_BY_ID.has(s)),
   );
-  return { q: sp.get("q") ?? "", type, kat, aapne };
+  const vis: VisModus = sp.get("vis") === "liste" ? "liste" : "kort";
+  return { q: sp.get("q") ?? "", type, kat, aapne, vis };
 }
 
-function serializeFilters(q: string, type: TypeFilter, kat: string, aapne: Set<string>): string {
+function serializeFilters(
+  q: string,
+  type: TypeFilter,
+  kat: string,
+  aapne: Set<string>,
+  vis: VisModus,
+): string {
   const sp = new URLSearchParams();
   if (q.trim()) sp.set("q", q.trim());
   if (type !== "alle") sp.set("type", type);
   if (kat !== "alle") sp.set("kat", kat);
   if (aapne.size > 0) sp.set("aapne", Array.from(aapne).join(","));
+  if (vis === "liste") sp.set("vis", "liste");
   const s = sp.toString();
   return s ? `?${s}` : "";
+}
+
+// Task #2952 — Per-bruker favoritt-pinning. Lagres i localStorage som første
+// runde; server-side persistens er en naturlig oppfølger.
+const PINNED_LS_KEY = "matrixcore.moduler.pinned.v1";
+
+function lesPinnedFraLocalStorage(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(PINNED_LS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function skrivPinnedTilLocalStorage(pinned: Set<string>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PINNED_LS_KEY, JSON.stringify(Array.from(pinned)));
+  } catch {
+    // ignorer quota/private mode-feil
+  }
 }
 
 // ===========================================================================
@@ -780,15 +819,30 @@ export default function Moduler() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(initial.type);
   const [kategoriFilter, setKategoriFilter] = useState<string>(initial.kat);
   const [aapne, setAapne] = useState<Set<string>>(initial.aapne);
+  const [vis, setVis] = useState<VisModus>(initial.vis);
+  const [pinned, setPinned] = useState<Set<string>>(() => lesPinnedFraLocalStorage());
   const [valgtBackendModul, setValgtBackendModul] = useState<BackendModul | null>(null);
   const [backendOversikt, setBackendOversikt] = useState(false);
   const { byId: healthById, available: healthAvailable } = useModuleHealth();
 
   useEffect(() => {
-    const next = serializeFilters(query, typeFilter, kategoriFilter, aapne);
+    const next = serializeFilters(query, typeFilter, kategoriFilter, aapne, vis);
     setLocation(`/admin/matrixcore/moduler${next}`, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, typeFilter, kategoriFilter, aapne]);
+  }, [query, typeFilter, kategoriFilter, aapne, vis]);
+
+  useEffect(() => {
+    skrivPinnedTilLocalStorage(pinned);
+  }, [pinned]);
+
+  const togglePin = (id: string) => {
+    setPinned((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const aapneBackendDoku = (m: BackendModul) => setValgtBackendModul(m);
   const aktiverBackendModul = (m: BackendModul) =>
@@ -876,6 +930,27 @@ export default function Moduler() {
     }
     return out;
   }, [healthById, healthAvailable]);
+
+  const pinnedModuler = useMemo(() => {
+    if (pinned.size === 0) return [] as Modul[];
+    const byId = new Map(ALLE_MODULER.map((m) => [m.id, m]));
+    const out: Modul[] = [];
+    for (const id of pinned) {
+      const m = byId.get(id);
+      if (m) out.push(m);
+    }
+    return out.sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
+  }, [pinned]);
+
+  const renderCtx: RenderCtx = {
+    healthById,
+    healthAvailable,
+    setLocation,
+    aapneModulForBackend,
+    vis,
+    pinned,
+    togglePin,
+  };
 
   const toggleAapne = (id: string) => {
     setAapne((prev) => {
@@ -1041,8 +1116,47 @@ export default function Moduler() {
                   {!healthAvailable && " Live helse-data er ikke tilgjengelig — alt vises som ukjent."}
                 </div>
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono hidden md:block">
-                {kategoriCounts.totalt} moduler · {KATEGORIER.length} kategorier
+              <div className="flex items-center gap-2">
+                <div
+                  className="inline-flex rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden"
+                  role="group"
+                  aria-label="Visning"
+                  data-testid="toggle-vis"
+                >
+                  <button
+                    type="button"
+                    data-testid="toggle-vis-kort"
+                    aria-pressed={vis === "kort"}
+                    onClick={() => setVis("kort")}
+                    className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors ${
+                      vis === "kort"
+                        ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                        : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                    }`}
+                    title="Kort-visning"
+                  >
+                    <LayoutGrid className="w-3 h-3" />
+                    <span className="hidden sm:inline">Kort</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="toggle-vis-liste"
+                    aria-pressed={vis === "liste"}
+                    onClick={() => setVis("liste")}
+                    className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors border-l border-zinc-200/70 dark:border-zinc-800/60 ${
+                      vis === "liste"
+                        ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                        : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                    }`}
+                    title="Liste-visning"
+                  >
+                    <List className="w-3 h-3" />
+                    <span className="hidden sm:inline">Liste</span>
+                  </button>
+                </div>
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono hidden md:block">
+                  {kategoriCounts.totalt} moduler · {KATEGORIER.length} kategorier
+                </div>
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" data-testid="filter-kategori-grid">
@@ -1135,6 +1249,29 @@ export default function Moduler() {
           </Card>
         )}
 
+        {/* Task #2952 — Favoritter-stripe: pinnede moduler vises øverst,
+            uavhengig av kategori-filter. Speiler valgt visnings-modus. */}
+        {pinnedModuler.length > 0 && (
+          <Card data-testid="favoritter-stripe" className="border-amber-300/70 bg-amber-50/30 dark:bg-amber-950/10">
+            <CardContent className="p-3 space-y-2">
+              <div className="flex items-center gap-2 text-[12px] font-semibold text-amber-800 dark:text-amber-300">
+                <Star className="w-3.5 h-3.5 fill-current" />
+                Favoritter ({pinnedModuler.length})
+              </div>
+              <div
+                className={
+                  vis === "liste"
+                    ? "flex flex-col gap-1.5"
+                    : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"
+                }
+                data-testid="favoritter-innhold"
+              >
+                {pinnedModuler.map((m) => renderModulKort(m, kategoriFor(m.kategori), renderCtx))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Progressive disclosure: når "alle", vis hver kategori som sammendrags-rad
             som ekspanderer. Når en kategori er valgt, vis den i full grid. */}
         {!ingenTreff && kategoriFilter === "alle" && (
@@ -1191,8 +1328,14 @@ export default function Moduler() {
                     </div>
                   </button>
                   {open && (
-                    <div className="px-3 pb-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {moduler.map((m) => renderModulKort(m, kategori, healthById, healthAvailable, setLocation, aapneModulForBackend))}
+                    <div
+                      className={
+                        vis === "liste"
+                          ? "px-3 pb-3 flex flex-col gap-1.5"
+                          : "px-3 pb-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"
+                      }
+                    >
+                      {moduler.map((m) => renderModulKort(m, kategori, renderCtx))}
                     </div>
                   )}
                 </div>
@@ -1224,8 +1367,14 @@ export default function Moduler() {
                     {moduler.length} {moduler.length === 1 ? "modul" : "moduler"}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {moduler.map((m) => renderModulKort(m, kategori, healthById, healthAvailable, setLocation, aapneModulForBackend))}
+                <div
+                  className={
+                    vis === "liste"
+                      ? "flex flex-col gap-1.5"
+                      : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2"
+                  }
+                >
+                  {moduler.map((m) => renderModulKort(m, kategori, renderCtx))}
                 </div>
               </div>
             );
@@ -1235,19 +1384,68 @@ export default function Moduler() {
   );
 }
 
-function renderModulKort(
-  m: Modul,
-  kategori: Kategori,
-  healthById: Map<string, import("@/hooks/useModuleHealth").ModuleHealthEntry>,
-  healthAvailable: boolean,
-  setLocation: (path: string) => void,
-  aapneModulForBackend: (modulId: string) => void,
-): ReactNode {
+interface RenderCtx {
+  healthById: Map<string, import("@/hooks/useModuleHealth").ModuleHealthEntry>;
+  healthAvailable: boolean;
+  setLocation: (path: string) => void;
+  aapneModulForBackend: (modulId: string) => void;
+  vis: VisModus;
+  pinned: Set<string>;
+  togglePin: (id: string) => void;
+}
+
+function renderModulKort(m: Modul, kategori: Kategori, ctx: RenderCtx): ReactNode {
   const backend = MODUL_TO_BACKEND.get(m.id);
   const backendLetter = backend?.bokstav;
-  const health = deriveHealth(healthById.get(m.id));
-  const st: ModulStatus | undefined = healthAvailable ? statusFromHealth(health) : undefined;
+  const health = deriveHealth(ctx.healthById.get(m.id));
+  const st: ModulStatus | undefined = ctx.healthAvailable ? statusFromHealth(health) : undefined;
   const glyph = glyphFor(m, backendLetter);
+  const primary = m.rute
+    ? {
+        label: "Åpne",
+        onClick: () => ctx.setLocation(`/admin/${m.rute}`),
+        testid: `btn-aapne-${m.id}`,
+      }
+    : undefined;
+  const secondary = backend
+    ? {
+        label: "Detaljer",
+        onClick: () => ctx.aapneModulForBackend(m.id),
+        testid: `btn-doku-${m.id}`,
+        icon: BookOpen,
+      }
+    : m.ekstern
+    ? {
+        label: "Leverandør",
+        onClick: () => window.open(m.ekstern, "_blank", "noopener,noreferrer"),
+        testid: `btn-ekstern-${m.id}`,
+        icon: ExternalLink,
+      }
+    : undefined;
+  const isPinned = ctx.pinned.has(m.id);
+  const togglePin = () => ctx.togglePin(m.id);
+
+  if (ctx.vis === "liste") {
+    return (
+      <ModulRad
+        key={m.id}
+        id={m.id}
+        testIdPrefix="modul"
+        accent={kategori.accent}
+        leadGlyph={glyph}
+        backendLetter={backendLetter}
+        navn={m.navn}
+        beskrivelse={m.beskrivelse}
+        status={st}
+        kategoriNavn={kategori.navn}
+        primary={primary}
+        secondary={secondary}
+        pinned={isPinned}
+        onTogglePin={togglePin}
+      />
+    );
+  }
+
   return (
     <ModulKort
       key={m.id}
@@ -1264,36 +1462,14 @@ function renderModulKort(
       liveHealth={
         <BackendLiveHealthRow
           id={m.id}
-          entry={healthById.get(m.id)}
-          available={healthAvailable}
+          entry={ctx.healthById.get(m.id)}
+          available={ctx.healthAvailable}
         />
       }
-      primary={
-        m.rute
-          ? {
-              label: "Åpne",
-              onClick: () => setLocation(`/admin/${m.rute}`),
-              testid: `btn-aapne-${m.id}`,
-            }
-          : undefined
-      }
-      secondary={
-        backend
-          ? {
-              label: "Detaljer",
-              onClick: () => aapneModulForBackend(m.id),
-              testid: `btn-doku-${m.id}`,
-              icon: BookOpen,
-            }
-          : m.ekstern
-          ? {
-              label: "Leverandør",
-              onClick: () => window.open(m.ekstern, "_blank", "noopener,noreferrer"),
-              testid: `btn-ekstern-${m.id}`,
-              icon: ExternalLink,
-            }
-          : undefined
-      }
+      primary={primary}
+      secondary={secondary}
+      pinned={isPinned}
+      onTogglePin={togglePin}
     />
   );
 }

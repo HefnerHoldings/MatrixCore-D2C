@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { AlertTriangle, BookOpen, Info, Power } from "lucide-react";
+import { AlertTriangle, BookOpen, Info, Power, Star } from "lucide-react";
 import type { NerveAccent } from "../shared/_shell";
 import {
   deriveHealth,
@@ -67,6 +67,9 @@ export interface ModulKortProps {
   secondary?: ModulKortAction;
   /** Komprimert live-helse-rad. */
   liveHealth?: ReactNode;
+  /** Pin-/favoritt-tilstand. Hvis satt vises stjerne-knapp. */
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }
 
 export function ModulKort(props: ModulKortProps) {
@@ -86,6 +89,8 @@ export function ModulKort(props: ModulKortProps) {
     primary,
     secondary,
     liveHealth,
+    pinned,
+    onTogglePin,
   } = props;
 
   const Icon = leadGlyph.icon;
@@ -132,6 +137,23 @@ export function ModulKort(props: ModulKortProps) {
             <span className={`w-1.5 h-1.5 rounded-full ${STATUS_META[status].dotClass}`} />
             {STATUS_META[status].label}
           </span>
+        )}
+        {onTogglePin && (
+          <button
+            type="button"
+            onClick={onTogglePin}
+            data-testid={`btn-pin-${testIdPrefix}-${id}`}
+            aria-label={pinned ? "Fjern favoritt" : "Pin som favoritt"}
+            title={pinned ? "Fjern favoritt" : "Pin som favoritt"}
+            aria-pressed={pinned}
+            className={`shrink-0 rounded p-0.5 transition-colors ${
+              pinned
+                ? "text-amber-500 hover:text-amber-600"
+                : "text-zinc-300 hover:text-amber-500 dark:text-zinc-600"
+            }`}
+          >
+            <Star className={`w-3.5 h-3.5 ${pinned ? "fill-current" : ""}`} />
+          </button>
         )}
       </div>
 
@@ -298,6 +320,127 @@ export function BackendLiveHealthRow({
         </>
       )}
       {harFeil && <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" data-testid={`live-error-${id}`} />}
+    </div>
+  );
+}
+
+// Task #2952 — Tett liste-rad for power-brukere. Speiler ModulKort sin
+// data-modell, men i én rad: glyph · navn · kategori · status · handlinger
+// · stjerne.
+export interface ModulRadProps extends ModulKortProps {
+  /** Vises som liten kategori-etikett til høyre for navn. */
+  kategoriNavn?: string;
+}
+
+export function ModulRad(props: ModulRadProps) {
+  const {
+    id,
+    testIdPrefix,
+    accent,
+    leadGlyph,
+    backendLetter,
+    navn,
+    beskrivelse,
+    status,
+    kategoriNavn,
+    primary,
+    secondary,
+    pinned,
+    onTogglePin,
+  } = props;
+
+  const Icon = leadGlyph.icon;
+  const PIcon = primary?.icon;
+  const SIcon = secondary?.icon;
+
+  return (
+    <div
+      data-testid={`row-${testIdPrefix}-${id}`}
+      tabIndex={0}
+      className="group flex items-center gap-2 rounded-md border border-zinc-200/70 dark:border-zinc-800/60 bg-white/70 dark:bg-zinc-900/40 px-2.5 py-1.5 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors border-l-4 outline-none"
+      style={{ borderLeftColor: accent.hex }}
+    >
+      <span
+        className="inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-mono font-semibold shrink-0"
+        style={{ background: `${accent.hex}18`, color: accent.hex }}
+        data-testid={`glyph-${testIdPrefix}-${id}`}
+      >
+        {Icon ? <Icon className="w-3 h-3" /> : leadGlyph.text}
+      </span>
+      <span className="text-[12px] font-medium tracking-tight truncate shrink-0 max-w-[40%]">{navn}</span>
+      {backendLetter && testIdPrefix === "modul" && (
+        <span
+          className="text-[10px] font-mono font-semibold px-1 rounded shrink-0"
+          style={{ background: `${accent.hex}22`, color: accent.hex }}
+          data-testid={`backend-letter-row-${id}`}
+          title={`Knyttet til backend-kategori ${backendLetter}`}
+        >
+          {backendLetter}
+        </span>
+      )}
+      {kategoriNavn && (
+        <span className="text-[10px] text-zinc-500 truncate shrink-0" data-testid={`row-kategori-${id}`}>
+          {kategoriNavn}
+        </span>
+      )}
+      <span className="text-[11px] text-zinc-500 truncate min-w-0 flex-1 hidden md:inline">
+        {beskrivelse}
+      </span>
+      {status && (
+        <span
+          className={`flex items-center gap-1 text-[10px] shrink-0 ${STATUS_META[status].textClass}`}
+          data-testid={`row-status-${id}`}
+          title={STATUS_META[status].label}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full ${STATUS_META[status].dotClass}`} />
+          <span className="hidden lg:inline">{STATUS_META[status].label}</span>
+        </span>
+      )}
+      <div className="flex items-center gap-1 shrink-0">
+        {primary && (
+          <Button
+            data-testid={primary.testid}
+            size="sm"
+            variant="ghost"
+            className="h-6 px-1.5 text-[11px]"
+            onClick={primary.onClick}
+            disabled={primary.disabled}
+            title={primary.title}
+          >
+            {PIcon ? <PIcon className="w-3 h-3 mr-1" /> : <Power className="w-3 h-3 mr-1" />}
+            {primary.label}
+          </Button>
+        )}
+        {secondary && (
+          <Button
+            data-testid={secondary.testid}
+            size="sm"
+            variant="ghost"
+            className="h-6 px-1.5 text-[11px]"
+            onClick={secondary.onClick}
+          >
+            {SIcon ? <SIcon className="w-3 h-3 mr-1" /> : <BookOpen className="w-3 h-3 mr-1" />}
+            {secondary.label}
+          </Button>
+        )}
+        {onTogglePin && (
+          <button
+            type="button"
+            onClick={onTogglePin}
+            data-testid={`btn-pin-row-${testIdPrefix}-${id}`}
+            aria-label={pinned ? "Fjern favoritt" : "Pin som favoritt"}
+            title={pinned ? "Fjern favoritt" : "Pin som favoritt"}
+            aria-pressed={pinned}
+            className={`shrink-0 rounded p-0.5 transition-colors ${
+              pinned
+                ? "text-amber-500 hover:text-amber-600"
+                : "text-zinc-300 hover:text-amber-500 dark:text-zinc-600"
+            }`}
+          >
+            <Star className={`w-3.5 h-3.5 ${pinned ? "fill-current" : ""}`} />
+          </button>
+        )}
+      </div>
     </div>
   );
 }
