@@ -74,6 +74,22 @@ function mapEvent(name: string): string {
     case "checkout_started": return "InitiateCheckout";
     case "product_view": return "ViewContent";
     case "page_view": return "Pageview";
+    case "lead": return "SubmitForm";
+    // Task #3034 — TikTok Events API har ikke et offisielt
+    // "CompletePaymentExcluded"-event. Vi sender en custom event med samme
+    // event_id og value=0 slik at TikTok's modell ser tilbaketrekkingen.
+    case "purchase_excluded": return "CompletePaymentExcluded";
     default: return name;
   }
 }
+
+// Task #3034 — trackExclude bygger negativt signal med samme event_id.
+tiktokEventsAdapter.trackExclude = async function trackExcludeImpl(destination, event) {
+  return tiktokEventsAdapter.trackEvent(destination, {
+    ...event,
+    eventName: "purchase_excluded",
+    conversion: event.conversion
+      ? { ...event.conversion, valueOre: 0 }
+      : event.conversion,
+  });
+};

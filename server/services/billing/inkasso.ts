@@ -175,6 +175,21 @@ export async function recordReminder(args: {
         .where(eq(invoices.id, args.invoice.id));
     }
 
+    // Task #3034 — Ved inkasso-handoff til Riverty må vi trekke tilbake
+    // purchase-signalet hos ad-/CRM-destinasjonene. Kjøpet er på dette
+    // tidspunktet definitivt klassifisert som tapt fordring og bør ikke
+    // lenger telle som konvertering i lookalike-/attribusjons-modellene.
+    if (args.kind === "handoff" && args.invoice.orderId && row) {
+      try {
+        const { excludeConversionForOrder } = await import("../cdp/conversion-holdback");
+        await excludeConversionForOrder(args.invoice.orderId, "inkasso_handoff", `system:inkasso:handoff:${args.invoice.id}`, "automatisk handoff til inkasso-partner");
+      } catch (err) {
+        logger.warn(TAG, "purchase_excluded trigger feilet (inkasso handoff)", {
+          invoiceId: args.invoice.id, error: String(err),
+        });
+      }
+    }
+
     return row ?? null;
   } catch (error: unknown) {
     // Antagelig unique-violation = allerede sendt. Logg og returner null.

@@ -409,4 +409,32 @@ export async function ensureCdpTables(): Promise<void> {
   // ikke-realtime rader (audience-sync, scheduled) ikke påvirkes.
   await db.execute(sql`ALTER TABLE cdp_destination_syncs ADD COLUMN IF NOT EXISTS realtime_event_id text`);
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_destination_syncs_realtime_event_unique_idx ON cdp_destination_syncs (destination_id, realtime_event_id) WHERE realtime_event_id IS NOT NULL`);
+
+  // Task #3034 — fraud-gate på konverterings-relay.
+  await db.execute(sql`ALTER TABLE cdp_destination_metrics ADD COLUMN IF NOT EXISTS events_held_back integer NOT NULL DEFAULT 0`);
+  await db.execute(sql`ALTER TABLE cdp_destination_metrics ADD COLUMN IF NOT EXISTS events_released integer NOT NULL DEFAULT 0`);
+  await db.execute(sql`ALTER TABLE cdp_destination_metrics ADD COLUMN IF NOT EXISTS events_excluded integer NOT NULL DEFAULT 0`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_pending_conversions (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      front_id varchar,
+      order_id varchar,
+      customer_id varchar,
+      event_id text NOT NULL,
+      event_name text NOT NULL,
+      event_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+      fraud_score integer,
+      reason text NOT NULL,
+      status text NOT NULL DEFAULT 'pending',
+      decided_by text,
+      decided_at timestamp,
+      decision_note text,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_pending_conversions_event_unique_idx ON cdp_pending_conversions (event_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_pending_conversions_tenant_status_idx ON cdp_pending_conversions (tenant_id, status, created_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_pending_conversions_order_idx ON cdp_pending_conversions (order_id)`);
 }

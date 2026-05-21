@@ -20,4 +20,16 @@ export interface EventDestinationAdapter {
   validate(destination: CdpDestination): void;
   /** Send et enkelt event. Skal være idempotent på `event.eventId`. */
   trackEvent(destination: CdpDestination, event: DestinationActivationEvent): Promise<TrackEventResult>;
+  /**
+   * Task #3034 — Negativt signal. Brukes når en tidligere rapportert
+   * purchase/subscription_started må trekkes tilbake (chargeback, bekreftet
+   * svindel, inkasso-handoff). Adaptere som ikke har et naturlig negativt
+   * signal (typisk: alle ads-plattformer har det) skal kaste — relayen
+   * fanger og logger som excluded:not_supported.
+   *
+   * Implementasjoner SKAL bruke samme `event.eventId` som den originale
+   * purchase-eventet slik at destinasjonen kan koble tilbaketrekkingen til
+   * konverteringen den allerede har registrert.
+   */
+  trackExclude?(destination: CdpDestination, event: DestinationActivationEvent): Promise<TrackEventResult>;
 }

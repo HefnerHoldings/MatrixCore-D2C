@@ -570,6 +570,20 @@ async function onPaymentRefunded(event: VippsEvent): Promise<void> {
       provider: "vipps",
     });
   }
+
+  // Task #3034 — Trigge purchase_excluded ved full refusjon. Partielle
+  // refusjoner ekskluderes ikke (kunden beholdt deler av kjøpet — ad-
+  // attribusjonen er fortsatt delvis riktig).
+  if (isFull && payment.orderId) {
+    try {
+      const { excludeConversionForOrder } = await import("../cdp/conversion-holdback");
+      await excludeConversionForOrder(payment.orderId, "chargeback", `webhook:vipps:refund:${reference}`, "full refund");
+    } catch (err) {
+      logger.warn(TAG, "purchase_excluded trigger feilet (vipps refund)", {
+        orderId: payment.orderId, reference, error: String(err),
+      });
+    }
+  }
 }
 
 async function onAgreementUpdated(event: VippsEvent): Promise<void> {

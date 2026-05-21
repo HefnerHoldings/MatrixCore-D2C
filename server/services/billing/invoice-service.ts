@@ -529,6 +529,24 @@ export async function markInvoicePaid(invoiceId: string, amount?: number, refere
     reference: reference ?? "manual",
     description: "Betaling registrert",
   });
+
+  // Task #3034 — Faktura-betaling frigjør hold-back på purchase-eventer
+  // som ventet på betaling (paymentMethod='invoice'). Relayen sender da
+  // purchase til Meta/TikTok/Google/Klaviyo med ORIGINAL event_id, mens
+  // lead-fallbacken som ble sendt ved checkout står som engasjement-spor.
+  if (updated.orderId) {
+    try {
+      const { releaseInvoicePendingForOrder } = await import("../cdp/conversion-holdback");
+      await releaseInvoicePendingForOrder(updated.orderId);
+    } catch (err) {
+      // Fail-safe: invoice-betaling skal ALDRI rulles tilbake på grunn av
+      // en feil i ad-relay. Logg og fortsett.
+      const { logger: lg } = await import("../../logger");
+      lg.warn("InvoiceService", "release ved invoice paid feilet", {
+        invoiceId, orderId: updated.orderId, error: String(err),
+      });
+    }
+  }
   return updated;
 }
 

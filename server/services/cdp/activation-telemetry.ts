@@ -3,7 +3,10 @@
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 
-export type ActivationOutcome = "sent" | "consent" | "dedupe" | "fraud" | "failed";
+// Task #3034 — held_back/released/excluded for fraud-gate på conversion-relay.
+export type ActivationOutcome =
+  | "sent" | "consent" | "dedupe" | "fraud" | "failed"
+  | "held_back" | "released" | "excluded";
 
 export interface RecordInput {
   destinationId: string;
@@ -25,17 +28,22 @@ export async function recordDestinationActivation(input: RecordInput): Promise<v
   const dedupe = input.kind === "dedupe" ? 1 : 0;
   const fraud = input.kind === "fraud" ? 1 : 0;
   const failed = input.kind === "failed" ? 1 : 0;
+  const heldBack = input.kind === "held_back" ? 1 : 0;
+  const released = input.kind === "released" ? 1 : 0;
+  const excluded = input.kind === "excluded" ? 1 : 0;
   const latency = Math.max(0, Math.round(input.latencyMs));
-  const hasLatency = input.kind === "sent" || input.kind === "failed" ? 1 : 0;
+  const hasLatency = input.kind === "sent" || input.kind === "failed" || input.kind === "released" || input.kind === "excluded" ? 1 : 0;
   await db.execute(sql`
     INSERT INTO cdp_destination_metrics (
       destination_id, tenant_id, bucket_start,
       events_sent, events_dropped_consent, events_dropped_dedupe,
       events_dropped_fraud, events_failed,
+      events_held_back, events_released, events_excluded,
       latency_ms_sum, latency_ms_count, latency_ms_max, updated_at
     ) VALUES (
       ${input.destinationId}, ${tenantId}, ${bucket},
       ${sent}, ${consent}, ${dedupe}, ${fraud}, ${failed},
+      ${heldBack}, ${released}, ${excluded},
       ${latency * hasLatency}, ${hasLatency}, ${latency * hasLatency}, now()
     )
     ON CONFLICT (destination_id, bucket_start) DO UPDATE SET
@@ -44,6 +52,9 @@ export async function recordDestinationActivation(input: RecordInput): Promise<v
       events_dropped_dedupe = cdp_destination_metrics.events_dropped_dedupe + EXCLUDED.events_dropped_dedupe,
       events_dropped_fraud = cdp_destination_metrics.events_dropped_fraud + EXCLUDED.events_dropped_fraud,
       events_failed = cdp_destination_metrics.events_failed + EXCLUDED.events_failed,
+      events_held_back = cdp_destination_metrics.events_held_back + EXCLUDED.events_held_back,
+      events_released = cdp_destination_metrics.events_released + EXCLUDED.events_released,
+      events_excluded = cdp_destination_metrics.events_excluded + EXCLUDED.events_excluded,
       latency_ms_sum = cdp_destination_metrics.latency_ms_sum + EXCLUDED.latency_ms_sum,
       latency_ms_count = cdp_destination_metrics.latency_ms_count + EXCLUDED.latency_ms_count,
       latency_ms_max = GREATEST(cdp_destination_metrics.latency_ms_max, EXCLUDED.latency_ms_max),

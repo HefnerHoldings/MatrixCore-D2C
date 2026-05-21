@@ -38,6 +38,15 @@ export const CUSTOMER_EVENT_NAMES = [
   "checkout_started",
   "checkout_step",
   "purchase",
+  // Task #3034 — fraud-gate på konverterings-relay. `lead` brukes som
+  // mellomledd når en faktura-ordre må holdes tilbake til den er betalt
+  // (vi vil ikke gi ad-plattformene Purchase-signal før penger er på
+  // konto). `purchase_excluded` er et NEGATIVT signal som sendes når en
+  // tidligere rapportert kjøp viser seg å være svindel/chargeback/inkasso
+  // — Meta/TikTok/Google/Klaviyo skal da trekke konverteringen ut av
+  // attribusjons-/lookalike-modellene.
+  "lead",
+  "purchase_excluded",
   "subscription_started",
   "subscription_cancelled",
   "ticket_opened",
@@ -90,6 +99,17 @@ export function requiredConsentForEvent(eventName: string): Array<keyof Customer
     case "subscription_cancelled":
       // Transaksjonelle events — relay krever marketing-consent for ads-CAPI
       return ["marketing"];
+    case "purchase_excluded":
+      // Task #3034 — negativt signal må ALLTID kunne sendes selv om kunden
+      // har trukket marketing-consent i mellomtiden. Hvis vi rapporterte
+      // kjøpet originalt har vi allerede behandlingsgrunnlaget. Å unnlate
+      // å trekke det tilbake ville gi feilbasert ad-attribusjon og
+      // forurense lookalike-modeller.
+      return [];
+    case "lead":
+      // Lead-fallback (faktura hold-back). Tracking-consent dekker dette
+      // som et engasjements-signal, ikke en konvertering.
+      return ["tracking"];
     case "page_view":
     case "product_view":
     case "add_to_cart":
