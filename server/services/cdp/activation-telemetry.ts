@@ -177,6 +177,91 @@ export interface DestinationMetricsSummary {
   avgLatencyMs: number;
 }
 
+// Task #3036 — Watchdog-data: siste vellykkede levering, totalt volum og
+// delivery_rate pr. destinasjon. Brukes både av scheduler-jobben (for
+// silent/critical-deteksjon) og Tracking-konsollen (for å vise status pr.
+// destinasjon). Vi leser fra `cdp_destination_metrics`-buckets:
+//   - lastSuccessAt ≈ MAX(bucket_start) WHERE events_sent > 0
+//     (5-min granularitet — godt nok for 6t-terskel)
+//   - eventsTotal  = sent + alle drop-typer + failed
+//   - deliveryRate = sent / total (1 hvis ingen trafikk)
+export interface DestinationDeliveryHealth {
+  destinationId: string;
+  destinationName: string;
+  destinationType: string;
+  tenantId: string | null;
+  windowMinutes: number;
+  eventsSent: number;
+  eventsDropped: number;
+  eventsFailed: number;
+  eventsTotal: number;
+  deliveryRate: number;
+  lastSuccessAt: string | null;
+  hoursSinceLastSuccess: number | null;
+}
+
+export async function getDestinationDeliveryHealth(
+  tenantId: string | null,
+  windowMinutes = 24 * 60,
+): Promise<DestinationDeliveryHealth[]> {
+  const since = new Date(Date.now() - windowMinutes * 60_000);
+  const rows = (await db.execute<{
+    destination_id: string;
+    name: string;
+    type: string;
+    tenant_id: string | null;
+    sent: number; consent: number; dedupe: number; fraud: number; failed: number;
+    last_success_at: string | null;
+  }>(sql`
+    SELECT d.id AS destination_id,
+           d.name,
+           d.type,
+           d.tenant_id,
+           COALESCE(SUM(m.events_sent), 0) AS sent,
+           COALESCE(SUM(m.events_dropped_consent), 0) AS consent,
+           COALESCE(SUM(m.events_dropped_dedupe), 0) AS dedupe,
+           COALESCE(SUM(m.events_dropped_fraud), 0) AS fraud,
+           COALESCE(SUM(m.events_failed), 0) AS failed,
+           MAX(CASE WHEN m.events_sent > 0 THEN m.bucket_start END) AS last_success_at
+      FROM cdp_destinations d
+      LEFT JOIN cdp_destination_metrics m
+        ON m.destination_id = d.id AND m.bucket_start >= ${since}
+     WHERE d.status = 'active'
+       AND (${tenantId}::text IS NULL OR d.tenant_id = ${tenantId})
+     GROUP BY d.id, d.name, d.type, d.tenant_id
+     ORDER BY d.name
+  `)).rows ?? [];
+
+  const now = Date.now();
+  return rows.map((r) => {
+    const sent = Number(r.sent);
+    const dropped = Number(r.consent) + Number(r.dedupe) + Number(r.fraud);
+    const failed = Number(r.failed);
+    const total = sent + dropped + failed;
+    const lastSuccessAtIso = r.last_success_at
+      ? (typeof r.last_success_at === "string" ? r.last_success_at : new Date(r.last_success_at).toISOString())
+      : null;
+    const lastTs = lastSuccessAtIso ? Date.parse(lastSuccessAtIso) : NaN;
+    const hoursSinceLastSuccess = Number.isFinite(lastTs)
+      ? (now - lastTs) / 3_600_000
+      : null;
+    return {
+      destinationId: r.destination_id,
+      destinationName: r.name,
+      destinationType: r.type,
+      tenantId: r.tenant_id,
+      windowMinutes,
+      eventsSent: sent,
+      eventsDropped: dropped,
+      eventsFailed: failed,
+      eventsTotal: total,
+      deliveryRate: total === 0 ? 1 : sent / total,
+      lastSuccessAt: lastSuccessAtIso,
+      hoursSinceLastSuccess,
+    };
+  });
+}
+
 export async function getActivationTelemetry(
   tenantId: string | null,
   windowMinutes = 60,

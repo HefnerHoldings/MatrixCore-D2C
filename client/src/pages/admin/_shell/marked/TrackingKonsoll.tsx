@@ -46,6 +46,55 @@ interface DestinationRow {
   status: string;
 }
 
+// Task #3036 — Per-destinasjon leverings-helse fra watchdog-API-et.
+interface DeliveryHealthRow {
+  destinationId: string;
+  destinationName: string;
+  destinationType: string;
+  eventsSent: number;
+  eventsTotal: number;
+  deliveryRate: number;
+  lastSuccessAt: string | null;
+  hoursSinceLastSuccess: number | null;
+  silent: boolean;
+  criticalDelivery: boolean;
+  status: "healthy" | "warning" | "silent" | "critical";
+}
+
+interface DeliveryHealthResponse {
+  windowMinutes: number;
+  thresholds: { silentHours: number; deliveryRateCritical: number; minTotalEvents: number };
+  destinations: DeliveryHealthRow[];
+}
+
+function formatLastSuccess(row: DeliveryHealthRow): string {
+  if (row.eventsTotal === 0) return "ingen trafikk siste 24 t";
+  if (row.lastSuccessAt === null || row.hoursSinceLastSuccess === null) return "ingen vellykket levering siste 24 t";
+  const h = row.hoursSinceLastSuccess;
+  if (h < 1) return `for ${Math.max(1, Math.round(h * 60))} min siden`;
+  if (h < 24) return `for ${h.toFixed(1)} t siden`;
+  return `for ${Math.floor(h / 24)} d siden`;
+}
+
+function healthBadgeClass(status: DeliveryHealthRow["status"]): string {
+  switch (status) {
+    case "silent":
+    case "critical":
+      return "rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800";
+    case "warning":
+      return "rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800";
+    default:
+      return "rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800";
+  }
+}
+
+function healthLabel(row: DeliveryHealthRow, thresholds: DeliveryHealthResponse["thresholds"]): string {
+  if (row.silent) return `Stille >${thresholds.silentHours} t`;
+  if (row.criticalDelivery) return `Delivery ${(row.deliveryRate * 100).toFixed(0)}%`;
+  if (row.status === "warning") return `Delivery ${(row.deliveryRate * 100).toFixed(0)}%`;
+  return "OK";
+}
+
 function adminBaseUrl(): string {
   if (typeof window === "undefined") return "";
   return window.location.origin;
@@ -66,6 +115,20 @@ export default function TrackingKonsoll(): JSX.Element {
     queryKey: ["/api/admin/cdp/destinations"],
     queryFn: () => apiRequest("/api/admin/cdp/destinations", { method: "GET" }) as Promise<{ destinations: DestinationRow[] }>,
   });
+
+  // Task #3036 — auto-refresh hvert minutt slik at watchdog-status holdes
+  // levende uten å treffe DB-en hardt (24t-rollup-spørring).
+  const healthQ = useQuery<DeliveryHealthResponse>({
+    queryKey: ["/api/admin/cdp/activation/delivery-health"],
+    queryFn: () => apiRequest("/api/admin/cdp/activation/delivery-health", { method: "GET" }) as Promise<DeliveryHealthResponse>,
+    refetchInterval: 60_000,
+  });
+  const healthByDest = useMemo(() => {
+    const m = new Map<string, DeliveryHealthRow>();
+    for (const r of healthQ.data?.destinations ?? []) m.set(r.destinationId, r);
+    return m;
+  }, [healthQ.data]);
+  const thresholds = healthQ.data?.thresholds;
 
   const fronts = frontsQ.data ?? [];
   const selected = useMemo(
@@ -231,40 +294,67 @@ export default function TrackingKonsoll(): JSX.Element {
                     <th className="py-1">Navn</th>
                     <th>Type</th>
                     <th>Status</th>
+                    <th>Levering (24 t)</th>
+                    <th>Siste OK-levering</th>
                     <th>Test-fyr</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {eventDests.map((d) => (
-                    <tr key={d.id} className="border-t" data-testid={`row-dest-${d.id}`}>
-                      <td className="py-2">{d.name}</td>
-                      <td>{d.type}</td>
-                      <td>
-                        <span
-                          className={
-                            d.status === "active"
-                              ? "text-green-600"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          {d.status}
-                        </span>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="rounded border px-2 py-1 text-xs"
-                          data-testid={`button-test-${d.id}`}
-                          onClick={() => fireTest.mutate(d.id)}
-                          disabled={fireTest.isPending}
-                        >
-                          Send test
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {eventDests.map((d) => {
+                    const h = healthByDest.get(d.id);
+                    return (
+                      <tr key={d.id} className="border-t" data-testid={`row-dest-${d.id}`}>
+                        <td className="py-2">{d.name}</td>
+                        <td>{d.type}</td>
+                        <td>
+                          <span
+                            className={
+                              d.status === "active"
+                                ? "text-green-600"
+                                : "text-muted-foreground"
+                            }
+                          >
+                            {d.status}
+                          </span>
+                        </td>
+                        <td>
+                          {h && thresholds ? (
+                            <span
+                              className={healthBadgeClass(h.status)}
+                              data-testid={`badge-health-${d.id}`}
+                              title={`${h.eventsSent} sent / ${h.eventsTotal} totalt`}
+                            >
+                              {healthLabel(h, thresholds)}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">–</span>
+                          )}
+                        </td>
+                        <td className="text-xs text-muted-foreground" data-testid={`text-last-success-${d.id}`}>
+                          {h ? formatLastSuccess(h) : "–"}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="rounded border px-2 py-1 text-xs"
+                            data-testid={`button-test-${d.id}`}
+                            onClick={() => fireTest.mutate(d.id)}
+                            disabled={fireTest.isPending}
+                          >
+                            Send test
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
+            )}
+            {healthQ.data && thresholds && (
+              <p className="text-xs text-muted-foreground" data-testid="text-watchdog-info">
+                Watchdog varsler automatisk når en destinasjon er stille i mer enn {thresholds.silentHours} timer eller
+                når delivery-rate faller under {(thresholds.deliveryRateCritical * 100).toFixed(0)}% (mens trafikk fortsatt kommer inn).
+              </p>
             )}
             <div className="flex items-center gap-2">
               <label className="text-xs text-muted-foreground">Test-event:</label>

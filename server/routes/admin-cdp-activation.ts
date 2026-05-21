@@ -10,7 +10,7 @@ import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { requireTenantContext, tenantScopeMiddleware, type TenantContext } from "../middleware/tenant-scope";
 import { getComputedTraits, refreshTraitsFor } from "../services/cdp/computed-traits";
-import { getActivationTelemetry, getCustomerActivationLog } from "../services/cdp/activation-telemetry";
+import { getActivationTelemetry, getCustomerActivationLog, getDestinationDeliveryHealth } from "../services/cdp/activation-telemetry";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { gateEvent, type ConsentPurpose } from "../services/cdp/consent-gate";
@@ -66,6 +66,47 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     } catch (err) {
       logger.error("AdminCdpActivation", "refresh traits failed", { error: String(err) });
       res.status(500).json({ error: "refresh_failed" });
+    }
+  });
+
+  // Task #3036 — Per-destinasjon health for Tracking-konsollen.
+  // Returnerer siste vellykkede levering, delivery_rate og om
+  // destinasjonen er silent/kritisk (matcher watchdog-tersklene).
+  app.get("/api/admin/cdp/activation/delivery-health", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const windowMinutes = Math.min(Math.max(Number(req.query.windowMinutes) || 24 * 60, 60), 7 * 24 * 60);
+    try {
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId ?? null;
+      const rows = await getDestinationDeliveryHealth(tenantId, windowMinutes);
+      const {
+        SILENT_HOURS_THRESHOLD,
+        DELIVERY_RATE_CRITICAL_THRESHOLD,
+        DEFAULT_MIN_TOTAL_EVENTS,
+      } = await import("../scheduler/cdp-destination-drift-alert");
+      const decorated = rows.map((r) => {
+        const hasTraffic = r.eventsTotal >= DEFAULT_MIN_TOTAL_EVENTS;
+        const silent = hasTraffic && (r.hoursSinceLastSuccess === null || r.hoursSinceLastSuccess > SILENT_HOURS_THRESHOLD);
+        const criticalDelivery = hasTraffic && r.deliveryRate < DELIVERY_RATE_CRITICAL_THRESHOLD;
+        const status: "healthy" | "warning" | "silent" | "critical" =
+          silent ? "silent"
+            : criticalDelivery ? "critical"
+              : (hasTraffic && r.deliveryRate < 0.80) ? "warning"
+                : "healthy";
+        return { ...r, silent, criticalDelivery, status };
+      });
+      res.json({
+        windowMinutes,
+        thresholds: {
+          silentHours: SILENT_HOURS_THRESHOLD,
+          deliveryRateCritical: DELIVERY_RATE_CRITICAL_THRESHOLD,
+          minTotalEvents: DEFAULT_MIN_TOTAL_EVENTS,
+        },
+        destinations: decorated,
+      });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "delivery-health failed", { error: String(err) });
+      res.status(500).json({ error: "delivery_health_failed" });
     }
   });
 

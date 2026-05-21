@@ -12,10 +12,35 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   evaluateDestinationDrift,
+  evaluateDeliverySilence,
+  mergeBreaches,
   isSnoozeActive,
   DEFAULT_MIN_TOTAL_EVENTS,
+  SILENT_HOURS_THRESHOLD,
+  DELIVERY_RATE_CRITICAL_THRESHOLD,
 } from "./cdp-destination-drift-alert";
-import type { DestinationMetricsSummary } from "../services/cdp/activation-telemetry";
+import type {
+  DestinationMetricsSummary,
+  DestinationDeliveryHealth,
+} from "../services/cdp/activation-telemetry";
+
+function health(overrides: Partial<DestinationDeliveryHealth>): DestinationDeliveryHealth {
+  return {
+    destinationId: "dest-1",
+    destinationName: "Meta CAPI",
+    destinationType: "meta_capi",
+    tenantId: null,
+    windowMinutes: 24 * 60,
+    eventsSent: 100,
+    eventsDropped: 0,
+    eventsFailed: 0,
+    eventsTotal: 100,
+    deliveryRate: 1,
+    lastSuccessAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    hoursSinceLastSuccess: 5 / 60,
+    ...overrides,
+  };
+}
 
 function row(overrides: Partial<DestinationMetricsSummary>): DestinationMetricsSummary {
   return {
@@ -103,4 +128,81 @@ test("snooze i fortiden = ikke aktiv", () => {
 test("snooze for annen destinasjon påvirker ikke", () => {
   const future = new Date(Date.now() + 60_000).toISOString();
   assert.equal(isSnoozeActive({ "dest-2": future }, "dest-1"), false);
+});
+
+// Task #3036 — Silence / delivery_rate_critical-evaluator
+
+test("silence: ingen vellykket levering på >6t mens trafikk fortsetter trigger silent", () => {
+  const out = evaluateDeliverySilence([
+    health({
+      eventsSent: 0, eventsFailed: 100, eventsTotal: 100,
+      deliveryRate: 0, lastSuccessAt: null, hoursSinceLastSuccess: null,
+    }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.ok(out[0].kinds.includes("silent"));
+});
+
+test("silence: nylig vellykket levering gir IKKE alert", () => {
+  const out = evaluateDeliverySilence([
+    health({ hoursSinceLastSuccess: 1 }),
+  ]);
+  assert.equal(out.length, 0);
+});
+
+test("silence: terskelen er SILENT_HOURS_THRESHOLD", () => {
+  const out = evaluateDeliverySilence([
+    health({ hoursSinceLastSuccess: SILENT_HOURS_THRESHOLD + 0.5, eventsSent: 50, eventsFailed: 50, deliveryRate: 0.5 }),
+  ]);
+  assert.equal(out.length, 1);
+});
+
+test("delivery_rate_critical: < 50% trigger eget kind", () => {
+  const out = evaluateDeliverySilence([
+    health({ eventsSent: 30, eventsFailed: 70, eventsTotal: 100, deliveryRate: 0.30 }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.ok(out[0].kinds.includes("delivery_rate_critical"));
+});
+
+test("delivery_rate_critical: terskel er DELIVERY_RATE_CRITICAL_THRESHOLD", () => {
+  // Akkurat på terskel (0.50) skal IKKE trigge (< criticalRate).
+  const out = evaluateDeliverySilence([
+    health({ eventsSent: 50, eventsFailed: 50, eventsTotal: 100, deliveryRate: DELIVERY_RATE_CRITICAL_THRESHOLD }),
+  ]);
+  assert.equal(out.length, 0);
+});
+
+test("lavt volum (< minTotalEvents) demper silence-alarmen", () => {
+  const out = evaluateDeliverySilence([
+    health({
+      eventsSent: 0, eventsFailed: 5, eventsTotal: 5,
+      deliveryRate: 0, lastSuccessAt: null, hoursSinceLastSuccess: null,
+    }),
+  ]);
+  assert.equal(out.length, 0);
+});
+
+test("mergeBreaches: samme destinasjon med ulike kinds samles", () => {
+  const a = evaluateDestinationDrift([
+    row({ eventsSent: 80, eventsDropped: 20, dropRate: 0.20, successRate: 0.80 }),
+  ]);
+  const b = evaluateDeliverySilence([
+    health({ eventsSent: 30, eventsFailed: 70, eventsTotal: 100, deliveryRate: 0.30 }),
+  ]);
+  const merged = mergeBreaches(a, b);
+  assert.equal(merged.length, 1);
+  assert.ok(merged[0].kinds.includes("drop_rate"));
+  assert.ok(merged[0].kinds.includes("delivery_rate_critical"));
+});
+
+test("mergeBreaches: ulike destinasjoner forblir separate", () => {
+  const a = evaluateDeliverySilence([
+    health({ destinationId: "a", hoursSinceLastSuccess: 24 }),
+  ]);
+  const b = evaluateDeliverySilence([
+    health({ destinationId: "b", eventsSent: 10, eventsFailed: 90, eventsTotal: 100, deliveryRate: 0.10 }),
+  ]);
+  const merged = mergeBreaches(a, b);
+  assert.equal(merged.length, 2);
 });

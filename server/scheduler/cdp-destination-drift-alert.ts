@@ -24,7 +24,9 @@ import { logger } from "../logger";
 import { getSystemSetting } from "../storage/fronts";
 import {
   getActivationTelemetry,
+  getDestinationDeliveryHealth,
   type DestinationMetricsSummary,
+  type DestinationDeliveryHealth,
 } from "../services/cdp/activation-telemetry";
 
 const TAG = "Scheduler/CdpDestinationDrift";
@@ -36,7 +38,21 @@ export const DEFAULT_MIN_TOTAL_EVENTS = 20;
 export const DEFAULT_COOLDOWN_HOURS = 6;
 export const SNOOZE_SETTING_KEY = "cdp_activation_alert_snoozes";
 
-export type DriftBreachKind = "drop_rate" | "success_rate" | "p95_latency";
+// Task #3036 — silent/critical-delivery-tersklene. Disse er strengere enn
+// success_rate (80%) fordi de signaliserer at destinasjonen er DE FACTO
+// nede — utløpt token, endret pixel-ID, kvotebrudd e.l. — og at vi
+// allerede mister konverteringsdata. Watcheren ser bakover i 24 t for å
+// fange "stille" destinasjoner som var grønne for noen timer siden.
+export const SILENT_HOURS_THRESHOLD = 6;
+export const DELIVERY_RATE_CRITICAL_THRESHOLD = 0.50;
+export const DELIVERY_HEALTH_WINDOW_MINUTES = 24 * 60;
+
+export type DriftBreachKind =
+  | "drop_rate"
+  | "success_rate"
+  | "p95_latency"
+  | "silent"
+  | "delivery_rate_critical";
 
 export interface DriftBreach {
   destinationId: string;
@@ -47,6 +63,10 @@ export interface DriftBreach {
   successRate: number;
   p95LatencyMs: number;
   totalEvents: number;
+  // Task #3036 — supplerende felter for silent/delivery-rate-brudd.
+  deliveryRate?: number;
+  hoursSinceLastSuccess?: number | null;
+  deliveryWindowEvents?: number;
 }
 
 interface SnoozeMap {
@@ -80,6 +100,72 @@ export function evaluateDestinationDrift(
     });
   }
   return out;
+}
+
+/** Task #3036 — Evaluerer 24t-vinduet og fanger destinasjoner som har
+ *  sluttet å levere ELLER har delivery_rate < 50% mens trafikk fortsatt
+ *  kommer inn. Returnerer breaches som kan slås sammen med drift-
+ *  evalueringen og dispatches via samme alert-pipeline. */
+export function evaluateDeliverySilence(
+  rows: DestinationDeliveryHealth[],
+  minTotalEvents = DEFAULT_MIN_TOTAL_EVENTS,
+  silentHours = SILENT_HOURS_THRESHOLD,
+  criticalRate = DELIVERY_RATE_CRITICAL_THRESHOLD,
+): DriftBreach[] {
+  const out: DriftBreach[] = [];
+  for (const r of rows) {
+    if (r.eventsTotal < minTotalEvents) continue;
+    const kinds: DriftBreachKind[] = [];
+    // "Silent" = ingen vellykket levering siste N timer, men trafikk har
+    // kommet inn i 24t-vinduet. lastSuccessAt === null betyr enten brand-
+    // new destinasjon eller at det er over 24t siden sist sent — i begge
+    // tilfeller skal vi varsle hvis volumet er over støy-grensen.
+    if (r.hoursSinceLastSuccess === null || r.hoursSinceLastSuccess > silentHours) {
+      kinds.push("silent");
+    }
+    if (r.deliveryRate < criticalRate) {
+      kinds.push("delivery_rate_critical");
+    }
+    if (kinds.length === 0) continue;
+    out.push({
+      destinationId: r.destinationId,
+      destinationName: r.destinationName,
+      destinationType: r.destinationType,
+      kinds,
+      dropRate: 0,
+      successRate: r.deliveryRate,
+      p95LatencyMs: 0,
+      totalEvents: r.eventsTotal,
+      deliveryRate: r.deliveryRate,
+      hoursSinceLastSuccess: r.hoursSinceLastSuccess,
+      deliveryWindowEvents: r.eventsTotal,
+    });
+  }
+  return out;
+}
+
+/** Slår sammen drift- og silence-breaches pr. destinasjon slik at vi
+ *  sender ÉN alert med samlet liste av kinds, ikke duplikater. */
+export function mergeBreaches(...lists: DriftBreach[][]): DriftBreach[] {
+  const byId = new Map<string, DriftBreach>();
+  for (const list of lists) {
+    for (const b of list) {
+      const existing = byId.get(b.destinationId);
+      if (!existing) {
+        byId.set(b.destinationId, { ...b, kinds: [...b.kinds] });
+        continue;
+      }
+      for (const k of b.kinds) {
+        if (!existing.kinds.includes(k)) existing.kinds.push(k);
+      }
+      // Behold detaljerte felter når noen av kildene har dem satt.
+      if (b.deliveryRate !== undefined) existing.deliveryRate = b.deliveryRate;
+      if (b.hoursSinceLastSuccess !== undefined) existing.hoursSinceLastSuccess = b.hoursSinceLastSuccess;
+      if (b.deliveryWindowEvents !== undefined) existing.deliveryWindowEvents = b.deliveryWindowEvents;
+      if (b.totalEvents > existing.totalEvents) existing.totalEvents = b.totalEvents;
+    }
+  }
+  return Array.from(byId.values());
 }
 
 export function isSnoozeActive(
@@ -131,24 +217,37 @@ async function isInCooldown(destinationId: string, hours: number): Promise<boole
   }
 }
 
-function buildAlertCopy(b: DriftBreach): { title: string; message: string } {
+function buildAlertCopy(b: DriftBreach): { title: string; message: string; severity: "warning" | "critical" } {
+  const hoursLabel = b.hoursSinceLastSuccess === null || b.hoursSinceLastSuccess === undefined
+    ? `>${SILENT_HOURS_THRESHOLD}t (ingen vellykket levering i vinduet)`
+    : `${b.hoursSinceLastSuccess.toFixed(1)}t`;
+  const deliveryRatePct = (b.deliveryRate ?? b.successRate) * 100;
   const labelByKind: Record<DriftBreachKind, string> = {
     drop_rate: `drop-rate ${(b.dropRate * 100).toFixed(1)}%`,
     success_rate: `success-rate ${(b.successRate * 100).toFixed(1)}%`,
     p95_latency: `p95 ${b.p95LatencyMs} ms`,
+    silent: `ingen vellykket levering på ${hoursLabel}`,
+    delivery_rate_critical: `delivery-rate ${deliveryRatePct.toFixed(1)}% (kritisk)`,
   };
   const parts = b.kinds.map((k) => labelByKind[k]).join(", ");
-  const title = `Aktiverings-destinasjon «${b.destinationName}» har drift`;
+  const isSilent = b.kinds.includes("silent") || b.kinds.includes("delivery_rate_critical");
+  const severity: "warning" | "critical" = isSilent ? "critical" : "warning";
+  const title = isSilent
+    ? `Aktiverings-destinasjon «${b.destinationName}» leverer ikke`
+    : `Aktiverings-destinasjon «${b.destinationName}» har drift`;
+  const window = isSilent && b.deliveryWindowEvents !== undefined
+    ? `siste 24 t, n=${b.deliveryWindowEvents} events`
+    : `siste 60 min, n=${b.totalEvents} events`;
   const message =
     `${b.destinationType}-destinasjonen ${b.destinationName} bryter terskel(er): ${parts}` +
-    ` (siste 60 min, n=${b.totalEvents} events).` +
+    ` (${window}).` +
     ` Sjekk credentials, rate-limits og kjør relay-test fra CDP-konsollen.` +
     ` Snooze pr. destinasjon i system_settings.${SNOOZE_SETTING_KEY}.`;
-  return { title, message };
+  return { title, message, severity };
 }
 
 async function dispatchAlert(b: DriftBreach): Promise<boolean> {
-  const { title, message } = buildAlertCopy(b);
+  const { title, message, severity } = buildAlertCopy(b);
   let ok = false;
   try {
     const { createOrbNotification, ensureOrbTables } = await import("../orb-memory");
@@ -157,7 +256,7 @@ async function dispatchAlert(b: DriftBreach): Promise<boolean> {
       "cdp_destination_drift",
       title,
       message,
-      "warning",
+      severity,
       {
         destinationId: b.destinationId,
         destinationName: b.destinationName,
@@ -167,6 +266,9 @@ async function dispatchAlert(b: DriftBreach): Promise<boolean> {
         successRate: b.successRate,
         p95LatencyMs: b.p95LatencyMs,
         totalEvents: b.totalEvents,
+        deliveryRate: b.deliveryRate,
+        hoursSinceLastSuccess: b.hoursSinceLastSuccess,
+        deliveryWindowEvents: b.deliveryWindowEvents,
       },
     );
     ok = true;
@@ -206,10 +308,18 @@ export async function processCdpDestinationDriftAlerts(): Promise<ProcessCdpDest
     // laget er allerede tenant-scoped i datalaget; vi vil ha bredt utsyn
     // for drift-konsollen.
     const rows = await getActivationTelemetry(null, 60);
-    result.scanned = rows.length;
-    if (rows.length === 0) return result;
+    // Task #3036 — separate 24t-vindu for silence/critical-delivery
+    // (siste vellykkede levering > 6 t, delivery_rate < 50%). Slås
+    // sammen med 60-min drift-evalueringen slik at én destinasjon
+    // får ÉN samlet alert med alle brudd-kinds.
+    const healthRows = await getDestinationDeliveryHealth(null, DELIVERY_HEALTH_WINDOW_MINUTES);
+    result.scanned = Math.max(rows.length, healthRows.length);
+    if (rows.length === 0 && healthRows.length === 0) return result;
 
-    const breaches = evaluateDestinationDrift(rows);
+    const breaches = mergeBreaches(
+      evaluateDestinationDrift(rows),
+      evaluateDeliverySilence(healthRows),
+    );
     result.breached = breaches.length;
     if (breaches.length === 0) return result;
 
