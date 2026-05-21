@@ -67,7 +67,13 @@ export type NotificationType =
   // spammer admin-panelet.
   | "app_installation_suspended"
   // Task #2966 — En bruker ble @-nevnt i en task-kommentar.
-  | "task_mention";
+  | "task_mention"
+  // Task #3018 — En CDP-aktiverings-destinasjon (Meta CAPI / TikTok /
+  // Google / Klaviyo …) har drift: drop-rate > 10%, success-rate < 80%
+  // eller p95-latens > 5000 ms i siste 60 min. Sendes fra
+  // `processCdpDestinationDriftAlerts` med cooldown og per-destinasjon
+  // snooze i `system_settings.cdp_activation_alert_snoozes`.
+  | "cdp_destination_drift";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error", "ad_publish_rejected"];
 

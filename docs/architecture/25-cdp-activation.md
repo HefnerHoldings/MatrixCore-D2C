@@ -101,11 +101,32 @@ event_id (FB / TikTok / Google deduplicates på dette).
 destinasjon: `eventsSent`, `eventsDropped`, `eventsFailed`,
 `successRate`, `dropRate`, `p95LatencyMs`, `avgLatencyMs`.
 
-Alarmer (legges på via eksisterende drift-konsoll-monitor):
+Alarmer (Task #3018) implementeres av
+`server/scheduler/cdp-destination-drift-alert.ts`. Watcheren registreres
+i `runQuickTasks` og kjører dermed hvert 5. minutt. For hver destinasjon
+hentes telemetrien via `getActivationTelemetry(null, 60)` og evalueres
+mot tersklene:
 
 - `dropRate > 0.10` over 30 min → notify.
 - `successRate < 0.80` over 30 min → notify.
 - `p95LatencyMs > 5000` → notify.
+
+"Over 30 min"-betingelsen håndteres ved at vi krever et minimumsvolum
+(`DEFAULT_MIN_TOTAL_EVENTS = 20` events) i 60-min-vinduet før vi i det
+hele tatt vurderer alert — det demper støy fra spike-y destinasjoner
+som nettopp har gått live.
+
+Når en terskel brytes opprettes både en `admin_notifications`-rad av
+type `cdp_destination_drift` (link til `/admin/_shell/cdp-aktivering?destinasjon=<id>`)
+og en `orb_notifications`-rad med `metadata.destinationId`. Cooldown
+(default 6 t) sjekkes på sistnevnte slik at samme destinasjon ikke
+spammer admin-panelet mens drift jobber med fiksen.
+
+Per-destinasjon snooze styres av nøkkelen
+`system_settings.cdp_activation_alert_snoozes` (map `{ [destinationId]: ISO8601 }`).
+Når verdien er i fremtiden hopper watcheren over destinasjonen helt
+(uten å sette cooldown). Manuelt re-trigger via drift-konsollen:
+jobben `cdp.destination-drift-alert` i `drift_jobs`.
 
 ## Hvordan legge til ny destinasjon
 

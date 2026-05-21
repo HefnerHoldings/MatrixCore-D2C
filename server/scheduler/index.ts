@@ -259,6 +259,13 @@ async function runQuickTasks(): Promise<void> {
     // status='pending') skrevet av checkout-pipelinen når vendor var
     // midlertidig deaktivert / KYC pending under checkout.
     const { processFulfillmentSplitRetry } = await import("./fulfillment-split-retry");
+    // Task #3018 — Drift-watcher for CDP-aktiverings-destinasjoner. Leser
+    // cdp_destination_metrics (60-min vindu) og varsler drift når
+    // drop-rate / success-rate / p95-latens bryter tersklene fra
+    // docs/architecture/25-cdp-activation.md. Cooldown via
+    // orb_notifications.dedupKey; snooze pr. destinasjon via
+    // system_settings.cdp_activation_alert_snoozes.
+    const { processCdpDestinationDriftAlerts } = await import("./cdp-destination-drift-alert");
     // Task #2969 — Resume-state for tunge jobber. `withHeavyJobClaim`
     // claimer en `automation_runs`-rad per tikk og slipper den når
     // jobben er ferdig. En annen tikk eller en krasj-restart innenfor
@@ -322,9 +329,10 @@ async function runQuickTasks(): Promise<void> {
       processMembershipLifecycle(),
       processHelpdeskEscalations(),
       processFulfillmentSplitRetry(),
+      processCdpDestinationDriftAlerts(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

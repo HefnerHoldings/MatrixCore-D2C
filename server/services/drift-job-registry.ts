@@ -213,6 +213,22 @@ register({
 });
 
 register({
+  key: "cdp.destination-drift-alert",
+  label: "CDP-aktivering: drift-watcher",
+  description: "Skanner cdp_destination_metrics (siste 60 min) og varsler drift når en destinasjon bryter terskel for drop-rate (>10%), success-rate (<80%) eller p95-latens (>5000 ms). Per-destinasjon snooze i system_settings.cdp_activation_alert_snoozes, cooldown via orb_notifications.",
+  schedule: "Hver 5. min (auto via scheduler)",
+  category: "drift",
+  async run() {
+    const { processCdpDestinationDriftAlerts } = await import("../scheduler/cdp-destination-drift-alert");
+    const r = await processCdpDestinationDriftAlerts();
+    return {
+      summary: `${r.scanned} destinasjon(er) skannet — ${r.breached} brudd, ${r.dispatched} varslet, ${r.snoozed} snoozet, ${r.skipped} i cooldown`,
+      detail: r as unknown as Record<string, unknown>,
+    };
+  },
+});
+
+register({
   key: "inbox.sla-monitor",
   label: "Innboks: SLA-overvåkning",
   description: "Skanner åpne innboks-saker mot konfigurerte SLA-er. Saker som har brutt første-svar eller løsningsfrist (og som har escalateOnBreach=true) får et drift-varsel slik at vakthavende kan plukke dem opp.",
