@@ -13,9 +13,24 @@
 //   - PATCH /api/admin/fronts/:id        (lagre trackingMode)
 //   - GET  /api/admin/cdp/destinations   (event-destinasjoner)
 //   - POST /api/admin/cdp/activation/relay-test (test-fyring)
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+
+const SNOOZE_DURATIONS: Array<{ hours: number; label: string }> = [
+  { hours: 1, label: "1 t" },
+  { hours: 4, label: "4 t" },
+  { hours: 24, label: "24 t" },
+];
+
+function formatCountdown(msLeft: number): string {
+  if (msLeft <= 0) return "utløpt";
+  const totalMin = Math.ceil(msLeft / 60000);
+  if (totalMin < 60) return `${totalMin} min igjen`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m === 0 ? `${h} t igjen` : `${h} t ${m} min igjen`;
+}
 
 const MODES = [
   { value: "dual", label: "Dual — klient + server (default)" },
@@ -59,6 +74,7 @@ interface DeliveryHealthRow {
   silent: boolean;
   criticalDelivery: boolean;
   status: "healthy" | "warning" | "silent" | "critical";
+  snoozedUntil: string | null;
 }
 
 interface DeliveryHealthResponse {
@@ -129,6 +145,24 @@ export default function TrackingKonsoll(): JSX.Element {
     return m;
   }, [healthQ.data]);
   const thresholds = healthQ.data?.thresholds;
+
+  // Tikker hvert 30. sek slik at nedtellingen oppdaterer seg uten å
+  // måtte vente på neste 60-sek health-poll.
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const snoozeMut = useMutation({
+    mutationFn: async (input: { destinationId: string; durationHours: number }) =>
+      apiRequest("/api/admin/cdp/activation/snooze", {
+        method: "PATCH",
+        body: JSON.stringify(input),
+        headers: { "content-type": "application/json" },
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/cdp/activation/delivery-health"] }),
+  });
 
   const fronts = frontsQ.data ?? [];
   const selected = useMemo(
@@ -296,12 +330,16 @@ export default function TrackingKonsoll(): JSX.Element {
                     <th>Status</th>
                     <th>Levering (24 t)</th>
                     <th>Siste OK-levering</th>
+                    <th>Varsler</th>
                     <th>Test-fyr</th>
                   </tr>
                 </thead>
                 <tbody>
                   {eventDests.map((d) => {
                     const h = healthByDest.get(d.id);
+                    const snoozedTs = h?.snoozedUntil ? Date.parse(h.snoozedUntil) : NaN;
+                    const isSnoozed = Number.isFinite(snoozedTs) && snoozedTs > nowMs;
+                    const snoozePending = snoozeMut.isPending && snoozeMut.variables?.destinationId === d.id;
                     return (
                       <tr key={d.id} className="border-t" data-testid={`row-dest-${d.id}`}>
                         <td className="py-2">{d.name}</td>
@@ -332,6 +370,44 @@ export default function TrackingKonsoll(): JSX.Element {
                         </td>
                         <td className="text-xs text-muted-foreground" data-testid={`text-last-success-${d.id}`}>
                           {h ? formatLastSuccess(h) : "–"}
+                        </td>
+                        <td>
+                          {isSnoozed ? (
+                            <div className="flex flex-col gap-1">
+                              <span
+                                className="rounded bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-800"
+                                data-testid={`text-snooze-countdown-${d.id}`}
+                                title={`Snoozet til ${new Date(snoozedTs).toLocaleString("no-NO")}`}
+                              >
+                                Snoozet — {formatCountdown(snoozedTs - nowMs)}
+                              </span>
+                              <button
+                                type="button"
+                                className="self-start text-xs text-blue-600 underline"
+                                data-testid={`button-unsnooze-${d.id}`}
+                                onClick={() => snoozeMut.mutate({ destinationId: d.id, durationHours: 0 })}
+                                disabled={snoozePending}
+                              >
+                                Avbryt snooze
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs text-muted-foreground">Snooze:</span>
+                              {SNOOZE_DURATIONS.map((opt) => (
+                                <button
+                                  key={opt.hours}
+                                  type="button"
+                                  className="rounded border px-2 py-1 text-xs"
+                                  data-testid={`button-snooze-${opt.hours}h-${d.id}`}
+                                  onClick={() => snoozeMut.mutate({ destinationId: d.id, durationHours: opt.hours })}
+                                  disabled={snoozePending}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <button

@@ -16,6 +16,24 @@ import { db } from "../db";
 import { gateEvent, type ConsentPurpose } from "../services/cdp/consent-gate";
 import { getEventDestinationAdapter } from "../services/cdp/destinations/events-registry";
 import { requiredConsentForEvent } from "@shared/contracts/cdp-activation";
+import { getSystemSetting, setSystemSetting } from "../storage/fronts";
+import { SNOOZE_SETTING_KEY } from "../scheduler/cdp-destination-drift-alert";
+
+type SnoozeMap = Record<string, string>;
+
+async function loadSnoozeMap(): Promise<SnoozeMap> {
+  const raw = await getSystemSetting<SnoozeMap>(SNOOZE_SETTING_KEY);
+  if (!raw || typeof raw !== "object") return {};
+  const out: SnoozeMap = {};
+  const now = Date.now();
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof k !== "string" || typeof v !== "string") continue;
+    const ts = Date.parse(v);
+    if (!Number.isFinite(ts) || ts <= now) continue;
+    out[k] = v;
+  }
+  return out;
+}
 
 interface ScopedAdmin { ctx: TenantContext; isSuperAdmin: boolean }
 function scopedAdmin(req: Request, res: Response): ScopedAdmin | null {
@@ -95,6 +113,11 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
                 : "healthy";
         return { ...r, silent, criticalDelivery, status };
       });
+      const snoozes = await loadSnoozeMap();
+      const decoratedWithSnooze = decorated.map((r) => ({
+        ...r,
+        snoozedUntil: snoozes[r.destinationId] ?? null,
+      }));
       res.json({
         windowMinutes,
         thresholds: {
@@ -102,7 +125,7 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
           deliveryRateCritical: DELIVERY_RATE_CRITICAL_THRESHOLD,
           minTotalEvents: DEFAULT_MIN_TOTAL_EVENTS,
         },
-        destinations: decorated,
+        destinations: decoratedWithSnooze,
       });
     } catch (err) {
       logger.error("AdminCdpActivation", "delivery-health failed", { error: String(err) });
@@ -216,6 +239,57 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     } catch (err) {
       logger.error("AdminCdpActivation", "relay-test failed", { error: String(err) });
       res.status(500).json({ error: "dry_run_failed" });
+    }
+  });
+
+  // Task #3038 — Snooze drift-/silent-varslene for én destinasjon
+  // i en valgt periode (1/4/24 t). Skriver til
+  // system_settings.cdp_activation_alert_snoozes som watchdog-en
+  // allerede leser i loadSnoozes(). durationHours=0 fjerner snoozen.
+  const snoozeBody = z.object({
+    destinationId: z.string().min(1).max(200),
+    durationHours: z.number().int().min(0).max(24),
+  });
+  app.patch("/api/admin/cdp/activation/snooze", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const parsed = snoozeBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    const { destinationId, durationHours } = parsed.data;
+    try {
+      // Tenant-eierskaps-sjekk: vanlig admin kan kun snooze sine egne
+      // destinasjoner (tenant_id match eller tenant_id IS NULL — som
+      // er platform-delte). Superadmin kan snooze alle.
+      const ownership = (await db.execute<{ tenant_id: string | null }>(sql`
+        SELECT tenant_id FROM cdp_destinations WHERE id = ${destinationId} LIMIT 1
+      `)).rows ?? [];
+      if (ownership.length === 0) return res.status(404).json({ error: "not_found" });
+      const ownerTenant = ownership[0].tenant_id;
+      if (!scope.isSuperAdmin && ownerTenant && ownerTenant !== scope.ctx.tenantId) {
+        return res.status(404).json({ error: "not_found" });
+      }
+
+      const current = (await getSystemSetting<SnoozeMap>(SNOOZE_SETTING_KEY)) ?? {};
+      const next: SnoozeMap = {};
+      const now = Date.now();
+      // Behold kun framtidige snoozes — rydder utløpte oppføringer.
+      for (const [k, v] of Object.entries(current)) {
+        if (typeof k !== "string" || typeof v !== "string") continue;
+        const ts = Date.parse(v);
+        if (Number.isFinite(ts) && ts > now) next[k] = v;
+      }
+      let snoozedUntil: string | null = null;
+      if (durationHours === 0) {
+        delete next[destinationId];
+      } else {
+        snoozedUntil = new Date(now + durationHours * 60 * 60 * 1000).toISOString();
+        next[destinationId] = snoozedUntil;
+      }
+      await setSystemSetting(SNOOZE_SETTING_KEY, next);
+      res.json({ ok: true, destinationId, snoozedUntil });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "snooze failed", { error: String(err) });
+      res.status(500).json({ error: "snooze_failed" });
     }
   });
 }
