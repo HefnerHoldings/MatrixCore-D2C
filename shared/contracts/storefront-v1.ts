@@ -725,6 +725,39 @@ export type ConsentRequest = z.infer<typeof consentRequest>;
 // ---------------------------------------------------------------------
 // (f) Tracking / pixel-relay
 // ---------------------------------------------------------------------
+// Task #3033 — Single-pixel-modell: bootstrap-konfig for MatrixCORE-pixelen.
+// Pixelen henter dette én gang ved boot (kort cache), og bruker det til
+// å avgjøre om den skal være aktiv, hvilke server-side destinasjoner
+// som er på, og hvilke consent-purposes som må være gitt før den fyrer.
+//
+// Klient-pixel-id-er (Meta/TikTok/Google) returneres KUN når
+// `trackingMode === "dual"` slik at server-only-fronter ikke ved et
+// uhell trigger doble events fra glemt klient-pixel.
+export const trackingConfigResponse = z.object({
+  frontSlug: z.string(),
+  trackingMode: z.enum(["dual", "server_only", "legacy"]),
+  ingestEndpoint: z.string(),                  // typisk "/api/storefront/v1/tracking/event"
+  anonymousIdCookie: z.string(),               // navn på localStorage-key
+  // Aktive server-side destinasjoner. Pixelen bruker bare lista til å
+  // vise debug-info; den fyrer alltid samme event mot ingest-endepunktet.
+  destinations: z.array(z.object({
+    type: z.string(),
+    label: z.string(),
+    active: z.boolean(),
+  })),
+  // Hvilke consent-purposes må være gitt før vi sender. Pixelen
+  // kombinerer med klient-CMP for fail-closed-oppførsel.
+  consentPurposes: z.array(z.enum(["marketing", "tracking", "personalization"])),
+  // Klient-pixel-id-er (kun ved "dual"/"legacy"). Tomt objekt = kun server.
+  clientPixels: z.object({
+    metaPixelId: z.string().nullable().optional(),
+    tiktokPixelId: z.string().nullable().optional(),
+    googleAdsId: z.string().nullable().optional(),
+    googleTagId: z.string().nullable().optional(),
+  }),
+});
+export type TrackingConfigResponse = z.infer<typeof trackingConfigResponse>;
+
 export const trackingEventRequest = z.object({
   eventName: z.string().min(1),
   eventId: z.string().nullable().optional(),
@@ -1221,6 +1254,10 @@ export const STOREFRONT_ROUTES = {
 
   // Tracking (f)
   trackingEvent:      { method: "POST", path: "/tracking/event" },
+  // Task #3033 — Single-pixel-bootstrap. Returnerer trackingMode,
+  // aktive server-destinasjoner, consent-purposes og (kun ved
+  // "dual"/"legacy") klient-pixel-id-er for MatrixCORE-pixelen.
+  trackingConfig:     { method: "GET",  path: "/tracking/config" },
 
   // Quiz (l)
   quizAnswers:        { method: "POST", path: "/quiz/answers" },

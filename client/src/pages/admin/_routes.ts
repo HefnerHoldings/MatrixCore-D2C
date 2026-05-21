@@ -440,6 +440,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "cdp-eventstream": "CdpEventStream",
       // Task #2500 — CDP-utvidelse: probabilistisk identity-merge-kø.
       "cdp-identitet": "CdpIdentitetsKandidater",
+      // Task #3033 — Single-pixel-konsoll per front (script-snippet,
+      // tracking-modus, server-destinasjons-status, test-fyring).
+      "tracking-konsoll": "TrackingKonsoll",
     },
   },
   koblinger: {

@@ -268,6 +268,11 @@ export const CDP_DESTINATION_TYPES = [
   "tiktok_events",
   "google_enhanced_conversions",
   "klaviyo_events",
+  // Task #3033 — GA4 Measurement Protocol server-side. Bruker
+  // measurement_id (G-XXXX) + api_secret. Skiller seg fra
+  // google_enhanced_conversions ved at den fyrer generelle GA4-events
+  // (page_view, add_to_cart, purchase …), ikke kun ad-konvertering.
+  "ga4_measurement_protocol",
 ] as const;
 export type CdpDestinationType = typeof CDP_DESTINATION_TYPES[number];
 

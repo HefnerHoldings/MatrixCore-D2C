@@ -51,6 +51,9 @@ export const CDP_DESTINATION_CREDENTIAL_KEYS: Record<CdpDestinationType, readonl
   tiktok_events: ["accessToken"],
   google_enhanced_conversions: ["accessToken", "developerToken", "refreshToken", "loginCustomerId"],
   klaviyo_events: ["apiKey"],
+  // Task #3033 — GA4 Measurement Protocol. `apiSecret` lagres i SecretStore;
+  // `measurementId` (G-XXXX) bor i `settings`-jsonb fordi det er ikke-sensitivt.
+  ga4_measurement_protocol: ["apiSecret"],
 };
 
 export function buildCredentialsRef(destinationId: string): string {

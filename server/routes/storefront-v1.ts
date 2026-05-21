@@ -15,7 +15,7 @@
 // Når kontrakten endrer seg, lager vi v2 ved siden av — denne filen
 // representerer en STABIL grenseflate vi ikke skal bryte.
 
-import express, { type Express, type Request, type Response } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import crypto from "crypto";
 // Vi importerer singleton-instansen, ikke `* as storage` — sistnevnte
@@ -29,6 +29,7 @@ import { recordStorefrontV1WriteFailure } from "../services/storefront-v1-failur
 import { logger } from "../logger";
 import { recordLegacyForward } from "../services/legacy-forwarding-telemetry";
 import { requireFrontFeature } from "../middleware/storefront-feature";
+import { resolveFrontBySlug } from "../services/front-resolver";
 import {
   STOREFRONT_API_BASE,
   product as productSchema,
@@ -59,6 +60,7 @@ import {
   landingPage as landingPageSchema,
   consentRequest,
   trackingEventRequest,
+  trackingConfigResponse,
   cookieBannerConfig,
   designSlotsResponse as designSlotsResponseSchema,
   portalAuthRequest as portalAuthRequestSchema,
@@ -4442,10 +4444,116 @@ export function registerStorefrontV1Routes(app: Express): void {
   // (f) Tracking — gated på tracking_pixels
   // -----------------------------------------------------------------
 
+  // Task #3033 — Bootstrap-konfig for MatrixCORE-pixelen.
+  // Pixelen henter dette én gang ved side-last. Vi returnerer trackingMode
+  // fra fronten, hvilke server-destinasjoner som er aktive for tenanten
+  // (kun typer — ingen credentials), og klient-pixel-id-er fra
+  // tracking_profiles men KUN når trackingMode === "dual"/"legacy" så
+  // server-only-fronter ikke ved et uhell trigger doble events.
+  // Pixelen kjører på en hvilken som helst kunde-domene; vi kan ikke
+  // stole på host/subdomain-resolveren. `data-front="<slug>"`-attributtet
+  // sendes som `?front=<slug>` og overstyrer frontMiddleware når slug-en
+  // matcher en eksisterende front i databasen.
+  const resolveTrackingFront = async (req: Request) => {
+    const slug = typeof req.query.front === "string" ? req.query.front.trim() : "";
+    if (slug) {
+      const override = await resolveFrontBySlug(slug);
+      if (override) return override;
+    }
+    return req.front ?? null;
+  };
+
+  app.get(`${base}/tracking/config`, async (req, res) => {
+    const ctx = await resolveTrackingFront(req);
+    const f = ctx?.front;
+    if (!f) return notFound(res, "front_not_resolved");
+    const tracking = ctx?.tracking ?? null;
+    const trackingMode = ((f as { trackingMode?: string | null }).trackingMode ?? "dual") as
+      "dual" | "server_only" | "legacy";
+
+    // Hent aktive server-side event-destinasjoner. Tenant-null tilfaller
+    // alle (system-default); ellers scope til fronten sin tenant.
+    const tenantId = (f as { tenantId?: string | null }).tenantId ?? null;
+    const destinations: Array<{ type: string; label: string; active: boolean }> = [];
+    try {
+      const rows = await db.execute<{ type: string; status: string }>(sql`
+        SELECT type, status FROM cdp_destinations
+         WHERE type IN ('meta_capi','tiktok_events','google_enhanced_conversions','klaviyo_events','ga4_measurement_protocol')
+           AND (
+             ${tenantId}::text IS NULL
+             OR tenant_id = ${tenantId}
+             OR tenant_id IS NULL
+           )
+      `);
+      const rawRows = (rows as unknown as { rows: Array<{ type: string; status: string }> }).rows ?? [];
+      const LABELS: Record<string, string> = {
+        meta_capi: "Meta Conversions API",
+        tiktok_events: "TikTok Events API",
+        google_enhanced_conversions: "Google Enhanced Conversions",
+        klaviyo_events: "Klaviyo Events",
+        ga4_measurement_protocol: "GA4 Measurement Protocol",
+      };
+      const byType = new Map<string, boolean>();
+      for (const r of rawRows) {
+        if (!byType.get(r.type)) byType.set(r.type, r.status === "active");
+      }
+      for (const [type, label] of Object.entries(LABELS)) {
+        destinations.push({ type, label, active: byType.get(type) === true });
+      }
+    } catch (err) {
+      logger.warn("StorefrontV1", "GET /tracking/config dest-lookup feilet", { error: String(err) });
+    }
+
+    // Klient-pixel-id-er: bare når kunden eksplisitt har valgt "dual"
+    // eller "legacy". Server_only ⇒ tomt for å hindre dobbel-fyring fra
+    // andre script-tags som måtte ligge igjen i temaet.
+    const exposeClient = trackingMode === "dual" || trackingMode === "legacy";
+    const clientPixels = exposeClient ? {
+      metaPixelId: tracking?.metaPixelId ?? null,
+      tiktokPixelId: tracking?.tiktokPixelId ?? null,
+      googleAdsId: tracking?.googleAdsId ?? null,
+      googleTagId: tracking?.ga4MeasurementId ?? null,
+    } : {};
+
+    // Korte caches: pixelen henter dette ved boot, men admin må kunne
+    // skru av/på en destinasjon og se effekten innen et par minutter.
+    res.set("Cache-Control", "private, max-age=60");
+    res.set("Access-Control-Allow-Origin", "*");
+    ok(res, trackingConfigResponse, {
+      frontSlug: f.slug,
+      trackingMode,
+      ingestEndpoint: `${base}/tracking/event`,
+      anonymousIdCookie: "mc_aid",
+      destinations,
+      consentPurposes: ["tracking", "marketing"],
+      clientPixels,
+    });
+  });
+
+  // Overstyr req.front fra ?front=<slug> FØR requireFrontFeature kjører —
+  // ellers vil cross-origin POSTs (pixel på kunde-domene) bli avvist fordi
+  // host-baserte resolveren ikke matcher.
+  const trackingFrontOverride = async (req: Request, _res: Response, next: NextFunction) => {
+    const slug = typeof req.query.front === "string" ? req.query.front.trim() : "";
+    if (slug) {
+      const override = await resolveFrontBySlug(slug);
+      if (override) req.front = override;
+    }
+    next();
+  };
+
   app.post(
     `${base}/tracking/event`,
+    trackingFrontOverride,
     requireFrontFeature("tracking_pixels"),
     async (req, res) => {
+      // Legacy-modus = rollback til klient-pixels alene. Server-relayet
+      // skal ikke ta imot events i denne modusen.
+      const mode = ((req.front?.front as { trackingMode?: string | null } | undefined)
+        ?.trackingMode ?? "dual") as "dual" | "server_only" | "legacy";
+      if (mode === "legacy") {
+        return res.status(204).end();
+      }
       const parsed = trackingEventRequest.safeParse(req.body);
       if (!parsed.success) return badRequest(res, "Ugyldig event", parsed.error.issues);
 
