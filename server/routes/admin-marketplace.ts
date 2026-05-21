@@ -7,7 +7,7 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db } from "../db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, or, ilike, sql, isNull } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import {
@@ -19,7 +19,12 @@ import {
   vendorUsers,
   vendorPayouts,
   VENDOR_STATUSES,
+  automationRuns,
 } from "@shared/schema";
+import {
+  retryFulfillmentSplitRow,
+  markFulfillmentSplitManuallyHandled,
+} from "../scheduler/fulfillment-split-retry";
 import {
   listVendors,
   getVendor,
@@ -412,6 +417,288 @@ export function registerAdminMarketplaceRoutes(app: Express) {
         new Date(parsed.data.periodStart),
         new Date(parsed.data.periodEnd),
       );
+      res.json(result);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // Task #2997 — Utsatte fulfillment-splittinger.
+  // -------------------------------------------------------------------
+  // Når checkout-pipelinen committer en ordre uten å kunne kjøre
+  // vendor-splittet (vendor inactive / KYC pending / payouts deaktivert)
+  // skrives en intensjons-rad i `automation_runs` med
+  // kind='fulfillment_split_retry'. Bakgrunnsjobben prøver på nytt; her
+  // får drift se hva som henger og kan trigge en re-kjøring manuelt.
+  //
+  // Scope: filtrerer på request-frontId (eller globalt for super-admin
+  // uten front-binding). I tillegg matcher vi `details->>'tenantId'` mot
+  // requester-tenant så vi ikke lekker rader på tvers av tenants.
+  app.get("/api/admin/marketplace/fulfillment-split-retries", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const frontId = req.front?.front?.id ?? null;
+      const statusRaw = (req.query.status as string)?.trim();
+      const allowedStatus = new Set(["pending", "failed", "completed"]);
+      const status = statusRaw && allowedStatus.has(statusRaw) ? statusRaw : undefined;
+      const search = (req.query.search as string)?.trim();
+      const limit = Math.min(parseInt((req.query.limit as string) ?? "50", 10) || 50, 200);
+      const offset = Math.max(parseInt((req.query.offset as string) ?? "0", 10) || 0, 0);
+
+      const cond = and(
+        eq(automationRuns.kind, "fulfillment_split_retry"),
+        status ? eq(automationRuns.status, status) : undefined,
+        frontId
+          ? or(eq(automationRuns.frontId, frontId), isNull(automationRuns.frontId))
+          : undefined,
+        // Tenant-isolasjon via JSON-detaljene. Eldre rader uten tenantId
+        // i details vises kun for super-admin uten front-binding.
+        tenantId
+          ? sql`(${automationRuns.details}->>'tenantId') = ${tenantId}`
+          : undefined,
+        search
+          ? or(
+              ilike(automationRuns.referenceId, `%${search}%`),
+              sql`(${automationRuns.details}->>'vendorId') ILIKE ${"%" + search + "%"}`,
+            )
+          : undefined,
+      );
+
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(automationRuns).where(cond)
+          .orderBy(desc(automationRuns.startedAt))
+          .limit(limit).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(automationRuns).where(cond),
+      ]);
+
+      const items = rows.map((r) => {
+        const d = (r.details ?? {}) as Record<string, unknown>;
+        return {
+          id: r.id,
+          orderId: r.referenceId,
+          status: r.status,
+          attempts: typeof d.attempts === "number" ? d.attempts : 0,
+          vendorId: (d.vendorId as string | undefined) ?? null,
+          code: (d.code as string | undefined) ?? null,
+          errorMessage: r.errorMessage,
+          lastAttemptAt: (d.lastAttemptAt as string | null | undefined) ?? null,
+          startedAt: r.startedAt,
+          finishedAt: r.finishedAt,
+          fatal: d.fatal === true,
+          exhausted: d.exhausted === true,
+        };
+      });
+      res.json({ items, total: totalRow[0]?.c ?? items.length });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // Task #3002 — Bulk-aksjoner. Drift kan markere flere rader på en
+  // gang ("Prøv på nytt valgte" / "Markér håndtert"). Vi verifiserer
+  // tenant-eierskap pr. id og returnerer en outcome-liste så UI-en
+  // kan vise hvilke som lyktes / feilet. Maks 100 rader pr request
+  // for å unngå at en uheldig knappetrykk binder serveren lenge.
+  async function loadOwnedSplitRetries(ids: string[], tenantId: string) {
+    if (ids.length === 0) return [] as Array<{ id: string; details: unknown }>;
+    const rows = await db.select({
+      id: automationRuns.id,
+      kind: automationRuns.kind,
+      details: automationRuns.details,
+    }).from(automationRuns).where(eq(automationRuns.kind, "fulfillment_split_retry"));
+    const idSet = new Set(ids);
+    return rows
+      .filter((r) => idSet.has(r.id))
+      .filter((r) => {
+        const rowTenant = ((r.details ?? {}) as Record<string, unknown>).tenantId;
+        return !rowTenant || rowTenant === tenantId;
+      });
+  }
+
+  const bulkSchema = z.object({
+    ids: z.array(z.string().uuid()).min(1).max(100),
+  });
+
+  // Task #3008 — Vendor-aggregat over utsatte splitter. Gir drift en
+  // oversikt over hvor lenge hver vendor har hatt problemer slik at de
+  // kan prioritere hvem de skal ringe først. Trend-feltet er en 24-bin
+  // hourly histogram over pending+failed startedAt i de siste 24 timene
+  // (eldst → nyest), egnet for en liten sparkline i UI.
+  app.get("/api/admin/marketplace/fulfillment-split-retries/by-vendor", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const frontId = req.front?.front?.id ?? null;
+      const now = Date.now();
+      const twentyFourHoursAgo = new Date(now - 24 * 60 * 60 * 1000);
+
+      const cond = and(
+        eq(automationRuns.kind, "fulfillment_split_retry"),
+        frontId
+          ? or(eq(automationRuns.frontId, frontId), isNull(automationRuns.frontId))
+          : undefined,
+        tenantId
+          ? sql`(${automationRuns.details}->>'tenantId') = ${tenantId}`
+          : undefined,
+        // Hent kun rader vi trenger: alt som ikke er fullført, eller alt
+        // som er innenfor 24t-vinduet (for trend-bins). Et "completed"-
+        // rad fra i fjor er irrelevant.
+        or(
+          sql`${automationRuns.status} IN ('pending','failed')`,
+          sql`${automationRuns.startedAt} >= ${twentyFourHoursAgo}`,
+        ),
+      );
+
+      const rows = await db.select({
+        status: automationRuns.status,
+        startedAt: automationRuns.startedAt,
+        details: automationRuns.details,
+      }).from(automationRuns).where(cond);
+
+      type Bucket = {
+        vendorId: string | null;
+        pendingCount: number;
+        failedCount: number;
+        oldestStartedAt: Date | null;
+        trend: number[]; // 24 bins, index 0 = 23-24h ago, 23 = 0-1h ago
+      };
+      const byVendor = new Map<string, Bucket>();
+      for (const r of rows) {
+        const vendorId = ((r.details ?? {}) as Record<string, unknown>).vendorId as string | undefined ?? null;
+        const key = vendorId ?? "__unknown__";
+        let b = byVendor.get(key);
+        if (!b) {
+          b = { vendorId, pendingCount: 0, failedCount: 0, oldestStartedAt: null, trend: Array(24).fill(0) };
+          byVendor.set(key, b);
+        }
+        if (r.status === "pending" || r.status === "failed") {
+          if (r.status === "pending") b.pendingCount += 1;
+          else b.failedCount += 1;
+          if (!b.oldestStartedAt || r.startedAt < b.oldestStartedAt) {
+            b.oldestStartedAt = r.startedAt;
+          }
+        }
+        const startedMs = new Date(r.startedAt).getTime();
+        const hoursAgo = (now - startedMs) / (60 * 60 * 1000);
+        if (hoursAgo >= 0 && hoursAgo < 24 && (r.status === "pending" || r.status === "failed")) {
+          const binFromNow = Math.floor(hoursAgo); // 0 = sist time, 23 = 23-24t siden
+          const idx = 23 - binFromNow; // venstre → eldst
+          if (idx >= 0 && idx < 24) b.trend[idx] += 1;
+        }
+      }
+
+      // Slå opp vendor-navn for de id-ene vi faktisk har.
+      const vendorIds = Array.from(byVendor.values())
+        .map((b) => b.vendorId).filter((v): v is string => !!v);
+      const nameMap = new Map<string, string>();
+      if (vendorIds.length > 0) {
+        const vrows = await db.select({ id: vendors.id, name: vendors.name })
+          .from(vendors)
+          .where(and(eq(vendors.tenantId, tenantId), sql`${vendors.id} = ANY(${vendorIds})`));
+        for (const v of vrows) nameMap.set(v.id, v.name);
+      }
+
+      const items = Array.from(byVendor.values())
+        // Skjul rader uten åpne pending/failed (de havnet kun i 24t-vinduet
+        // som "completed" — irrelevante her).
+        .filter((b) => b.pendingCount + b.failedCount > 0)
+        .map((b) => ({
+          vendorId: b.vendorId,
+          vendorName: b.vendorId ? (nameMap.get(b.vendorId) ?? null) : null,
+          pendingCount: b.pendingCount,
+          failedCount: b.failedCount,
+          oldestStartedAt: b.oldestStartedAt ? b.oldestStartedAt.toISOString() : null,
+          oldestAgeSeconds: b.oldestStartedAt
+            ? Math.max(0, Math.floor((now - new Date(b.oldestStartedAt).getTime()) / 1000))
+            : null,
+          trend24h: b.trend,
+        }))
+        .sort((a, b) => {
+          // Eldste utsatte først — det er den drift bør ringe.
+          const aAge = a.oldestAgeSeconds ?? 0;
+          const bAge = b.oldestAgeSeconds ?? 0;
+          if (bAge !== aAge) return bAge - aAge;
+          return (b.pendingCount + b.failedCount) - (a.pendingCount + a.failedCount);
+        });
+
+      res.json({ items, generatedAt: new Date(now).toISOString() });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/marketplace/fulfillment-split-retries/bulk-retry", requireAdmin, async (req, res) => {
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    try {
+      const tenantId = tenantIdFor(req);
+      const owned = await loadOwnedSplitRetries(parsed.data.ids, tenantId);
+      const ownedIds = new Set(owned.map((r) => r.id));
+      const results: Array<{ id: string; ok: boolean; outcome?: string; error?: string }> = [];
+      for (const id of parsed.data.ids) {
+        if (!ownedIds.has(id)) {
+          results.push({ id, ok: false, error: "Ikke funnet" });
+          continue;
+        }
+        try {
+          const r = await retryFulfillmentSplitRow(id);
+          if (!r) results.push({ id, ok: false, error: "Ikke funnet" });
+          else results.push({ id, ok: true, outcome: r.outcome, error: r.errorMessage ?? undefined });
+        } catch (err) {
+          results.push({ id, ok: false, error: (err as Error).message });
+        }
+      }
+      const summary = {
+        total: results.length,
+        completed: results.filter((r) => r.outcome === "completed").length,
+        deferred: results.filter((r) => r.outcome === "deferred").length,
+        failed: results.filter((r) => r.outcome === "failed").length,
+        errors: results.filter((r) => !r.ok).length,
+      };
+      res.json({ results, summary });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/marketplace/fulfillment-split-retries/bulk-mark-handled", requireAdmin, async (req, res) => {
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    try {
+      const tenantId = tenantIdFor(req);
+      const actorId = (req.session?.userId as string) ?? "admin";
+      const owned = await loadOwnedSplitRetries(parsed.data.ids, tenantId);
+      const ownedIds = new Set(owned.map((r) => r.id));
+      const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+      for (const id of parsed.data.ids) {
+        if (!ownedIds.has(id)) {
+          results.push({ id, ok: false, error: "Ikke funnet" });
+          continue;
+        }
+        try {
+          const r = await markFulfillmentSplitManuallyHandled(id, actorId);
+          if (!r) results.push({ id, ok: false, error: "Ikke funnet" });
+          else results.push({ id, ok: true });
+        } catch (err) {
+          results.push({ id, ok: false, error: (err as Error).message });
+        }
+      }
+      const summary = {
+        total: results.length,
+        handled: results.filter((r) => r.ok).length,
+        errors: results.filter((r) => !r.ok).length,
+      };
+      res.json({ results, summary });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.post("/api/admin/marketplace/fulfillment-split-retries/:id/retry", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      // Verifiser at raden tilhører kallerens tenant før vi rører den.
+      const [existing] = await db.select({
+        id: automationRuns.id,
+        kind: automationRuns.kind,
+        details: automationRuns.details,
+      }).from(automationRuns).where(eq(automationRuns.id, req.params.id)).limit(1);
+      if (!existing || existing.kind !== "fulfillment_split_retry") return bad(res, 404, "Ikke funnet");
+      const rowTenant = ((existing.details ?? {}) as Record<string, unknown>).tenantId;
+      if (rowTenant && rowTenant !== tenantId) return bad(res, 404, "Ikke funnet");
+
+      const result = await retryFulfillmentSplitRow(req.params.id);
+      if (!result) return bad(res, 404, "Ikke funnet");
       res.json(result);
     } catch (err) { bad(res, 500, (err as Error).message); }
   });

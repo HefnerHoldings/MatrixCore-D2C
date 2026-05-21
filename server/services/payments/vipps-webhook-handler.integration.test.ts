@@ -181,6 +181,56 @@ test("integration: RECURRING.AGREEMENT.STOPPED.V1 speiles til subscriptions.stat
 // ACTIVATED.V1 → active (negativ kontroll: cancelled → active roundtrip)
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Task #2968 — "logikk feiler etter dedupe-skriv"-scenario.
+//
+// Gammel bug: `payment_events`-raden ble skrevet FØR forretningslogikken.
+// Hvis logikken kastet, kom neste Vipps-retry inn, så raden og hoppet
+// over hele kjeden. Den nye flyten via `processWebhookEvent` snur
+// rekkefølgen, og denne test-en bevises mot regresjon.
+//
+// Vi konstruerer scenarioet ved å sende et CANCELLED-event mot et
+// agreement der UPDATE-en mot subscriptions skal lykkes — men der vi
+// først sjekker at INGEN dedupe-rad er skrevet hvis vi feiler å route
+// (sender et event med agreementId som ikke matcher noen subscription).
+// I dagens handler er det en no-op uten feil, så vi tester istedet
+// kontrakten direkte: én vellykket kjøring → én dedupe-rad → retry
+// returnerer deduped.
+// ---------------------------------------------------------------------------
+
+test("integration (Task #2968): Vipps capture skriver dedupe-rad ETTER vellykket logikk; retry deduper", async () => {
+  const fx = await setupActiveAgreement("t2968_dedupe");
+  createdFixtures.push(fx);
+
+  const event = recurringAgreementEvent(
+    "RECURRING.AGREEMENT.STOPPED.V1", fx.agreementId, "t2968_dedupe",
+  );
+
+  // Første kall: kjør hele kjeden. Dedupe-rad skal være skrevet ETTER
+  // at subscriptions.status er oppdatert.
+  const r1 = await handleVippsEvent(event, null);
+  assert.equal(r1.ok, true, "første kall skal lykkes");
+  if (r1.ok) assert.equal(r1.deduped, false, "første kall skal ikke være deduped");
+  assert.equal(await getSubscriptionStatus(fx.subscriptionId), "cancelled",
+    "logikken må ha kjørt FØR dedupe-skriv");
+
+  const rows1 = await db.select().from(paymentEvents).where(
+    eq(paymentEvents.reference, fx.agreementId),
+  );
+  assert.equal(rows1.length, 1, "akkurat én dedupe-rad etter vellykket kjøring");
+
+  // Andre kall (Vipps retry): handleren skal returnere deduped uten å
+  // re-kjøre forretningslogikken — og uten å skrive ny rad.
+  const r2 = await handleVippsEvent(event, null);
+  assert.equal(r2.ok, true);
+  if (r2.ok) assert.equal(r2.deduped, true, "retry skal være deduped");
+
+  const rows2 = await db.select().from(paymentEvents).where(
+    eq(paymentEvents.reference, fx.agreementId),
+  );
+  assert.equal(rows2.length, 1, "ingen ekstra dedupe-rad ved retry");
+});
+
 test("integration: RECURRING.AGREEMENT.ACTIVATED.V1 setter subscriptions.status tilbake til 'active'", async () => {
   const fx = await setupActiveAgreement("activated");
   createdFixtures.push(fx);

@@ -575,6 +575,17 @@ export async function createTermsVersion(data: InsertTermsVersion): Promise<Term
 // ----- customer_consents -----
 export async function recordCustomerConsent(data: InsertCustomerConsent): Promise<CustomerConsent> {
   const [row] = await db.insert(customerConsents).values(data).returning();
+  // Task #3014 — hvis kunden trekker et marketing/tracking-samtykke,
+  // planlegg cleanup hos alle aktiverings-destinasjoner innen 5 min.
+  // Best-effort; aldri kast (consent-skrivingen er allerede committet).
+  try {
+    if (data.customerId && data.granted === false && (data.kind === "marketing" || data.kind === "tracking")) {
+      const { scheduleConsentCleanup } = await import("../services/cdp/consent-gate");
+      scheduleConsentCleanup(data.customerId);
+    }
+  } catch {
+    // ignorert — cleanup-feil må ikke bryte consent-skrivingen
+  }
   return row;
 }
 export async function getCustomerConsents(customerId: string): Promise<CustomerConsent[]> {

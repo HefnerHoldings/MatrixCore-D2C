@@ -13,6 +13,7 @@ import {
   orderItems,
   vendorFulfillmentOrders,
   vendorFulfillmentItems,
+  vendors,
   type VendorFulfillmentOrder,
   type VendorFulfillmentItem,
   VENDOR_FULFILLMENT_STATUSES,
@@ -27,6 +28,28 @@ interface CreateInput {
   orderId: string;
   /** Hvis transaksjon, bruk samme tx slik at fulfillment-ordrene committes atomisk med ordren. */
   tx?: DbLike;
+}
+
+// Task #2986 — Sentinel-feil for kjente *ikke-fatale* tilstander som
+// fulfillment-splittet vil kunne komme seg av seg selv (vendor midlertidig
+// deaktivert, KYC pending, payouts ennå ikke aktivert). Checkout-flyten kan
+// fange denne, committe ordren med en "trenger manuell håndtering"-intensjon
+// i `automation_runs`, og la `fulfillment-split-retry`-jobben prøve igjen i
+// bakgrunnen. Fatale feil (DB-constraint, ugyldig payload, ukjent vendor)
+// kastes som vanlige `Error`-er og ruller fortsatt hele ordren tilbake.
+export class FulfillmentDeferrableError extends Error {
+  readonly code: "vendor_inactive" | "vendor_kyc_pending" | "vendor_payouts_disabled";
+  readonly vendorId: string;
+  constructor(code: FulfillmentDeferrableError["code"], vendorId: string, message?: string) {
+    super(message ?? `fulfillment deferred: ${code} for vendor=${vendorId}`);
+    this.name = "FulfillmentDeferrableError";
+    this.code = code;
+    this.vendorId = vendorId;
+  }
+}
+
+export function isFulfillmentDeferrable(err: unknown): err is FulfillmentDeferrableError {
+  return err instanceof FulfillmentDeferrableError;
 }
 
 export async function createFulfillmentOrdersForOrder(
@@ -55,6 +78,40 @@ export async function createFulfillmentOrdersForOrder(
     const arr = byVendor.get(l.vendorId) ?? [];
     arr.push(l);
     byVendor.set(l.vendorId, arr);
+  }
+
+  // Task #2986 — Sjekk vendor-status FØR vi insert-er fulfillment-rader.
+  // Hvis vendor er midlertidig ute av drift kastes en `FulfillmentDeferrableError`
+  // i stedet for å la INSERT-en feile på en FK/constraint eller etterlate en
+  // payout-blokk. Checkout-flyten kan da velge å committe ordren og legge en
+  // intensjons-rad i `automation_runs` for senere retry.
+  const vendorIds = Array.from(byVendor.keys());
+  if (vendorIds.length > 0) {
+    const vendorRows = await executor.select({
+      id: vendors.id,
+      status: vendors.status,
+      kycCompletedAt: vendors.kycCompletedAt,
+      payoutHoldReason: vendors.payoutHoldReason,
+      stripePayoutsEnabled: vendors.stripePayoutsEnabled,
+    }).from(vendors).where(inArray(vendors.id, vendorIds));
+    const vendorById = new Map(vendorRows.map((v) => [v.id, v]));
+    for (const vid of vendorIds) {
+      const v = vendorById.get(vid);
+      // Ukjent vendor = fatal — ordren bør rulles tilbake.
+      if (!v) continue;
+      if (v.status === "suspended" || v.status === "inactive" || v.status === "rejected") {
+        throw new FulfillmentDeferrableError("vendor_inactive", vid,
+          `vendor ${vid} har status=${v.status}`);
+      }
+      if (v.status === "pending" || !v.kycCompletedAt) {
+        throw new FulfillmentDeferrableError("vendor_kyc_pending", vid,
+          `vendor ${vid} mangler fullført KYC`);
+      }
+      if (v.payoutHoldReason || !v.stripePayoutsEnabled) {
+        throw new FulfillmentDeferrableError("vendor_payouts_disabled", vid,
+          `vendor ${vid} har payouts deaktivert${v.payoutHoldReason ? `: ${v.payoutHoldReason}` : ""}`);
+      }
+    }
   }
 
   const created: VendorFulfillmentOrder[] = [];

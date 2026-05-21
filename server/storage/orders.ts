@@ -15,6 +15,7 @@ import {
   type AbandonedCart, type InsertAbandonedCart, abandonedCarts,
   type Session, sessions,
   pageViews,
+  type OrderStatusValue,
 } from "@shared/schema";
 
 // Aksepterer en valgfri `executor` (tx eller `db`) slik at
@@ -710,7 +711,7 @@ const DISCOUNT_REFUND_STATUSES: Record<string, "refunded" | "cancelled"> = {
   fraud_held: "cancelled",
 };
 
-export async function updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
+export async function updateOrderStatus(id: string, status: OrderStatusValue): Promise<Order | undefined> {
   const existing = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
   const prevStatus = existing[0]?.status;
   const [updated] = await db.update(orders).set({ status }).where(eq(orders.id, id)).returning();
@@ -1426,7 +1427,7 @@ export async function getRecentOrdersByPhone(phone: string, hours?: number): Pro
     .orderBy(desc(orders.createdAt));
 }
 
-export async function getOrdersByStatus(status: string): Promise<Order[]> {
+export async function getOrdersByStatus(status: OrderStatusValue): Promise<Order[]> {
   return db.select().from(orders).where(eq(orders.status, status)).orderBy(desc(orders.createdAt));
 }
 

@@ -75,6 +75,10 @@ async function wooFetch(endpoint: string, options: RequestInit = {}) {
   return response.json();
 }
 
+// Woo→intern identitets-mapping for `wooStatus`-kolonnen (rå Woo-status,
+// uten CHECK-constraint). For å skrive til den constraintede
+// `orders.status`-kolonnen MÅ verdier rutes gjennom `mapToOrderStatus`
+// fra `@shared/schema` så de lander på en kanonisk `OrderStatusValue`.
 const WOO_STATUS_MAP: Record<string, string> = {
   'pending': 'pending',
   'processing': 'processing',

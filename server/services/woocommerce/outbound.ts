@@ -48,6 +48,25 @@ const credsCache = new Map<string, CacheEntry>();
 const hostSafetyCache = new Map<string, { okUntil: number }>();
 const HOST_SAFETY_TTL_MS = 5 * 60_000;
 
+// Task #2969 — AKSEPTERT RISIKO (single-node):
+//
+// TokenBucket-en under er in-memory per prosess. På en multi-node-deploy
+// vil hver node ha sin egen bucket og samlet utgående rate kan sprenge
+// taket pr. site (RATE_LIMIT_TOKENS_PER_SEC × antall noder). Vi har
+// vurdert å erstatte denne med en Postgres-backed teller (samme mønster
+// som `lexi_skill_rate_limits`) scoped pr. (tenant_id, site_id), men:
+//   1. MatrixCORE prod kjører i dag på én Node-instans (Replit Reserved
+//      VM). Vi har ingen aktiv multi-node-deploy som rir samme DB.
+//   2. Utgående WooCommerce-trafikk er allerede regulert oppstrøms av
+//      `webhook-dispatcher` (paginert 50 om gangen, sekvensiell pr.
+//      site) + retry-backoff, så reell rate ligger godt under taket.
+//   3. En DB-rundtur pr. utgående request ville lagt 5–15 ms latency
+//      på hver outbound-kall og økt baseline-DB-belastning merkbart.
+//
+// Akseptert til vi går multi-node. Når det skjer: erstatt `buckets` med
+// en `outbound_rate_state(tenant_id, site_id, tokens, refilled_at)`-tabell
+// + en `UPDATE … RETURNING` for å plukke ett token atomisk. Se også
+// audit-rapporten i `docs/architecture/21-inventory-race-audit.md`.
 interface TokenBucket {
   tokens: number;
   lastRefillMs: number;

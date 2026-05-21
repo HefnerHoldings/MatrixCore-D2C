@@ -9,14 +9,15 @@ import Stripe from "stripe";
 import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
 import { payments, type Payment } from "@shared/schema/payments";
-import { paymentEvents, invoices } from "@shared/schema/fronts";
+import { invoices } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
-import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
-import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
+import { issueInvoiceTx, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrderTx, restoreStockForOrder, invalidateStorefrontProductsCache } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapPaymentIntentStatus } from "./stripe-adapter";
 import { paymentEventBus } from "./payment-event-bus";
 import { mirrorPspRefund } from "./mirror-psp-refund";
+import { processWebhookEventTx, type WebhookTx, type PostCommitTask } from "./webhook-idempotency";
 import { logger } from "../../logger";
 
 const TAG = "StripeWebhookHandler";
@@ -25,86 +26,95 @@ export type HandleResult =
   | { ok: true; deduped: boolean; eventType: string }
   | { ok: false; error: string };
 
+// Task #2968 — pending bus-publish samles opp under `fn()` og fyrer
+// FØRST etter at dedupe-raden i `payment_events` er skrevet. Dette
+// hindrer at en feilende forretningslogikk (uten dedupe-skriv)
+// allerede har varslet MCP-agenter om en "betaling" som så aldri
+// fullføres.
+interface PendingPublish {
+  orderId: string;
+  status: "succeeded" | "failed" | "cancelled";
+  provider: string;
+}
+
 export async function handleStripeEvent(
   event: Stripe.Event,
   frontId: string | null,
 ): Promise<HandleResult> {
-  // 1) Idempotency-check + audit-log insert. UNIQUE constraint på
-  //    providerEventId fanger duplikater.
-  try {
-    await db.insert(paymentEvents).values({
-      frontId,
+  const pending: PendingPublish[] = [];
+  const enqueue = (p: PendingPublish) => pending.push(p);
+
+  const result = await processWebhookEventTx(
+    {
+      providerEventId: event.id,
       paymentMethodCode: "stripe",
       eventType: event.type,
-      providerEventId: event.id,
       reference: extractReference(event),
       rawPayload: event as unknown as Record<string, unknown>,
-    });
-  } catch (err: unknown) {
-    const msg = String(err);
-    if (msg.includes("payment_events_provider_event_uq") || msg.includes("duplicate key")) {
-      logger.info(TAG, `dedup ${event.id} (${event.type})`);
-      return { ok: true, deduped: true, eventType: event.type };
-    }
-    throw err;
-  }
+      frontId,
+    },
+    async (tx, postCommit) => {
+      switch (event.type) {
+        case "payment_intent.succeeded":
+          await onPaymentIntentSucceeded(tx, postCommit, event.data.object as Stripe.PaymentIntent, enqueue);
+          break;
+        case "payment_intent.payment_failed":
+          await onPaymentIntentFailed(event.data.object as Stripe.PaymentIntent, enqueue);
+          break;
+        case "charge.refunded":
+          await onChargeRefunded(event.data.object as Stripe.Charge);
+          break;
+        case "invoice.paid":
+        case "invoice.payment_succeeded":
+          await onInvoicePaid(event.data.object as Stripe.Invoice, frontId);
+          break;
+        case "customer.subscription.updated":
+        case "customer.subscription.deleted":
+          await onSubscriptionUpdated(event.data.object as Stripe.Subscription);
+          break;
+        case "checkout.session.completed":
+          await onCheckoutSessionCompleted(event.data.object as Stripe.Checkout.Session);
+          break;
+        case "setup_intent.succeeded":
+          await onSetupIntentSucceeded(event.data.object as Stripe.SetupIntent);
+          break;
+        case "charge.dispute.created":
+        case "charge.dispute.updated":
+        case "charge.dispute.funds_withdrawn":
+        case "charge.dispute.funds_reinstated":
+        case "charge.dispute.closed":
+          await onChargeDispute(event.data.object as Stripe.Dispute, frontId);
+          break;
+        case "payout.created":
+        case "payout.updated":
+        case "payout.paid":
+        case "payout.failed":
+        case "payout.canceled":
+          await onPayout(event.data.object as Stripe.Payout, frontId);
+          break;
+        default:
+          logger.info(TAG, `unhandled ${event.type} (id=${event.id})`);
+      }
+    },
+  );
 
-  // 2) Dispatch til handler. Feil her skal *ikke* rulles tilbake — audit
-  //    er allerede skrevet, og Stripe vil retry'e basert på 5xx-status.
-  try {
-    switch (event.type) {
-      case "payment_intent.succeeded":
-        await onPaymentIntentSucceeded(event.data.object as Stripe.PaymentIntent);
-        break;
-      case "payment_intent.payment_failed":
-        await onPaymentIntentFailed(event.data.object as Stripe.PaymentIntent);
-        break;
-      case "charge.refunded":
-        await onChargeRefunded(event.data.object as Stripe.Charge);
-        break;
-      case "invoice.paid":
-      case "invoice.payment_succeeded":
-        await onInvoicePaid(event.data.object as Stripe.Invoice, frontId);
-        break;
-      case "customer.subscription.updated":
-      case "customer.subscription.deleted":
-        await onSubscriptionUpdated(event.data.object as Stripe.Subscription);
-        break;
-      case "checkout.session.completed":
-        await onCheckoutSessionCompleted(event.data.object as Stripe.Checkout.Session);
-        break;
-      // Task #2389 — Min side bytter betalingsmetode på et abonnement.
-      // Vi opprettet en SetupIntent off_session med
-      // metadata.subscriptionId; når den lykkes, sett ny default
-      // payment_method på Stripe-subscriptionen.
-      case "setup_intent.succeeded":
-        await onSetupIntentSucceeded(event.data.object as Stripe.SetupIntent);
-        break;
-      // Task #447 — disputes-pipeline
-      case "charge.dispute.created":
-      case "charge.dispute.updated":
-      case "charge.dispute.funds_withdrawn":
-      case "charge.dispute.funds_reinstated":
-      case "charge.dispute.closed":
-        await onChargeDispute(event.data.object as Stripe.Dispute, frontId);
-        break;
-      // Task #447 — payouts-pipeline
-      case "payout.created":
-      case "payout.updated":
-      case "payout.paid":
-      case "payout.failed":
-      case "payout.canceled":
-        await onPayout(event.data.object as Stripe.Payout, frontId);
-        break;
-      default:
-        logger.info(TAG, `unhandled ${event.type} (id=${event.id})`);
-    }
-    return { ok: true, deduped: false, eventType: event.type };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.error(TAG, `handler failed ${event.type}`, { id: event.id, error: msg });
-    return { ok: false, error: msg };
+  if (!result.ok) {
+    return { ok: false, error: result.error };
   }
+  if (result.deduped) {
+    return { ok: true, deduped: true, eventType: event.type };
+  }
+  // Dedupe-raden er skrevet — først NÅ varsler vi MCP-agenter.
+  for (const p of pending) {
+    try {
+      paymentEventBus.publish(p);
+    } catch (err) {
+      logger.warn(TAG, `paymentEventBus.publish feilet`, {
+        orderId: p.orderId, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { ok: true, deduped: false, eventType: event.type };
 }
 
 function extractReference(event: Stripe.Event): string | null {
@@ -119,17 +129,23 @@ async function findPaymentByIntent(intentId: string): Promise<Payment | null> {
   return rows[0] ?? null;
 }
 
-async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<void> {
+async function onPaymentIntentSucceeded(
+  tx: WebhookTx,
+  postCommit: PostCommitTask[],
+  intent: Stripe.PaymentIntent,
+  enqueuePublish: (p: PendingPublish) => void,
+): Promise<void> {
   const charge = intent.latest_charge as string | null;
   const customerId = typeof intent.customer === "string" ? intent.customer : intent.customer?.id ?? null;
 
-  // upsert payments-rad
+  // upsert payments-rad (i tx-en — payments-status og ordre-status må
+  // committes atomisk for Task #2976).
   let payment = await findPaymentByIntent(intent.id);
   if (!payment) {
     // Webhook kom før vår createPaymentIntent persisterte — opprett rad
     // basert på metadata.orderId.
     const orderId = intent.metadata?.orderId ?? null;
-    const inserted = await db.insert(payments).values({
+    const inserted = await tx.insert(payments).values({
       orderId,
       frontId: intent.metadata?.frontId || null,
       provider: "stripe",
@@ -143,7 +159,7 @@ async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<v
     }).onConflictDoNothing().returning();
     payment = inserted[0] ?? await findPaymentByIntent(intent.id);
   } else {
-    await db.update(payments).set({
+    await tx.update(payments).set({
       status: "succeeded",
       providerChargeId: typeof charge === "string" ? charge : payment.providerChargeId,
       providerCustomerId: customerId ?? payment.providerCustomerId,
@@ -174,33 +190,32 @@ async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<v
     return;
   }
 
-  // Oppdater ordre-status
-  await db.update(orders).set({
+  // Oppdater ordre-status (i tx-en — del av Task #2976 atomisitets-
+  // garanti). NB: `orders` har INGEN updated_at-kolonne (replit.md).
+  await tx.update(orders).set({
     paymentStatus: "paid",
     status: sql`CASE WHEN ${orders.status} IN ('pending', 'awaiting_payment') THEN 'paid' ELSE ${orders.status} END`,
   }).where(eq(orders.id, payment.orderId));
 
-  // Bokfør i invoice_ledger hvis det finnes faktura
+  // Bokfør i invoice_ledger hvis det finnes faktura. markInvoicePaid
+  // åpner egen tx (separat connection) men har egen idempotens; kastes
+  // den feiles fn, og hele webhook-tx-en rulles tilbake.
   if (payment.invoiceId) {
-    try {
-      await markInvoicePaid(payment.invoiceId, Number(payment.amount), `stripe:${intent.id}`);
-    } catch (err: unknown) {
-      logger.error(TAG, `markInvoicePaid feilet`, { invoiceId: payment.invoiceId, error: String(err) });
-    }
+    await markInvoicePaid(payment.invoiceId, Number(payment.amount), `stripe:${intent.id}`);
   } else {
     // For in_package-flyt: utsted faktura nå (den ligger klar til 3PL).
-    const [order] = await db.select({
+    const [order] = await tx.select({
       id: orders.id, deliveryMethod: orders.deliveryMethod, frontId: orders.frontId,
     }).from(orders).where(eq(orders.id, payment.orderId)).limit(1);
     if (order && (order.deliveryMethod ?? "portal_only") !== "email") {
-      try {
-        const issued = await issueInvoice(order.id);
-        await db.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
-          .where(eq(payments.id, payment.id));
-        await markInvoicePaid(issued.invoice.id, Number(payment.amount), `stripe:${intent.id}`);
-      } catch (err: unknown) {
-        logger.error(TAG, `issueInvoice feilet`, { orderId: order.id, error: String(err) });
-      }
+      // Task #2976 — Fase A (nummerering + invoice-rad-insert + 'issued'
+      // ledger) i samme tx. Fase B (PDF + arkiv + accounting) går på
+      // post-commit-køen så pool-klienten slippes raskt.
+      const issued = await issueInvoiceTx(tx, order.id);
+      await tx.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
+        .where(eq(payments.id, payment.id));
+      postCommit.push(() => issued.finalize());
+      postCommit.push(() => markInvoicePaid(issued.invoice.id, Number(payment.amount), `stripe:${intent.id}`));
     }
   }
 
@@ -225,23 +240,28 @@ async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<v
     }
   }
 
-  // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
-  // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
-  try {
-    await decrementStockForOrder(payment.orderId);
-  } catch (err: unknown) {
-    logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
-  }
+  // Lager-decrement (Task #265 + Task #2976). Kjøres i samme tx som
+  // ordre-status og dedupe-rad. Krasj her ruller tilbake ALT —
+  // ingen orphan invoice-nummer, ingen partial decrement.
+  // Cache-invalidate skjer post-commit (storefront-list-cache må ikke
+  // flushes før Fase A er trygt committet).
+  await decrementStockForOrderTx(tx, payment.orderId);
+  postCommit.push(() => invalidateStorefrontProductsCache());
 
   // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
-  paymentEventBus.publish({
+  // Task #2968: bus-publish er flyttet ut av handleren og fyrer først
+  // ETTER at dedupe-raden er skrevet i `processWebhookEvent`.
+  enqueuePublish({
     orderId: payment.orderId,
     status: "succeeded",
     provider: "stripe",
   });
 }
 
-async function onPaymentIntentFailed(intent: Stripe.PaymentIntent): Promise<void> {
+async function onPaymentIntentFailed(
+  intent: Stripe.PaymentIntent,
+  enqueuePublish: (p: PendingPublish) => void,
+): Promise<void> {
   const payment = await findPaymentByIntent(intent.id);
   const failureCode = intent.last_payment_error?.code ?? null;
   const failureMessage = intent.last_payment_error?.message ?? null;
@@ -257,7 +277,8 @@ async function onPaymentIntentFailed(intent: Stripe.PaymentIntent): Promise<void
         paymentStatus: "psp_failed",
       }).where(eq(orders.id, payment.orderId));
       // Task #1083 — push status-skift til MCP-agenter som venter på ordren.
-      paymentEventBus.publish({
+      // Task #2968: bus-publish er flyttet ut av handleren (se topp av fila).
+      enqueuePublish({
         orderId: payment.orderId,
         status: "failed",
         provider: "stripe",

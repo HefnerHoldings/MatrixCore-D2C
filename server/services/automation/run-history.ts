@@ -26,7 +26,12 @@ export type AutomationRunKind =
   // valid_from/valid_to). Én rad pr. tick som faktisk endret status.
   | "bundle_season_flip"
   // Task #2373 — nattlig backfill av snapshot for ordre uten faktisk-margin-rad.
-  | "order_economics_backfill";
+  | "order_economics_backfill"
+  // Task #3015 — Lønnsomhets-konsoll: nattlige jobber for profit_facts,
+  // AI-insights og alarm-regler.
+  | "profit_facts_snapshot"
+  | "profit_insights_ai"
+  | "profit_alert_rules";
 
 export type AutomationRunStatus = "running" | "completed" | "failed" | "skipped";
 

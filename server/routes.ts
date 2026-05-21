@@ -178,6 +178,7 @@ import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerCdpPublicRoutes } from "./routes/cdp";
 import { registerAdminCdpRoutes } from "./routes/admin-cdp";
+import { registerAdminCdpActivationRoutes } from "./routes/admin-cdp-activation";
 import { registerAdminEdgeGateRoutes } from "./routes/admin-edge-gate";
 import { registerInternalEdgeGateRoutes } from "./routes/internal-edge-gate";
 import { ensureEdgeGateTables } from "./services/edge-gate/ensure-tables";
@@ -667,6 +668,17 @@ export async function registerRoutes(
     logger.error("MultiTenant", "ensureMultiTenantBootstrap failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2978 (DB T-C) — Hot-tabell-indekser med CONCURRENTLY for å
+  // unngå tabell-lås i prod. Speiler indeks-deklarasjonene i
+  // shared/schema/*.ts. MÅ kjøres utenfor transaksjon.
+  try {
+    const { ensureHotIndexes } = await import("./services/ensure-hot-indexes");
+    const result = await ensureHotIndexes();
+    logger.info("HotIndexes", "ensured", result);
+  } catch (err: unknown) {
+    logger.error("HotIndexes", "ensureHotIndexes failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #2489 — Observability + cost-attribution. Idempotent CREATE TABLE
   // IF NOT EXISTS speiler shared/schema/observability.ts.
   try {
@@ -877,6 +889,15 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerCdpPublicRoutes(app);
   registerAdminCdpRoutes(app);
+  registerAdminCdpActivationRoutes(app);
+  // Task #3014 — start aktiverings-relay (abonnement på customerEventBus +
+  // outbox-publisher). Idempotent og non-blocking.
+  try {
+    const { startActivationRelay } = await import("./services/cdp/activation-relay");
+    startActivationRelay();
+  } catch (err) {
+    logger.warn("CDP", "kunne ikke starte aktiverings-relay", { error: err instanceof Error ? err.message : String(err) });
+  }
   // Task #2864 — MatrixCORE Edge-gate (proxy-lag).
   await ensureEdgeGateTables();
   registerAdminEdgeGateRoutes(app);
@@ -1297,6 +1318,10 @@ export async function registerRoutes(
   // Task #2373 — Lønnsomhetsmotor Fase 2 rapport-API.
   const { registerAdminProfitEngineReportRoutes } = await import("./routes/admin-profit-engine-report");
   registerAdminProfitEngineReportRoutes(app);
+  // Task #3015 — Lønnsomhets-konsoll: blended attribution, SKU-profitt,
+  // cohort-LTV, AI-insights, alarm-regler, CSV/PDF eksport.
+  const { registerAdminProfitDashboardRoutes } = await import("./routes/admin-profit-dashboard");
+  registerAdminProfitDashboardRoutes(app);
 
   // Task #2296 — PIM + DAM + product-feeds + public feeds.
   const { registerAdminPimRoutes } = await import("./routes/admin-pim");
@@ -1378,6 +1403,12 @@ export async function registerRoutes(
   const { registerAdminProjectsRoutes, ensureProjectsExtras } = await import("./routes/admin-projects");
   registerAdminProjectsRoutes(app);
   ensureProjectsExtras().catch((err) => logger.warn("projects/ensure", "" + (err as Error).message));
+  // Task #2966 — Team-prosjekter + multi-view + samarbeid.
+  const { registerAdminProjectsCollabRoutes } = await import("./routes/admin-projects-collab");
+  registerAdminProjectsCollabRoutes(app);
+  // Task #2967 — PM-agent admin-API (inbox, agents, plan, signals, meeting-notes).
+  const { registerAdminPmAgentRoutes } = await import("./routes/admin-pm-agent");
+  registerAdminPmAgentRoutes(app);
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);

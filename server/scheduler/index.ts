@@ -254,17 +254,40 @@ async function runQuickTasks(): Promise<void> {
     // Engine-en bruker `helpdesk_escalation_events` for cooldown og
     // idempotens, så å kalle hver quick-tikk (5 min) er trygt.
     const { processHelpdeskEscalations } = await import("./helpdesk-escalation-runner");
+    // Task #2986 — Idempotent retry-jobb for utsatte fulfillment-splittinger.
+    // Plukker `automation_runs`-rader (kind='fulfillment_split_retry',
+    // status='pending') skrevet av checkout-pipelinen når vendor var
+    // midlertidig deaktivert / KYC pending under checkout.
+    const { processFulfillmentSplitRetry } = await import("./fulfillment-split-retry");
+    // Task #3018 — Drift-watcher for CDP-aktiverings-destinasjoner. Leser
+    // cdp_destination_metrics (60-min vindu) og varsler drift når
+    // drop-rate / success-rate / p95-latens bryter tersklene fra
+    // docs/architecture/25-cdp-activation.md. Cooldown via
+    // orb_notifications.dedupKey; snooze pr. destinasjon via
+    // system_settings.cdp_activation_alert_snoozes.
+    const { processCdpDestinationDriftAlerts } = await import("./cdp-destination-drift-alert");
+    // Task #2969 — Resume-state for tunge jobber. `withHeavyJobClaim`
+    // claimer en `automation_runs`-rad per tikk og slipper den når
+    // jobben er ferdig. En annen tikk eller en krasj-restart innenfor
+    // `HEAVY_JOB_RESUME_WINDOW_MIN` (default 10 min) som ser en
+    // uferdig rad, hopper over. PID-OR-clausen sørger for at en run
+    // i samme prosess også blokkerer (forrige tikk er fortsatt i
+    // gang); etter en graceful restart vil forrige PID alltid ha satt
+    // `finished_at`, så normal-restart blokkerer ikke første kjøring.
+    const { withHeavyJobClaim } = await import("./run-claim");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
-      processAbandonedCartsJob(),
+      withHeavyJobClaim("abandoned_cart", () => processAbandonedCartsJob()),
       processExpiredCheckouts(),
       processTryOnCleanup(),
       processConversionRetry(),
       processReviewRequests(),
       (await import("./ecommerce-jobs")).processWinbackQueue(),
       processScheduledRuns(),
-      processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
+      withHeavyJobClaim("subscription_renewal", () =>
+        processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
+      ),
       processBehavioralSessionAggregation(),
       processSourceHealthChecks(),
       processDriftskoAlerts(),
@@ -296,13 +319,20 @@ async function runQuickTasks(): Promise<void> {
       // Task #1976 — Sesong-scheduler for bundles (auto-flip status
       // basert på valid_from/valid_to). Logges i automation_runs.
       (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
-      processPendingWebhookDeliveries(50),
+      // Task #2968 — Vipps express-hydration kjøres ut av webhook-stien
+      // og inn i scheduler. Plukker pending markører fra orders.metadata
+      // og kaller Vipps userInfo + sender bekreftelses-e-post/SMS med
+      // backoff. Idempotent på markør-state (completed/failed).
+      (await import("./vipps-express-hydration")).processVippsExpressHydration(),
+      withHeavyJobClaim("webhook_deliveries", () => processPendingWebhookDeliveries(50)),
       processChannelQuickSync(),
       processMembershipLifecycle(),
       processHelpdeskEscalations(),
+      processFulfillmentSplitRetry(),
+      processCdpDestinationDriftAlerts(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -730,6 +760,14 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`activity_log_retention`) eller env
     // (`ACTIVITY_LOG_RETENTION_DAYS`, range 30-1825).
     const { processActivityLogPrune } = await import("./activity-log-prune");
+    // Task #2980 (DB T-E) — nattlig prune av `system_events` og
+    // `referral_tracking_events` (de raskest-voksende telemetri-
+    // tabellene). Defaults: 30 d for system_events, 90 d for
+    // referral_tracking_events. Batched DELETE (10k rader pr.
+    // iterasjon). Konfig: system_settings + env-overrides. Detaljer:
+    // docs/architecture/23-telemetry-retention.md.
+    const { processSystemEventsPrune } = await import("./system-events-prune");
+    const { processReferralTrackingEventsPrune } = await import("./referral-tracking-events-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -829,6 +867,8 @@ async function runDailyTasks(): Promise<void> {
     // som utløper innen 48 timer. Markerer i tillegg pending-rader hvor
     // expiresAt < now som status='expired'. Idempotent via reminder_sent_at.
     const { processB2bInvitationReminders } = await import("./b2b-invitation-reminders");
+    // Task #2966 — Recurring project-task materialiser.
+    const { processProjectTaskRecurring } = await import("./project-task-recurring");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -882,6 +922,8 @@ async function runDailyTasks(): Promise<void> {
       processDriftskoSnoozeHistoryPrune(),
       processStorefrontLegacyForwardsPrune(),
       processActivityLogPrune(),
+      processSystemEventsPrune(),
+      processReferralTrackingEventsPrune(),
       processVideoReviewUploadsCleanup(),
       processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),
@@ -912,6 +954,7 @@ async function runDailyTasks(): Promise<void> {
       }),
       processB2bDunningTick(),
       processB2bInvitationReminders(),
+      processProjectTaskRecurring(),
       // Task #2755 — Modul J: nattlig WCAG 2.2-skann av aktive fronter.
       (async () => {
         const { processWcagNightlyScan } = await import("./wcag-nightly");
@@ -923,6 +966,22 @@ async function runDailyTasks(): Promise<void> {
       (async () => {
         const { runMarketplacePayoutsDaily } = await import("./marketplace-payouts");
         return runMarketplacePayoutsDaily();
+      })(),
+      // Task #3015 — Lønnsomhets-konsoll: nattlige jobber. Kjør i orden
+      // implisitt via Promise.allSettled (alle starter samtidig — insights
+      // og alarm-regler leser profit_facts som ble skrevet i går eller
+      // tidligere, så de er ikke avhengig av samme-natt-snapshot).
+      (async () => {
+        const { processProfitFactsSnapshotDaily } = await import("../services/profit-engine/profit-facts-snapshot");
+        return processProfitFactsSnapshotDaily();
+      })(),
+      (async () => {
+        const { processProfitInsightsDaily } = await import("../services/profit-engine/profit-insights-ai");
+        return processProfitInsightsDaily();
+      })(),
+      (async () => {
+        const { evaluateProfitAlertRules } = await import("../services/profit-engine/profit-alert-rules");
+        return evaluateProfitAlertRules();
       })(),
     ]);
 
@@ -960,6 +1019,8 @@ async function runDailyTasks(): Promise<void> {
       "DriftskoSnoozeHistoryPrune",
       "StorefrontLegacyForwardsPrune",
       "ActivityLogPrune",
+      "SystemEventsPrune",
+      "ReferralTrackingEventsPrune",
       "VideoReviewUploadsCleanup",
       "StudioLegacyVideosCleanup",
       "UploadImageOrphansCleanup",
@@ -989,6 +1050,9 @@ async function runDailyTasks(): Promise<void> {
       "B2bInvitationReminders",
       "WcagNightlyScan",
       "MarketplacePayoutsDaily",
+      "ProfitFactsSnapshot",
+      "ProfitInsightsAi",
+      "ProfitAlertRules",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -1121,6 +1185,19 @@ export async function runScheduler(): Promise<void> {
     await processAiCitationCheck();
     await processCannibalizationAnalysis();
 
+    // Task #2967 — PM-agent: daglig sammendrag (kjøres via runDailyTasks-vinduet
+    // litt ovenfor; vi pinger her best-effort så orb-puls + e-post går ut én
+    // gang per døgn selv om vi ikke har fullstendig kalender-cron).
+    try {
+      const { runDailySummary } = await import("../services/pm-agent");
+      const r = await runDailySummary();
+      if (r.tenantsSummarized > 0) {
+        logger.info("Scheduler", "PMAgent.dailySummary", r);
+      }
+    } catch (e) {
+      logger.warn("Scheduler", "PMAgent.dailySummary feilet", { error: String(e) });
+    }
+
     const now = Date.now();
     const SIX_HOURS = 6 * 60 * 60 * 1000;
     if (now - lastFullHistorySync > SIX_HOURS) {
@@ -1175,6 +1252,9 @@ let isHelpdeskDmTokenAlertRunning = false;
 // trigger fra admin-knapp.
 let designProgressScanInterval: NodeJS.Timeout | null = null;
 let isDesignProgressScanRunning = false;
+// Task #2967 — PM-agent signal-skann hver 15. min.
+let pmAgentSignalsInterval: NodeJS.Timeout | null = null;
+let isPmAgentSignalsRunning = false;
 let isTrackingFlushRunning = false;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
@@ -1369,6 +1449,37 @@ export function startScheduler(intervalMinutes: number = 180): void {
     }
   })();
 
+  // Task #2967 — PM-agent signal-skann. Hvert 15. min sjekkes alle
+  // signal-adaptere (helpdesk SLA, e-post, lager, connectors, marked,
+  // svindel) og det opprettes inbox-tasks. Idempotens og kjøre-historikk
+  // ligger i automation_runs (kind='pm_signal_*').
+  pmAgentSignalsInterval = setInterval(async () => {
+    if (isPmAgentSignalsRunning) return;
+    isPmAgentSignalsRunning = true;
+    try {
+      const { runAllSignals } = await import("../services/pm-agent");
+      const r = await runAllSignals();
+      if (r.totalCreated > 0 || r.errors > 0) {
+        logger.info("Scheduler", "PMAgent.signals", r);
+      }
+    } catch (e) {
+      logger.warn("Scheduler", "PMAgent.signals feilet", { error: String(e) });
+    } finally {
+      isPmAgentSignalsRunning = false;
+    }
+  }, 15 * 60 * 1000);
+
+  // Seed agent-registry én gang ved oppstart (idempotent).
+  void (async () => {
+    try {
+      const { seedAgentCapabilities } = await import("../services/pm-agent");
+      const r = await seedAgentCapabilities();
+      logger.info("Scheduler", "PMAgent.bootstrap", r);
+    } catch (e) {
+      logger.warn("Scheduler", "PMAgent.bootstrap feilet", { error: String(e) });
+    }
+  })();
+
   designProgressScanInterval = setInterval(async () => {
     if (isDesignProgressScanRunning) return;
     isDesignProgressScanRunning = true;
@@ -1427,6 +1538,10 @@ export function stopScheduler(): void {
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);
     designProgressScanInterval = null;
+  }
+  if (pmAgentSignalsInterval) {
+    clearInterval(pmAgentSignalsInterval);
+    pmAgentSignalsInterval = null;
   }
   logger.info("Scheduler", "Stopped");
 }

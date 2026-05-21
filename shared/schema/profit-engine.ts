@@ -301,3 +301,142 @@ export const insertProductSegmentOverrideSchema = createInsertSchema(productSegm
   createdAt: true,
 });
 export type InsertProductSegmentOverride = z.infer<typeof insertProductSegmentOverrideSchema>;
+
+// ---------------------------------------------------------------------------
+// Task #3015 — Blended attribution og SKU-profitt-dashboard.
+//
+// `profit_facts` er en immutable per-(tenant, day, channel, campaign, product)
+// rad som lagrer alle råstoff-tallene for blended-attribution + SKU-profitt.
+// Re-kjøring for samme dag overskriver kun den dagens rader (UPSERT på unique-
+// nøkkel). Historikken endres aldri når COGS oppdateres bakover.
+//
+// `channel` er ad-platform-key: meta | google | tiktok | email | organic |
+// direct | referral | other. `campaign_id` er ad-konnektor-ID eller NULL.
+// Konvensjon: alle øre-felter er ØRE.
+// ---------------------------------------------------------------------------
+export const ATTRIBUTION_MODELS = ["last_touch", "time_decay", "position_based"] as const;
+export type AttributionModel = (typeof ATTRIBUTION_MODELS)[number];
+
+export const PROFIT_FACT_CHANNELS = [
+  "meta", "google", "tiktok", "email", "organic", "direct", "referral", "other",
+] as const;
+export type ProfitFactChannel = (typeof PROFIT_FACT_CHANNELS)[number];
+
+export const profitFacts = pgTable("profit_facts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  day: date("day").notNull(),
+  channel: text("channel").notNull(),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  productId: varchar("product_id"),
+  sku: text("sku"),
+  productName: text("product_name"),
+  units: integer("units").notNull().default(0),
+  ordersCount: integer("orders_count").notNull().default(0),
+  revenueOre: integer("revenue_ore").notNull().default(0),
+  cogsOre: integer("cogs_ore").notNull().default(0),
+  shippingCostOre: integer("shipping_cost_ore").notNull().default(0),
+  pspFeeOre: integer("psp_fee_ore").notNull().default(0),
+  refundsOre: integer("refunds_ore").notNull().default(0),
+  returnsCostOre: integer("returns_cost_ore").notNull().default(0),
+  attributedAdSpendOre: integer("attributed_ad_spend_ore").notNull().default(0),
+  attributionModel: text("attribution_model").notNull().default("last_touch"),
+  computedAt: timestamp("computed_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("profit_facts_unique_idx").on(
+    table.tenantId, table.day, table.channel, table.campaignId, table.productId,
+  ),
+  index("profit_facts_tenant_day_idx").on(table.tenantId, table.day),
+  index("profit_facts_channel_idx").on(table.channel),
+  index("profit_facts_product_idx").on(table.productId),
+]);
+export type ProfitFact = typeof profitFacts.$inferSelect;
+export const insertProfitFactSchema = createInsertSchema(profitFacts).omit({
+  id: true, computedAt: true,
+});
+export type InsertProfitFact = z.infer<typeof insertProfitFactSchema>;
+
+// ---------------------------------------------------------------------------
+// profit_alert_rules — admin-konfigurerte regler som evalueres nattlig og
+// dispatcher driftsko-alarm når terskel-vilkår oppfylles.
+//
+// Eksempler:
+//   - {metric:'sku_margin_ore', operator:'lt', threshold:0, windowDays:21, scope:'product'}
+//   - {metric:'roas', operator:'pct_change', threshold:-30, windowDays:14, scope:'channel'}
+// ---------------------------------------------------------------------------
+export const PROFIT_ALERT_METRICS = [
+  "sku_margin_ore",
+  "sku_margin_pct",
+  "roas",
+  "ncac_ore",
+  "mer",
+  "ad_spend_ore",
+  "channel_revenue_ore",
+] as const;
+export type ProfitAlertMetric = (typeof PROFIT_ALERT_METRICS)[number];
+
+export const PROFIT_ALERT_OPERATORS = ["lt", "gt", "lte", "gte", "pct_change"] as const;
+export type ProfitAlertOperator = (typeof PROFIT_ALERT_OPERATORS)[number];
+
+export const PROFIT_ALERT_SCOPES = ["tenant", "channel", "campaign", "product"] as const;
+export type ProfitAlertScope = (typeof PROFIT_ALERT_SCOPES)[number];
+
+export const profitAlertRules = pgTable("profit_alert_rules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  name: text("name").notNull(),
+  metric: text("metric").notNull(),
+  operator: text("operator").notNull(),
+  threshold: numeric("threshold").notNull(),
+  windowDays: integer("window_days").notNull().default(7),
+  scope: text("scope").notNull().default("tenant"),
+  scopeFilter: jsonb("scope_filter").default(sql`'{}'::jsonb`),
+  consecutivePeriods: integer("consecutive_periods").notNull().default(1),
+  active: boolean("active").notNull().default(true),
+  createdBy: varchar("created_by"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  lastEvaluatedAt: timestamp("last_evaluated_at"),
+  lastTriggeredAt: timestamp("last_triggered_at"),
+}, (table) => [
+  index("profit_alert_rules_tenant_idx").on(table.tenantId),
+  index("profit_alert_rules_active_idx").on(table.active),
+]);
+export type ProfitAlertRule = typeof profitAlertRules.$inferSelect;
+export const insertProfitAlertRuleSchema = createInsertSchema(profitAlertRules).omit({
+  id: true, createdAt: true, lastEvaluatedAt: true, lastTriggeredAt: true,
+});
+export type InsertProfitAlertRule = z.infer<typeof insertProfitAlertRuleSchema>;
+
+// ---------------------------------------------------------------------------
+// ai_artifacts — versjonerte AI-genererte oppsummeringer (insights). Brukes
+// av profit-insights-jobben for ukentlig oppsummering. `kind` lar oss
+// gjenbruke tabellen for andre AI-artefakter (rapport-sammendrag, brandbook-
+// dryss). `source_pointers` peker tilbake til (table, ids) som ble brukt
+// som input — for kvalitets-måling og rev-trace.
+// ---------------------------------------------------------------------------
+export const aiArtifacts = pgTable("ai_artifacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  kind: text("kind").notNull(),
+  scopeKey: text("scope_key"),
+  periodStart: date("period_start"),
+  periodEnd: date("period_end"),
+  version: integer("version").notNull().default(1),
+  model: text("model"),
+  promptHash: text("prompt_hash"),
+  bodyMd: text("body_md").notNull(),
+  sourcePointers: jsonb("source_pointers").default(sql`'{}'::jsonb`),
+  qualityScore: numeric("quality_score"),
+  qualityNotes: text("quality_notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ai_artifacts_tenant_kind_idx").on(table.tenantId, table.kind),
+  index("ai_artifacts_period_idx").on(table.periodEnd),
+]);
+export type AiArtifact = typeof aiArtifacts.$inferSelect;
+export const insertAiArtifactSchema = createInsertSchema(aiArtifacts).omit({
+  id: true, createdAt: true,
+});
+export type InsertAiArtifact = z.infer<typeof insertAiArtifactSchema>;

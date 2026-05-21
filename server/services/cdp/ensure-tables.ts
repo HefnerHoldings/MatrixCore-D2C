@@ -315,4 +315,76 @@ export async function ensureCdpTables(): Promise<void> {
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_identity_match_candidates_pair_idx ON cdp_identity_match_candidates (anonymous_profile_id, known_profile_id)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_identity_match_candidates_status_idx ON cdp_identity_match_candidates (status, score_bp)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_identity_match_candidates_tenant_idx ON cdp_identity_match_candidates (tenant_id, status)`);
+
+  // Task #3014 — CDP-aktiveringslag: traits_snapshot, outbox, metrics.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS traits_snapshot (
+      tenant_id varchar NOT NULL DEFAULT '__null__',
+      customer_id varchar NOT NULL,
+      profile_id varchar,
+      clv_predicted_ore bigint NOT NULL DEFAULT 0,
+      churn_risk integer NOT NULL DEFAULT 0,
+      next_order_at timestamp,
+      preferred_channel text,
+      rfm_segment text,
+      segment_memberships jsonb NOT NULL DEFAULT '[]'::jsonb,
+      audience_memberships jsonb NOT NULL DEFAULT '[]'::jsonb,
+      extras jsonb NOT NULL DEFAULT '{}'::jsonb,
+      updated_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS traits_snapshot_unique_idx ON traits_snapshot (tenant_id, customer_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS traits_snapshot_profile_idx ON traits_snapshot (profile_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS traits_snapshot_updated_idx ON traits_snapshot (updated_at)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_customer_event_outbox (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      customer_id varchar,
+      profile_id varchar,
+      anonymous_id varchar,
+      event_name text NOT NULL,
+      event_id text NOT NULL,
+      identity_key text,
+      payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+      consent_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
+      front_id varchar,
+      occurred_at timestamp NOT NULL DEFAULT now(),
+      processed_at timestamp,
+      published_at timestamp,
+      attempts integer NOT NULL DEFAULT 0,
+      last_error text
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_customer_event_outbox_event_unique_idx ON cdp_customer_event_outbox (event_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_customer_event_outbox_pending_idx ON cdp_customer_event_outbox (processed_at, occurred_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_customer_event_outbox_tenant_idx ON cdp_customer_event_outbox (tenant_id, occurred_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_customer_event_outbox_customer_idx ON cdp_customer_event_outbox (customer_id)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_destination_metrics (
+      destination_id varchar NOT NULL,
+      tenant_id varchar NOT NULL DEFAULT '__null__',
+      bucket_start timestamp NOT NULL,
+      events_sent integer NOT NULL DEFAULT 0,
+      events_dropped_consent integer NOT NULL DEFAULT 0,
+      events_dropped_dedupe integer NOT NULL DEFAULT 0,
+      events_dropped_fraud integer NOT NULL DEFAULT 0,
+      events_failed integer NOT NULL DEFAULT 0,
+      latency_ms_sum bigint NOT NULL DEFAULT 0,
+      latency_ms_count integer NOT NULL DEFAULT 0,
+      latency_ms_max integer NOT NULL DEFAULT 0,
+      updated_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_destination_metrics_unique_idx ON cdp_destination_metrics (destination_id, bucket_start)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destination_metrics_tenant_idx ON cdp_destination_metrics (tenant_id, bucket_start)`);
+
+  // Task #3014 — dedupe-nøkkel for realtime relay. Egen kolonne med
+  // partiell unique-indeks slik at samme event_id ikke kan leveres to
+  // ganger til samme destinasjon. WHERE-klausulen sørger for at
+  // ikke-realtime rader (audience-sync, scheduled) ikke påvirkes.
+  await db.execute(sql`ALTER TABLE cdp_destination_syncs ADD COLUMN IF NOT EXISTS realtime_event_id text`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_destination_syncs_realtime_event_unique_idx ON cdp_destination_syncs (destination_id, realtime_event_id) WHERE realtime_event_id IS NOT NULL`);
 }

@@ -70,6 +70,11 @@ const KNOWN_UPLOAD_SOURCES = [
   // bli regnet som "kjent" og ikke "unknown".
   "live_shopping_clip",
   "ai_video",
+  // Task #2970 — Vedlegg lastet opp i prosjekt-drawer'en signeres via
+  // `getTaskAttachmentUploadURL(...)` og havner under
+  // `uploads/projects/<projectId>/<taskId>/<filnavn>`. Bilde-vedlegg som
+  // ikke lenger refereres av `task_attachments.url` ryddes opp her.
+  "projects",
 ] as const;
 type KnownUploadSource = typeof KNOWN_UPLOAD_SOURCES[number];
 type UploadSourceTag = KnownUploadSource | "unknown";
@@ -84,6 +89,7 @@ function emptyBySource(): Record<UploadSourceTag, number> {
     video_review: 0,
     live_shopping_clip: 0,
     ai_video: 0,
+    projects: 0,
     unknown: 0,
   };
 }
@@ -203,6 +209,12 @@ export async function processUploadImageOrphansCleanup(
     const { db } = await import("../db");
     const { withdrawalRequests } = await import("@shared/schema/billing");
     const { surveyUgcSubmissions } = await import("@shared/schema/surveys");
+    // Task #2970 — Prosjekt-vedlegg refereres via `task_attachments.url`.
+    // Vi må ekskludere disse fra sletting selv om stien ligger under
+    // `uploads/projects/...` og er eldre enn cutoff. Når task'en (og
+    // dermed FK-cascade `task_attachments`-raden) er slettet, blir
+    // referansen borte og objektet plukkes opp av cleanup.
+    const { taskAttachments } = await import("@shared/schema/projects");
     const { inArray } = await import("drizzle-orm");
 
     const parts = privateDir.split("/").filter(Boolean);
@@ -302,9 +314,24 @@ export async function processUploadImageOrphansCleanup(
     }
     referenced.survey = referencedSurvey.size;
 
+    // Task #2970 — Prosjekt-vedlegg under `uploads/projects/...`.
+    const referencedAttachments = new Set<string>();
+    try {
+      const attachmentRows = await db
+        .select({ path: taskAttachments.url })
+        .from(taskAttachments)
+        .where(inArray(taskAttachments.url, paths));
+      for (const r of attachmentRows) {
+        if (r.path) referencedAttachments.add(r.path);
+      }
+    } catch (err) {
+      logger.warn(TAG, "Kunne ikke slå opp task_attachments.url", { error: String(err) });
+    }
+
     for (const c of candidates) {
       if (referencedReturns.has(c.objectPath)) continue;
       if (referencedSurvey.has(c.objectPath)) continue;
+      if (referencedAttachments.has(c.objectPath)) continue;
       // Task #2230 — bestem kilde FØR sletting: les `metadata.source`
       // (satt av `x-goog-meta-source`-headeren bundet til signaturen)
       // og fall tilbake på path-segmentet for objekter uten metadata.

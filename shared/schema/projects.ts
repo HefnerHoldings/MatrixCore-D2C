@@ -34,28 +34,54 @@ import { z } from "zod";
 export const PROJECT_STATUSES = ["active", "on_hold", "done", "archived"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
-export const PROJECT_MEMBER_ROLES = ["owner", "editor", "viewer"] as const;
+// `editor` beholdes som synonym for `contributor` for bakover-kompat
+// med rader skrevet av fundament-tasken (#2965). Begge gir samme rett.
+export const PROJECT_MEMBER_ROLES = ["owner", "contributor", "editor", "viewer"] as const;
 export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];
+
+export const PROJECT_MEMBER_WRITE_ROLES: ReadonlyArray<ProjectMemberRole> = [
+  "owner",
+  "contributor",
+  "editor",
+];
 
 export const TASK_STATUSES = ["todo", "in_progress", "blocked", "done", "cancelled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 // Oppgave-kind: personlig (privat To-Do), team (i et prosjekt), eller
-// agent_run (autogenerert av PM-agenten — kommer i påfølgende task).
-export const TASK_KINDS = ["personal", "team", "agent_run"] as const;
+// agent_run (autogenerert av PM-agenten). Task #2967 utvider med
+// kategori-kinds som speiler tverr-funksjonelle teamer.
+export const TASK_KINDS = [
+  "personal",
+  "team",
+  "agent_run",
+  "agent",
+  "support",
+  "ops",
+  "marketing",
+  "fraud",
+] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
 // Hvor kom oppgaven fra? `manual` er default. Resten brukes av
-// auto-ingestion-pipelinen som kommer i påfølgende task.
+// auto-ingestion-pipelinen (#2967). Spesifikke under-kinds
+// (sla_breach, action_required, trending) lagres i source_meta.
 export const TASK_SOURCE_KINDS = [
   "manual",
   "helpdesk",
+  "helpdesk_sla_breach",
   "email",
+  "email_action_required",
   "low_stock",
   "connector_health",
   "fraud",
+  "fraud_alert",
   "autopilot",
+  "autopilot_review",
+  "trending_product",
   "agent",
+  "pm_agent_error",
+  "meeting_notes",
   "calendar",
   "review",
 ] as const;
@@ -94,6 +120,11 @@ export const projects = pgTable(
     // Når prosjektet er ferdig/arkivert.
     archivedAt: timestamp("archived_at"),
     settings: jsonb("settings").default(sql`'{}'::jsonb`),
+    // Task #2967 — Budsjett pr prosjekt. Når runneren oppdager at brukt
+    // kost/minutter krysser 80 % av budsjettet sendes advarsel; ved 100 %
+    // blokkeres nye agent-kjøringer. NULL = ubegrenset (default).
+    budgetOre: integer("budget_ore"),
+    budgetMinutes: integer("budget_minutes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -201,6 +232,20 @@ export const tasks = pgTable(
     // Kost-estimat / faktisk kost for agent-runs (ØRE per konvensjon).
     estimatedCostOre: integer("estimated_cost_ore"),
     actualCostOre: integer("actual_cost_ore"),
+    // Task #2966 — manuelt tids-estimat (minutter) brukt av Gantt/
+    // tidslinjen for å beregne critical path og milepæl-progresjon.
+    estimatedMinutes: integer("estimated_minutes"),
+    actualMinutes: integer("actual_minutes"),
+    // Markering som "milepæl" — vises som diamant i Gantt, ignoreres i
+    // critical-path-vekt (varighet 0).
+    isMilestone: boolean("is_milestone").notNull().default(false),
+    // Recurring-regel (RRULE-light). JSON-form:
+    //   { freq: 'daily'|'weekly'|'monthly', interval?: number,
+    //     byWeekday?: number[] (0-6, mandag-søndag),
+    //     until?: ISO-string, lastMaterializedAt?: ISO-string }
+    // Tom = ikke-recurring. Scheduler-jobben `processProjectTaskRecurring`
+    // materialiserer neste instans og bumper `lastMaterializedAt`.
+    recurringRule: jsonb("recurring_rule"),
     // Fritekst-felt for ingestion-metadata (helpdesk-ticket-id, lager-
     // SKU, autopilot-trigger-id osv).
     sourceRef: text("source_ref"),
@@ -221,6 +266,18 @@ export const tasks = pgTable(
     index("tasks_tenant_kind_status_idx").on(t.tenantId, t.kind, t.status),
   ],
 );
+
+export const RECURRING_FREQS = ["daily", "weekly", "monthly"] as const;
+export type RecurringFreq = (typeof RECURRING_FREQS)[number];
+
+export const recurringRuleSchema = z.object({
+  freq: z.enum(RECURRING_FREQS),
+  interval: z.number().int().min(1).max(365).optional(),
+  byWeekday: z.array(z.number().int().min(0).max(6)).optional(),
+  until: z.string().datetime().optional(),
+  lastMaterializedAt: z.string().datetime().optional(),
+});
+export type RecurringRule = z.infer<typeof recurringRuleSchema>;
 
 export const insertTaskSchema = createInsertSchema(tasks).omit({
   id: true,
@@ -389,6 +446,11 @@ export const taskAgentRuns = pgTable(
     costOre: integer("cost_ore"),
     tokensInput: integer("tokens_input"),
     tokensOutput: integer("tokens_output"),
+    // Task #2967 — Idempotens-nøkkel for runner. Samme (task_id +
+    // capability_slug + idempotency_key) skal aldri kjøre to ganger;
+    // ny call returnerer eksisterende rad i stedet for å lage en ny.
+    idempotencyKey: text("idempotency_key"),
+    durationMs: integer("duration_ms"),
     startedAt: timestamp("started_at"),
     finishedAt: timestamp("finished_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -396,6 +458,7 @@ export const taskAgentRuns = pgTable(
   (t) => [
     index("task_agent_runs_task_idx").on(t.taskId),
     index("task_agent_runs_status_idx").on(t.status),
+    uniqueIndex("task_agent_runs_idem_uq").on(t.taskId, t.capabilitySlug, t.idempotencyKey),
   ],
 );
 
@@ -407,3 +470,50 @@ export const insertTaskAgentRunSchema = createInsertSchema(taskAgentRuns).omit({
 });
 export type InsertTaskAgentRun = z.infer<typeof insertTaskAgentRunSchema>;
 export type TaskAgentRun = typeof taskAgentRuns.$inferSelect;
+
+// =====================================================================
+// Task #2972 — project_saved_views
+//
+// Lagrer en navngitt filter-kombinasjon per (tenant, user, project) for
+// prosjekt-oppgavevisningene (Liste / Kanban / Matrix / Tidslinje).
+// Filtre er fritt JSON-objekt for å unngå migrasjoner når vi utvider
+// med nye filter-typer; Zod-skjemaet under definerer den kjente formen.
+// =====================================================================
+export const projectSavedViews = pgTable(
+  "project_saved_views",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: varchar("tenant_id").notNull(),
+    projectId: varchar("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: varchar("user_id").notNull(),
+    name: text("name").notNull(),
+    viewMode: text("view_mode"),
+    filters: jsonb("filters").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("project_saved_views_project_user_idx").on(t.projectId, t.userId),
+    uniqueIndex("project_saved_views_project_user_name_uq").on(
+      t.projectId,
+      t.userId,
+      t.name,
+    ),
+  ],
+);
+
+export const savedViewFiltersSchema = z.object({
+  statuses: z.array(z.enum(TASK_STATUSES)).optional(),
+  assigneeUserIds: z.array(z.string().min(1)).optional(),
+  priority: z.enum(["urgent", "important", "urgent_and_important", "none"]).optional(),
+  dueRange: z.enum(["overdue", "today", "this_week", "next_week", "no_due"]).optional(),
+});
+export type SavedViewFilters = z.infer<typeof savedViewFiltersSchema>;
+
+export const insertProjectSavedViewSchema = createInsertSchema(projectSavedViews).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProjectSavedView = z.infer<typeof insertProjectSavedViewSchema>;
+export type ProjectSavedView = typeof projectSavedViews.$inferSelect;

@@ -159,9 +159,30 @@ process.on('uncaughtException', (err) => {
   gracefulShutdown('uncaughtException');
 });
 
+// Task #2969 — Eksportert helper for å avgjøre om en unhandled rejection
+// skal trigge graceful shutdown. Kommaseparert allow-list i
+// `UNHANDLED_REJECTION_IGNORE` matches mot reason-meldingen (substring,
+// case-insensitive). Tom liste = ingen unntak. Eksportert for unit-test.
+export function shouldIgnoreUnhandledRejection(
+  reason: unknown,
+  raw: string | undefined = process.env.UNHANDLED_REJECTION_IGNORE,
+): boolean {
+  if (!raw) return false;
+  const message = reason instanceof Error
+    ? `${reason.name}: ${reason.message}`
+    : String(reason ?? "");
+  const lc = message.toLowerCase();
+  const needles = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  return needles.some((n) => lc.includes(n.toLowerCase()));
+}
+
 process.on('unhandledRejection', (reason) => {
   const r = reason instanceof Error ? reason : new Error(String(reason));
-  logger.error("Process", "Unhandled promise rejection", { reason: r.message });
+  const ignore = shouldIgnoreUnhandledRejection(r);
+  logger.error("Process", "Unhandled promise rejection", {
+    reason: r.message,
+    ignored: ignore || undefined,
+  });
   // Task #2489 — Persistér også unhandled-rejections.
   void import("./services/observability/error-tracker").then(({ recordTenantError }) =>
     recordTenantError({
@@ -180,6 +201,15 @@ process.on('unhandledRejection', (reason) => {
       ipAddress: null,
     }),
   ).catch(() => { /* never throw */ });
+  // Task #2969 — Speil `uncaughtException`-håndteringen: en upålitelig
+  // promise-flyt etterlater oss i ukjent state. Default = graceful
+  // shutdown så orkestratoren restarter prosessen. Kjente harmløse
+  // rejections (f.eks. fra eksterne SDK-er som spyr ut warnings) kan
+  // overstyres via `UNHANDLED_REJECTION_IGNORE` (kommaseparert
+  // substring-match mot reason-meldingen).
+  if (!ignore) {
+    gracefulShutdown('unhandledRejection');
+  }
 });
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
@@ -309,33 +339,69 @@ function gracefulShutdown(signal: string) {
     logger.warn("Bootstrap", "PSP billing-adapter kunne ikke aktiveres", { error: err instanceof Error ? err.message : String(err) });
   }
 
-  app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
+  app.use(async (err: any, req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return;
-    const status = err.status || err.statusCode || 500;
-    const message = status >= 500 ? "Internal Server Error" : (err.message || "An error occurred");
-    logger.error("Express", err.message || String(err), status >= 500 ? { stack: err.stack } : undefined);
-    // Task #2489 — fanger 5xx i `tenant_errors`. Best-effort.
+
+    // Task #2969 — Differensier på error-klasse FØR vi velger status.
+    // Zod-valideringsfeil → 422 med felt-detaljer, kjente domain-errors
+    // (auth, not-found, conflict) → tydelig 4xx med kode, ellers
+    // beholder vi err.status/err.statusCode hvis satt, fallback 500.
+    const { classifyExpressError } = await import("./error-classifier");
+    const classified = classifyExpressError(err);
+    const status = classified.status;
+    const message = classified.clientMessage;
+
     if (status >= 500) {
-      void (async () => {
-        try {
-          const { recordTenantError, extractTenantFromRequest } = await import("./services/observability/error-tracker");
-          const tenantInfo = extractTenantFromRequest(req);
-          await recordTenantError({
-            ...tenantInfo,
-            method: req.method,
-            path: req.originalUrl ?? req.url,
-            statusCode: status,
-            errorName: err.name,
-            errorMessage: err.message || String(err),
-            stackTrace: err.stack ?? null,
-            source: "express",
-            userAgent: req.header?.("user-agent") ?? null,
-            ipAddress: req.ip ?? null,
-          });
-        } catch { /* swallow */ }
-      })();
+      logger.error("Express", err.message || String(err), { stack: err.stack });
+    } else {
+      logger.warn("Express", `${status} ${err.message || String(err)}`);
     }
-    res.status(status).json({ error: message });
+
+    // Task #2489 — fanger 5xx i `tenant_errors`. Task #2969 — vi venter
+    // (med 2s timeout) og har stderr-fallback hvis DB-skriv feiler,
+    // slik at incident-loggen aldri tapes.
+    if (status >= 500) {
+      try {
+        const tracker = await import("./services/observability/error-tracker");
+        const tenantInfo = tracker.extractTenantFromRequest(req);
+        const payload = {
+          ...tenantInfo,
+          method: req.method,
+          path: req.originalUrl ?? req.url,
+          statusCode: status,
+          errorName: err.name,
+          errorMessage: err.message || String(err),
+          stackTrace: err.stack ?? null,
+          source: "express" as const,
+          userAgent: req.header?.("user-agent") ?? null,
+          ipAddress: req.ip ?? null,
+        };
+        const timeoutMs = 2000;
+        await Promise.race([
+          tracker.recordTenantError(payload),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("recordTenantError timeout")), timeoutMs),
+          ),
+        ]);
+      } catch (trackErr) {
+        // Fail-safe: skriv hele payloaden til logger.error med tydelig
+        // prefiks så ops kan grepe ut tapte incidents fra stderr/JSON-logg.
+        logger.error("Express", "INCIDENT_RECORDING_FAILED", {
+          trackerError: trackErr instanceof Error ? trackErr.message : String(trackErr),
+          method: req.method,
+          path: req.originalUrl ?? req.url,
+          statusCode: status,
+          errorName: err.name,
+          errorMessage: err.message || String(err),
+          stack: err.stack ?? null,
+        });
+      }
+    }
+
+    const body: Record<string, unknown> = { error: message };
+    if (classified.errorCode) body.code = classified.errorCode;
+    if (classified.details) body.details = classified.details;
+    res.status(status).json(body);
   });
 
   if (process.env.NODE_ENV === "production") {

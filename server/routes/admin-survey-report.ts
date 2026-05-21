@@ -740,11 +740,31 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
+      // Task #2979 — Smal projeksjon: rapporten bruker kun et lite
+      // utvalg felter fra hver tabell. SELECT * dro tidligere inn store
+      // jsonb-felter (graph, ai-payload, m.m.) som ble kastet rett etter.
       const [invs, resps, offers, queueRows] = await Promise.all([
-        db.select().from(surveyInvitations).where(and(eq(surveyInvitations.surveyId, survey.id), gte(surveyInvitations.createdAt, since))),
-        db.select().from(surveyResponses).where(and(eq(surveyResponses.surveyId, survey.id), gte(surveyResponses.completedAt, since))),
-        db.select().from(surveyOpenOffers).where(and(eq(surveyOpenOffers.surveyId, survey.id), gte(surveyOpenOffers.createdAt, since))),
-        db.select().from(surveyApprovalQueue).where(and(eq(surveyApprovalQueue.frontId, survey.frontId), gte(surveyApprovalQueue.createdAt, since))),
+        db.select({
+          status: surveyInvitations.status,
+          openedAt: surveyInvitations.openedAt,
+          answeredAt: surveyInvitations.answeredAt,
+          subjectVariantKey: surveyInvitations.subjectVariantKey,
+        }).from(surveyInvitations).where(and(eq(surveyInvitations.surveyId, survey.id), gte(surveyInvitations.createdAt, since))),
+        db.select({
+          starScores: surveyResponses.starScores,
+          aiBucket: surveyResponses.aiBucket,
+          choices: surveyResponses.choices,
+          completedAt: surveyResponses.completedAt,
+        }).from(surveyResponses).where(and(eq(surveyResponses.surveyId, survey.id), gte(surveyResponses.completedAt, since))),
+        db.select({
+          offerType: surveyOpenOffers.offerType,
+          rewardOre: surveyOpenOffers.rewardOre,
+          status: surveyOpenOffers.status,
+        }).from(surveyOpenOffers).where(and(eq(surveyOpenOffers.surveyId, survey.id), gte(surveyOpenOffers.createdAt, since))),
+        db.select({
+          status: surveyApprovalQueue.status,
+          issuedGiftCardId: surveyApprovalQueue.issuedGiftCardId,
+        }).from(surveyApprovalQueue).where(and(eq(surveyApprovalQueue.frontId, survey.frontId), gte(surveyApprovalQueue.createdAt, since))),
       ]);
 
       // Hent gavekort-saldo for godkjente UGC for å vise total utstedt verdi.

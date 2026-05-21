@@ -1,0 +1,108 @@
+// Task #3014 — CDP-aktiveringslag.
+//
+// Tre nye tabeller:
+//   - traits_snapshot: reaktivt oppdatert snapshot av Computed Traits
+//     pr. (tenant, customerId). Skrives av RFM-/CLV-/segment-jobber og
+//     leses av /api/admin/cdp/traits/:customerId.
+//   - cdp_customer_event_outbox: outbox-mønster. Hver kunde-handling
+//     committes hit i samme tx som domene-skrivingen, og en publisher
+//     plukker dem opp og NOTIFY-er på `cdp_customer_events`-kanalen.
+//   - cdp_destination_metrics: per (tenant, destinationId) rullende
+//     telling av events sendt/dropped/feilet + latens-percentiler.
+import { sql } from "drizzle-orm";
+import {
+  pgTable,
+  text,
+  varchar,
+  timestamp,
+  integer,
+  jsonb,
+  index,
+  uniqueIndex,
+  bigint,
+} from "drizzle-orm/pg-core";
+
+export const traitsSnapshot = pgTable("traits_snapshot", {
+  tenantId: varchar("tenant_id").notNull().default("__null__"),
+  customerId: varchar("customer_id").notNull(),
+  profileId: varchar("profile_id"),
+  clvPredictedOre: bigint("clv_predicted_ore", { mode: "number" }).default(0).notNull(),
+  churnRisk: integer("churn_risk").default(0).notNull(), // 0–100
+  nextOrderAt: timestamp("next_order_at"),
+  preferredChannel: text("preferred_channel"), // 'email' | 'sms' | 'push' | 'none'
+  rfmSegment: text("rfm_segment"),
+  segmentMemberships: jsonb("segment_memberships")
+    .$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  audienceMemberships: jsonb("audience_memberships")
+    .$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  extras: jsonb("extras").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("traits_snapshot_unique_idx").on(t.tenantId, t.customerId),
+  index("traits_snapshot_profile_idx").on(t.profileId),
+  index("traits_snapshot_updated_idx").on(t.updatedAt),
+]);
+
+export type TraitsSnapshot = typeof traitsSnapshot.$inferSelect;
+
+// =====================================================================
+// cdp_customer_event_outbox — outbox-pattern.
+//
+// Skrives i samme transaksjon som domene-handlingen (purchase, cart-add,
+// review etc.). Publisher tråden plukker `processed_at IS NULL`-rader
+// og publiserer på `cdp_customer_events`-kanalen via cache-transport.
+// =====================================================================
+export const cdpCustomerEventOutbox = pgTable("cdp_customer_event_outbox", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  customerId: varchar("customer_id"),
+  profileId: varchar("profile_id"),
+  anonymousId: varchar("anonymous_id"),
+  eventName: text("event_name").notNull(),
+  eventId: text("event_id").notNull(), // dedupe-nøkkel mot pixel
+  identityKey: text("identity_key"),    // fingeravtrykk fra identity-graf
+  payload: jsonb("payload").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  consentSnapshot: jsonb("consent_snapshot").$type<Record<string, boolean>>().default(sql`'{}'::jsonb`).notNull(),
+  frontId: varchar("front_id"),
+  occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+  processedAt: timestamp("processed_at"),
+  publishedAt: timestamp("published_at"),
+  attempts: integer("attempts").default(0).notNull(),
+  lastError: text("last_error"),
+}, (t) => [
+  index("cdp_customer_event_outbox_pending_idx").on(t.processedAt, t.occurredAt),
+  uniqueIndex("cdp_customer_event_outbox_event_unique_idx").on(t.eventId),
+  index("cdp_customer_event_outbox_tenant_idx").on(t.tenantId, t.occurredAt),
+  index("cdp_customer_event_outbox_customer_idx").on(t.customerId),
+]);
+
+export type CdpCustomerEventOutbox = typeof cdpCustomerEventOutbox.$inferSelect;
+
+// =====================================================================
+// cdp_destination_metrics — rullende telemetri pr. destinasjon.
+//
+// Én rad pr. (destinationId, bucketStart) hvor bucketStart er starten
+// på et 5-minutters vindu. Inkrementeres via UPSERT av relay-laget.
+// =====================================================================
+export const cdpDestinationMetrics = pgTable("cdp_destination_metrics", {
+  destinationId: varchar("destination_id").notNull(),
+  tenantId: varchar("tenant_id").notNull().default("__null__"),
+  bucketStart: timestamp("bucket_start").notNull(),
+  eventsSent: integer("events_sent").default(0).notNull(),
+  eventsDroppedConsent: integer("events_dropped_consent").default(0).notNull(),
+  eventsDroppedDedupe: integer("events_dropped_dedupe").default(0).notNull(),
+  eventsDroppedFraud: integer("events_dropped_fraud").default(0).notNull(),
+  eventsFailed: integer("events_failed").default(0).notNull(),
+  latencyMsSum: bigint("latency_ms_sum", { mode: "number" }).default(0).notNull(),
+  latencyMsCount: integer("latency_ms_count").default(0).notNull(),
+  // p95-estimering: vi lagrer kun max for hvert bucket-vindu og bruker
+  // p95 ≈ max for små vinduer. For fullskala-percentiler trengs t-digest
+  // (egen task hvis behov).
+  latencyMsMax: integer("latency_ms_max").default(0).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("cdp_destination_metrics_unique_idx").on(t.destinationId, t.bucketStart),
+  index("cdp_destination_metrics_tenant_idx").on(t.tenantId, t.bucketStart),
+]);
+
+export type CdpDestinationMetrics = typeof cdpDestinationMetrics.$inferSelect;

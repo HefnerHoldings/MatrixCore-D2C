@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { fronts } from "./fronts";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, check, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 // Task #1109 — FK-koblingen `orders.reorder_invitation_id → reorder_invitations(id)`
@@ -106,9 +106,12 @@ export const customers = pgTable("customers", {
   npsScore: integer("nps_score"),
   lifetimeLoyaltyTier: text("lifetime_loyalty_tier"),
   // Task #2294 — Multi-tenant. Kunder er ALLTID delt på tenant-nivå
-  // (cross-org svindel-graf). Backfilles til Hefner Holdings tenant av
-  // `ensureMultiTenantBootstrap()`. NULL inntil bootstrap har kjørt.
-  tenantId: varchar("tenant_id"),
+  // (cross-org svindel-graf). Task #2979: NOT NULL med default 'matrixcore'
+  // slik at constraint-en holder seg uten å kreve at bootstrap har kjørt
+  // før første insert. Eksisterende NULL-rader backfilles av
+  // `ensureMultiTenantBootstrap()` og av pre-push-cleanup-en i
+  // `scripts/db-push-noninteractive.sh`.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
   // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
   // `db:push` ikke dropper dem mellom store-import-jobber.
@@ -119,6 +122,9 @@ export const customers = pgTable("customers", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("customers_tenant_idx").on(table.tenantId),
+  // Task #2978 (DB T-C) — Composite (tenant_id, email) for checkout-
+  // identifisering: lookup på e-post er ALLTID scope-et per tenant.
+  index("customers_tenant_email_idx").on(table.tenantId, table.email),
   uniqueIndex("customers_source_per_front_uq")
     .on(table.sourceFrontId, table.sourcePlatform, table.sourceId)
     .where(sql`source_platform IS NOT NULL AND source_id IS NOT NULL AND source_front_id IS NOT NULL`),
@@ -147,12 +153,91 @@ export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 export type Customer = typeof customers.$inferSelect;
 export type UpdateCustomer = Partial<InsertCustomer> & { updatedAt?: Date };
 
+// Task #2979 — Kanoniske status-verdier. CHECK-constraints på `orders.status`
+// og `subscriptions.status` håndheves nedenfor via Drizzle `check()`.
+// Settet er konservativt: union av alle eksisterende kall-steder i koden
+// (admin-labels.OrderStatus + analytics-service.VALID_ORDER_STATUSES +
+// 'partially_refunded' fra refusjons-flyten). Endring av enum-verdier er
+// utenfor scope — vi validerer KUN settet som finnes i dag.
+export const ORDER_STATUSES = [
+  "pending",
+  "fraud_held",
+  "processing",
+  "shipped",
+  "delivered",
+  "fulfilled",
+  "completed",
+  "cancelled",
+  "failed",
+  "refunded",
+  "partially_refunded",
+  "woo_created",
+  "woo_failed",
+  "woo_failed_permanent",
+] as const;
+export type OrderStatusValue = (typeof ORDER_STATUSES)[number];
+
+export const SUBSCRIPTION_STATUSES = [
+  "pending",
+  "trialing",
+  "active",
+  "paused",
+  "on-hold",
+  "past_due",
+  "pending-cancel",
+  "cancelled",
+  "expired",
+] as const;
+export type SubscriptionStatusValue = (typeof SUBSCRIPTION_STATUSES)[number];
+
+// Task #2987 — Sentral mapper for "smuglede" status-verdier som kommer fra
+// eksterne kilder (WooCommerce-imports, eldre Woo-eksporter, manuelle
+// admin-input). Alle ikke-kanoniske verdier MÅ rutes gjennom denne mapperen
+// før de skrives til `orders.status` — ellers slår CHECK-constraint-en til
+// ved DB-skrivingen (#2979). Returnerer `null` for ukjente verdier slik at
+// kall-stedet selv kan velge fallback.
+const LEGACY_ORDER_STATUS_ALIASES: Record<string, OrderStatusValue> = {
+  // WooCommerce eldre status-strenger.
+  "pending-payment": "pending",
+  "pending_payment": "pending",
+  "on-hold": "pending",
+  "on_hold": "pending",
+  "wc-pending": "pending",
+  "wc-processing": "processing",
+  "wc-completed": "completed",
+  "wc-cancelled": "cancelled",
+  "wc-refunded": "refunded",
+  "wc-failed": "failed",
+  "trash": "cancelled",
+  // Aliaser fra eldre interne flyter.
+  "fraud-held": "fraud_held",
+  "partial_refund": "partially_refunded",
+  "partial-refunded": "partially_refunded",
+};
+
+export function mapToOrderStatus(raw: string | null | undefined): OrderStatusValue | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  if ((ORDER_STATUSES as readonly string[]).includes(normalized)) {
+    return normalized as OrderStatusValue;
+  }
+  return LEGACY_ORDER_STATUS_ALIASES[normalized] ?? null;
+}
+
+export function isOrderStatus(value: unknown): value is OrderStatusValue {
+  return typeof value === "string" && (ORDER_STATUSES as readonly string[]).includes(value);
+}
+
+export function isSubscriptionStatus(value: unknown): value is SubscriptionStatusValue {
+  return typeof value === "string" && (SUBSCRIPTION_STATUSES as readonly string[]).includes(value);
+}
+
 export const subscriptions = pgTable("subscriptions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   customerId: varchar("customer_id").references(() => customers.id),
   wooSubscriptionId: text("woo_subscription_id").unique(),
   phone: text("phone"),
-  status: text("status").notNull(),
+  status: text("status").$type<SubscriptionStatusValue>().notNull(),
   startDate: timestamp("start_date"),
   endDate: timestamp("end_date"),
   cancelledDate: timestamp("cancelled_date"),
@@ -242,6 +327,17 @@ export const subscriptions = pgTable("subscriptions", {
   index("subscriptions_status_next_billing_idx").on(table.status, table.nextBillingAt),
   index("subscriptions_front_status_idx").on(table.frontId, table.status),
   index("subscriptions_customer_status_idx").on(table.customerId, table.status),
+  // Task #2978 (DB T-C) — GIN på metadata for filter-spørringer som
+  // matcher på `agreementId` (Vipps) og `customerId` (Stripe/Klarna).
+  index("subscriptions_metadata_gin_idx").using("gin", table.metadata),
+  // Task #2979 — håndhev kanonisk status-enum.
+  check(
+    "subscriptions_status_check",
+    sql`${table.status} IN (${sql.join(
+      SUBSCRIPTION_STATUSES.map((s) => sql`${s}`),
+      sql`, `,
+    )})`,
+  ),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
@@ -616,7 +712,10 @@ export const orders = pgTable("orders", {
   // samme språk som kunden valgte i storefronten. NULL = bruk
   // base-locale (nb-NO).
   displayLocale: text("display_locale"),
-  status: text("status").default("pending"),
+  // Task #2987 — `status` typet til `OrderStatusValue` slik at TS fanger
+  // ukjente verdier på kompileringstid (i tillegg til CHECK-constraint i DB).
+  // Eksterne/legacy-verdier MÅ gjennom `mapToOrderStatus` før skriving.
+  status: text("status").$type<OrderStatusValue>().default("pending"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
   utmCampaign: text("utm_campaign"),
@@ -755,6 +854,11 @@ export const orders = pgTable("orders", {
   // `db:push` ikke dropper dem mellom store-import-jobber.
   sourcePlatform: text("source_platform"),
   sourceId: text("source_id"),
+  // Task #2977 — Generisk jsonb-bøtte for ordre-bundne markører som
+  // ikke fortjener egne kolonner (f.eks. Vipps express-hydration-køen,
+  // se `server/scheduler/vipps-express-hydration.ts`). Default tom
+  // jsonb-objekt slik at `metadata->'...'` alltid er trygt å lese.
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -784,12 +888,24 @@ export const orders = pgTable("orders", {
   index("orders_tenant_idx").on(table.tenantId),
   index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
   index("orders_warehouse_idx").on(table.warehouseId),
+  // Task #2978 (DB T-C) — Composite (tenant_id, created_at desc) for
+  // dashboard-tidsrange-spørringer pr. tenant.
+  index("orders_tenant_created_idx").on(table.tenantId, table.createdAt.desc()),
   // Task #1861 — composite indexes for admin Ordre-listen.
   // (status, createdAt desc) dekker default-listen som filtrerer på status
   // og sorterer på `created_at desc`. (frontId, status) dekker per-front
   // dashboards/IDOR-skoping når Vita Pura går live.
   index("orders_status_created_idx").on(table.status, table.createdAt.desc()),
   index("orders_front_status_idx").on(table.frontId, table.status),
+  // Task #2979 — håndhev kanonisk status-enum. NULL tillates (gamle rader);
+  // ny insert/update må bruke en kjent verdi.
+  check(
+    "orders_status_check",
+    sql`${table.status} IS NULL OR ${table.status} IN (${sql.join(
+      ORDER_STATUSES.map((s) => sql`${s}`),
+      sql`, `,
+    )})`,
+  ),
 ]);
 
 // Task #1861 — Audit-spor for sensitive ordre-mutasjoner (etikett-utstedelse,
@@ -882,6 +998,9 @@ export const orderItems = pgTable("order_items", {
   index("order_items_bundle_instance_idx").on(table.bundleInstanceId),
   index("order_items_parent_bundle_idx").on(table.parentBundleId),
   index("order_items_vendor_idx").on(table.vendorId),
+  // Task #2979 — kvantum må alltid være positivt; en 0/negativ rad
+  // representerer en datafeil (skulle vært slettet eller refundert).
+  check("order_items_quantity_positive_check", sql`${table.quantity} > 0`),
 ]);
 
 export const insertOrderItemSchema = createInsertSchema(orderItems).omit({
@@ -995,6 +1114,34 @@ export const insertWooSyncLogSchema = createInsertSchema(wooSyncLog).omit({
 
 export type InsertWooSyncLog = z.infer<typeof insertWooSyncLogSchema>;
 export type WooSyncLog = typeof wooSyncLog.$inferSelect;
+
+// Task #2975 — dedupe-rad for WooCommerce inbound-webhook.
+// Speilet av `payment_events` for PSP-webhookene: vi insetter raden
+// SISTE steg, etter at upsert mot orders/customers har lykkes. Hvis
+// upsert kaster (DB-timeout, FK-konflikt) skrives INGEN rad, og WC sin
+// neste retry får kjørt full kjede på nytt. `deliveryId` er unik per
+// utlevering fra WooCommerce (`x-wc-webhook-delivery-id`) — WC sender
+// samme delivery-id ved retries av samme event.
+export const wcInboundEvents = pgTable("wc_inbound_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  deliveryId: text("delivery_id").notNull().unique(),
+  webhookId: text("webhook_id"),
+  topic: text("topic").notNull(),
+  resourceId: text("resource_id"),
+  rawPayload: jsonb("raw_payload"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("wc_inbound_events_topic_idx").on(table.topic),
+  index("wc_inbound_events_created_idx").on(table.createdAt),
+]);
+
+export const insertWcInboundEventSchema = createInsertSchema(wcInboundEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertWcInboundEvent = z.infer<typeof insertWcInboundEventSchema>;
+export type WcInboundEvent = typeof wcInboundEvents.$inferSelect;
 
 export const visitorProfiles = pgTable("visitor_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

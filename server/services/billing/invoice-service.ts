@@ -4,6 +4,7 @@
 
 import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
+import type { PgTransaction } from "drizzle-orm/pg-core";
 import { createHash } from "crypto";
 import {
   invoices, invoiceExtra, invoiceLedger, orders, orderItems, customers,
@@ -11,7 +12,9 @@ import {
   fronts, companyProfiles, systemSettings, SYSTEM_SETTING_KEYS,
   type Invoice,
 } from "@shared/schema";
-import { assignNextInvoiceNumber } from "./sequence";
+import { assignNextInvoiceNumber, assignNextInvoiceNumberTx } from "./sequence";
+
+type Executor = typeof db | PgTransaction<any, any, any>;
 import { kidFromInvoiceNumber } from "./kid";
 import { generateInvoicePdf, type InvoicePdfInput } from "./pdf";
 import { archiveInvoicePdf, signedArchiveUrl } from "./archive";
@@ -77,25 +80,25 @@ interface ResolvedInvoiceContext {
   items: Array<typeof orderItems.$inferSelect>;
 }
 
-async function resolveCompany(frontId: string | null): Promise<typeof companyProfiles.$inferSelect> {
+async function resolveCompany(frontId: string | null, exec: Executor = db): Promise<typeof companyProfiles.$inferSelect> {
   if (frontId) {
-    const [front] = await db.select().from(fronts).where(eq(fronts.id, frontId));
+    const [front] = await exec.select().from(fronts).where(eq(fronts.id, frontId));
     if (front?.companyProfileId) {
-      const [c] = await db.select().from(companyProfiles).where(eq(companyProfiles.id, front.companyProfileId));
+      const [c] = await exec.select().from(companyProfiles).where(eq(companyProfiles.id, front.companyProfileId));
       if (c) return c;
     }
   }
   // fallback: default company
-  const [defaultCompany] = await db.select().from(companyProfiles).where(eq(companyProfiles.isDefault, true));
+  const [defaultCompany] = await exec.select().from(companyProfiles).where(eq(companyProfiles.isDefault, true));
   if (defaultCompany) return defaultCompany;
   // ultimate fallback: any
-  const [any] = await db.select().from(companyProfiles).limit(1);
+  const [any] = await exec.select().from(companyProfiles).limit(1);
   if (any) return any;
   throw new InvoiceServiceError("No company profile configured (run setup wizard)");
 }
 
-async function resolveFreeText(): Promise<string> {
-  const [row] = await db.select().from(systemSettings)
+async function resolveFreeText(exec: Executor = db): Promise<string> {
+  const [row] = await exec.select().from(systemSettings)
     .where(eq(systemSettings.key, "default_invoice_note"));
   if (row && typeof (row.value as { text?: string })?.text === "string") {
     return (row.value as { text: string }).text;
@@ -137,15 +140,15 @@ function computeVatBreakdown(
   return { lines, totalIncVat: totalExVat + totalVat, totalExVat, totalVat };
 }
 
-async function resolveContext(orderId: string): Promise<ResolvedInvoiceContext> {
-  const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
+async function resolveContext(orderId: string, exec: Executor = db): Promise<ResolvedInvoiceContext> {
+  const [order] = await exec.select().from(orders).where(eq(orders.id, orderId));
   if (!order) throw new InvoiceServiceError(`Order ${orderId} not found`);
   const [customer] = order.customerId
-    ? await db.select().from(customers).where(eq(customers.id, order.customerId))
+    ? await exec.select().from(customers).where(eq(customers.id, order.customerId))
     : [null];
-  const company = await resolveCompany(order.frontId);
-  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-  const freeTextNote = await resolveFreeText();
+  const company = await resolveCompany(order.frontId, exec);
+  const items = await exec.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  const freeTextNote = await resolveFreeText(exec);
   return { order, customer, company, freeTextNote, items };
 }
 
@@ -158,27 +161,79 @@ export interface IssueInvoiceResult {
   signedUrl?: string;
 }
 
+// Task #2976 — Splittet issueInvoice i to faser:
+//
+//   Fase A (transaksjonell): nummerering, invoice-rad, invoice_extra-rad,
+//     invoice_ledger 'issued'-event. ALT skjer inne i én tx — enten den
+//     wrapper-en åpner selv (kompat-wrapper `issueInvoice`), eller en
+//     ytre tx fra webhook-handleren (`issueInvoiceTx`). Hvis ordrens
+//     status-update, lager-trekk eller dedupe-rad-skriv ruller tilbake
+//     samme tx, blir også faktura-raden borte → ingen orphan invoice-
+//     nummer.
+//
+//   Fase B (post-commit): PDF-rendering, arkiv-upload, pdfUrl/pdfHash-
+//     skriv, regnskaps-bokføring og connector-vedlegg. Disse holder
+//     pool-klienter lenge (PDF) og kaller eksterne HTTP-API-er — de er
+//     bevisst FLYTTET UT av tx-en så vi ikke holder en pool-klient
+//     gjennom hele PDF-arbeidet. Hvis PDF feiler etter at Fase A er
+//     committet, voidses faktura-raden (sekvensen bevares per
+//     Bokføringsloven §10).
+//
+// Webhook-handlerne kaller `issueInvoiceTx(tx, orderId)` inne i sin egen
+// `withTenantScope`-tx, og legger `result.finalize` på post-commit-køen.
+// Alle andre kall (admin-routes, sales-engine, threepl-shipment) bruker
+// `issueInvoice(orderId)` som åpner egen tx + finaliserer i samme call.
+
+export interface IssueInvoiceTxResult {
+  invoice: Invoice;
+  invoiceNumber: string;
+  kid: string;
+  /** Indikerer at en eksisterende faktura ble plukket opp (idempotent kall). */
+  preexisting: boolean;
+  /**
+   * Kjøres ETTER at tx-en er committet. Genererer PDF, arkiverer og
+   * oppdaterer pdfUrl/pdfHash. Ved feil voides faktura-raden med samme
+   * nummer (sekvens-bevaring). Returnerer endelig `IssueInvoiceResult`
+   * inkl. `pdfPath`.
+   */
+  finalize: () => Promise<IssueInvoiceResult>;
+}
+
 /**
- * Hovedinngang. Idempotent — hvis ordren allerede har en utstedt faktura,
- * returnerer eksisterende. Hull-bevarende — hvis PDF-generering feiler etter
- * nummer-tildeling, oppretter vi void-faktura med samme nummer.
+ * Fase A — DB-only del. Kjøres inne i ytre tx (typisk webhook-handler
+ * sin `withTenantScope`-tx).
+ *
+ * Idempotent: hvis ordren allerede har en utstedt/betalt/overdue faktura
+ * returneres eksisterende rad og `finalize` blir en no-op.
  */
-export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult> {
+export async function issueInvoiceTx(
+  tx: Executor,
+  orderId: string,
+): Promise<IssueInvoiceTxResult> {
   // Idempotency: finnes utstedt faktura allerede?
-  const existing = await db.select().from(invoices).where(eq(invoices.orderId, orderId));
+  const existing = await tx.select().from(invoices).where(eq(invoices.orderId, orderId));
   const issued = existing.find((i) => i.status === "issued" || i.status === "paid" || i.status === "overdue");
   if (issued) {
-    const [extra] = await db.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, issued.id));
+    const [extra] = await tx.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, issued.id));
+    const invoiceNumber = issued.invoiceNumber ?? "";
+    const kid = extra?.kid ?? "";
+    const pdfPath = issued.pdfUrl ?? "";
     return {
       invoice: issued,
-      invoiceNumber: issued.invoiceNumber ?? "",
-      kid: extra?.kid ?? "",
-      pdfPath: issued.pdfUrl ?? "",
-      voided: false,
+      invoiceNumber,
+      kid,
+      preexisting: true,
+      finalize: async () => ({
+        invoice: issued,
+        invoiceNumber,
+        kid,
+        pdfPath,
+        voided: false,
+      }),
     };
   }
 
-  const ctx = await resolveContext(orderId);
+  const ctx = await resolveContext(orderId, tx);
 
   // Task #451: bestem MVA-sats per land + OSS/IOSS-merking + snapshot
   // av kundens betalingsfrist (B2B 14/30/60).
@@ -197,8 +252,8 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
 
   const { lines, totalIncVat, totalExVat, totalVat } = computeVatBreakdown(ctx.items, vatCtx.rate);
 
-  // Tildel nummer (atomisk).
-  const seq = await assignNextInvoiceNumber();
+  // Tildel nummer (atomisk i SAMME tx — advisory-lock holdes til commit).
+  const seq = await assignNextInvoiceNumberTx(tx);
   const kid = kidFromInvoiceNumber(`${seq.year}${seq.prefix}${String(seq.rawNumber).padStart(5, "0")}`);
   const issuedAt = new Date();
   const dueAt = new Date(issuedAt.getTime() + dueDays * 86400000);
@@ -207,7 +262,7 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
   let invoiceRow: Invoice;
   const reuse = existing.find((i) => i.status === "draft");
   if (reuse) {
-    const [updated] = await db.update(invoices).set({
+    const [updated] = await tx.update(invoices).set({
       invoiceNumber: seq.number,
       status: "issued",
       amount: totalIncVat,
@@ -255,7 +310,7 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
   }
 
   // Sidekick-rad (T2-felt)
-  await db.insert(invoiceExtra).values({
+  await tx.insert(invoiceExtra).values({
     invoiceId: invoiceRow.id,
     deliveryMethod: ctx.order.deliveryMethod ?? "portal_only",
     kid,
@@ -272,139 +327,9 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
     },
   });
 
-  // PDF + arkiv. Hvis dette feiler — void-faktura med samme nummer.
-  let pdfPath = "";
-  let voided = false;
-  try {
-    // Task #895 — last valuta-kurser så PDF-en kan vise kundens
-    // visningsvaluta som referanse ved siden av NOK-summen. Best-effort:
-    // ved feil renderes PDF-en kun med NOK (regnskapsvaluta).
-    let displayRates: import("@shared/lib/money").RatesTable | undefined;
-    const orderDisplayCurrency = ctx.order.displayCurrency ?? null;
-    let displayRateRow: Awaited<ReturnType<typeof import("../../storage/i18n").getRateAtDate>> | null = null;
-    const baseCurrencyForInvoice = (invoiceRow.currency || "NOK").toUpperCase();
-    if (orderDisplayCurrency && orderDisplayCurrency.toUpperCase() !== baseCurrencyForInvoice) {
-      try {
-        // Task #936 — cachet kursoppslag (TTL ~10 min) i stedet for
-        // direkte `listLatestRates()` per faktura.
-        const { getCachedRatesTable } = await import("../currency/rates-cache");
-        displayRates = await getCachedRatesTable();
-      } catch (rateErr) {
-        logger.warn(TAG, "Failed to load currency rates for invoice PDF — falling back to NOK only", { error: String(rateErr) });
-      }
-      // Task #1601 — slå opp den eksakte kursraden som var aktiv på
-      // ordrens createdAt (samme oppslag som /api/admin/orders/:id) så
-      // arkiv-PDF-en bærer effective_date + kilde + faktor for revisjon.
-      try {
-        const { getRateAtDate } = await import("../../storage/i18n");
-        const orderDateForRate = (ctx.order.createdAt ?? issuedAt)
-          .toISOString().slice(0, 10);
-        displayRateRow = await getRateAtDate(
-          baseCurrencyForInvoice,
-          orderDisplayCurrency.toUpperCase(),
-          orderDateForRate,
-        );
-      } catch (rateErr) {
-        logger.warn(TAG, "Failed to look up exact rate row for invoice PDF", { error: String(rateErr) });
-      }
-    }
-
-    const pdf = await generateInvoicePdf({
-      invoice: invoiceRow,
-      invoiceNumber: seq.number,
-      kid,
-      vatBreakdown: lines,
-      totalIncVat,
-      freeTextNote: ctx.freeTextNote,
-      dueAt,
-      issuedAt,
-      company: ctx.company,
-      customer: {
-        name: `${ctx.order.firstName} ${ctx.order.lastName}`.trim(),
-        address: ctx.order.address,
-        zipCode: ctx.order.zipCode,
-        city: ctx.order.city,
-        country: ctx.order.currency === "NOK" ? "NO" : null,
-        email: ctx.order.email,
-      },
-      lines: ctx.items.map((it) => ({
-        description: it.productName,
-        qty: it.quantity ?? 1,
-        unitPrice: it.unitPrice,
-        vatRate: vatCtx.rate,
-        sum: (it.unitPrice ?? 0) * (it.quantity ?? 1) + Math.round(((it.unitPrice ?? 0) * (it.quantity ?? 1) * vatCtx.rate) / 100),
-      })),
-      order: { id: ctx.order.id, wooOrderId: ctx.order.wooOrderId },
-      customerOrgNumber,
-      customerCompanyName: ctx.customer?.companyName ?? null,
-      ossScheme: vatCtx.ossScheme,
-      vatTreatment: vatCtx.vatTreatment,
-      dueDays,
-      displayCurrency: orderDisplayCurrency,
-      rates: displayRates,
-      displayRate: displayRateRow ? {
-        base: displayRateRow.baseCurrency,
-        quote: displayRateRow.quoteCurrency,
-        rate: displayRateRow.rate,
-        effectiveDate: displayRateRow.effectiveDate,
-        source: displayRateRow.source,
-        orderDate: (ctx.order.createdAt ?? issuedAt).toISOString().slice(0, 10),
-        isExactDate: displayRateRow.effectiveDate
-          === (ctx.order.createdAt ?? issuedAt).toISOString().slice(0, 10),
-      } : null,
-    });
-    const archived = await archiveInvoicePdf({
-      invoiceId: invoiceRow.id,
-      invoiceNumber: seq.number,
-      year: seq.year,
-      pdf,
-    });
-    pdfPath = archived.pdfPath;
-    await db.update(invoices).set({ pdfUrl: pdfPath, updatedAt: new Date() })
-      .where(eq(invoices.id, invoiceRow.id));
-    await db.update(invoiceExtra).set({
-      pdfHash: archived.pdfHash,
-      archivedAt: new Date(),
-      updatedAt: new Date(),
-    }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
-
-    // Best-effort: last opp PDF som vedlegg på ekstern voucher i regnskaps-
-    // systemet hvis admin har skrudd på autoAttachInvoicePdf på konnektoren.
-    // Aldri kast — feil her skal ikke stoppe faktura-utstedelse. Task #455.
-    try {
-      const { attachInvoicePdfToActiveConnectors } = await import("../accounting/connector-attach");
-      void attachInvoicePdfToActiveConnectors({
-        invoiceId: invoiceRow.id,
-        invoiceNumber: seq.number,
-        pdf,
-      }).catch((e) => logger.warn(TAG, `Connector PDF attach failed: ${String(e)}`));
-    } catch (e: unknown) {
-      logger.warn(TAG, `Connector attach module load failed: ${String(e)}`);
-    }
-  } catch (err: unknown) {
-    logger.error(TAG, "PDF/archive failed — voiding invoice (sequence preserved)", {
-      orderId, invoiceNumber: seq.number, error: String(err),
-    });
-    voided = true;
-    await db.update(invoices).set({ status: "cancelled", notes: "void: pdf_generation_failed", updatedAt: new Date() })
-      .where(eq(invoices.id, invoiceRow.id));
-    await db.update(invoiceExtra).set({
-      voidedAt: new Date(),
-      voidReason: "pdf_generation_failed",
-      updatedAt: new Date(),
-    }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
-    await db.insert(invoiceLedger).values({
-      invoiceId: invoiceRow.id,
-      eventType: "void",
-      amount: 0,
-      reference: seq.number,
-      description: "void: pdf_generation_failed",
-    });
-    return { invoice: invoiceRow, invoiceNumber: seq.number, kid, pdfPath: "", voided: true };
-  }
-
-  // Ledger-event for utstedelse
-  await db.insert(invoiceLedger).values({
+  // Ledger-event for utstedelse — i SAMME tx som invoice-rad og
+  // nummerering. Hvis ytre tx rulles tilbake forsvinner også ledger-raden.
+  await tx.insert(invoiceLedger).values({
     invoiceId: invoiceRow.id,
     eventType: "issued",
     amount: totalIncVat,
@@ -412,24 +337,180 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
     description: `Utstedt faktura ${seq.number}`,
   });
 
-  // Regnskaps-bokføring
-  try {
-    await postInvoiceIssued({
-      invoice: invoiceRow,
-      vatBreakdown: lines,
-      totalIncVat,
-      occurredAt: issuedAt,
-    });
-  } catch (err: unknown) {
-    logger.error(TAG, "Accounting posting failed (faktura beholdes som utstedt)", {
-      invoiceNumber: seq.number, error: String(err),
-    });
-  }
+  // Snapshot av PDF-render-input — alle felt vi trenger i Fase B må
+  // fanges her, fordi `ctx`-referansene kan forsvinne mellom tx-commit
+  // og finalize-kallet.
+  const pdfInput: InvoicePdfInput = {
+    invoice: invoiceRow,
+    invoiceNumber: seq.number,
+    kid,
+    vatBreakdown: lines,
+    totalIncVat,
+    freeTextNote: ctx.freeTextNote,
+    dueAt,
+    issuedAt,
+    company: ctx.company,
+    customer: {
+      name: `${ctx.order.firstName} ${ctx.order.lastName}`.trim(),
+      address: ctx.order.address,
+      zipCode: ctx.order.zipCode,
+      city: ctx.order.city,
+      country: ctx.order.currency === "NOK" ? "NO" : null,
+      email: ctx.order.email,
+    },
+    lines: ctx.items.map((it) => ({
+      description: it.productName,
+      qty: it.quantity ?? 1,
+      unitPrice: it.unitPrice,
+      vatRate: vatCtx.rate,
+      sum: (it.unitPrice ?? 0) * (it.quantity ?? 1) + Math.round(((it.unitPrice ?? 0) * (it.quantity ?? 1) * vatCtx.rate) / 100),
+    })),
+    order: { id: ctx.order.id, wooOrderId: ctx.order.wooOrderId },
+    customerOrgNumber,
+    customerCompanyName: ctx.customer?.companyName ?? null,
+    ossScheme: vatCtx.ossScheme,
+    vatTreatment: vatCtx.vatTreatment,
+    dueDays,
+    displayCurrency: ctx.order.displayCurrency ?? null,
+  };
+  const orderCreatedAtForRate = ctx.order.createdAt ?? issuedAt;
 
-  let signedUrl: string | undefined;
-  try { signedUrl = await signedArchiveUrl(pdfPath, 900); } catch { /* ignore */ }
+  const finalize = async (): Promise<IssueInvoiceResult> => {
+    // Fase B — PDF + arkiv + regnskaps-bokføring. Kjøres etter at ytre tx
+    // er committet. Hvis dette feiler voides faktura-raden via db (ny tx).
+    let pdfPath = "";
+    let voided = false;
+    let signedUrl: string | undefined;
+    try {
+    // Task #895 — last valuta-kurser så PDF-en kan vise kundens
+    // visningsvaluta som referanse ved siden av NOK-summen. Best-effort:
+    // ved feil renderes PDF-en kun med NOK (regnskapsvaluta).
+      let displayRates: import("@shared/lib/money").RatesTable | undefined;
+      const orderDisplayCurrency = pdfInput.displayCurrency ?? null;
+      let displayRateRow: Awaited<ReturnType<typeof import("../../storage/i18n").getRateAtDate>> | null = null;
+      const baseCurrencyForInvoice = (invoiceRow.currency || "NOK").toUpperCase();
+      if (orderDisplayCurrency && orderDisplayCurrency.toUpperCase() !== baseCurrencyForInvoice) {
+        try {
+          const { getCachedRatesTable } = await import("../currency/rates-cache");
+          displayRates = await getCachedRatesTable();
+        } catch (rateErr) {
+          logger.warn(TAG, "Failed to load currency rates for invoice PDF — falling back to NOK only", { error: String(rateErr) });
+        }
+        try {
+          const { getRateAtDate } = await import("../../storage/i18n");
+          const orderDateForRate = orderCreatedAtForRate.toISOString().slice(0, 10);
+          displayRateRow = await getRateAtDate(
+            baseCurrencyForInvoice,
+            orderDisplayCurrency.toUpperCase(),
+            orderDateForRate,
+          );
+        } catch (rateErr) {
+          logger.warn(TAG, "Failed to look up exact rate row for invoice PDF", { error: String(rateErr) });
+        }
+      }
 
-  return { invoice: invoiceRow, invoiceNumber: seq.number, kid, pdfPath, voided, signedUrl };
+      const pdf = await generateInvoicePdf({
+        ...pdfInput,
+        rates: displayRates,
+        displayRate: displayRateRow ? {
+          base: displayRateRow.baseCurrency,
+          quote: displayRateRow.quoteCurrency,
+          rate: displayRateRow.rate,
+          effectiveDate: displayRateRow.effectiveDate,
+          source: displayRateRow.source,
+          orderDate: orderCreatedAtForRate.toISOString().slice(0, 10),
+          isExactDate: displayRateRow.effectiveDate
+            === orderCreatedAtForRate.toISOString().slice(0, 10),
+        } : null,
+      });
+      const archived = await archiveInvoicePdf({
+        invoiceId: invoiceRow.id,
+        invoiceNumber: seq.number,
+        year: seq.year,
+        pdf,
+      });
+      pdfPath = archived.pdfPath;
+      await db.update(invoices).set({ pdfUrl: pdfPath, updatedAt: new Date() })
+        .where(eq(invoices.id, invoiceRow.id));
+      await db.update(invoiceExtra).set({
+        pdfHash: archived.pdfHash,
+        archivedAt: new Date(),
+        updatedAt: new Date(),
+      }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
+
+      // Best-effort: last opp PDF som vedlegg på ekstern voucher i regnskaps-
+      // systemet hvis admin har skrudd på autoAttachInvoicePdf på konnektoren.
+      // Aldri kast — feil her skal ikke stoppe faktura-utstedelse. Task #455.
+      try {
+        const { attachInvoicePdfToActiveConnectors } = await import("../accounting/connector-attach");
+        void attachInvoicePdfToActiveConnectors({
+          invoiceId: invoiceRow.id,
+          invoiceNumber: seq.number,
+          pdf,
+        }).catch((e) => logger.warn(TAG, `Connector PDF attach failed: ${String(e)}`));
+      } catch (e: unknown) {
+        logger.warn(TAG, `Connector attach module load failed: ${String(e)}`);
+      }
+    } catch (err: unknown) {
+      logger.error(TAG, "PDF/archive failed — voiding invoice (sequence preserved)", {
+        orderId, invoiceNumber: seq.number, error: String(err),
+      });
+      voided = true;
+      // Void via `db` (ny tx) — den opprinnelige Fase A-tx-en er
+      // allerede committet på dette tidspunktet.
+      await db.update(invoices).set({ status: "cancelled", notes: "void: pdf_generation_failed", updatedAt: new Date() })
+        .where(eq(invoices.id, invoiceRow.id));
+      await db.update(invoiceExtra).set({
+        voidedAt: new Date(),
+        voidReason: "pdf_generation_failed",
+        updatedAt: new Date(),
+      }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
+      await db.insert(invoiceLedger).values({
+        invoiceId: invoiceRow.id,
+        eventType: "void",
+        amount: 0,
+        reference: seq.number,
+        description: "void: pdf_generation_failed",
+      });
+      return { invoice: invoiceRow, invoiceNumber: seq.number, kid, pdfPath: "", voided: true };
+    }
+
+    // Regnskaps-bokføring (post-commit — connector-kall holder ikke pool-klient)
+    try {
+      await postInvoiceIssued({
+        invoice: invoiceRow,
+        vatBreakdown: lines,
+        totalIncVat,
+        occurredAt: issuedAt,
+      });
+    } catch (err: unknown) {
+      logger.error(TAG, "Accounting posting failed (faktura beholdes som utstedt)", {
+        invoiceNumber: seq.number, error: String(err),
+      });
+    }
+
+    try { signedUrl = await signedArchiveUrl(pdfPath, 900); } catch { /* ignore */ }
+
+    return { invoice: invoiceRow, invoiceNumber: seq.number, kid, pdfPath, voided, signedUrl };
+  };
+
+  return {
+    invoice: invoiceRow,
+    invoiceNumber: seq.number,
+    kid,
+    preexisting: false,
+    finalize,
+  };
+}
+
+/**
+ * Kompat-wrapper. Åpner egen tx for Fase A og kjører Fase B etter
+ * commit. Brukes av admin-routes, sales-engine og threepl-shipment som
+ * ikke har en ytre webhook-tx.
+ */
+export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult> {
+  const handle = await db.transaction(async (tx) => issueInvoiceTx(tx, orderId));
+  return await handle.finalize();
 }
 
 /** Marker faktura som betalt (manuell/admin). T6 vil koble dette til bank-import. */

@@ -12,18 +12,11 @@
 // ORDRESTATUS — UI-labels og badge-varianter
 // =============================================================================
 
-export type OrderStatus =
-  | "pending"
-  | "fraud_held"
-  | "processing"
-  | "shipped"
-  | "completed"
-  | "cancelled"
-  | "failed"
-  | "refunded"
-  | "woo_created"
-  | "woo_failed"
-  | "woo_failed_permanent";
+// Task #2987 — `OrderStatus` er nå alias til kanonisk `OrderStatusValue`
+// fra shared/schema/orders.ts slik at admin-UI og DB-skjema deler én
+// sannhetskilde for hvilke statuser som finnes.
+import type { OrderStatusValue } from "./schema/orders";
+export type OrderStatus = OrderStatusValue;
 
 export type StatusVariant =
   | "neutral"
@@ -70,6 +63,20 @@ export const ORDER_STATUS_META: Record<OrderStatus, OrderStatusMeta> = {
     color: "text-stone-700",
     bgColor: "bg-stone-100",
   },
+  delivered: {
+    label: "Levert",
+    description: "Pakken er bekreftet levert til kunden av 3PL.",
+    variant: "success",
+    color: "text-emerald-800",
+    bgColor: "bg-emerald-50",
+  },
+  fulfilled: {
+    label: "Oppfylt",
+    description: "Ordren er fullført fra lagerets perspektiv (sendt/levert).",
+    variant: "success",
+    color: "text-emerald-800",
+    bgColor: "bg-emerald-50",
+  },
   completed: {
     label: "Levert",
     description: "Fullført levering — telles som realisert salg.",
@@ -94,6 +101,13 @@ export const ORDER_STATUS_META: Record<OrderStatus, OrderStatusMeta> = {
   refunded: {
     label: "Refundert",
     description: "Penger er tilbakebetalt til kunden.",
+    variant: "warning",
+    color: "text-orange-800",
+    bgColor: "bg-orange-50",
+  },
+  partially_refunded: {
+    label: "Delvis refundert",
+    description: "Deler av ordrebeløpet er tilbakebetalt til kunden.",
     variant: "warning",
     color: "text-orange-800",
     bgColor: "bg-orange-50",

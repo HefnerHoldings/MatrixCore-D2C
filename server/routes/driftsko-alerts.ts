@@ -34,11 +34,19 @@ const updateSchema = driftskoAlertSettingsSchema.deepPartial();
 // men `processDriftskoAlerts` respekterer nå snoozes for alle kinds, så
 // vi åpner validatoren tilsvarende. Selve snooze-tabellen
 // (`driftsko_alert_snoozes`) har alltid vært kind-agnostisk.
+// Task #3007 — vendor-snooze fra Marketplace-fanen trenger sub-dags-varighet
+// ("kjent nede i 4 timer"). Vi godtar derfor enten `days` (1–90) eller
+// `hours` (1–2160 ≈ 90 dager). Minst én må være satt. `hours` vinner hvis
+// begge sendes — UI sender uansett bare én av dem.
 const snoozeBodySchema = z.object({
   kind: z.enum(ALERT_KINDS),
   entityKey: z.string().min(1).max(200),
-  days: z.number().int().min(1).max(90),
+  days: z.number().int().min(1).max(90).optional(),
+  hours: z.number().int().min(1).max(24 * 90).optional(),
   reason: z.string().max(500).optional().nullable(),
+}).refine((v) => v.days != null || v.hours != null, {
+  message: "Må sende enten 'days' eller 'hours'",
+  path: ["days"],
 });
 
 const unsnoozeBodySchema = z.object({
@@ -160,8 +168,12 @@ export function registerDriftskoAlertRoutes(app: Express): void {
     if (!parsed.success) {
       return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
     }
-    const { kind, entityKey, days, reason } = parsed.data;
-    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    const { kind, entityKey, days, hours, reason } = parsed.data;
+    // Task #3007 — `hours` vinner hvis begge er satt (UI sender bare én).
+    const durationMs = hours != null
+      ? hours * 60 * 60 * 1000
+      : (days ?? 1) * 24 * 60 * 60 * 1000;
+    const expiresAt = new Date(Date.now() + durationMs);
     try {
       const snoozedBy = (req.session as { userId?: string | null } | undefined)?.userId ?? null;
       const row = await snoozeAlert({ kind, entityKey, expiresAt, reason: reason ?? null, snoozedBy });

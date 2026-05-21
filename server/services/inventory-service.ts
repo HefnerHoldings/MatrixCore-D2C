@@ -20,15 +20,22 @@
 
 import { db } from "../db";
 import { eq, sql } from "drizzle-orm";
+import type { PgTransaction } from "drizzle-orm/pg-core";
 import { orders, orderItems, type OrderItem } from "@shared/schema/orders";
 import { paymentEvents } from "@shared/schema/fronts";
 import { productInventory, systemSettings } from "@shared/schema";
 import { stockAdjustments } from "@shared/schema/inventory-ext";
 import { logger } from "../logger";
+
+type Executor = typeof db | PgTransaction<any, any, any>;
 // Task #1883 — alle stier som muterer product_inventory må bumpe
 // storefront-list-cachen, ellers viser fronten gammel lager-status i
 // opp til 60s etter en ordre-decrement / refund-restore.
 import { invalidateStorefrontProductsCache } from "../storage/storefront";
+
+// Re-eksporteres så webhook-handlerne (Task #2976) kan legge cache-
+// invalidate på post-commit-køen uten å importere transport-laget direkte.
+export { invalidateStorefrontProductsCache };
 
 const TAG = "InventoryService";
 
@@ -297,8 +304,8 @@ async function loadBundlesForSkus(skus: string[]): Promise<BundleDefinition[]> {
   }
 }
 
-async function loadPlatformMode(): Promise<StockMode> {
-  const [row] = await db.select().from(systemSettings)
+async function loadPlatformMode(exec: Executor = db): Promise<StockMode> {
+  const [row] = await exec.select().from(systemSettings)
     .where(eq(systemSettings.key, "platform_mode")).limit(1);
   if (!row) return "hybrid";
   const value = row.value as { mode?: string } | null;
@@ -320,10 +327,11 @@ async function reserveIdempotencySlot(
   kind: "decrement" | "restore",
   orderId: string,
   frontId: string | null,
+  exec: Executor = db,
 ): Promise<boolean> {
   const eventId = buildInventoryEventId(kind, orderId);
   try {
-    await db.insert(paymentEvents).values({
+    await exec.insert(paymentEvents).values({
       orderId,
       frontId,
       eventType: `inventory_${kind}`,
@@ -348,22 +356,36 @@ async function reserveIdempotencySlot(
  * `deduped: true` uten å røre lageret.
  */
 export async function decrementStockForOrder(orderId: string): Promise<InventoryResult> {
-  const mode = await loadPlatformMode();
+  return await decrementStockForOrderTx(db, orderId);
+}
+
+/**
+ * Task #2976 — tx-variant. Kjører hele dekrement-flyten (idempotens-slot,
+ * loop over linjer, inventory_event-rader) i den medsendte tx-en. Storefront-
+ * cache-bumpen utsettes til etter commit av ytre tx (kalles av webhook-
+ * handleren via post-commit-køen). Brukes av webhook-handlerne så ordren,
+ * fakturaen, lager-trekket og dedupe-raden alle committes atomisk.
+ */
+export async function decrementStockForOrderTx(
+  exec: Executor,
+  orderId: string,
+): Promise<InventoryResult> {
+  const mode = await loadPlatformMode(exec);
   if (mode !== "standalone") {
     return { ok: true, skipped: true, reason: "not_standalone", mode };
   }
 
-  const [order] = await db.select({ id: orders.id, frontId: orders.frontId, tenantId: orders.tenantId })
+  const [order] = await exec.select({ id: orders.id, frontId: orders.frontId, tenantId: orders.tenantId })
     .from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order) return { ok: false, error: `order ${orderId} not found` };
 
-  const reserved = await reserveIdempotencySlot("decrement", orderId, order.frontId ?? null);
+  const reserved = await reserveIdempotencySlot("decrement", orderId, order.frontId ?? null, exec);
   if (!reserved) {
     logger.info(TAG, `dedup decrement orderId=${orderId}`);
     return { ok: true, deduped: true, mode, adjustments: [] };
   }
 
-  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  const items = await exec.select().from(orderItems).where(eq(orderItems.orderId, orderId));
   const rawBySku = aggregateBySku(items);
   if (rawBySku.size === 0) {
     return { ok: true, deduped: false, mode, adjustments: [] };
@@ -382,7 +404,7 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
       // Task #1887 — bumper også `version` (last-write-wins for ordrer)
       // og returnerer før/etter-versjon så vi kan logge til
       // `inventory_event` for full sporbarhet.
-      const result = await db.execute<{
+      const result = await exec.execute<{
         id: string; oldStock: number; newStock: number;
         lowStockThreshold: number; oldVersion: number; newVersion: number;
       }>(sql`
@@ -477,7 +499,7 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
       // skrivingen feiler.
       if (applied > 0) {
         try {
-          await db.insert(stockAdjustments).values({
+          await exec.insert(stockAdjustments).values({
             warehouseId: null,
             sku,
             delta: -applied,
@@ -494,7 +516,7 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
         // Task #1887 — rikere audit i inventory_event (før/etter-snapshot
         // av qty + version) speilende applyStockMovement-pattern.
         try {
-          await db.execute(sql`
+          await exec.execute(sql`
             INSERT INTO inventory_event
               (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
             VALUES
@@ -514,10 +536,11 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
     }
   }
 
-  // Task #1883 — bump storefront-list-cachen så fronten ser oppdatert
-  // lager etter at en ordre er bokført. Vi kaller én gang etter loopen
-  // (ikke per SKU) for å unngå unødig støy på cache-bussen.
-  if (adjustments.some((a) => a.applied > 0)) {
+  // Task #1883 — bump storefront-list-cachen. KUN når kallt utenfor en
+  // ytre tx (exec === db). Inne i webhook-tx: webhook-handleren legger
+  // invalidateStorefrontProductsCache() på post-commit-køen så cachen
+  // ikke flushes før Fase A er trygt committet.
+  if (exec === db && adjustments.some((a) => a.applied > 0)) {
     invalidateStorefrontProductsCache();
   }
 
@@ -529,22 +552,30 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
  * for å returnere lageret. Idempotent per ordreId via eget slot.
  */
 export async function restoreStockForOrder(orderId: string): Promise<InventoryResult> {
-  const mode = await loadPlatformMode();
+  return await restoreStockForOrderTx(db, orderId);
+}
+
+/** Task #2976 — tx-variant av `restoreStockForOrder`. Se decrementStockForOrderTx. */
+export async function restoreStockForOrderTx(
+  exec: Executor,
+  orderId: string,
+): Promise<InventoryResult> {
+  const mode = await loadPlatformMode(exec);
   if (mode !== "standalone") {
     return { ok: true, skipped: true, reason: "not_standalone", mode };
   }
 
-  const [order] = await db.select({ id: orders.id, frontId: orders.frontId })
+  const [order] = await exec.select({ id: orders.id, frontId: orders.frontId })
     .from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order) return { ok: false, error: `order ${orderId} not found` };
 
-  const reserved = await reserveIdempotencySlot("restore", orderId, order.frontId ?? null);
+  const reserved = await reserveIdempotencySlot("restore", orderId, order.frontId ?? null, exec);
   if (!reserved) {
     logger.info(TAG, `dedup restore orderId=${orderId}`);
     return { ok: true, deduped: true, mode, adjustments: [] };
   }
 
-  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  const items = await exec.select().from(orderItems).where(eq(orderItems.orderId, orderId));
   const rawBySku = aggregateBySku(items);
   if (rawBySku.size === 0) {
     return { ok: true, deduped: false, mode, adjustments: [] };
@@ -559,7 +590,7 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
     try {
       // Task #1887 — bumper version + returnerer før/etter-snapshot
       // (qty + version) for inventory_event-loggen.
-      const result = await db.execute<{
+      const result = await exec.execute<{
         id: string; oldStock: number; stockQuantity: number;
         lowStockThreshold: number; oldVersion: number; newVersion: number;
       }>(sql`
@@ -609,7 +640,7 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
       // Task #1842 — logg restore-bevegelsen (positiv delta) så
       // refund/kreditering vises på produktets historikk-tidslinje.
       try {
-        await db.insert(stockAdjustments).values({
+        await exec.insert(stockAdjustments).values({
           warehouseId: null,
           sku,
           delta: qty,
@@ -625,7 +656,7 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
       }
       // Task #1887 — rikere audit i inventory_event (før/etter qty + version).
       try {
-        await db.execute(sql`
+        await exec.execute(sql`
           INSERT INTO inventory_event
             (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
           VALUES
@@ -644,9 +675,9 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
     }
   }
 
-  // Task #1883 — bump cachen etter restore (samme begrunnelse som
-  // decrement: fronten må se nye lager-tall innen TTL-vinduet).
-  if (adjustments.some((a) => a.applied > 0)) {
+  // Task #1883 — bump cachen etter restore. KUN når vi ikke kjører inne i
+  // en ytre tx (se decrement-kommentaren over).
+  if (exec === db && adjustments.some((a) => a.applied > 0)) {
     invalidateStorefrontProductsCache();
   }
 

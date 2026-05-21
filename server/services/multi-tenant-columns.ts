@@ -14,4 +14,8 @@ export async function ensureMultiTenantColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS tenant_id varchar`);
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS organization_id varchar`);
   await db.execute(sql`ALTER TABLE customers ADD COLUMN IF NOT EXISTS tenant_id varchar`);
+  // Task #3015 — `ad_spend` må ha tenant_id for at lønnsomhets-konsollens
+  // snapshot-jobb skal kunne scope ad-spend pr. tenant. Eksisterende rader
+  // uten tenant tilhører plattform-default-tenant 'matrixcore'.
+  await db.execute(sql`ALTER TABLE ad_spend ADD COLUMN IF NOT EXISTS tenant_id varchar`);
 }

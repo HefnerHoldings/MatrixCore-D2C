@@ -200,20 +200,34 @@ export type ReportDefinition = typeof reportDefinitions.$inferSelect;
 // ---------------------------------------------------------------------
 export const automationRuns = pgTable("automation_runs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  // 'sms_flow' | 'content_pipeline' | 'report_definition' | 'automation_flow' | 'ai_pulse' | 'daily_night_report'
+  // 'sms_flow' | 'content_pipeline' | 'report_definition' | 'automation_flow' | 'ai_pulse' | 'daily_night_report' | 'fulfillment_split_retry'
   kind: text("kind").notNull(),
   // Foreign id fra tilhørende tabell (smsFlows.id, contentPipelines.id osv.).
   referenceId: varchar("reference_id").notNull(),
   frontId: varchar("front_id"),
-  // 'running' | 'completed' | 'failed' | 'skipped'
+  // 'running' | 'pending' | 'completed' | 'failed' | 'skipped'
   status: text("status").notNull().default("running"),
   errorMessage: text("error_message"),
   details: jsonb("details").notNull().default(sql`'{}'::jsonb`),
+  // Task #2986 — deduplikerings-nøkkel for intensjons-rader som blir plukket
+  // opp av en kompenserende jobb (f.eks. utsatt fulfillment-splitt etter at
+  // checkout-flyten valgte å committe ordren i stedet for å rulle den
+  // tilbake). Partial unique på (kind, idempotency_key) sikrer at vi ikke
+  // skriver duplikate intensjons-rader uavhengig av status. NULL = ikke i
+  // bruk (eksisterende kjøre-historikk berøres ikke).
+  idempotencyKey: text("idempotency_key"),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   finishedAt: timestamp("finished_at"),
 }, (table) => [
   index("automation_runs_kind_ref_idx").on(table.kind, table.referenceId, table.startedAt),
   index("automation_runs_front_idx").on(table.frontId),
+  // Task #2986 — partiell unique så bare rader med en faktisk nøkkel deduppes.
+  uniqueIndex("automation_runs_kind_idem_uq")
+    .on(table.kind, table.idempotencyKey)
+    .where(sql`idempotency_key IS NOT NULL`),
+  // Task #2986 — jobben som plukker opp utsatte splitter må kunne finne
+  // "pending"-rader raskt uten å lese hele tabellen.
+  index("automation_runs_kind_status_idx").on(table.kind, table.status),
 ]);
 
 export const insertAutomationRunSchema = createInsertSchema(automationRuns).omit({

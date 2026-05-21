@@ -45,6 +45,12 @@ export const CDP_DESTINATION_CREDENTIAL_KEYS: Record<CdpDestinationType, readonl
   mailchimp: ["apiKey"],
   brevo: ["apiKey"],
   webhook: ["secret"],
+  // Task #3014 — event-destinasjoner. Speiler interface-feltene i
+  // destinations/{meta-capi,tiktok-events,google-enhanced,klaviyo-events}.ts.
+  meta_capi: ["accessToken"],
+  tiktok_events: ["accessToken"],
+  google_enhanced_conversions: ["accessToken", "developerToken", "refreshToken", "loginCustomerId"],
+  klaviyo_events: ["apiKey"],
 };
 
 export function buildCredentialsRef(destinationId: string): string {

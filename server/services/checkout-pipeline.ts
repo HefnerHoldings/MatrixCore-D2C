@@ -988,8 +988,33 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             });
           }
         }
-        const { resolveCommission } = await import("./marketplace/commission");
-        const enrichedItems = await Promise.all(input.items.map(async (i) => {
+        // Task #2979 — Batched commission-lookup. `loadCommissionIndex`
+        // henter alle relevante product/category/vendor-regler for hele
+        // cart-en i 3 queries totalt (uansett antall linjer). Tidligere
+        // gjorde vi 3 queries pr. linje (30 ved 10-vare-cart).
+        const { loadCommissionIndex, pickRuleFromIndex } = await import("./marketplace/commission");
+        // Index-en scopes til den dominerende tenant-en blant cart-linjene
+        // (samme adferd som før: hver linje ble resolved mot sin egen
+        // meta.tenantId, men i praksis er en cart enstemmig per tenant).
+        const indexTenant = (() => {
+          for (const i of input.items) {
+            const m = i.productId ? productMeta.get(i.productId) : undefined;
+            if (m?.tenantId) return m.tenantId;
+          }
+          return "default";
+        })();
+        const commissionLines = input.items.map((i) => {
+          const meta = i.productId ? productMeta.get(i.productId) : undefined;
+          return {
+            vendorId: meta?.vendorId ?? null,
+            productId: i.productId ?? null,
+            categorySlug: meta?.categorySlug ?? null,
+          };
+        });
+        const commissionIndex = await loadCommissionIndex(indexTenant, commissionLines)
+          .catch(() => ({ productRules: new Map(), categoryRules: new Map(), vendorDefaults: new Map() }));
+
+        const enrichedItems = input.items.map((i) => {
           const meta = i.productId ? productMeta.get(i.productId) : undefined;
           const vendorId = meta?.vendorId ?? null;
           let vendorAmountOre: number | null = null;
@@ -1001,16 +1026,20 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
               platformCommissionOre = Math.round((lineTotal * meta.commissionBps) / 10000);
               vendorAmountOre = lineTotal - platformCommissionOre;
             } else {
-              const split = await resolveCommission({
-                tenantId: meta?.tenantId ?? "default",
+              const rule = pickRuleFromIndex(commissionIndex, {
                 vendorId,
+                productId: i.productId ?? null,
                 categorySlug: meta?.categorySlug ?? null,
-                lineTotalOre: lineTotal,
-              }).catch(() => null);
-              if (split) {
-                vendorAmountOre = split.vendorAmountOre;
-                platformCommissionOre = split.platformCommissionOre;
+              });
+              // Re-bruker samme prosent/floor-logikk som resolveCommission.
+              const bps = rule?.bps ?? 1500;
+              let platCom = Math.round((lineTotal * bps) / 10000);
+              const min = rule?.minAmountOre ?? 0;
+              if (min > 0 && platCom < min && lineTotal > 0) {
+                platCom = Math.min(lineTotal, min);
               }
+              platformCommissionOre = platCom;
+              vendorAmountOre = lineTotal - platCom;
             }
           }
           return {
@@ -1028,7 +1057,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             vendor_amount_ore: vendorAmountOre,
             platform_commission_ore: platformCommissionOre,
           };
-        }));
+        });
         // Task #1977 — Bundle B-4: skriver også de fire bundle-koblings-
         // kolonnene per linje (legacy-kall sender `null` på alle fire og
         // INSERT-en oppfører seg som før).
@@ -1039,22 +1068,74 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
               AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int, parent_bundle_id text, bundle_instance_id text, bundle_component_id text, variant_sku text, vendor_id text, vendor_amount_ore int, platform_commission_ore int)
         `);
 
-        // Task #2763 — Felles handlekurv: hvis noen linjer har vendor_id
-        // splittes ordren i én fulfillment-ordre pr. vendor, slik at hver
-        // vendor pakker og sender sine egne varer fra samme checkout.
+        // Task #2763 / #2979 — Felles handlekurv: hvis noen linjer har
+        // vendor_id splittes ordren i én fulfillment-ordre pr. vendor.
+        // Splittet er en ren DB-operasjon (ingen 3PL-kall her — bookning
+        // skjer senere via egen idempotent jobb), så vi kjører det INNI
+        // samme transaksjon som ordre-inserten. En feil her ruller hele
+        // ordren tilbake — ellers risikerte vi en committed ordre uten
+        // tilhørende fulfillment-rad og en stille payout-feil for vendor.
+        //
+        // Task #2986 — Unntak: når feature-flagget
+        // `checkout_fulfillment_deferred_retry` er på OG feilen er en
+        // *ikke-fatal* `FulfillmentDeferrableError` (vendor inactive /
+        // KYC pending / payouts deaktivert), velger vi heller å committe
+        // ordren og skrive en intensjons-rad i `automation_runs`. En
+        // idempotent scheduler-jobb plukker raden opp og prøver splittet
+        // på nytt i bakgrunnen. Fatale feil (DB-constraint, ugyldig
+        // payload, ukjent vendor) ruller fortsatt hele ordren tilbake.
         if (enrichedItems.some((i) => i.vendor_id)) {
+          const { createFulfillmentOrdersForOrder, FulfillmentDeferrableError } =
+            await import("./marketplace/fulfillment");
+          const fulfillmentTenant = (input as { tenantId?: string }).tenantId ?? "default";
           try {
-            const { createFulfillmentOrdersForOrder } = await import("./marketplace/fulfillment");
-            const fulfillmentTenant = (input as { tenantId?: string }).tenantId ?? "default";
-            await createFulfillmentOrdersForOrder({
-              tenantId: fulfillmentTenant,
-              orderId,
-              tx,
+            // Savepoint: en throw fra splittet ruller bare delvis insert av
+            // fulfillment-rader tilbake — ordren overlever i ytre tx.
+            await tx.transaction(async (sp) => {
+              await createFulfillmentOrdersForOrder({
+                tenantId: fulfillmentTenant,
+                orderId,
+                tx: sp,
+              });
             });
           } catch (err) {
-            logger.warn("CheckoutPipeline", "fulfillment-split-failed", {
-              orderId,
-              error: err instanceof Error ? err.message : String(err),
+            const isDeferrable = err instanceof FulfillmentDeferrableError;
+            let deferEnabled = false;
+            if (isDeferrable) {
+              try {
+                const { isEnabled } = await import("./feature-flags");
+                deferEnabled = await isEnabled("checkout_fulfillment_deferred_retry", {
+                  frontId: input.frontId ?? null,
+                  subjectId: orderId,
+                });
+              } catch {
+                deferEnabled = false;
+              }
+            }
+            if (!isDeferrable || !deferEnabled) {
+              throw err;
+            }
+            // Skriv intensjons-rad i samme ytre tx. Partial unique på
+            // (kind, idempotency_key) hindrer duplikater hvis checkout
+            // retries med samme orderId (skal ikke skje, men forsvar i dybden).
+            const { automationRuns } = await import("@shared/schema");
+            await tx.insert(automationRuns).values({
+              kind: "fulfillment_split_retry",
+              referenceId: orderId,
+              frontId: input.frontId ?? null,
+              status: "pending",
+              idempotencyKey: orderId,
+              errorMessage: err.message,
+              details: {
+                code: err.code,
+                vendorId: err.vendorId,
+                tenantId: fulfillmentTenant,
+                attempts: 0,
+                lastAttemptAt: null,
+              } as Record<string, unknown>,
+            }).onConflictDoNothing();
+            logger.warn("CheckoutPipeline", "fulfillment deferred to background retry", {
+              orderId, code: err.code, vendorId: err.vendorId,
             });
           }
         }
@@ -1359,6 +1440,47 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     logger.warn("CheckoutPipeline", "discount-redemption-emit feilet (soft)", {
       orderId: createdOrderId,
       error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Task #3014 — Server-side conversion-relay. Post-commit (samme
+  // mønster som #2976): vi committer event til CDP-outbox-en og lar
+  // aktiverings-laget asynkront levere til Meta CAPI / TikTok Events /
+  // Google Enhanced Conversions / Klaviyo. event_id matcher klient-
+  // pixel for dedupe. Best-effort: en feil her må aldri rulle tilbake
+  // ordren som allerede er committet.
+  try {
+    const { publishCustomerEvent } = await import("./cdp/customer-event-bus");
+    const { readConsentState } = await import("./cdp/consent-gate");
+    const orderRows = await db.execute<{
+      total_inc_vat: number | null; currency: string | null; tenant_id: string | null;
+    }>(sql`SELECT total_inc_vat, currency, tenant_id FROM orders WHERE id = ${createdOrderId} LIMIT 1`);
+    const oRow = ((orderRows as unknown as { rows: Array<{
+      total_inc_vat: number | null; currency: string | null; tenant_id: string | null;
+    }> }).rows ?? [])[0];
+    const valueOre = Math.max(0, Math.round(Number(oRow?.total_inc_vat ?? 0)));
+    const consent = await readConsentState(buyerCustomerId);
+    await publishCustomerEvent({
+      tenantId: oRow?.tenant_id ?? null,
+      frontId: input.frontId ?? null,
+      customerId: buyerCustomerId ?? null,
+      anonymousId: input.behaviorSessionId ?? null,
+      email: input.email ?? null,
+      phone: input.phone ?? null,
+      eventName: "purchase",
+      eventId: `order:${createdOrderId}`,
+      payload: {
+        orderId: createdOrderId,
+        valueOre,
+        currency: oRow?.currency ?? input.currency ?? "NOK",
+        email: input.email ?? null,
+        phone: input.phone ?? null,
+      },
+      consent,
+    });
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "CDP activation-relay publish feilet (soft)", {
+      orderId: createdOrderId, error: err instanceof Error ? err.message : String(err),
     });
   }
 

@@ -65,6 +65,7 @@ import type {
   CreativeFeedback, InsertCreativeFeedback,
   CommunicationLog, InsertCommunicationLog,
   EmailTemplate, InsertEmailTemplate,
+  OrderStatusValue,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -145,7 +146,7 @@ export interface IStorage {
   listOrdersForAdmin(options?: import("./orders").ListOrdersForAdminOptions): Promise<import("./orders").AdminOrdersResult>;
   getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined>;
   getOrderById(id: string): Promise<Order | undefined>;
-  updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
+  updateOrderStatus(id: string, status: OrderStatusValue): Promise<Order | undefined>;
   getOrderStats(days?: number): Promise<{
     totalOrders: number;
     completedOrders: number;

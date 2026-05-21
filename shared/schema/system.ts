@@ -738,6 +738,16 @@ export const insertDashboardGoalSchema = createInsertSchema(dashboardGoals).omit
 export type InsertDashboardGoal = z.infer<typeof insertDashboardGoalSchema>;
 export type DashboardGoal = typeof dashboardGoals.$inferSelect;
 
+// Task #2980 — `system_events` brukes som catch-all event-logg for
+// drifts-/AI-/SEO-jobber. Kjente `type`-verdier i bruk pr. mai 2026:
+//   ai_visibility_check, ai_visibility_alert, ai_citation_check,
+//   auto_tuning, cannibalization_report, source_health_critical,
+//   gsc_sync. Nye types må dokumenteres i
+//   docs/architecture/23-telemetry-retention.md før de tas i bruk.
+// Vi pålegger ikke CHECK constraint (åpne event-typer fra fremtidige
+// integrasjoner), men har composite-indekser for både type- og
+// severity-filtrering, slik at admin-dashbordet kan rendre live
+// drift-feed uten full-scan.
 export const systemEvents = pgTable("system_events", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   type: text("type").notNull(),
@@ -747,6 +757,11 @@ export const systemEvents = pgTable("system_events", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("system_events_created_at_idx").on(table.createdAt),
+  // Task #2980 (DB T-E) — composite for filtrering på (type, tid) og
+  // (severity, tid). UI-en grupperer på type og varsler på severity, så
+  // begge er hot-patterns.
+  index("system_events_type_created_idx").on(table.type, table.createdAt.desc()),
+  index("system_events_severity_created_idx").on(table.severity, table.createdAt.desc()),
 ]);
 
 export const insertSystemEventSchema = createInsertSchema(systemEvents).omit({
@@ -868,12 +883,20 @@ export const auditLogs = pgTable("audit_logs", {
   entityId: text("entity_id"),
   details: jsonb("details"),
   ipAddress: text("ip_address"),
+  // Task #2867 — tenant-id lagt til av `ensureTenantRlsPolicies` for
+  // RLS-isolasjon. Speilet i Drizzle-schema (#2978) slik at fremtidige
+  // db:push ikke dropper composite-indeksen under.
+  tenantId: varchar("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("audit_logs_created_at_idx").on(table.createdAt),
   index("audit_logs_action_idx").on(table.action),
   index("audit_logs_entity_type_idx").on(table.entityType),
   index("audit_logs_admin_user_idx").on(table.adminUser),
+  index("audit_logs_tenant_idx").on(table.tenantId),
+  // Task #2978 (DB T-C) — Composite (tenant_id, created_at desc) for
+  // compliance-lookups som filtrerer på tenant og sorterer på tid.
+  index("audit_logs_tenant_created_idx").on(table.tenantId, table.createdAt.desc()),
   // Hot-pattern: WHERE entity_type=X AND entity_id=Y ORDER BY created_at DESC
   // (engine-api, inbox-admin, cross-front-publishing). Single-col-indeksene
   // alene tvinger Bitmap-OR + sort; composite gir indeks-only-traversering.

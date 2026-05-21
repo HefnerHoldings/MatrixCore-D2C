@@ -47,6 +47,25 @@ pre_push_data_cleanup() {
 
   echo "[db-push] Pre-push: backfilling rows that would block NOT NULL enforcement..."
 
+  # customers.tenant_id (Task #2979): kolonnen var historisk nullable og
+  # ble backfilt av `ensureMultiTenantBootstrap()` ved server-boot. Når
+  # vi nå deklarerer den som NOT NULL i Drizzle-schemaet vil drizzle-kit
+  # avbryte hvis det fortsatt finnes NULL-rader i test/dev-DB-en. Vi
+  # backfiller idempotent her — samme verdi som bootstrap-en bruker.
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=0 <<'EOSQL' >/dev/null 2>&1 || true
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'customers'
+          AND column_name = 'tenant_id'
+      ) THEN
+        UPDATE customers SET tenant_id = 'matrixcore' WHERE tenant_id IS NULL;
+      END IF;
+    END$$;
+EOSQL
+
   # tenant_registry.api_key_hash (Task #302/#599): matrixCORE-tenanten
   # ble seedet før kolonnen ble NOT NULL og har historisk hatt
   # `api_key_hash IS NULL`. Sentinel-hashen (64 nuller) er den samme
