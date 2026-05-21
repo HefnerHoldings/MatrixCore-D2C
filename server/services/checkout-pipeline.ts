@@ -1443,6 +1443,47 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     });
   }
 
+  // Task #3014 — Server-side conversion-relay. Post-commit (samme
+  // mønster som #2976): vi committer event til CDP-outbox-en og lar
+  // aktiverings-laget asynkront levere til Meta CAPI / TikTok Events /
+  // Google Enhanced Conversions / Klaviyo. event_id matcher klient-
+  // pixel for dedupe. Best-effort: en feil her må aldri rulle tilbake
+  // ordren som allerede er committet.
+  try {
+    const { publishCustomerEvent } = await import("./cdp/customer-event-bus");
+    const { readConsentState } = await import("./cdp/consent-gate");
+    const orderRows = await db.execute<{
+      total_inc_vat: number | null; currency: string | null; tenant_id: string | null;
+    }>(sql`SELECT total_inc_vat, currency, tenant_id FROM orders WHERE id = ${createdOrderId} LIMIT 1`);
+    const oRow = ((orderRows as unknown as { rows: Array<{
+      total_inc_vat: number | null; currency: string | null; tenant_id: string | null;
+    }> }).rows ?? [])[0];
+    const valueOre = Math.max(0, Math.round(Number(oRow?.total_inc_vat ?? 0)));
+    const consent = await readConsentState(buyerCustomerId);
+    await publishCustomerEvent({
+      tenantId: oRow?.tenant_id ?? null,
+      frontId: input.frontId ?? null,
+      customerId: buyerCustomerId ?? null,
+      anonymousId: input.behaviorSessionId ?? null,
+      email: input.email ?? null,
+      phone: input.phone ?? null,
+      eventName: "purchase",
+      eventId: `order:${createdOrderId}`,
+      payload: {
+        orderId: createdOrderId,
+        valueOre,
+        currency: oRow?.currency ?? input.currency ?? "NOK",
+        email: input.email ?? null,
+        phone: input.phone ?? null,
+      },
+      consent,
+    });
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "CDP activation-relay publish feilet (soft)", {
+      orderId: createdOrderId, error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   await logAttempt(input, ctx, "allowed", `score:${totalScore} gate:${trackingGateStatus}`);
 
   return {

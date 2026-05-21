@@ -1,0 +1,137 @@
+// Task #3014 — Admin-API for CDP-aktiveringslag.
+//
+//  GET  /api/admin/cdp/traits/:customerId      → Computed Traits
+//  POST /api/admin/cdp/traits/:customerId/refresh → tving re-build
+//  GET  /api/admin/cdp/activation/telemetry    → per-destinasjon-metrics
+//  POST /api/admin/cdp/activation/relay-test   → send testevent (uten å treffe destinasjoner)
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import { requireTenantContext, tenantScopeMiddleware, type TenantContext } from "../middleware/tenant-scope";
+import { getComputedTraits, refreshTraitsFor } from "../services/cdp/computed-traits";
+import { getActivationTelemetry } from "../services/cdp/activation-telemetry";
+import { sql } from "drizzle-orm";
+import { db } from "../db";
+import { gateEvent, type ConsentPurpose } from "../services/cdp/consent-gate";
+import { getEventDestinationAdapter } from "../services/cdp/destinations/events-registry";
+import { requiredConsentForEvent } from "@shared/contracts/cdp-activation";
+
+interface ScopedAdmin { ctx: TenantContext; isSuperAdmin: boolean }
+function scopedAdmin(req: Request, res: Response): ScopedAdmin | null {
+  const ctx = requireTenantContext(req);
+  if (!ctx) { res.status(403).json({ error: "tenant_context_required" }); return null; }
+  if (!ctx.tenantId && !ctx.roles.includes("platform_super_admin")) {
+    res.status(403).json({ error: "tenant_required" }); return null;
+  }
+  return { ctx, isSuperAdmin: ctx.roles.includes("platform_super_admin") };
+}
+
+export function registerAdminCdpActivationRoutes(app: Express): void {
+  // Mount tenant-scope middleware eksplisitt slik at requireTenantContext()
+  // alltid kan løse en kontekst — uavhengig av registreringsrekkefølge
+  // mellom denne og andre /api/admin/cdp-routes (idempotent app.use).
+  app.use("/api/admin/cdp", tenantScopeMiddleware);
+
+  app.get("/api/admin/cdp/traits/:customerId", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    try {
+      const traits = await getComputedTraits(req.params.customerId);
+      if (!traits) return res.status(404).json({ error: "not_found" });
+      if (!scope.isSuperAdmin && traits.tenantId && traits.tenantId !== scope.ctx.tenantId) {
+        return res.status(404).json({ error: "not_found" });
+      }
+      res.json({ traits });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "get traits failed", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  app.post("/api/admin/cdp/traits/:customerId/refresh", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    try {
+      // Tenant ownership-sjekk FØR refresh — uten dette kunne admin i
+      // tenant A trigge re-build (og se traits) for en kunde i tenant B.
+      const existing = await getComputedTraits(req.params.customerId);
+      if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!scope.isSuperAdmin && existing.tenantId && existing.tenantId !== scope.ctx.tenantId) {
+        return res.status(404).json({ error: "not_found" });
+      }
+      const traits = await refreshTraitsFor(req.params.customerId);
+      if (!traits) return res.status(404).json({ error: "not_found" });
+      res.json({ traits });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "refresh traits failed", { error: String(err) });
+      res.status(500).json({ error: "refresh_failed" });
+    }
+  });
+
+  app.get("/api/admin/cdp/activation/telemetry", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const windowMinutes = Math.min(Math.max(Number(req.query.windowMinutes) || 60, 5), 1440);
+    try {
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId ?? null;
+      const summary = await getActivationTelemetry(tenantId, windowMinutes);
+      res.json({ windowMinutes, destinations: summary });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "telemetry failed", { error: String(err) });
+      res.status(500).json({ error: "telemetry_failed" });
+    }
+  });
+
+  const relayTestBody = z.object({
+    customerId: z.string().min(1),
+    eventName: z.string().min(1).max(120),
+    payload: z.record(z.unknown()).optional(),
+  });
+  // Dry-run: konstruerer eventet, kjører consent-gate og lister
+  // destinasjoner som VILLE mottatt det, uten å skrive til outboxen
+  // eller kalle eksterne adaptere. Trygt å bruke i prod for å feilsøke
+  // hvorfor en gitt kunde ikke mottar events.
+  app.post("/api/admin/cdp/activation/relay-test", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const parsed = relayTestBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    try {
+      // Tenant-scope: superadmin uten valgt tenant kan kun teste
+      // tenant-agnostiske destinasjoner. Ellers bruk valgt tenant.
+      const tenantId = scope.ctx.tenantId ?? null;
+      const dryEvent = {
+        tenantId,
+        customerId: parsed.data.customerId,
+        eventName: parsed.data.eventName,
+        eventId: `dryrun:${parsed.data.customerId}:${Date.now()}`,
+        occurredAt: new Date().toISOString(),
+        payload: parsed.data.payload ?? {},
+      } as never;
+      const required = requiredConsentForEvent(parsed.data.eventName);
+      const gate = await gateEvent(dryEvent, required as ConsentPurpose[]);
+      const destRows = (await db.execute<{ id: string; tenant_id: string | null; type: string; name: string }>(sql`
+        SELECT id, tenant_id, type, name
+          FROM cdp_destinations
+         WHERE status = 'active'
+           AND (${tenantId}::text IS NULL OR tenant_id = ${tenantId} OR tenant_id IS NULL)
+      `)).rows ?? [];
+      const destinations = destRows
+        .filter((r) => !!getEventDestinationAdapter(r.type))
+        .map((r) => ({
+          destinationId: r.id, tenantId: r.tenant_id, type: r.type, name: r.name,
+          wouldDeliver: gate.allowed,
+        }));
+      res.json({
+        ok: true, dryRun: true,
+        eventId: dryEvent.eventId,
+        consent: { allowed: gate.allowed, state: gate.state, reason: gate.reason ?? null, required },
+        destinations,
+      });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "relay-test failed", { error: String(err) });
+      res.status(500).json({ error: "dry_run_failed" });
+    }
+  });
+}

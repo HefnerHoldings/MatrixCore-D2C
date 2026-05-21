@@ -178,6 +178,7 @@ import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerCdpPublicRoutes } from "./routes/cdp";
 import { registerAdminCdpRoutes } from "./routes/admin-cdp";
+import { registerAdminCdpActivationRoutes } from "./routes/admin-cdp-activation";
 import { registerAdminEdgeGateRoutes } from "./routes/admin-edge-gate";
 import { registerInternalEdgeGateRoutes } from "./routes/internal-edge-gate";
 import { ensureEdgeGateTables } from "./services/edge-gate/ensure-tables";
@@ -888,6 +889,15 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerCdpPublicRoutes(app);
   registerAdminCdpRoutes(app);
+  registerAdminCdpActivationRoutes(app);
+  // Task #3014 — start aktiverings-relay (abonnement på customerEventBus +
+  // outbox-publisher). Idempotent og non-blocking.
+  try {
+    const { startActivationRelay } = await import("./services/cdp/activation-relay");
+    startActivationRelay();
+  } catch (err) {
+    logger.warn("CDP", "kunne ikke starte aktiverings-relay", { error: err instanceof Error ? err.message : String(err) });
+  }
   // Task #2864 — MatrixCORE Edge-gate (proxy-lag).
   await ensureEdgeGateTables();
   registerAdminEdgeGateRoutes(app);

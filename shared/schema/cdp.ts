@@ -260,6 +260,14 @@ export const CDP_DESTINATION_TYPES = [
   "mailchimp",
   "brevo",
   "webhook",
+  // Task #3014 — event-destinasjoner (server-side conversion-relay).
+  // Skiller seg fra audience-syncerne over: disse implementerer
+  // EventDestinationAdapter.trackEvent og kalles av activation-relay
+  // per kunde-event (purchase, add_to_cart, …), ikke per audience.
+  "meta_capi",
+  "tiktok_events",
+  "google_enhanced_conversions",
+  "klaviyo_events",
 ] as const;
 export type CdpDestinationType = typeof CDP_DESTINATION_TYPES[number];
 

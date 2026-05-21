@@ -21,6 +21,8 @@ import {
   type IdentityMergeLog,
 } from "@shared/schema";
 import { resolveSurvivor } from "./identity-resolver";
+import { getComputedTraits } from "./computed-traits";
+import type { ComputedTraits } from "@shared/contracts/cdp-activation";
 
 export interface UnifiedProfileView {
   profile: UnifiedProfile;
@@ -29,6 +31,11 @@ export interface UnifiedProfileView {
   segments: Pick<CdpSegment, "id" | "name">[];
   predictions: CdpPrediction[];
   mergeLog: IdentityMergeLog[];
+  // Task #3014 — Computed Traits eksponeres som en del av Unified
+  // Profile-kontrakten slik at alle aktiverings-konsumenter (storefront,
+  // e-post, push, ads) får samme bilde uten å rope traits-endepunktet
+  // separat. Null hvis profilen ikke har en koblet customer-id.
+  computedTraits: ComputedTraits | null;
 }
 
 export async function getUnifiedProfile(
@@ -68,7 +75,16 @@ export async function getUnifiedProfile(
       .limit(50),
   ]);
 
-  return { profile: survivor, identifiers, timeline, segments, predictions, mergeLog };
+  let computedTraits: ComputedTraits | null = null;
+  if (survivor.customerId) {
+    try {
+      computedTraits = await getComputedTraits(survivor.customerId);
+    } catch {
+      computedTraits = null;
+    }
+  }
+
+  return { profile: survivor, identifiers, timeline, segments, predictions, mergeLog, computedTraits };
 }
 
 export interface ProfileSearchOpts {
