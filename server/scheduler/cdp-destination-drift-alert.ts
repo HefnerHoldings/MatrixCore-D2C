@@ -19,9 +19,11 @@
 // Det demper støy fra spike-y destinasjoner som nettopp har gått live.
 
 import { sql } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "../db";
 import { logger } from "../logger";
 import { getSystemSetting } from "../storage/fronts";
+import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
 import {
   getActivationTelemetry,
   getDestinationDeliveryHealth,
@@ -67,7 +69,35 @@ export interface DriftBreach {
   deliveryRate?: number;
   hoursSinceLastSuccess?: number | null;
   deliveryWindowEvents?: number;
+  // Task #3039 — tenant-eier av destinasjonen, brukes for å slå opp
+  // tenant-spesifikke e-post-/Slack-mottakere ved push-utsending.
+  tenantId?: string | null;
 }
+
+// Task #3039 — Push-mottakere pr. tenant for watchdog-varsler. Konfig
+// lagres i system_settings under CDP_DESTINATION_ALERT_RECIPIENTS. Hvis
+// tenanten ikke har egen oppføring brukes global-fallback. Tom liste +
+// null webhook = ingen push (kun admin-bjelle/Orb som før).
+export const cdpDestinationAlertTenantSchema = z.object({
+  email: z.array(z.string().email()).default([]),
+  slackWebhook: z.string().url().nullable().default(null),
+});
+
+export const cdpDestinationAlertRecipientsSchema = z.object({
+  global: cdpDestinationAlertTenantSchema.default({ email: [], slackWebhook: null }),
+  perTenant: z
+    .record(z.string(), cdpDestinationAlertTenantSchema)
+    .default({}),
+});
+
+export type CdpDestinationAlertRecipients = z.infer<
+  typeof cdpDestinationAlertRecipientsSchema
+>;
+
+const EMPTY_RECIPIENTS: CdpDestinationAlertRecipients = {
+  global: { email: [], slackWebhook: null },
+  perTenant: {},
+};
 
 interface SnoozeMap {
   [destinationId: string]: string; // ISO 8601 timestamp
@@ -139,6 +169,7 @@ export function evaluateDeliverySilence(
       deliveryRate: r.deliveryRate,
       hoursSinceLastSuccess: r.hoursSinceLastSuccess,
       deliveryWindowEvents: r.eventsTotal,
+      tenantId: r.tenantId,
     });
   }
   return out;
@@ -163,6 +194,7 @@ export function mergeBreaches(...lists: DriftBreach[][]): DriftBreach[] {
       if (b.hoursSinceLastSuccess !== undefined) existing.hoursSinceLastSuccess = b.hoursSinceLastSuccess;
       if (b.deliveryWindowEvents !== undefined) existing.deliveryWindowEvents = b.deliveryWindowEvents;
       if (b.totalEvents > existing.totalEvents) existing.totalEvents = b.totalEvents;
+      if (b.tenantId !== undefined && existing.tenantId === undefined) existing.tenantId = b.tenantId;
     }
   }
   return Array.from(byId.values());
@@ -246,7 +278,144 @@ function buildAlertCopy(b: DriftBreach): { title: string; message: string; sever
   return { title, message, severity };
 }
 
-async function dispatchAlert(b: DriftBreach): Promise<boolean> {
+async function loadAlertRecipients(): Promise<CdpDestinationAlertRecipients> {
+  try {
+    const raw = await getSystemSetting<unknown>(
+      SYSTEM_SETTING_KEYS.CDP_DESTINATION_ALERT_RECIPIENTS,
+    );
+    if (!raw) return EMPTY_RECIPIENTS;
+    const parsed = cdpDestinationAlertRecipientsSchema.safeParse(raw);
+    if (!parsed.success) {
+      logger.warn(TAG, "alert recipients-config ugyldig — bruker tom", {
+        issues: parsed.error.flatten(),
+      });
+      return EMPTY_RECIPIENTS;
+    }
+    return parsed.data;
+  } catch (err) {
+    logger.warn(TAG, "kunne ikke lese alert recipients — bruker tom", { error: String(err) });
+    return EMPTY_RECIPIENTS;
+  }
+}
+
+/** Slår sammen tenant-spesifikk og global config. Tenant-felter overstyrer
+ *  global. Eksportert for tester. */
+export function resolveRecipientsForTenant(
+  config: CdpDestinationAlertRecipients,
+  tenantId: string | null | undefined,
+): { email: string[]; slackWebhook: string | null } {
+  const tenantCfg = tenantId ? config.perTenant[tenantId] : undefined;
+  const email = Array.from(
+    new Set([...(config.global.email ?? []), ...((tenantCfg?.email) ?? [])]),
+  );
+  const slackWebhook = tenantCfg?.slackWebhook ?? config.global.slackWebhook ?? null;
+  return { email, slackWebhook };
+}
+
+function buildEmailHtml(b: DriftBreach, title: string, message: string): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const kindsLi = b.kinds.map((k) => `<li>${esc(k)}</li>`).join("");
+  return `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;max-width:560px;">
+      <h2 style="margin:0 0 12px;color:#b00020;">${esc(title)}</h2>
+      <p style="margin:0 0 12px;">${esc(message)}</p>
+      <p style="margin:0 0 4px;"><strong>Destinasjon:</strong> ${esc(b.destinationName)} (${esc(b.destinationType)})</p>
+      <p style="margin:0 0 4px;"><strong>Brudd:</strong></p>
+      <ul style="margin:0 0 12px 20px;">${kindsLi}</ul>
+      <p style="margin:0;color:#555;font-size:12px;">
+        Konfigurer mottakere i system_settings.${SYSTEM_SETTING_KEYS.CDP_DESTINATION_ALERT_RECIPIENTS}.
+      </p>
+    </div>
+  `.trim();
+}
+
+async function sendEmailRecipients(
+  recipients: string[],
+  b: DriftBreach,
+  title: string,
+  message: string,
+): Promise<boolean> {
+  if (recipients.length === 0) return true;
+  try {
+    const { sendDriftskoAlertEmail } = await import("../email");
+    const subject = `[CDP-watchdog] ${title}`;
+    const html = buildEmailHtml(b, title, message);
+    let allOk = true;
+    for (const to of recipients) {
+      const ok = await sendDriftskoAlertEmail({
+        to,
+        subject,
+        html,
+        metadata: {
+          source: "cdp_destination_drift",
+          destinationId: b.destinationId,
+          destinationType: b.destinationType,
+          kinds: b.kinds,
+          tenantId: b.tenantId ?? null,
+        },
+      });
+      if (!ok) allOk = false;
+    }
+    return allOk;
+  } catch (err) {
+    logger.error(TAG, "email push feilet", { destinationId: b.destinationId, error: String(err) });
+    return false;
+  }
+}
+
+async function postSlackWebhook(
+  webhookUrl: string,
+  b: DriftBreach,
+  title: string,
+  message: string,
+): Promise<boolean> {
+  const blocks: Array<Record<string, unknown>> = [
+    {
+      type: "header",
+      text: { type: "plain_text", text: `CDP-watchdog · ${b.destinationType}`.slice(0, 150) },
+    },
+    {
+      type: "section",
+      text: { type: "mrkdwn", text: `*${title}*\n${message}`.slice(0, 2900) },
+    },
+    {
+      type: "context",
+      elements: [
+        { type: "mrkdwn", text: `Destinasjon: \`${b.destinationId}\` · Brudd: ${b.kinds.join(", ")}` },
+      ],
+    },
+  ];
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: `[CDP-watchdog] ${title}`, blocks }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) {
+      logger.warn(TAG, "slack webhook svarte ikke 2xx", {
+        status: res.status, destinationId: b.destinationId,
+      });
+      return false;
+    }
+    return true;
+  } catch (err) {
+    logger.error(TAG, "slack webhook feilet", {
+      destinationId: b.destinationId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
+async function dispatchAlert(
+  b: DriftBreach,
+  recipientsConfig?: CdpDestinationAlertRecipients,
+): Promise<boolean> {
   const { title, message, severity } = buildAlertCopy(b);
   let ok = false;
   try {
@@ -288,6 +457,22 @@ async function dispatchAlert(b: DriftBreach): Promise<boolean> {
   } catch (err) {
     logger.error(TAG, "admin notification failed", { destinationId: b.destinationId, error: String(err) });
   }
+
+  // Task #3039 — push til e-post (Resend) og Slack-webhook for tenanten.
+  // Cooldown er allerede sjekket i prosessor-loopen via isInCooldown +
+  // orb_notifications.dedupKey, så dette skjer maks én gang pr. destinasjon
+  // pr. DEFAULT_COOLDOWN_HOURS — ingen ytterligere throttling nødvendig.
+  if (recipientsConfig) {
+    const { email, slackWebhook } = resolveRecipientsForTenant(recipientsConfig, b.tenantId);
+    if (email.length > 0) {
+      const emailOk = await sendEmailRecipients(email, b, title, message);
+      if (emailOk) ok = true;
+    }
+    if (slackWebhook) {
+      const slackOk = await postSlackWebhook(slackWebhook, b, title, message);
+      if (slackOk) ok = true;
+    }
+  }
   return ok;
 }
 
@@ -324,6 +509,9 @@ export async function processCdpDestinationDriftAlerts(): Promise<ProcessCdpDest
     if (breaches.length === 0) return result;
 
     const snoozes = await loadSnoozes();
+    // Task #3039 — last per-tenant push-config én gang pr. tikk slik at
+    // dispatchAlert kan rute til e-post / Slack uten ekstra DB-trafikk.
+    const recipientsConfig = await loadAlertRecipients();
     const now = new Date();
 
     for (const b of breaches) {
@@ -335,7 +523,7 @@ export async function processCdpDestinationDriftAlerts(): Promise<ProcessCdpDest
         result.skipped += 1;
         continue;
       }
-      const ok = await dispatchAlert(b);
+      const ok = await dispatchAlert(b, recipientsConfig);
       if (ok) result.dispatched += 1;
     }
 

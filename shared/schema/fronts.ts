@@ -73,6 +73,13 @@ export const SYSTEM_SETTING_KEYS = {
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
   // terskler og dedup-vindu). Lagres som JSONB i system_settings.
   DRIFTSKO_ALERTS: "driftsko_alerts",
+  // Task #3039 — Push-mottakere for CDP-destinasjon-watchdog (silent /
+  // delivery_rate_critical / drift). Per-tenant e-post-liste og valgfri
+  // Slack-webhook, med globalt fallback. Cooldown gjenbrukes fra
+  // orb_notifications-dedup (DEFAULT_COOLDOWN_HOURS). Skjema:
+  // cdpDestinationAlertRecipientsSchema (server/scheduler/
+  // cdp-destination-drift-alert.ts).
+  CDP_DESTINATION_ALERT_RECIPIENTS: "cdp_destination_alert_recipients",
   // Task #2260 — Retention (dager) for `driftsko_alert_snooze_history`.
   // Default 90 d, konsistent med øvrige drifts-telemetri-tabeller.
   // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }.

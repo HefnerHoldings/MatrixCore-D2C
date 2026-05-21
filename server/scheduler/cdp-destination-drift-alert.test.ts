@@ -15,6 +15,8 @@ import {
   evaluateDeliverySilence,
   mergeBreaches,
   isSnoozeActive,
+  resolveRecipientsForTenant,
+  cdpDestinationAlertRecipientsSchema,
   DEFAULT_MIN_TOTAL_EVENTS,
   SILENT_HOURS_THRESHOLD,
   DELIVERY_RATE_CRITICAL_THRESHOLD,
@@ -194,6 +196,73 @@ test("mergeBreaches: samme destinasjon med ulike kinds samles", () => {
   assert.equal(merged.length, 1);
   assert.ok(merged[0].kinds.includes("drop_rate"));
   assert.ok(merged[0].kinds.includes("delivery_rate_critical"));
+});
+
+// Task #3039 — push-mottakere (e-post + Slack) pr. tenant
+
+test("resolveRecipientsForTenant: tenant arver global e-post + legger på egen", () => {
+  const cfg = cdpDestinationAlertrecipientsParse({
+    global: { email: ["ops@matrixcore.app"], slackWebhook: null },
+    perTenant: {
+      "tenant-a": { email: ["a@kunde.no"], slackWebhook: null },
+    },
+  });
+  const r = resolveRecipientsForTenant(cfg, "tenant-a");
+  assert.deepEqual(r.email.sort(), ["a@kunde.no", "ops@matrixcore.app"]);
+  assert.equal(r.slackWebhook, null);
+});
+
+test("resolveRecipientsForTenant: tenant-Slack-webhook overstyrer global", () => {
+  const cfg = cdpDestinationAlertrecipientsParse({
+    global: { email: [], slackWebhook: "https://hooks.slack.com/services/global" },
+    perTenant: {
+      "tenant-a": { email: [], slackWebhook: "https://hooks.slack.com/services/a" },
+    },
+  });
+  const r = resolveRecipientsForTenant(cfg, "tenant-a");
+  assert.equal(r.slackWebhook, "https://hooks.slack.com/services/a");
+});
+
+test("resolveRecipientsForTenant: ukjent tenant faller tilbake til global", () => {
+  const cfg = cdpDestinationAlertrecipientsParse({
+    global: { email: ["ops@matrixcore.app"], slackWebhook: "https://hooks.slack.com/services/global" },
+    perTenant: {},
+  });
+  const r = resolveRecipientsForTenant(cfg, "tenant-xyz");
+  assert.deepEqual(r.email, ["ops@matrixcore.app"]);
+  assert.equal(r.slackWebhook, "https://hooks.slack.com/services/global");
+});
+
+test("resolveRecipientsForTenant: null tenant gir kun global", () => {
+  const cfg = cdpDestinationAlertrecipientsParse({
+    global: { email: ["ops@matrixcore.app"], slackWebhook: null },
+    perTenant: { "tenant-a": { email: ["a@kunde.no"], slackWebhook: null } },
+  });
+  const r = resolveRecipientsForTenant(cfg, null);
+  assert.deepEqual(r.email, ["ops@matrixcore.app"]);
+});
+
+test("resolveRecipientsForTenant: dedupliserer e-post som finnes både globalt og pr. tenant", () => {
+  const cfg = cdpDestinationAlertrecipientsParse({
+    global: { email: ["ops@matrixcore.app"], slackWebhook: null },
+    perTenant: {
+      "tenant-a": { email: ["ops@matrixcore.app", "a@kunde.no"], slackWebhook: null },
+    },
+  });
+  const r = resolveRecipientsForTenant(cfg, "tenant-a");
+  assert.equal(r.email.length, 2);
+});
+
+function cdpDestinationAlertrecipientsParse(raw: unknown) {
+  return cdpDestinationAlertRecipientsSchema.parse(raw);
+}
+
+test("evaluateDeliverySilence propagerer tenantId til breach", () => {
+  const out = evaluateDeliverySilence([
+    health({ tenantId: "tenant-a", hoursSinceLastSuccess: 24 }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].tenantId, "tenant-a");
 });
 
 test("mergeBreaches: ulike destinasjoner forblir separate", () => {
