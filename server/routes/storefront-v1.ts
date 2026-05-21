@@ -4779,6 +4779,61 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `view_article_scroll`) når payload har en `articleSlug`. Speiler
       // produkt-events-mønsteret over for at innholds-teamet kan rangere
       // artikler etter "lese-fullføring" og bouncer-flagget.
+      // Task #3019 — Publiser kunde-handlinger (page_view, product_view,
+      // add_to_cart, checkout_started, checkout_step) til CDP-aktiverings-
+      // bussen. Vi gjenbruker `parsed.data.eventId` når klienten har sendt
+      // det slik at Meta/TikTok pixel + server-CAPI deduper på samme nøkkel.
+      // Mangler det, bygges en deterministisk id (visitor + slug + tid).
+      const CDP_EVENT_MAP: Record<string, string> = {
+        page_view: "page_view",
+        view_item: "product_view",
+        product_view: "product_view",
+        add_to_cart: "add_to_cart",
+        begin_checkout: "checkout_started",
+        checkout_started: "checkout_started",
+        checkout_step: "checkout_step",
+      };
+      const cdpEventName = CDP_EVENT_MAP[eventName];
+      if (cdpEventName) {
+        try {
+          const { publishCustomerEvent } = await import("../services/cdp/customer-event-bus");
+          const { readConsentState } = await import("../services/cdp/consent-gate");
+          const tenantId = (req.front?.front as { tenantId?: string | null } | undefined)?.tenantId ?? null;
+          const visitorId = (req.session as { visitorId?: string } | undefined)?.visitorId ?? null;
+          const customerId = parsed.data.customerId ?? null;
+          const slugForId =
+            (typeof payloadObj.sku === "string" && payloadObj.sku) ||
+            (typeof payloadObj.productSlug === "string" && payloadObj.productSlug) ||
+            (typeof payloadObj.productId === "string" && payloadObj.productId) ||
+            (typeof payloadObj.step === "string" && payloadObj.step) ||
+            "_";
+          const fallbackId = `${cdpEventName}:${visitorId ?? customerId ?? "anon"}:${slugForId}:${Date.now()}`;
+          const eventId = parsed.data.eventId && parsed.data.eventId.length > 0
+            ? parsed.data.eventId
+            : fallbackId;
+          const consent = await readConsentState(customerId);
+          await publishCustomerEvent({
+            tenantId,
+            frontId: frontIdOf(req),
+            customerId,
+            anonymousId: visitorId,
+            eventName: cdpEventName,
+            eventId,
+            payload: {
+              url: parsed.data.url ?? null,
+              valueMinor: parsed.data.valueMinor ?? null,
+              currency: parsed.data.currency ?? null,
+              ...payloadObj,
+            },
+            consent,
+          });
+        } catch (err) {
+          logger.warn("StorefrontV1", "tracking/event CDP publish feilet (soft)", {
+            eventName, error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
       if ((STOREFRONT_ARTICLE_EVENT_NAMES as readonly string[]).includes(eventName)) {
         try {
           const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
