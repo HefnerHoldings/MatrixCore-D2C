@@ -381,6 +381,28 @@ export async function ensureCdpTables(): Promise<void> {
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_destination_metrics_unique_idx ON cdp_destination_metrics (destination_id, bucket_start)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destination_metrics_tenant_idx ON cdp_destination_metrics (tenant_id, bucket_start)`);
 
+  // Task #3017 — per-customer aktiverings-historikk. Holdes adskilt fra
+  // cdp_destination_metrics (aggregert) slik at vi kan vise en tidslinje
+  // i kundeprofilen ("Aktivering"-fanen) uten å blåse opp bucketene.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_customer_activation_log (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      customer_id varchar NOT NULL,
+      destination_id varchar NOT NULL,
+      destination_type text NOT NULL,
+      event_name text NOT NULL,
+      event_id text NOT NULL,
+      status text NOT NULL,
+      reason text,
+      latency_ms integer NOT NULL DEFAULT 0,
+      occurred_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_customer_activation_log_customer_idx ON cdp_customer_activation_log (customer_id, occurred_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_customer_activation_log_customer_dest_idx ON cdp_customer_activation_log (customer_id, destination_id, occurred_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_customer_activation_log_tenant_idx ON cdp_customer_activation_log (tenant_id, occurred_at)`);
+
   // Task #3014 — dedupe-nøkkel for realtime relay. Egen kolonne med
   // partiell unique-indeks slik at samme event_id ikke kan leveres to
   // ganger til samme destinasjon. WHERE-klausulen sørger for at

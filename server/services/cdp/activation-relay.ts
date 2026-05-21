@@ -17,7 +17,7 @@ import { gateEvent, type ConsentPurpose } from "./consent-gate";
 import { customerEventBus } from "./customer-event-bus";
 import { getEventDestinationAdapter } from "./destinations/events-registry";
 import { resolveDestinationCredentials } from "./destination-credentials";
-import { recordDestinationActivation } from "./activation-telemetry";
+import { recordDestinationActivation, logCustomerActivation } from "./activation-telemetry";
 import {
   requiredConsentForEvent,
   type CustomerEvent,
@@ -104,6 +104,7 @@ async function deliverToDestination(
       await recordDestinationActivation({
         destinationId: row.id, tenantId: row.tenant_id, kind: "dedupe", latencyMs: 0,
       });
+      await logPerCustomer(event, row, "dropped", "dedupe", 0);
       return;
     }
   } catch (err) {
@@ -115,6 +116,7 @@ async function deliverToDestination(
     await recordDestinationActivation({
       destinationId: row.id, tenantId: row.tenant_id, kind: "failed", latencyMs: 0,
     });
+    await logPerCustomer(event, row, "failed", "dedupe_insert_failed", 0);
     return;
   }
 
@@ -141,10 +143,45 @@ async function deliverToDestination(
       kind: result.ok ? "sent" : "failed",
       latencyMs: result.latencyMs,
     });
+    await logPerCustomer(
+      event, row,
+      result.ok ? "sent" : "failed",
+      result.ok ? null : (result.error ?? "adapter_failed"),
+      result.latencyMs,
+    );
   } catch (err) {
     logger.warn(TAG, "trackEvent feilet", { destinationId: row.id, error: String(err) });
     await recordDestinationActivation({
       destinationId: row.id, tenantId: row.tenant_id, kind: "failed", latencyMs: 0,
+    });
+    await logPerCustomer(event, row, "failed", String(err).slice(0, 200), 0);
+  }
+}
+
+// Task #3017 — skriv per-kunde aktiverings-rad. Hopper over events som
+// ikke har customerId (anonyme) — disse er allerede dekket av aggregert
+// telemetri i cdp_destination_metrics.
+async function logPerCustomer(
+  event: CustomerEvent,
+  row: { id: string; type: string; tenant_id: string | null },
+  status: "sent" | "failed" | "dropped",
+  reason: string | null,
+  latencyMs: number,
+): Promise<void> {
+  if (!event.customerId) return;
+  try {
+    await logCustomerActivation({
+      tenantId: row.tenant_id ?? event.tenantId ?? null,
+      customerId: event.customerId,
+      destinationId: row.id,
+      destinationType: row.type,
+      eventName: event.eventName,
+      eventId: event.eventId,
+      status, reason, latencyMs,
+    });
+  } catch (err) {
+    logger.warn(TAG, "logCustomerActivation feilet", {
+      destinationId: row.id, customerId: event.customerId, error: String(err),
     });
   }
 }
@@ -175,6 +212,7 @@ async function recordDropForAllDestinations(event: CustomerEvent, reason: "conse
     await recordDestinationActivation({
       destinationId: r.id, tenantId: r.tenant_id, kind: reason, latencyMs: 0,
     });
+    await logPerCustomer(event, r, "dropped", reason, 0);
   }
   logger.info(TAG, "event droppet av gate", { eventId: event.eventId, reason });
 }

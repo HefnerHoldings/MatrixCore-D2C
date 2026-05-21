@@ -106,3 +106,34 @@ export const cdpDestinationMetrics = pgTable("cdp_destination_metrics", {
 ]);
 
 export type CdpDestinationMetrics = typeof cdpDestinationMetrics.$inferSelect;
+
+// =====================================================================
+// cdp_customer_activation_log — per-customer aktiverings-historikk
+// (Task #3017). Skrives av activation-relay etter hver levering
+// (sent/failed/dropped) slik at kunde-profilen kan vise en tidslinje
+// over hva som ble sendt til hvilken destinasjon, og hvorfor noe ble
+// droppet (consent/dedupe/fraud). Holdes adskilt fra
+// `cdp_destination_metrics` (aggregert telemetri) for å unngå at hver
+// kunde-event blåser opp metrics-bucketene.
+// =====================================================================
+export const cdpCustomerActivationLog = pgTable("cdp_customer_activation_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  customerId: varchar("customer_id").notNull(),
+  destinationId: varchar("destination_id").notNull(),
+  destinationType: text("destination_type").notNull(),
+  eventName: text("event_name").notNull(),
+  eventId: text("event_id").notNull(),
+  // status: sent | failed | dropped
+  status: text("status").notNull(),
+  // reason: null for sent; ellers 'consent' | 'fraud' | 'dedupe' | 'error' | fri tekst
+  reason: text("reason"),
+  latencyMs: integer("latency_ms").default(0).notNull(),
+  occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_customer_activation_log_customer_idx").on(t.customerId, t.occurredAt),
+  index("cdp_customer_activation_log_customer_dest_idx").on(t.customerId, t.destinationId, t.occurredAt),
+  index("cdp_customer_activation_log_tenant_idx").on(t.tenantId, t.occurredAt),
+]);
+
+export type CdpCustomerActivationLog = typeof cdpCustomerActivationLog.$inferSelect;

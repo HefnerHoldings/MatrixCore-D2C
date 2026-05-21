@@ -51,6 +51,118 @@ export async function recordDestinationActivation(input: RecordInput): Promise<v
   `);
 }
 
+// Task #3017 — per-customer aktiverings-historikk.
+export interface CustomerActivationLogInput {
+  tenantId: string | null;
+  customerId: string;
+  destinationId: string;
+  destinationType: string;
+  eventName: string;
+  eventId: string;
+  status: "sent" | "failed" | "dropped";
+  reason: string | null;
+  latencyMs: number;
+}
+
+export async function logCustomerActivation(input: CustomerActivationLogInput): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO cdp_customer_activation_log (
+      tenant_id, customer_id, destination_id, destination_type,
+      event_name, event_id, status, reason, latency_ms, occurred_at
+    ) VALUES (
+      ${input.tenantId}, ${input.customerId}, ${input.destinationId}, ${input.destinationType},
+      ${input.eventName}, ${input.eventId}, ${input.status}, ${input.reason},
+      ${Math.max(0, Math.round(input.latencyMs))}, now()
+    )
+  `);
+}
+
+export interface CustomerActivationEntry {
+  id: string;
+  destinationId: string;
+  destinationName: string;
+  destinationType: string;
+  eventName: string;
+  eventId: string;
+  status: "sent" | "failed" | "dropped";
+  reason: string | null;
+  latencyMs: number;
+  occurredAt: string;
+}
+
+export interface CustomerActivationFilters {
+  destinationId?: string | null;
+  since?: Date | null;
+  until?: Date | null;
+  limitPerDestination?: number;
+}
+
+// Returnerer siste N events pr. destinasjon for én kunde, slått sammen
+// og sortert nyest først. Bruker LATERAL JOIN slik at vi kan begrense
+// pr. destinasjon (ellers kunne én "støyete" destinasjon spise hele
+// kvota og skjule andre).
+export async function getCustomerActivationLog(
+  customerId: string,
+  tenantId: string | null,
+  filters: CustomerActivationFilters = {},
+): Promise<CustomerActivationEntry[]> {
+  const limit = Math.min(Math.max(filters.limitPerDestination ?? 50, 1), 200);
+  const destinationId = filters.destinationId ?? null;
+  const since = filters.since ?? null;
+  const until = filters.until ?? null;
+  const rows = (await db.execute<{
+    id: string;
+    destination_id: string;
+    destination_type: string;
+    name: string | null;
+    event_name: string;
+    event_id: string;
+    status: string;
+    reason: string | null;
+    latency_ms: number;
+    occurred_at: string;
+  }>(sql`
+    WITH dests AS (
+      SELECT DISTINCT destination_id
+        FROM cdp_customer_activation_log
+       WHERE customer_id = ${customerId}
+         AND (${tenantId}::text IS NULL OR tenant_id = ${tenantId} OR tenant_id IS NULL)
+         AND (${destinationId}::text IS NULL OR destination_id = ${destinationId})
+         AND (${since}::timestamp IS NULL OR occurred_at >= ${since})
+         AND (${until}::timestamp IS NULL OR occurred_at <= ${until})
+    )
+    SELECT l.id, l.destination_id, l.destination_type,
+           d.name, l.event_name, l.event_id, l.status, l.reason,
+           l.latency_ms, l.occurred_at
+      FROM dests x
+      LEFT JOIN cdp_destinations d ON d.id = x.destination_id
+      CROSS JOIN LATERAL (
+        SELECT id, destination_id, destination_type, event_name, event_id,
+               status, reason, latency_ms, occurred_at
+          FROM cdp_customer_activation_log
+         WHERE customer_id = ${customerId}
+           AND destination_id = x.destination_id
+           AND (${since}::timestamp IS NULL OR occurred_at >= ${since})
+           AND (${until}::timestamp IS NULL OR occurred_at <= ${until})
+         ORDER BY occurred_at DESC
+         LIMIT ${limit}
+      ) l
+     ORDER BY l.occurred_at DESC
+  `)).rows ?? [];
+  return rows.map((r) => ({
+    id: r.id,
+    destinationId: r.destination_id,
+    destinationName: r.name ?? r.destination_type,
+    destinationType: r.destination_type,
+    eventName: r.event_name,
+    eventId: r.event_id,
+    status: r.status as "sent" | "failed" | "dropped",
+    reason: r.reason,
+    latencyMs: Number(r.latency_ms ?? 0),
+    occurredAt: typeof r.occurred_at === "string" ? r.occurred_at : new Date(r.occurred_at).toISOString(),
+  }));
+}
+
 export interface DestinationMetricsSummary {
   destinationId: string;
   destinationName: string;

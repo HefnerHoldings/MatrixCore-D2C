@@ -1606,7 +1606,45 @@
         "timeline": "Tracking timeline",
         "notes": "Notes",
         "communications": "Communications",
+        "activation": "Activation",
         "ai": "AI recommendations"
+      },
+      "activation": {
+        "title": "Activation timeline",
+        "filterAllDestinations": "All destinations",
+        "refresh": "Refresh",
+        "loading": "Loading activation events…",
+        "loadFailed": "Could not load activation events.",
+        "empty": "No activation events recorded for this customer in the selected window.",
+        "entryCount_one": "{{count}} event",
+        "entryCount_other": "{{count}} events",
+        "resend": "Test relay",
+        "resendTitle": "Run a dry-run relay test for this event",
+        "window": {
+          "24h": "Last 24 hours",
+          "7d": "Last 7 days",
+          "30d": "Last 30 days",
+          "all": "All time"
+        },
+        "status": {
+          "sent": "Sent",
+          "failed": "Failed",
+          "dropped": "Dropped"
+        },
+        "reason": {
+          "consent": "Consent missing",
+          "fraud": "Blocked by fraud",
+          "dedupe": "Duplicate event",
+          "dedupe_insert_failed": "Dedupe insert failed",
+          "adapter_failed": "Adapter returned failure"
+        },
+        "toastDryRunOk": "Dry-run succeeded",
+        "toastDryRunOkDesc": "Event would be delivered to {{destination}}.",
+        "toastDryRunMissing": "Destination would not receive event",
+        "toastDryRunMissingDesc": "{{destination}} is no longer eligible (consent, segment or status changed).",
+        "toastDryRunBlocked": "Blocked by consent gate",
+        "toastDryRunBlockedDesc": "Consent does not allow this event.",
+        "toastDryRunFailed": "Dry-run failed"
       },
       "stats": {
         "title": "Customer statistics",

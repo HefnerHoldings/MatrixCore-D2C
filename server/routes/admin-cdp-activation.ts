@@ -10,7 +10,7 @@ import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { requireTenantContext, tenantScopeMiddleware, type TenantContext } from "../middleware/tenant-scope";
 import { getComputedTraits, refreshTraitsFor } from "../services/cdp/computed-traits";
-import { getActivationTelemetry } from "../services/cdp/activation-telemetry";
+import { getActivationTelemetry, getCustomerActivationLog } from "../services/cdp/activation-telemetry";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { gateEvent, type ConsentPurpose } from "../services/cdp/consent-gate";
@@ -80,6 +80,49 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     } catch (err) {
       logger.error("AdminCdpActivation", "telemetry failed", { error: String(err) });
       res.status(500).json({ error: "telemetry_failed" });
+    }
+  });
+
+  // Task #3017 — per-kunde aktiverings-historikk for kundeprofilen.
+  // Returnerer siste N events pr. destinasjon med status og grunn.
+  app.get("/api/admin/cdp/activation/customer/:customerId", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const customerId = req.params.customerId;
+    const destinationId = typeof req.query.destinationId === "string" && req.query.destinationId.length > 0
+      ? req.query.destinationId : null;
+    const limit = Math.min(Math.max(Number(req.query.limitPerDestination) || 50, 1), 200);
+    const parseDate = (v: unknown): Date | null => {
+      if (typeof v !== "string" || !v) return null;
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+    const since = parseDate(req.query.since);
+    const until = parseDate(req.query.until);
+    try {
+      // Tenant-scope: superadmin uten valgt tenant ser alt; ellers
+      // filtreres på tenanten i scope.
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId ?? null;
+      const entries = await getCustomerActivationLog(customerId, tenantId, {
+        destinationId, since, until, limitPerDestination: limit,
+      });
+      // Distincte destinasjoner (for filter-dropdown).
+      const destMap = new Map<string, { destinationId: string; name: string; type: string }>();
+      for (const e of entries) {
+        if (!destMap.has(e.destinationId)) {
+          destMap.set(e.destinationId, {
+            destinationId: e.destinationId, name: e.destinationName, type: e.destinationType,
+          });
+        }
+      }
+      res.json({
+        customerId,
+        entries,
+        destinations: Array.from(destMap.values()),
+      });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "customer activation log failed", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
     }
   });
 
