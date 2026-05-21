@@ -959,6 +959,22 @@ async function runDailyTasks(): Promise<void> {
         const { runMarketplacePayoutsDaily } = await import("./marketplace-payouts");
         return runMarketplacePayoutsDaily();
       })(),
+      // Task #3015 — Lønnsomhets-konsoll: nattlige jobber. Kjør i orden
+      // implisitt via Promise.allSettled (alle starter samtidig — insights
+      // og alarm-regler leser profit_facts som ble skrevet i går eller
+      // tidligere, så de er ikke avhengig av samme-natt-snapshot).
+      (async () => {
+        const { processProfitFactsSnapshotDaily } = await import("../services/profit-engine/profit-facts-snapshot");
+        return processProfitFactsSnapshotDaily();
+      })(),
+      (async () => {
+        const { processProfitInsightsDaily } = await import("../services/profit-engine/profit-insights-ai");
+        return processProfitInsightsDaily();
+      })(),
+      (async () => {
+        const { evaluateProfitAlertRules } = await import("../services/profit-engine/profit-alert-rules");
+        return evaluateProfitAlertRules();
+      })(),
     ]);
 
     const tasks = [
@@ -1026,6 +1042,9 @@ async function runDailyTasks(): Promise<void> {
       "B2bInvitationReminders",
       "WcagNightlyScan",
       "MarketplacePayoutsDaily",
+      "ProfitFactsSnapshot",
+      "ProfitInsightsAi",
+      "ProfitAlertRules",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

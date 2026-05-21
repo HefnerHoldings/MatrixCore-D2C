@@ -1308,6 +1308,10 @@ export async function registerRoutes(
   // Task #2373 — Lønnsomhetsmotor Fase 2 rapport-API.
   const { registerAdminProfitEngineReportRoutes } = await import("./routes/admin-profit-engine-report");
   registerAdminProfitEngineReportRoutes(app);
+  // Task #3015 — Lønnsomhets-konsoll: blended attribution, SKU-profitt,
+  // cohort-LTV, AI-insights, alarm-regler, CSV/PDF eksport.
+  const { registerAdminProfitDashboardRoutes } = await import("./routes/admin-profit-dashboard");
+  registerAdminProfitDashboardRoutes(app);
 
   // Task #2296 — PIM + DAM + product-feeds + public feeds.
   const { registerAdminPimRoutes } = await import("./routes/admin-pim");

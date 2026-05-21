@@ -133,6 +133,87 @@ export async function ensureProfitEngineTables(): Promise<void> {
     )
   `);
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS pso_tenant_product_uq ON product_segment_overrides (tenant_id, product_id)`);
+
+  // Task #3015 — Blended attribution + SKU-profitt-dashboard.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS profit_facts (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      day date NOT NULL,
+      channel text NOT NULL,
+      campaign_id text,
+      campaign_name text,
+      product_id varchar,
+      sku text,
+      product_name text,
+      units integer NOT NULL DEFAULT 0,
+      orders_count integer NOT NULL DEFAULT 0,
+      revenue_ore integer NOT NULL DEFAULT 0,
+      cogs_ore integer NOT NULL DEFAULT 0,
+      shipping_cost_ore integer NOT NULL DEFAULT 0,
+      psp_fee_ore integer NOT NULL DEFAULT 0,
+      refunds_ore integer NOT NULL DEFAULT 0,
+      returns_cost_ore integer NOT NULL DEFAULT 0,
+      attributed_ad_spend_ore integer NOT NULL DEFAULT 0,
+      attribution_model text NOT NULL DEFAULT 'last_touch',
+      computed_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  // Unique uten campaign_id/product_id NULL er problematisk i Postgres
+  // (NULL distinct). Vi bruker COALESCE-uttrykk i unique-indeksen for å
+  // få ekte UPSERT-semantikk på "ingen kampanje" / "ingen produkt".
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS profit_facts_unique_idx
+      ON profit_facts (tenant_id, day, channel,
+        COALESCE(campaign_id, ''), COALESCE(product_id, ''))
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS profit_facts_tenant_day_idx ON profit_facts (tenant_id, day)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS profit_facts_channel_idx ON profit_facts (channel)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS profit_facts_product_idx ON profit_facts (product_id)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS profit_alert_rules (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      name text NOT NULL,
+      metric text NOT NULL,
+      operator text NOT NULL,
+      threshold numeric NOT NULL,
+      window_days integer NOT NULL DEFAULT 7,
+      scope text NOT NULL DEFAULT 'tenant',
+      scope_filter jsonb DEFAULT '{}'::jsonb,
+      consecutive_periods integer NOT NULL DEFAULT 1,
+      active boolean NOT NULL DEFAULT true,
+      created_by varchar,
+      notes text,
+      created_at timestamp NOT NULL DEFAULT now(),
+      last_evaluated_at timestamp,
+      last_triggered_at timestamp
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS profit_alert_rules_tenant_idx ON profit_alert_rules (tenant_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS profit_alert_rules_active_idx ON profit_alert_rules (active)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS ai_artifacts (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      kind text NOT NULL,
+      scope_key text,
+      period_start date,
+      period_end date,
+      version integer NOT NULL DEFAULT 1,
+      model text,
+      prompt_hash text,
+      body_md text NOT NULL,
+      source_pointers jsonb DEFAULT '{}'::jsonb,
+      quality_score numeric,
+      quality_notes text,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ai_artifacts_tenant_kind_idx ON ai_artifacts (tenant_id, kind)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ai_artifacts_period_idx ON ai_artifacts (period_end)`);
 }
 
 // Backfill: seed cogs-rader fra products.cost_price_ore + abo-rader fra
