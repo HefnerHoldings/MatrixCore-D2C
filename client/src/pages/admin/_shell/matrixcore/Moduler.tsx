@@ -1353,23 +1353,31 @@ export default function Moduler() {
           </Card>
         )}
 
-        {/* Søk + type-filter + backend-oversikt + nullstill */}
-        <Card>
-          <CardContent className="p-3 flex flex-col lg:flex-row gap-2 items-stretch lg:items-center">
-            <div className="relative flex-1 min-w-0">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-              <Input
-                data-testid="input-search-moduler"
-                placeholder="Søk modul, funksjon, tag …"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="pl-9 h-8 text-[12px]"
-              />
-            </div>
-            <div className="flex flex-wrap gap-1 items-center">
-              <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mr-1 hidden md:inline">
-                Type
-              </span>
+        {/* Søk + type-filter + backend-oversikt + nullstill — luftig filter-rad
+            (samme behandling som kategori-navigatoren under: ingen tung kort-ramme). */}
+        <section
+          aria-label="Søk og filtrer moduler"
+          className="flex flex-col lg:flex-row gap-2 items-stretch lg:items-center border-b border-zinc-200/60 dark:border-zinc-800/50 pb-3"
+        >
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+            <Input
+              data-testid="input-search-moduler"
+              placeholder="Søk modul, funksjon, tag …"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="pl-9 h-8 text-[12px] bg-white/70 dark:bg-zinc-900/30 border-zinc-200/70 dark:border-zinc-800/60"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1 items-center">
+            <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono mr-1 hidden md:inline">
+              Type
+            </span>
+            <div
+              className="inline-flex rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden bg-white/40 dark:bg-zinc-900/30"
+              role="group"
+              aria-label="Type-filter"
+            >
               {(
                 [
                   ["alle", "Alle"],
@@ -1377,32 +1385,36 @@ export default function Moduler() {
                   ["Integrasjon", "Integrasjon"],
                   ["Innebygd + integrasjon", "Hybrid"],
                 ] as [TypeFilter, string][]
-              ).map(([t, label]) => (
+              ).map(([t, label], i) => (
                 <button
                   key={t}
                   type="button"
                   data-testid={`filter-type-${t}`}
+                  aria-pressed={typeFilter === t}
                   onClick={() => setTypeFilter(t)}
-                  className={`h-7 px-2.5 rounded-md text-[11px] border transition-colors ${
+                  className={`px-2.5 py-1 text-[11px] transition-colors ${
+                    i > 0 ? "border-l border-zinc-200/70 dark:border-zinc-800/60" : ""
+                  } ${
                     typeFilter === t
-                      ? "border-zinc-400 bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                      : "border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300"
+                      ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                      : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
                   }`}
                 >
                   {label}
                 </button>
               ))}
-              <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-800" aria-hidden />
-              <Sheet open={backendOversikt} onOpenChange={setBackendOversikt}>
-                <SheetTrigger asChild>
-                  <button
-                    type="button"
-                    data-testid="btn-backend-oversikt"
-                    className="h-7 px-2.5 rounded-md text-[11px] border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 inline-flex items-center gap-1.5"
-                  >
-                    <Layers className="w-3.5 h-3.5" /> Backend A–O
-                  </button>
-                </SheetTrigger>
+            </div>
+            <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-800" aria-hidden />
+            <Sheet open={backendOversikt} onOpenChange={setBackendOversikt}>
+              <SheetTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="btn-backend-oversikt"
+                  className="h-7 px-2.5 rounded-md text-[11px] border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 hover:bg-white/60 dark:hover:bg-zinc-900/40 inline-flex items-center gap-1.5"
+                >
+                  <Layers className="w-3.5 h-3.5" /> Backend A–O
+                </button>
+              </SheetTrigger>
                 <SheetContent className="w-full sm:max-w-lg overflow-y-auto" data-testid="drawer-backend-oversikt">
                   <SheetHeader>
                     <SheetTitle>Strategiske backend-moduler (A–O)</SheetTitle>
@@ -1453,14 +1465,13 @@ export default function Moduler() {
                   </div>
                 </SheetContent>
               </Sheet>
-              {(query.trim() !== "" || typeFilter !== "alle" || kategoriFilter !== "alle" || aapne.size > 0) && (
-                <Button data-testid="button-nullstill-filter" variant="ghost" size="sm" onClick={nullstillFilter}>
-                  Nullstill filter
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+            {(query.trim() !== "" || typeFilter !== "alle" || kategoriFilter !== "alle" || aapne.size > 0) && (
+              <Button data-testid="button-nullstill-filter" variant="ghost" size="sm" onClick={nullstillFilter}>
+                Nullstill filter
+              </Button>
+            )}
+          </div>
+        </section>
 
         {/* Kategori-navigator: lett filter-rad (ikke et tungt kort) — flisene
             er det visuelle fokuset, headeren er kun en stille label-stripe. */}
