@@ -431,6 +431,13 @@ async function runHourlyTasks(): Promise<void> {
     // Task #1758-fix — auto-discard av stale pending tracking-events
     // (per-front + global konfig). Idempotent pr. rad.
     const { processFraudAutoDiscard } = await import("./fraud-auto-discard");
+    // Task #3068 — Nattlig live-LLM eval mot helpdesk-agent-cases for å
+    // fange modell-drift. Plasseres i hourly (ikke daily) fordi daily-
+    // runner gates på UTC-dato, og vi må kunne treffe Oslo-time 03:xx
+    // pålitelig hver natt uavhengig av når prosessen ble startet. Selve
+    // jobben er gated på `HELPDESK_EVAL_NIGHTLY_ENABLED` (default off),
+    // Oslo-time 03:xx, OG per-Oslo-dato idempotens via automation_runs.
+    const { processHelpdeskEvalNightly } = await import("./helpdesk-eval-nightly");
     // Task #1127 — flusher AI-copilot-køede subscription_winback-rader
     // (communication_logs) og inkasso_notice-rader (invoice_reminders)
     // som mangler faktisk e-postutsending. Begge er idempotente.
@@ -558,6 +565,7 @@ async function runHourlyTasks(): Promise<void> {
       processTrackingHealthWatch(),
       processConnectorWeeklyReport(),
       processFraudAutoDiscard(),
+      processHelpdeskEvalNightly(),
       processLegacySunsetWatch(),
       processSubscriptionPriceChangeNotice(),
       processProductCostRecalc(),
@@ -591,7 +599,7 @@ async function runHourlyTasks(): Promise<void> {
       (await import("../services/booking/calendar-sync")).renewExpiringWebhooks(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload", "B2bInvitationEmailRetry", "CalendarWebhookRenew"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "HelpdeskEvalNightly", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload", "B2bInvitationEmailRetry", "CalendarWebhookRenew"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

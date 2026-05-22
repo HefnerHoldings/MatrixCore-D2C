@@ -68,6 +68,12 @@ export type NotificationType =
   | "app_installation_suspended"
   // Task #2966 — En bruker ble @-nevnt i en task-kommentar.
   | "task_mention"
+  // Task #3068 — Den nattlige eval-suiten har kjørt cases gjennom den
+  // ekte `helpdesk_agent_decide`-prompten og oppdaget at live-LLM-en
+  // tar andre beslutninger enn mock-fixturen i for mange cases (drift
+  // > terskel) eller har bommet på minst én "must_not_execute"-sak.
+  // Sendes fra `processHelpdeskEvalNightly` med én rad pr Oslo-dato.
+  | "helpdesk_eval_drift"
   // Task #3018 — En CDP-aktiverings-destinasjon (Meta CAPI / TikTok /
   // Google / Klaviyo …) har drift: drop-rate > 10%, success-rate < 80%
   // eller p95-latens > 5000 ms i siste 60 min. Sendes fra
