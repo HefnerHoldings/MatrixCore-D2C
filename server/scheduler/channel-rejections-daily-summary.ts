@@ -421,6 +421,34 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
         }
       }
 
+      // Task #3066 — Skriv også en rad i drift-innboksen så superadmin
+      // ser oppsummeringen i "Marked"-kategorien uten å lese e-posten.
+      // dedupKey pr. (tenant, Oslo-dato) garanterer én rad pr. døgn pr.
+      // tenant — samme idempotens-vindu som automation_runs-raden.
+      try {
+        const { dispatch } = await import("../services/notifications/dispatch");
+        await dispatch({
+          tenantId: t.id,
+          category: "marked",
+          kind: "daily_rejected_summary",
+          severity: summary.totalNewLast24h > 0 ? "warning" : "info",
+          title: subject.replace(/^\[MatrixCORE\]\s*/, ""),
+          body: `${summary.total} avviste produkt-oppføring${summary.total === 1 ? "" : "er"} på tvers av ${summary.byChannel.length} kanal${summary.byChannel.length === 1 ? "" : "er"}. ${summary.totalNewLast24h > 0 ? `${summary.totalNewLast24h} nye siste 24 timer.` : "Ingen nye siste 24 timer — stabilt restparti."}`,
+          dedupKey: `daily_rejected_summary:${t.id}:${osloDate}`,
+          cooldownHours: 23,
+          sourceUrl: `/admin/nettbutikk/salgskanaler`,
+          metadata: {
+            tenantName: t.name,
+            osloDate,
+            total: summary.total,
+            totalNewLast24h: summary.totalNewLast24h,
+            channels: summary.byChannel.length,
+          },
+        });
+      } catch (err) {
+        logger.warn(TAG, "drift-innbox dispatch feilet", { tenantId: t.id, error: String(err) });
+      }
+
       try {
         await db.insert(automationRuns).values({
           kind: "daily_rejected_summary",

@@ -791,12 +791,57 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   helpdesk_agent_cost_per_ticket_high: "Helpdesk-agent over budsjett",
 };
 
+// Task #3066 — Mapping fra AlertKind til drift-innboks-kategori. Brukes
+// av dispatchAlert() når den ruter varselet videre til den sentrale
+// `dispatch()`-helperen så filtrene "kategori = drift / sikkerhet /
+// betaling / kundeservice" i drift-innboksen får riktig farge på
+// hvert varsel.
+import type { NotificationCategory } from "@shared/schema/system";
+
+export function categoryForAlertKind(kind: AlertKind): NotificationCategory {
+  switch (kind) {
+    case "payout_missing":
+    case "dispute_deadline_near":
+    case "product_margin_negative":
+    case "fulfillment_split_backlog":
+      return "betaling";
+    case "consent_log_duplicate_current":
+      return "sikkerhet";
+    case "helpdesk_agent_cost_per_ticket_high":
+      return "kundeservice";
+    default:
+      return "drift";
+  }
+}
+
+// Task #3066 — Default severity pr. kind for drift-innboks-raden. SMS
+// og e-post-kanalene har sin egen kopi-tekst og rører ikke severity.
+function severityForAlertKind(kind: AlertKind): "info" | "warning" | "critical" {
+  switch (kind) {
+    case "payout_missing":
+    case "dispute_deadline_near":
+    case "consent_log_duplicate_current":
+    case "front_checkout_stale":
+    case "dns_provision_failed":
+      return "critical";
+    case "survey_approval_backlog":
+      return "info";
+    default:
+      return "warning";
+  }
+}
+
 interface AlertCandidate {
   kind: AlertKind;
   entityKey: string;
   title: string;
   message: string;
   link?: string | null;
+  // Task #3066 — Hvis scan-funksjonen vet hvilken tenant alarmen
+  // gjelder, propager dette helt til drift-innboksen så filteret
+  // "tenant = …" får treff. Globale/system-scope alarmer (schedule_runs,
+  // source_health, sync_failure_rate) lar feltet stå null.
+  tenantId?: string | null;
   // Valgfri metadata som ikke vises i e-post/SMS, men som scan-funksjoner
   // kan stappe inn for at processDriftskoAlerts skal logge mer presist
   // (f.eks. totalGroups + totalExtraRows for consent-duplikat-vakten).
@@ -911,6 +956,42 @@ async function dispatchAlert(
 ): Promise<DispatchResult> {
   const channels: string[] = [];
   const errors: string[] = [];
+
+  // Task #3066 — Skriv alltid en rad i drift-innboksen via sentral
+  // dispatch(). Innboks-skrivingen er uavhengig av tenant-konfigurerte
+  // email/SMS/Slack-mottakere under, så drift-konsollen får alle
+  // driftskø-alarmer (med korrekt kategori, tenantId og dedupKey) selv
+  // når en tenant har skrudd av alle eksterne push-kanaler.
+  try {
+    const { dispatch } = await import("./dispatch");
+    const category = categoryForAlertKind(alert.kind);
+    const severity = severityForAlertKind(alert.kind);
+    // Cooldown speiler driftsko-dispatch-tabellens dedup-vindu (default
+    // 30 min, eller `dedupWindowMinutesOverride` for fulfillment-split
+    // / helpdesk-agent) men i timer. Min 1t for å gi mening i innboksen.
+    const dedupMinutes = alert.dedupWindowMinutesOverride ?? settings.dedupWindowMinutes;
+    const cooldownHours = Math.max(1, Math.round(dedupMinutes / 60));
+    const r = await dispatch({
+      tenantId: alert.tenantId ?? null,
+      category,
+      kind: `driftsko_${alert.kind}`,
+      severity,
+      title: alert.title,
+      body: alert.message,
+      dedupKey: `driftsko:${alert.kind}:${alert.entityKey}`,
+      cooldownHours,
+      sourceUrl: alert.link ?? "/admin/_shell/driftsko",
+      metadata: {
+        alertKind: alert.kind,
+        entityKey: alert.entityKey,
+        ...(alert.logMeta ?? {}),
+      },
+    });
+    if (r.inboxWritten) channels.push("inbox");
+    if (r.errors.length > 0) errors.push(...r.errors.map((e) => `inbox: ${e}`));
+  } catch (err) {
+    errors.push(`inbox: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   if (settings.channels.email && settings.recipients.email.length > 0) {
     try {
@@ -2245,6 +2326,9 @@ async function findUnprofitableProducts(
         title,
         message,
         link: "/admin/nettbutikk/lonnsomhet-rapport",
+        // Task #3066 — Tenanten kommer fra orders_actual_economics-raden;
+        // propager til drift-innboksen så superadmin kan filtrere.
+        tenantId: r.tenant_id ?? null,
         logMeta: {
           productId: r.product_id,
           productName,
@@ -2426,6 +2510,9 @@ async function findFulfillmentSplitBacklog(
       candidates.push({
         kind: "fulfillment_split_backlog" as const,
         entityKey,
+        // Task #3066 — "default" er en placeholder for rader uten tenant
+        // i details.tenantId; ikke skriv den til drift-innboksen.
+        tenantId: b.tenantId && b.tenantId !== "default" ? b.tenantId : null,
         title: `Vendor "${name}" har utsatte splittinger`,
         message:
           `${triggers.join(" · ")} for fulfillment_split_retry.${ageNote} ` +
@@ -2530,6 +2617,8 @@ async function findHelpdeskAgentBudgetBreaches(): Promise<AlertCandidate[]> {
         // entityKey pr. tenant — dedup-vinduet (24t) hindrer spam når
         // bruddet vedvarer.
         entityKey: b.tenant_id,
+        // Task #3066 — Budsjett-vakten er per definisjon tenant-scoped.
+        tenantId: b.tenant_id,
         title: `Helpdesk-agent over budsjett (${avgKr} kr / sak)`,
         message:
           `Siste ${days} dager: ${tickets} sak(er) håndtert av AI-agenten med ` +

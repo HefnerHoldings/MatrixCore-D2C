@@ -418,15 +418,24 @@ async function dispatchAlert(
 ): Promise<boolean> {
   const { title, message, severity } = buildAlertCopy(b);
   let ok = false;
+  // Task #3066 — All inbox + admin-bjella + per-bruker e-post går nå via
+  // sentral dispatch() med korrekt kategori, tenantId og stabil dedupKey.
+  // Cooldown-vinduet matcher prosessor-loopens DEFAULT_COOLDOWN_HOURS slik
+  // at samme destinasjon ikke spammer drift-innboksen.
+  const sourceUrl = `/admin/_shell/cdp-aktivering?destinasjon=${encodeURIComponent(b.destinationId)}`;
   try {
-    const { createOrbNotification, ensureOrbTables } = await import("../orb-memory");
-    await ensureOrbTables();
-    await createOrbNotification(
-      "cdp_destination_drift",
-      title,
-      message,
+    const { dispatch } = await import("../services/notifications/dispatch");
+    const r = await dispatch({
+      tenantId: b.tenantId ?? null,
+      category: "drift",
+      kind: "cdp_destination_drift",
       severity,
-      {
+      title,
+      body: message,
+      dedupKey: `cdp_destination_drift:${b.destinationId}`,
+      cooldownHours: DEFAULT_COOLDOWN_HOURS,
+      sourceUrl,
+      metadata: {
         destinationId: b.destinationId,
         destinationName: b.destinationName,
         destinationType: b.destinationType,
@@ -438,28 +447,11 @@ async function dispatchAlert(
         deliveryRate: b.deliveryRate,
         hoursSinceLastSuccess: b.hoursSinceLastSuccess,
         deliveryWindowEvents: b.deliveryWindowEvents,
-        // Task #3057 — Lagre tenantId i metadata slik at superadmin-
-        // oversikten kan vise "siste varsel pr. tenant" uten å måtte
-        // joine på cdp_destinations for hver oppslag.
-        tenantId: b.tenantId ?? null,
       },
-    );
-    ok = true;
+    });
+    if (r.inboxWritten || r.adminBellWritten) ok = true;
   } catch (err) {
-    logger.error(TAG, "orb notification failed", { destinationId: b.destinationId, error: String(err) });
-  }
-
-  try {
-    const { createAdminNotification } = await import("../notifications");
-    await createAdminNotification(
-      "cdp_destination_drift",
-      title,
-      message,
-      `/admin/_shell/cdp-aktivering?destinasjon=${encodeURIComponent(b.destinationId)}`,
-    );
-    ok = true;
-  } catch (err) {
-    logger.error(TAG, "admin notification failed", { destinationId: b.destinationId, error: String(err) });
+    logger.error(TAG, "dispatch failed", { destinationId: b.destinationId, error: String(err) });
   }
 
   // Task #3039 — push til e-post (Resend) og Slack-webhook for tenanten.
