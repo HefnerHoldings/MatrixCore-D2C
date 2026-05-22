@@ -121,6 +121,103 @@ function renderMarkdown(md: string): string {
   return out.join("\n");
 }
 
+// Enkel LCS-basert linje-diff. Returnerer en liste med operasjoner som
+// kan rendres som side-om-side rader: equal | del (kun gammel) | add
+// (kun ny) | change (begge sider med endring).
+type DiffOp =
+  | { kind: "equal"; left: string; right: string }
+  | { kind: "del"; left: string }
+  | { kind: "add"; right: string }
+  | { kind: "change"; left: string; right: string };
+
+function lineDiff(aText: string, bText: string): DiffOp[] {
+  const a = aText.split(/\r?\n/);
+  const b = bText.split(/\r?\n/);
+  const n = a.length;
+  const m = b.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops: DiffOp[] = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      ops.push({ kind: "equal", left: a[i], right: b[j] });
+      i++; j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ kind: "del", left: a[i] });
+      i++;
+    } else {
+      ops.push({ kind: "add", right: b[j] });
+      j++;
+    }
+  }
+  while (i < n) { ops.push({ kind: "del", left: a[i++] }); }
+  while (j < m) { ops.push({ kind: "add", right: b[j++] }); }
+  // Slå sammen tilstøtende del+add til "change" for pen side-om-side-rendering.
+  const merged: DiffOp[] = [];
+  for (const op of ops) {
+    const last = merged[merged.length - 1];
+    if (op.kind === "add" && last && last.kind === "del") {
+      merged[merged.length - 1] = { kind: "change", left: last.left, right: op.right };
+    } else {
+      merged.push(op);
+    }
+  }
+  return merged;
+}
+
+function DiffSection({ label, left, right, testId }: {
+  label: string;
+  left: string;
+  right: string;
+  testId: string;
+}) {
+  const ops = useMemo(() => lineDiff(left, right), [left, right]);
+  const changes = ops.filter((o) => o.kind !== "equal").length;
+  return (
+    <div className="mb-4" data-testid={testId}>
+      <div className="text-xs font-medium text-amber-200/80 mb-1">
+        {label} {changes === 0 ? <span className="text-amber-200/40">(uendret)</span> : <span className="text-amber-200/60">({changes} endring(er))</span>}
+      </div>
+      <div className="border border-amber-700/20 rounded overflow-hidden text-xs font-mono">
+        <div className="grid grid-cols-2 bg-amber-500/5 text-amber-200/60 px-2 py-1">
+          <div>Eldre</div>
+          <div>Nyere</div>
+        </div>
+        <div className="divide-y divide-amber-700/10">
+          {ops.length === 0 && (
+            <div className="grid grid-cols-2 px-2 py-1 text-amber-200/40">
+              <div>(tom)</div><div>(tom)</div>
+            </div>
+          )}
+          {ops.map((op, i) => {
+            const leftBg = op.kind === "del" || op.kind === "change" ? "bg-rose-500/15 text-rose-100" : "";
+            const rightBg = op.kind === "add" || op.kind === "change" ? "bg-emerald-500/15 text-emerald-100" : "";
+            const leftText = op.kind === "add" ? "" : (op as { left: string }).left;
+            const rightText = op.kind === "del" ? "" : (op as { right: string }).right;
+            const leftMarker = op.kind === "del" || op.kind === "change" ? "−" : op.kind === "add" ? " " : " ";
+            const rightMarker = op.kind === "add" || op.kind === "change" ? "+" : op.kind === "del" ? " " : " ";
+            return (
+              <div key={i} className="grid grid-cols-2">
+                <div className={`px-2 py-0.5 whitespace-pre-wrap break-words ${leftBg}`}>
+                  <span className="text-amber-200/40 mr-1 select-none">{leftMarker}</span>{leftText || "\u00A0"}
+                </div>
+                <div className={`px-2 py-0.5 whitespace-pre-wrap break-words ${rightBg}`}>
+                  <span className="text-amber-200/40 mr-1 select-none">{rightMarker}</span>{rightText || "\u00A0"}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function HelpdeskKb() {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -128,6 +225,8 @@ export default function HelpdeskKb() {
   const [search, setSearch] = useState("");
   const [editorMode, setEditorMode] = useState<"write" | "preview">("write");
   const [showVersions, setShowVersions] = useState(false);
+  const [compareSel, setCompareSel] = useState<string[]>([]);
+  const [showCompare, setShowCompare] = useState(false);
 
   const frontsQ = useFronts();
   const fronts = frontsQ.data ?? [];
@@ -168,7 +267,7 @@ export default function HelpdeskKb() {
     },
     onSuccess: () => {
       setDraft(null);
-      setShowVersions(false);
+      resetVersionUi();
       qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/kb"] });
       toast({ title: "Lagret" });
     },
@@ -218,6 +317,20 @@ export default function HelpdeskKb() {
     return (id: string | null) => (id ? map.get(id) ?? id : null);
   }, [fronts]);
 
+  function resetVersionUi() {
+    setShowVersions(false);
+    setCompareSel([]);
+    setShowCompare(false);
+  }
+
+  function toggleCompare(id: string) {
+    setCompareSel((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1], id];
+      return [...prev, id];
+    });
+  }
+
   function startFromGap(g: KbGap) {
     setDraft({
       ...EMPTY,
@@ -225,7 +338,7 @@ export default function HelpdeskKb() {
       changeNote: `Opprettet fra KB-gap (${g.occurrences} forekomster)`,
     });
     setEditorMode("write");
-    setShowVersions(false);
+    resetVersionUi();
   }
 
   function editArticle(a: KbArticle) {
@@ -242,7 +355,7 @@ export default function HelpdeskKb() {
       changeNote: "",
     });
     setEditorMode("write");
-    setShowVersions(false);
+    resetVersionUi();
   }
 
   function restoreVersion(v: KbVersion) {
@@ -257,7 +370,7 @@ export default function HelpdeskKb() {
       changeNote: `Rullet tilbake til v${v.versionNumber}`,
     });
     setEditorMode("write");
-    setShowVersions(false);
+    resetVersionUi();
   }
 
   return (
@@ -532,37 +645,111 @@ export default function HelpdeskKb() {
 
                 {showVersions && draft.id && (
                   <div className="mt-2 border-t border-amber-700/20 pt-2" data-testid="version-history">
-                    <div className="text-xs text-amber-200/60 mb-1">
-                      Versjons-historikk ({versions.length})
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="text-xs text-amber-200/60">
+                        Versjons-historikk ({versions.length})
+                        {compareSel.length > 0 && (
+                          <span className="ml-2 text-amber-200/80">
+                            · {compareSel.length}/2 valgt
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex gap-2">
+                        {compareSel.length > 0 && (
+                          <button
+                            data-testid="button-clear-compare"
+                            className="text-xs underline text-amber-200/60"
+                            onClick={() => setCompareSel([])}
+                          >Nullstill</button>
+                        )}
+                        <button
+                          data-testid="button-open-compare"
+                          disabled={compareSel.length !== 2}
+                          className="text-xs rounded bg-amber-500/80 text-black px-2 py-0.5 disabled:opacity-40"
+                          onClick={() => setShowCompare(true)}
+                        >Sammenlign valgte</button>
+                      </div>
                     </div>
                     {versionsQ.isLoading && <div className="text-xs text-amber-200/50">Laster…</div>}
                     <ul className="space-y-1 max-h-64 overflow-auto">
-                      {versions.map((v) => (
+                      {versions.map((v) => {
+                        const checked = compareSel.includes(v.id);
+                        return (
                         <li
                           key={v.id}
                           data-testid={`version-row-${v.versionNumber}`}
-                          className="text-xs border border-amber-700/20 rounded p-2 flex justify-between gap-2"
+                          className={`text-xs border rounded p-2 flex justify-between gap-2 ${checked ? "border-amber-400/60 bg-amber-500/5" : "border-amber-700/20"}`}
                         >
-                          <div className="min-w-0">
-                            <div className="font-medium text-amber-100">v{v.versionNumber} — {v.title}</div>
-                            <div className="text-amber-200/50">
-                              {new Date(v.createdAt).toLocaleString("no")}
-                              {v.changeNote ? ` · ${v.changeNote}` : ""}
-                            </div>
-                          </div>
+                          <label className="flex items-start gap-2 min-w-0 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              data-testid={`checkbox-compare-${v.versionNumber}`}
+                              className="mt-0.5"
+                              checked={checked}
+                              onChange={() => toggleCompare(v.id)}
+                            />
+                            <span className="min-w-0">
+                              <span className="font-medium text-amber-100 block">v{v.versionNumber} — {v.title}</span>
+                              <span className="text-amber-200/50 block">
+                                {new Date(v.createdAt).toLocaleString("no")}
+                                {v.changeNote ? ` · ${v.changeNote}` : ""}
+                              </span>
+                            </span>
+                          </label>
                           <button
                             data-testid={`button-restore-${v.versionNumber}`}
                             className="underline text-amber-200/80 whitespace-nowrap"
                             onClick={() => restoreVersion(v)}
                           >Hent inn</button>
                         </li>
-                      ))}
+                        );
+                      })}
                       {!versionsQ.isLoading && versions.length === 0 && (
                         <li className="text-xs text-amber-200/50">Ingen tidligere versjoner.</li>
                       )}
                     </ul>
                   </div>
                 )}
+                {showCompare && draft.id && compareSel.length === 2 && (() => {
+                  const picks = compareSel
+                    .map((id) => versions.find((v) => v.id === id))
+                    .filter((v): v is KbVersion => Boolean(v));
+                  if (picks.length !== 2) return null;
+                  const [left, right] = picks[0].versionNumber <= picks[1].versionNumber
+                    ? [picks[0], picks[1]]
+                    : [picks[1], picks[0]];
+                  return (
+                    <div
+                      data-testid="compare-overlay"
+                      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+                      onClick={() => setShowCompare(false)}
+                    >
+                      <div
+                        className="bg-zinc-950 border border-amber-700/30 rounded-lg max-w-6xl w-full max-h-[90vh] overflow-auto p-4"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between mb-3">
+                          <div>
+                            <div className="text-sm font-medium text-amber-100">
+                              Sammenligning: v{left.versionNumber} → v{right.versionNumber}
+                            </div>
+                            <div className="text-xs text-amber-200/50">
+                              Eldre versjon til venstre, nyere til høyre. Grønt = lagt til, rødt = fjernet.
+                            </div>
+                          </div>
+                          <button
+                            data-testid="button-close-compare"
+                            className="text-sm underline text-amber-200/70"
+                            onClick={() => setShowCompare(false)}
+                          >Lukk</button>
+                        </div>
+                        <DiffSection label="Tittel" left={left.title} right={right.title} testId="diff-title" />
+                        <DiffSection label="Sammendrag" left={left.summary ?? ""} right={right.summary ?? ""} testId="diff-summary" />
+                        <DiffSection label="Innhold" left={left.bodyMd} right={right.bodyMd} testId="diff-body" />
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </Card>
           ) : (
