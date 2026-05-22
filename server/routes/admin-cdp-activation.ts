@@ -22,6 +22,7 @@ import {
   SNOOZE_SETTING_KEY,
   cdpDestinationAlertRecipientsSchema,
   cdpDestinationAlertTenantSchema,
+  sendTestCdpDestinationAlert,
   type CdpDestinationAlertRecipients,
 } from "../scheduler/cdp-destination-drift-alert";
 
@@ -256,6 +257,42 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     destinationId: z.string().min(1).max(200),
     durationHours: z.number().int().min(0).max(24),
   });
+  // Task #3048 — Send et syntetisk drift-varsel via samme dispatch-
+  // pipeline som ekte brudd bruker (Resend + Slack-webhook). Returnerer
+  // pr.-kanal-status så tenant-admin kan bekrefte at oppsettet virker
+  // før neste reelle hendelse. Krever ikke at noen destinasjon er
+  // bruddet — dette er ren mottaker-verifikasjon.
+  const alertTestBody = z.object({
+    tenantId: z.string().min(1).max(200).nullable().optional(),
+  });
+  app.post("/api/admin/cdp/activation/alert-recipients/test", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const parsed = alertTestBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    }
+    const requestedTenant = parsed.data.tenantId ?? null;
+    const tenantId = scope.isSuperAdmin
+      ? (requestedTenant ?? scope.ctx.tenantId ?? null)
+      : (scope.ctx.tenantId ?? null);
+    try {
+      const result = await sendTestCdpDestinationAlert(tenantId);
+      const overallOk =
+        (result.email.configured ? result.email.ok : true) &&
+        (result.slack.configured ? result.slack.ok : true) &&
+        (result.email.configured || result.slack.configured);
+      res.json({
+        ok: overallOk,
+        tenantId,
+        result,
+      });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "alert test failed", { error: String(err) });
+      res.status(500).json({ error: "test_failed" });
+    }
+  });
+
   app.patch("/api/admin/cdp/activation/snooze", requireAdmin, async (req, res) => {
     const scope = scopedAdmin(req, res);
     if (!scope) return;

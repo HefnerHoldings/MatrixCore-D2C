@@ -249,7 +249,7 @@ async function isInCooldown(destinationId: string, hours: number): Promise<boole
   }
 }
 
-function buildAlertCopy(b: DriftBreach): { title: string; message: string; severity: "warning" | "critical" } {
+export function buildAlertCopy(b: DriftBreach): { title: string; message: string; severity: "warning" | "critical" } {
   const hoursLabel = b.hoursSinceLastSuccess === null || b.hoursSinceLastSuccess === undefined
     ? `>${SILENT_HOURS_THRESHOLD}t (ingen vellykket levering i vinduet)`
     : `${b.hoursSinceLastSuccess.toFixed(1)}t`;
@@ -278,7 +278,7 @@ function buildAlertCopy(b: DriftBreach): { title: string; message: string; sever
   return { title, message, severity };
 }
 
-async function loadAlertRecipients(): Promise<CdpDestinationAlertRecipients> {
+export async function loadAlertRecipients(): Promise<CdpDestinationAlertRecipients> {
   try {
     const raw = await getSystemSetting<unknown>(
       SYSTEM_SETTING_KEYS.CDP_DESTINATION_ALERT_RECIPIENTS,
@@ -330,7 +330,7 @@ function buildEmailHtml(b: DriftBreach, title: string, message: string): string 
   `.trim();
 }
 
-async function sendEmailRecipients(
+export async function sendEmailRecipients(
   recipients: string[],
   b: DriftBreach,
   title: string,
@@ -364,7 +364,7 @@ async function sendEmailRecipients(
   }
 }
 
-async function postSlackWebhook(
+export async function postSlackWebhook(
   webhookUrl: string,
   b: DriftBreach,
   title: string,
@@ -534,4 +534,87 @@ export async function processCdpDestinationDriftAlerts(): Promise<ProcessCdpDest
     logger.error(TAG, "drift alert job failed", { error: String(err) });
   }
   return result;
+}
+
+// Task #3048 — Send et syntetisk CDP-watchdog-varsel gjennom samme
+// e-post-/Slack-pipeline som ekte drift-brudd bruker. Lar tenanten
+// verifisere at mottakerne faktisk får meldingen, uten å vente på
+// neste reelle hendelse. Treffer hverken Orb eller admin-bjella —
+// kun de eksterne push-kanalene.
+export interface SendTestAlertResult {
+  email: {
+    configured: boolean;
+    recipients: string[];
+    ok: boolean;
+    error?: string;
+  };
+  slack: {
+    configured: boolean;
+    webhookHost: string | null;
+    ok: boolean;
+    error?: string;
+  };
+}
+
+export async function sendTestCdpDestinationAlert(
+  tenantId: string | null,
+): Promise<SendTestAlertResult> {
+  const config = await loadAlertRecipients();
+  const { email, slackWebhook } = resolveRecipientsForTenant(config, tenantId);
+  const breach: DriftBreach = {
+    destinationId: "test-destination",
+    destinationName: "Test-destinasjon (manuelt utløst)",
+    destinationType: "test",
+    kinds: ["drop_rate"],
+    dropRate: 0.42,
+    successRate: 0.58,
+    p95LatencyMs: 1234,
+    totalEvents: 100,
+    tenantId,
+  };
+  const { title: baseTitle, message: baseMessage } = buildAlertCopy(breach);
+  const stamp = new Date().toISOString();
+  const title = `TEST — ${baseTitle}`;
+  const message =
+    `Dette er et testvarsel utløst manuelt fra admin (${stamp}).` +
+    ` Ingen reell destinasjon er nede.\n\n${baseMessage}`;
+
+  const result: SendTestAlertResult = {
+    email: { configured: email.length > 0, recipients: email, ok: false },
+    slack: {
+      configured: !!slackWebhook,
+      webhookHost: slackWebhook ? safeHost(slackWebhook) : null,
+      ok: false,
+    },
+  };
+
+  if (email.length > 0) {
+    try {
+      result.email.ok = await sendEmailRecipients(email, breach, title, message);
+    } catch (err) {
+      result.email.error = err instanceof Error ? err.message : String(err);
+    }
+  } else {
+    result.email.ok = true; // ikke konfigurert ⇒ ingenting å feile på
+  }
+
+  if (slackWebhook) {
+    try {
+      result.slack.ok = await postSlackWebhook(slackWebhook, breach, title, message);
+    } catch (err) {
+      result.slack.error = err instanceof Error ? err.message : String(err);
+    }
+  } else {
+    result.slack.ok = true;
+  }
+
+  logger.info(TAG, "test alert dispatched", {
+    tenantId, emailRecipients: email.length, slackConfigured: !!slackWebhook,
+    emailOk: result.email.ok, slackOk: result.slack.ok,
+  });
+  return result;
+}
+
+function safeHost(url: string): string | null {
+  try { return new URL(url).host; } catch { return null; }
 }

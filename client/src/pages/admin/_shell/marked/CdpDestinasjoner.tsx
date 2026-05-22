@@ -257,6 +257,17 @@ interface RecipientsResponse {
   globalFallback: RecipientsState | null;
 }
 
+// Task #3048 — Send-test resultat-shape fra
+// POST /api/admin/cdp/activation/alert-recipients/test
+interface AlertTestResponse {
+  ok: boolean;
+  tenantId: string | null;
+  result: {
+    email: { configured: boolean; recipients: string[]; ok: boolean; error?: string };
+    slack: { configured: boolean; webhookHost: string | null; ok: boolean; error?: string };
+  };
+}
+
 function WatchdogRecipientsPanel() {
   const qc = useQueryClient();
   const q = useQuery({
@@ -269,6 +280,21 @@ function WatchdogRecipientsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  // Task #3048 — Send test-varsel via samme dispatch-pipeline som ekte
+  // drift-brudd, slik at mottakerne kan bekrefte at e-post + Slack når
+  // frem uten å vente på neste reelle hendelse.
+  const [testResult, setTestResult] = useState<AlertTestResponse | null>(null);
+  const sendTest = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/cdp/activation/alert-recipients/test", {});
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error ?? "test_failed");
+      }
+      return res.json() as Promise<AlertTestResponse>;
+    },
+    onSuccess: (data) => setTestResult(data),
+  });
 
   // Speil server-state inn i lokal state ved første lasting / scope-bytte.
   const serverKey = q.data ? `${q.data.scope}:${q.data.tenantId ?? ""}` : null;
@@ -414,7 +440,30 @@ function WatchdogRecipientsPanel() {
             </div>
           )}
 
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button
+              data-testid="button-send-test-alert"
+              onClick={() => { setTestResult(null); sendTest.mutate(); }}
+              disabled={
+                sendTest.isPending ||
+                save.isPending ||
+                (emails.length === 0 && slackWebhook.trim() === "")
+              }
+              title={emails.length === 0 && slackWebhook.trim() === ""
+                ? "Legg til e-post-mottaker eller Slack-webhook først"
+                : "Sender et syntetisk drift-varsel via samme pipeline som ekte alerts."}
+              style={{
+                padding: "6px 14px",
+                background: "#222",
+                color: "#eee",
+                border: "1px solid #444",
+                borderRadius: 4,
+                cursor: sendTest.isPending ? "not-allowed" : "pointer",
+                fontSize: 13,
+              }}
+            >
+              {sendTest.isPending ? "Sender test…" : "Send test-varsel"}
+            </button>
             <button
               data-testid="button-save-recipients"
               onClick={() => save.mutate()}
@@ -424,6 +473,58 @@ function WatchdogRecipientsPanel() {
               {save.isPending ? "Lagrer…" : "Lagre mottakere"}
             </button>
           </div>
+
+          {sendTest.isError && (
+            <div data-testid="text-alert-test-error" style={{ color: "#a01a3a", fontSize: 12 }}>
+              Klarte ikke sende test-varsel.
+            </div>
+          )}
+
+          {testResult && (
+            <div
+              data-testid="panel-alert-test-result"
+              style={{
+                marginTop: 4,
+                padding: 10,
+                border: `1px solid ${testResult.ok ? "#2e6b3a" : "#6b2e3a"}`,
+                borderRadius: 4,
+                background: "#0a0a0b",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ marginBottom: 6, fontWeight: 600 }}>
+                {testResult.ok
+                  ? "Test-varsel sendt — kanalene returnerte OK."
+                  : "Test-varsel kjørt, men minst én kanal feilet."}
+              </div>
+              <div data-testid="text-test-result-email">
+                E-post:{" "}
+                {!testResult.result.email.configured
+                  ? <span style={{ color: "#888" }}>ikke konfigurert</span>
+                  : testResult.result.email.ok
+                    ? <span style={{ color: "#3fb05a" }}>OK</span>
+                    : <span style={{ color: "#a01a3a" }}>FEIL{testResult.result.email.error ? ` — ${testResult.result.email.error}` : ""}</span>}
+                {testResult.result.email.configured && testResult.result.email.recipients.length > 0 && (
+                  <span style={{ color: "#888", marginLeft: 6 }}>
+                    ({testResult.result.email.recipients.length} mottaker(e))
+                  </span>
+                )}
+              </div>
+              <div data-testid="text-test-result-slack">
+                Slack:{" "}
+                {!testResult.result.slack.configured
+                  ? <span style={{ color: "#888" }}>ikke konfigurert</span>
+                  : testResult.result.slack.ok
+                    ? <span style={{ color: "#3fb05a" }}>OK</span>
+                    : <span style={{ color: "#a01a3a" }}>FEIL{testResult.result.slack.error ? ` — ${testResult.result.slack.error}` : ""}</span>}
+                {testResult.result.slack.webhookHost && (
+                  <span style={{ color: "#888", marginLeft: 6 }}>
+                    ({testResult.result.slack.webhookHost})
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
