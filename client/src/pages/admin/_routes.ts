@@ -290,6 +290,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #3016 — AI-helpdesk-agent (deflection-dashboard + HITL-kø).
       "helpdesk-agent": "HelpdeskAgent",
       "helpdesk-agent-hitl": "HelpdeskAgentHitl",
+      // Task #3067 — Drift-trend for AI-helpdesk-agentens eval-suite.
+      "helpdesk-agent-drift": "HelpdeskAgentDriftTrend",
     },
   },
   innhold: {

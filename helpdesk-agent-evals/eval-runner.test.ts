@@ -129,6 +129,14 @@ describe("helpdesk-agent eval — mock-LLM-runner (#3025)", () => {
     writeFileSync(join(outDir, "drift-report.json"), JSON.stringify(report, null, 2) + "\n");
     // Også en stabil "siste"-fil som CI kan laste opp uten å gjette.
     writeFileSync(join(__dirname, "drift-report.json"), JSON.stringify(report, null, 2) + "\n");
+    // Task #3067 — lagre hver kjøring som en tidsserie-fil slik at
+    // admin-Hub-en kan vise trenden. Filnavnet er `<ISO-uten-kolon>.json`
+    // (kolon er ulovlig på Windows-volum); rekkefølgen forblir
+    // leksikografisk = kronologisk siden vi bruker ISO-prefix.
+    const historyDir = join(outDir, "history");
+    mkdirSync(historyDir, { recursive: true });
+    const stamp = report.generated_at.replace(/[:.]/g, "-");
+    writeFileSync(join(historyDir, `${stamp}.json`), JSON.stringify(report, null, 2) + "\n");
   });
 });
 

@@ -108,6 +108,7 @@ import { registerInboxAdminRoutes } from "./routes/inbox-admin";
 import { registerHelpdeskAdminRoutes } from "./routes/helpdesk-admin";
 import { registerHelpdeskExtensionRoutes } from "./routes/helpdesk-extensions";
 import { registerHelpdeskAgentRoutes } from "./routes/helpdesk-agent";
+import { registerHelpdeskAgentDriftTrendRoutes } from "./routes/helpdesk-agent-drift-trend";
 import { registerHelpdeskWebhookRoutes } from "./routes/webhooks-helpdesk";
 import { registerSocialDmWebhookRoutes } from "./routes/webhooks-social-dm";
 import { registerStorefrontChatRoutes } from "./routes/storefront-chat";
@@ -1505,6 +1506,8 @@ export async function registerRoutes(
   registerHelpdeskExtensionRoutes(app);
   // Task #3016 — AI-helpdesk-agent (dashboard + HITL-kø).
   registerHelpdeskAgentRoutes(app);
+  // Task #3067 — Drift-trend for eval-suiten (#3025) over tid.
+  registerHelpdeskAgentDriftTrendRoutes(app);
   registerHelpdeskWebhookRoutes(app);
   registerSocialDmWebhookRoutes(app);
   registerStorefrontChatRoutes(app);

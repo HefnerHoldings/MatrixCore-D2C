@@ -260,6 +260,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "helpdesk-apningstider", label: "Åpningstider", icon: <span>◷</span>, active: isActive("helpdesk-apningstider") },
         { id: "helpdesk-eskaleringer", label: "Eskaleringer", icon: <span>↑</span>, active: isActive("helpdesk-eskaleringer") },
         { id: "helpdesk-rapporter", label: "Service-rapporter", icon: <span>▤</span>, active: isActive("helpdesk-rapporter") },
+        // Task #3067 — Drift-trend for AI-helpdesk-agentens eval-suite (#3025).
+        { id: "helpdesk-agent-drift", label: "AI-agent kvalitets-trend", icon: <span>📈</span>, active: isActive("helpdesk-agent-drift") },
         { id: "rma",      label: "nav.items.returns",         icon: <span>↶</span>, active: isActive("rma") },
       ],
     },
