@@ -201,15 +201,31 @@ export async function createOrbNotification(
   recipientUserId?: string | null,
 ): Promise<void> {
   try {
+    // Task #3064 — Drift-innboks: hvis kallsiden har lagt category /
+    // tenantId / dedupKey / sourceUrl i metadata, så persister vi dem
+    // også i de nye dedikerte kolonnene. Dette retro-migrerer alle
+    // eksisterende callers (driftsko-alerts, cdp-destination osv.)
+    // uten å måtte endre hver enkelt callsite, og lar drift-innbokset
+    // filtrere på kategori og tenant uten en ekstra wrapper.
+    const cat = metadata && typeof metadata.category === "string" ? metadata.category : null;
+    const tid = metadata && typeof metadata.tenantId === "string" ? metadata.tenantId : null;
+    const dedup = metadata && typeof metadata.dedupKey === "string" ? metadata.dedupKey : null;
+    const src = metadata && typeof metadata.sourceUrl === "string" ? metadata.sourceUrl : null;
     await db.execute(sql`
-      INSERT INTO orb_notifications (type, title, message, severity, metadata, recipient_user_id)
+      INSERT INTO orb_notifications
+        (type, title, message, severity, metadata, recipient_user_id,
+         category, tenant_id, dedup_key, source_url)
       VALUES (
         ${type},
         ${title},
         ${message},
         ${severity},
         ${metadata ? JSON.stringify(metadata) : null}::jsonb,
-        ${recipientUserId ?? null}
+        ${recipientUserId ?? null},
+        ${cat},
+        ${tid},
+        ${dedup},
+        ${src}
       )
     `);
   } catch (err: unknown) {
@@ -307,9 +323,42 @@ export async function ensureOrbTables(): Promise<void> {
       CREATE INDEX IF NOT EXISTS orb_notifications_recipient_idx
         ON orb_notifications(recipient_user_id)
     `);
+    // Task #3064 — Drift-innboks: kategori/tenant/dedup/snooze/resolve-felter.
+    // Bruker ADD COLUMN IF NOT EXISTS slik at eksisterende miljøer migreres
+    // uten egen migrasjons-skript. Mirror i `shared/schema/system.ts` så
+    // `npm run db:push` ikke dropper dem.
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS category TEXT`);
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS tenant_id VARCHAR`);
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS dedup_key TEXT`);
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS source_url TEXT`);
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS snoozed_until TIMESTAMP`);
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP`);
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS resolved_by VARCHAR`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS user_notification_preferences (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id VARCHAR NOT NULL,
+        tenant_id VARCHAR,
+        category TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT true,
+        quiet_hours_start TEXT,
+        quiet_hours_end TEXT,
+        quiet_override_critical BOOLEAN NOT NULL DEFAULT true,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS user_notif_prefs_uniq
+        ON user_notification_preferences (user_id, COALESCE(tenant_id, ''), category, channel)
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS user_notif_prefs_user_idx ON user_notification_preferences(user_id)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_memory_key_idx ON orb_memory(key)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_conversations_session_idx ON orb_conversations(session_id)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_notifications_read_idx ON orb_notifications(read)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_notifications_category_idx ON orb_notifications(category)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_notifications_tenant_idx ON orb_notifications(tenant_id)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_notifications_dedup_idx ON orb_notifications(dedup_key)`);
   } catch (err: unknown) {
     logger.error("OrbMemory", `ensureOrbTables error: ${errMsg(err)}`);
   }

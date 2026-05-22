@@ -1608,6 +1608,12 @@ export async function registerRoutes(
   await registerMcpRoutes(app);
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
+  // Task #3064 — Drift-innboks, varsel-preferanser, e-post-cutover-banner.
+  {
+    const { registerDriftInboxRoutes, runDriftInboxBootMigration } = await import("./routes/drift-inbox");
+    registerDriftInboxRoutes(app);
+    void runDriftInboxBootMigration();
+  }
   registerStudioRoutes(app);
   registerAdTrackingRoutes(app);
   registerReportRoutes(app);

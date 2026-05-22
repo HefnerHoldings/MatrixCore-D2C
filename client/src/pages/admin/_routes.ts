@@ -83,6 +83,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "skatt-konfig": "TaxKonfig",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Task #3064 — Drift-innboks: alle drift-/system-varsler i admin med
+      // per-bruker varsel-preferanser og superadmin cross-tenant-view.
+      "drift-innboks": "DriftInnboks",
       // Task #1090 — Felles oversikt over alle butikk-import-jobber på
       // tvers av fronter (drift-konsoll). Erstatter behovet for å åpne
       // hver front-wizard når en re-import feiler.
