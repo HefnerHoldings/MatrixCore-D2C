@@ -1,8 +1,9 @@
 // Task #3064 — Drift-innboks: alle system-/drift-varsler i admin
 // med filter (kategori/alvorsgrad/status/tenant), handlinger
 // (markér lest, håndtert, utsett) og per-bruker varsel-preferanser.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import QRCode from "qrcode";
 import { apiRequest } from "@/lib/queryClient";
 
 type Severity = "info" | "warning" | "critical";
@@ -76,6 +77,7 @@ export default function DriftInnboks() {
   const [status, setStatus] = useState<Status>("unread");
   const [tenant, setTenant] = useState<"mine" | "all">("mine");
   const [showPrefs, setShowPrefs] = useState(false);
+  const [showMobilePair, setShowMobilePair] = useState(false);
 
   const listKey = ["drift-inbox", { category, severity, status, tenant }] as const;
 
@@ -136,6 +138,14 @@ export default function DriftInnboks() {
             data-testid="button-toggle-preferences"
           >
             {showPrefs ? "Skjul preferanser" : "Varsel-preferanser"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMobilePair(true)}
+            className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
+            data-testid="button-mobile-pair"
+          >
+            Koble mobil-app
           </button>
           <button
             type="button"
@@ -322,6 +332,115 @@ export default function DriftInnboks() {
           </ul>
         )}
       </section>
+      {showMobilePair && <MobilePairModal onClose={() => setShowMobilePair(false)} />}
+    </div>
+  );
+}
+
+function MobilePairModal({ onClose }: { onClose: () => void }) {
+  const initQuery = useQuery<{ token: string; expiresAt: string; qrPayload: string }>({
+    queryKey: ["drift-mobile-pair-init"],
+    queryFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/drift-inbox/mobile-pair/init");
+      return res.json();
+    },
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+
+  // Genereres lokalt med qrcode-libben — pair-tokenet er en login-
+  //    bootstrap-credential og må aldri sendes til en tredjepart for
+  //    rendering.
+  const [qrSrc, setQrSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const payload = initQuery.data?.qrPayload;
+    if (!payload) { setQrSrc(null); return; }
+    QRCode.toDataURL(payload, { width: 280, margin: 2, errorCorrectionLevel: "M" })
+      .then((url) => { if (!cancelled) setQrSrc(url); })
+      .catch(() => { if (!cancelled) setQrSrc(null); });
+    return () => { cancelled = true; };
+  }, [initQuery.data?.qrPayload]);
+
+  const expiresIso = initQuery.data?.expiresAt;
+  const expiresLabel = expiresIso ? fmtTimestamp(expiresIso) : "";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={onClose}
+      data-testid="modal-mobile-pair"
+    >
+      <div
+        className="bg-white rounded-lg max-w-md w-full p-6 space-y-4 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Koble mobil-app</h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Last ned MatrixCORE Drift-appen og skann koden. Sesjonen
+              er gyldig i 90 dager. Tokenet under utløper om 5 minutter.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600 text-xl leading-none"
+            data-testid="button-close-mobile-pair"
+            aria-label="Lukk"
+          >×</button>
+        </div>
+
+        {initQuery.isLoading && (
+          <div className="text-sm text-slate-500">Genererer kode…</div>
+        )}
+        {initQuery.isError && (
+          <div className="text-sm text-red-600">
+            Kunne ikke generere kode: {String((initQuery.error as Error)?.message ?? "ukjent")}
+          </div>
+        )}
+        {qrSrc && (
+          <div className="flex flex-col items-center gap-3">
+            <img
+              src={qrSrc}
+              alt="QR-kode for å pare mobil-app"
+              className="border border-slate-200 rounded-md"
+              width={280}
+              height={280}
+              data-testid="img-mobile-pair-qr"
+            />
+            <div className="text-xs text-slate-500">Utløper {expiresLabel}</div>
+            <details className="w-full">
+              <summary className="text-xs text-slate-500 cursor-pointer">Vis token (manuell innlogging)</summary>
+              <code
+                className="block mt-2 text-xs break-all bg-slate-50 border border-slate-200 rounded p-2"
+                data-testid="text-mobile-pair-token"
+              >
+                {initQuery.data?.token}
+              </code>
+            </details>
+          </div>
+        )}
+
+        <div className="flex justify-between pt-2 border-t border-slate-200">
+          <button
+            type="button"
+            onClick={() => initQuery.refetch()}
+            className="text-xs text-slate-600 hover:text-slate-900"
+            data-testid="button-regenerate-pair"
+          >
+            Generer ny kode
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs bg-slate-900 text-white rounded-md"
+          >
+            Lukk
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

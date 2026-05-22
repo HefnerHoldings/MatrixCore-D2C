@@ -239,9 +239,11 @@ export async function dispatch(input: DispatchInput): Promise<DispatchResult> {
     sourceUrl: input.sourceUrl ?? null,
   };
 
-  // 1) Drift-innboks (orb_notifications).
+  // 1) Drift-innboks (orb_notifications). Vi henter ut id-en så push-
+  //    deep-link i mobil-appen kan åpne riktig detalj-skjerm.
+  let inboxId: string | null = null;
   try {
-    await db.execute(sql`
+    const ins = await db.execute(sql`
       INSERT INTO orb_notifications
         (type, title, message, severity, metadata, recipient_user_id,
          category, tenant_id, dedup_key, source_url)
@@ -257,7 +259,10 @@ export async function dispatch(input: DispatchInput): Promise<DispatchResult> {
         ${input.dedupKey ?? null},
         ${input.sourceUrl ?? null}
       )
+      RETURNING id
     `);
+    const r0 = (ins.rows ?? [])[0] as { id?: string } | undefined;
+    if (r0?.id) inboxId = String(r0.id);
     result.inboxWritten = true;
   } catch (err) {
     // Fallback: bruk den gamle helperen — sjelden trigget, men holder
@@ -317,10 +322,12 @@ export async function dispatch(input: DispatchInput): Promise<DispatchResult> {
     }
   }
 
-  // 4) Push — quiet-hours-respekt. Vi skriver (foreløpig) bare en
-  //    in-inbox-push-marker; faktisk web-push/FCM/APNS-utsending krever
-  //    egen integrasjon mot push-køen og er sporet av follow-up
-  //    "Admin mobil-app for drift-varsler".
+  // 4) Push — quiet-hours-respekt. Task #3065 koblet faktisk
+  //    FCM/APNS/web-push på dispatch: vi henter mottakere som har
+  //    push aktivert for kategorien (med stilletids-honorering for
+  //    ikke-kritiske varsler), og sender til alle registrerte
+  //    enheter pr. (tenantId, userId). resolveRecipients dropper
+  //    brukere i stilletid og returnerer kun de som skal pinges.
   const pushUserIds = await resolveRecipients(
     input.tenantId ?? null,
     input.category,
@@ -328,7 +335,49 @@ export async function dispatch(input: DispatchInput): Promise<DispatchResult> {
     input.severity,
     now,
   );
-  result.pushedUserIds = pushUserIds;
+  if (pushUserIds.length > 0 && input.tenantId) {
+    try {
+      const { sendPush } = await import("../push");
+      const payload = {
+        title: `[${labelForCategory(input.category)}] ${input.title}`,
+        body: input.body.slice(0, 240),
+        link: input.sourceUrl ?? undefined,
+        data: {
+          kind: input.kind,
+          category: input.category,
+          severity: input.severity,
+          // Mobil-app trenger ID-en for å åpne riktig detalj-skjerm
+          // ved tap på pushen. Faller tilbake til null hvis insert
+          // gikk via legacy-helperen (uten RETURNING).
+          ...(inboxId ? { driftInboxId: inboxId, id: inboxId } : {}),
+          ...(input.sourceUrl ? { link: input.sourceUrl } : {}),
+        },
+      };
+      // Send i parallell — sendPush er idempotent pr. device og
+      // svelger feil pr. enhet selv. Vi tracker bare user-IDer som
+      // fikk minst én vellykket levering.
+      const tenantId = input.tenantId;
+      const settled = await Promise.allSettled(
+        pushUserIds.map(async (userId) => {
+          const r = await sendPush(tenantId, { kind: "user", userId }, payload);
+          return { userId, sent: r.sent };
+        }),
+      );
+      for (const s of settled) {
+        if (s.status === "fulfilled" && s.value.sent > 0) {
+          result.pushedUserIds.push(s.value.userId);
+        } else if (s.status === "rejected") {
+          result.errors.push(`push: ${String(s.reason).slice(0, 120)}`);
+        }
+      }
+    } catch (err) {
+      result.errors.push(`push: ${String(err instanceof Error ? err.message : err)}`);
+    }
+  } else {
+    // Uten tenant-id kan vi ikke resolve devices (mobile_devices er
+    // tenant-scoped). resolveRecipients-lista beholdes for synlighet.
+    result.pushedUserIds = pushUserIds;
+  }
 
   return result;
 }

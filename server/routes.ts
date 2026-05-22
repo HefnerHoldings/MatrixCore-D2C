@@ -1447,6 +1447,11 @@ export async function registerRoutes(
   // Task #2491 — Mobile-app-backend MVP-1.
   registerAdminMobileAppRoutes(app);
   registerAdminMobileVersionRoutes(app);
+  // Task #3065 — Admin mobil-app for drift-varsler (QR-paring + drift-API).
+  {
+    const { registerAdminMobileDriftRoutes } = await import("./routes/admin-mobile-drift");
+    registerAdminMobileDriftRoutes(app);
+  }
   registerWellKnownAppLinksRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
