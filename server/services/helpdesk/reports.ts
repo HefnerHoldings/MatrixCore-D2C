@@ -7,6 +7,7 @@ import { db } from "../../db";
 import {
   helpdeskTickets, helpdeskTicketMessages, helpdeskTicketCsat,
 } from "@shared/schema";
+import { getDeflectionStats } from "./deflection-stats";
 
 export interface AgentReportRow {
   userId: string | null;
@@ -48,6 +49,34 @@ export interface HelpdeskReport {
   };
   perAgent: AgentReportRow[];
   perChannel: ChannelReportRow[];
+  // Task #3024 — AI-agent-snapshot for ukentlig rapport. `previous` lar
+  // mottaker se trend uke-til-uke (kostsnitt, CSAT-delta, deflection-rate).
+  aiAgent?: AiAgentReportSection | null;
+}
+
+export interface AiAgentReportSection {
+  enabled: boolean;
+  windowDays: number;
+  ticketsHandled: number;
+  deflectionRate: number;
+  averageCostPerTicketOre: number;
+  totalCostOre: number;
+  csatAfterAgentAverage: number | null;
+  csatAfterAgentResponses: number;
+  csatAfterHumanAverage: number | null;
+  csatAfterHumanResponses: number;
+  csatDelta: number | null;
+  budget: {
+    enabled: boolean;
+    costPerTicketThresholdOre: number;
+    breached: boolean;
+    overspendOre: number;
+  } | null;
+  previous: {
+    deflectionRate: number;
+    averageCostPerTicketOre: number;
+    csatAfterAgentAverage: number | null;
+  } | null;
 }
 
 function avg(nums: Array<number | null | undefined>): number | null {
@@ -222,6 +251,89 @@ export async function buildHelpdeskReport(
     ch.csatAverage = avg(channelCsatSamples.get(ch.channel) ?? []);
   }
 
+  // Task #3024 — AI-agent-snapshot. Vi henter current-vindu + forrige-vindu
+  // (samme lengde) for å beregne trend. Feiler stille (returnerer null) hvis
+  // deflection-stats av en eller annen grunn kaster — rapporten skal aldri
+  // bli blokkert av AI-data.
+  let aiAgent: AiAgentReportSection | null = null;
+  try {
+    const current = await getDeflectionStats({ tenantId, windowDays: days });
+    let previous: AiAgentReportSection["previous"] = null;
+    try {
+      // getDeflectionStats er "siste N dager fra NOW()" — for å få forrige
+      // vindu kjører vi en lett ad-hoc query mot agent-runs direkte.
+      const prevAggRes = await db.execute<{ tickets: number; avg_cost: string; deflected: number; total: number; csat_avg: string | null }>(sql`
+        WITH per_ticket AS (
+          SELECT ticket_id, SUM(cost_ore)::bigint AS ticket_cost
+          FROM helpdesk_agent_runs
+          WHERE tenant_id = ${tenantId}
+            AND created_at >= NOW() - (${days * 2} || ' days')::interval
+            AND created_at <  NOW() - (${days}     || ' days')::interval
+            AND decision <> 'skipped'
+          GROUP BY ticket_id
+        ),
+        runs AS (
+          SELECT decision, deflected, ticket_id
+          FROM helpdesk_agent_runs
+          WHERE tenant_id = ${tenantId}
+            AND created_at >= NOW() - (${days * 2} || ' days')::interval
+            AND created_at <  NOW() - (${days}     || ' days')::interval
+            AND decision <> 'skipped'
+        ),
+        csat AS (
+          SELECT AVG(c.score)::numeric AS csat_avg
+          FROM helpdesk_agent_runs r
+          JOIN helpdesk_ticket_csat c
+            ON c.ticket_id = r.ticket_id AND c.tenant_id = r.tenant_id
+          WHERE r.tenant_id = ${tenantId}
+            AND r.created_at >= NOW() - (${days * 2} || ' days')::interval
+            AND r.created_at <  NOW() - (${days}     || ' days')::interval
+            AND r.deflected = true
+            AND c.score IS NOT NULL
+        )
+        SELECT
+          (SELECT COUNT(*) FROM per_ticket)::int AS tickets,
+          COALESCE((SELECT AVG(ticket_cost) FROM per_ticket), 0)::numeric AS avg_cost,
+          (SELECT COUNT(*) FILTER (WHERE deflected) FROM runs)::int AS deflected,
+          (SELECT COUNT(*) FROM runs)::int AS total,
+          (SELECT csat_avg FROM csat) AS csat_avg
+      `);
+      const prevRow = (prevAggRes as unknown as { rows: Array<{ tickets: number; avg_cost: string; deflected: number; total: number; csat_avg: string | null }> }).rows[0];
+      if (prevRow) {
+        previous = {
+          deflectionRate: Number(prevRow.total) > 0 ? Number(prevRow.deflected) / Number(prevRow.total) : 0,
+          averageCostPerTicketOre: Number(prevRow.tickets) > 0 ? Math.round(Number(prevRow.avg_cost)) : 0,
+          csatAfterAgentAverage: prevRow.csat_avg != null ? Number(prevRow.csat_avg) : null,
+        };
+      }
+    } catch { /* trend er nice-to-have */ }
+
+    aiAgent = {
+      enabled: true,
+      windowDays: current.windowDays,
+      ticketsHandled: current.ticketsHandled,
+      deflectionRate: current.deflectionRate,
+      averageCostPerTicketOre: current.averageCostPerTicketOre,
+      totalCostOre: current.totalCostOre,
+      csatAfterAgentAverage: current.csatAfterAgentAverage,
+      csatAfterAgentResponses: current.csatAfterAgentResponses,
+      csatAfterHumanAverage: current.csatAfterHumanAverage,
+      csatAfterHumanResponses: current.csatAfterHumanResponses,
+      csatDelta: current.csatDelta,
+      budget: current.budget
+        ? {
+            enabled: current.budget.enabled,
+            costPerTicketThresholdOre: current.budget.costPerTicketThresholdOre,
+            breached: current.budget.breached,
+            overspendOre: current.budget.overspendOre,
+          }
+        : null,
+      previous,
+    };
+  } catch {
+    aiAgent = null;
+  }
+
   return {
     tenantId,
     fromIso: since.toISOString(),
@@ -238,6 +350,7 @@ export async function buildHelpdeskReport(
     },
     perAgent: Array.from(agentBuckets.values()).sort((a, b) => b.ticketsHandled - a.ticketsHandled),
     perChannel: Array.from(channelBuckets.values()).sort((a, b) => b.ticketsCreated - a.ticketsCreated),
+    aiAgent,
   };
 }
 
@@ -291,6 +404,28 @@ export function reportToCsv(report: HelpdeskReport): string {
       "", fmtScore(c.csatAverage), "",
       fmtMin(c.firstResponseAvgMinutes), "", "", "",
     ].map(csvEscape).join(";"));
+  }
+  // Task #3024 — AI-agent-seksjon i samme CSV. Bruker `ai_agent`-prefiks så
+  // konsumenter kan filtrere på `seksjon`-kolonnen uten å bryte eksisterende.
+  const ai = report.aiAgent;
+  if (ai) {
+    const fmtKr = (ore: number) => (ore / 100).toFixed(2);
+    lines.push(["ai_agent","saker_handtert",ai.ticketsHandled,"","","","","","","",""].map(csvEscape).join(";"));
+    lines.push(["ai_agent","deflection_rate","",fmtPct(ai.deflectionRate),"","","","","","",""].map(csvEscape).join(";"));
+    lines.push(["ai_agent","kost_per_sak_kr","",fmtKr(ai.averageCostPerTicketOre),"","","","","","",""].map(csvEscape).join(";"));
+    lines.push(["ai_agent","total_kost_kr","",fmtKr(ai.totalCostOre),"","","","","","",""].map(csvEscape).join(";"));
+    lines.push(["ai_agent","csat_agent","",ai.csatAfterAgentResponses,"",fmtScore(ai.csatAfterAgentAverage),"","","","",""].map(csvEscape).join(";"));
+    lines.push(["ai_agent","csat_menneske","",ai.csatAfterHumanResponses,"",fmtScore(ai.csatAfterHumanAverage),"","","","",""].map(csvEscape).join(";"));
+    lines.push(["ai_agent","csat_delta","","","",ai.csatDelta != null ? ai.csatDelta.toFixed(2) : "","","","","",""].map(csvEscape).join(";"));
+    if (ai.budget) {
+      lines.push(["ai_agent","budsjett_terskel_kr","",fmtKr(ai.budget.costPerTicketThresholdOre),"","","","","","",""].map(csvEscape).join(";"));
+      lines.push(["ai_agent","budsjett_brudd","",ai.budget.breached ? "ja" : "nei","","","","","","",""].map(csvEscape).join(";"));
+    }
+    if (ai.previous) {
+      lines.push(["ai_agent","forrige_deflection","",fmtPct(ai.previous.deflectionRate),"","","","","","",""].map(csvEscape).join(";"));
+      lines.push(["ai_agent","forrige_kost_per_sak_kr","",fmtKr(ai.previous.averageCostPerTicketOre),"","","","","","",""].map(csvEscape).join(";"));
+      lines.push(["ai_agent","forrige_csat_agent","","","",fmtScore(ai.previous.csatAfterAgentAverage),"","","","",""].map(csvEscape).join(";"));
+    }
   }
   return lines.join("\r\n") + "\r\n";
 }

@@ -450,3 +450,27 @@ export const helpdeskKbGaps = pgTable("helpdesk_kb_gaps", {
   index("helpdesk_kb_gaps_tenant_last_seen_idx").on(t.tenantId, t.lastSeenAt),
 ]);
 export type HelpdeskKbGap = typeof helpdeskKbGaps.$inferSelect;
+
+// Task #3024 — Budsjett-terskel pr. tenant for kost-per-ticket fra
+// AI-helpdesk-agenten. Når aggregert kost / ticket over `windowDays`
+// overstiger `costPerTicketThresholdOre`, sender `driftsko-alerts`-
+// skanneren et "helpdesk_agent_cost_per_ticket_high"-varsel.
+//
+// Tabellen er bevisst enkel (én rad pr. tenant) — terskelen styres av
+// tenant-admin, mens varslings-kanalene arver fra globale driftsko-
+// innstillinger (samme mottakerlister som andre varsler).
+export const helpdeskAgentBudgets = pgTable("helpdesk_agent_budgets", {
+  tenantId: varchar("tenant_id").primaryKey().references(() => tenants.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(true),
+  costPerTicketThresholdOre: integer("cost_per_ticket_threshold_ore").notNull().default(500),
+  windowDays: integer("window_days").notNull().default(7),
+  minTicketsForAlert: integer("min_tickets_for_alert").notNull().default(20),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export type HelpdeskAgentBudget = typeof helpdeskAgentBudgets.$inferSelect;
+export const insertHelpdeskAgentBudgetSchema = createInsertSchema(helpdeskAgentBudgets).omit({
+  createdAt: true, updatedAt: true,
+});
+export type InsertHelpdeskAgentBudget = z.infer<typeof insertHelpdeskAgentBudgetSchema>;

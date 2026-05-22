@@ -743,7 +743,11 @@ export type AlertKind =
   // Task #3001 — pending/failed-rader for `fulfillment_split_retry` hoper
   // seg opp pr. vendor. Drift må aktivere vendoren / sjekke KYC før
   // kunden klager. Én alarm pr. vendor (dedup på vendor-id).
-  | "fulfillment_split_backlog";
+  | "fulfillment_split_backlog"
+  // Task #3024 — Kost-per-ticket fra AI-helpdesk-agenten har overgått
+  // tenant-budsjettet over rullerende vindu (default 7d). Skanneren leser
+  // `helpdesk_agent_budgets` og emitter én alarm pr. tenant pr. døgn.
+  | "helpdesk_agent_cost_per_ticket_high";
 
 // Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
 // kinds. Hold synkronisert med AlertKind-unionen over.
@@ -764,6 +768,7 @@ export const ALERT_KINDS = [
   "sync_failure_rate_high",
   "product_margin_negative",
   "fulfillment_split_backlog",
+  "helpdesk_agent_cost_per_ticket_high",
 ] as const satisfies readonly AlertKind[];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -783,6 +788,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   sync_failure_rate_high: "Sync-feilrate over terskel",
   product_margin_negative: "Produkt taper penger",
   fulfillment_split_backlog: "Vendor-split hoper seg opp",
+  helpdesk_agent_cost_per_ticket_high: "Helpdesk-agent over budsjett",
 };
 
 interface AlertCandidate {
@@ -1483,6 +1489,15 @@ export const CONSENT_DUPLICATE_INTERVAL_MS_EXPORT = CONSENT_DUPLICATE_INTERVAL_M
 let lastProductMarginScanAt = 0;
 const PRODUCT_MARGIN_INTERVAL_MS = 23 * 60 * 60 * 1000;
 
+// Task #3024 — Kost-per-ticket-skann pr. tenant. Trenger ikke kjøre hvert
+// minutt — én gang i timen er nok til å fange budsjett-brudd raskt nok
+// uten å hamre på agent-runs-tabellen.
+let lastAgentBudgetScanAt = 0;
+const AGENT_BUDGET_INTERVAL_MS = 60 * 60 * 1000;
+// 24t dedup pr. tenant så ikke samme tenant spammer hver time når brudd
+// vedvarer over flere dager.
+export const HELPDESK_AGENT_BUDGET_DEDUP_MINUTES = 24 * 60;
+
 // Task #890 — Persistert status om vakten, slik at Driftsko-konsollen kan
 // vise "sist kjørt"-tidspunkt og current-count uten å grave i loggene.
 // Modul-globalen `lastConsentDuplicateScanAt` resettes ved restart, så vi
@@ -1657,6 +1672,21 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
       { triggered: marginCandidates.length > 0, force: Boolean(options.force) },
     );
     candidates.push(...marginCandidates);
+  }
+
+  // Task #3024 — Helpdesk-agent budsjett-vakt. Per-tenant terskel for
+  // kost-per-ticket. Hourly throttle + 24t dedup pr. tenant.
+  if (options.force || now - lastAgentBudgetScanAt >= AGENT_BUDGET_INTERVAL_MS) {
+    lastAgentBudgetScanAt = now;
+    const agentBudgetCandidates = await findHelpdeskAgentBudgetBreaches();
+    if (agentBudgetCandidates.length > 0) {
+      logger.info(
+        "DriftskoAlerts",
+        `Helpdesk-agent budsjett-skann — ${agentBudgetCandidates.length} tenant(er) over terskel`,
+        { force: Boolean(options.force) },
+      );
+    }
+    candidates.push(...agentBudgetCandidates);
   }
 
   // Task #593 — Consent-duplikat-vakt. Kjører maks én gang i timen, eller
@@ -2427,6 +2457,103 @@ async function findFulfillmentSplitBacklog(
     return candidates.slice(0, 50);
   } catch (err) {
     logger.error("DriftskoAlerts", "findFulfillmentSplitBacklog feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Task #3024 — Helpdesk-agent budsjett-vakt.
+//
+// For hver tenant med `helpdesk_agent_budgets.enabled=true` summerer vi
+// `helpdesk_agent_runs.cost_ore` pr. ticket over tenants konfigurerte
+// `window_days`, snitter over tickets, og emitter en alarm hvis snittet
+// overstiger `cost_per_ticket_threshold_ore` OG vi har minst
+// `min_tickets_for_alert` tickets i vinduet (false-positive-vern).
+// ---------------------------------------------------------------------------
+async function findHelpdeskAgentBudgetBreaches(): Promise<AlertCandidate[]> {
+  try {
+    // Hent alle aktive budsjett-rader. Mange-tenant-installasjoner har
+    // typisk 1–20 tenants, så et fullt sveip er trygt.
+    const budgetRows = (await db.execute(sql`
+      SELECT tenant_id, cost_per_ticket_threshold_ore, window_days, min_tickets_for_alert
+      FROM helpdesk_agent_budgets
+      WHERE enabled = TRUE
+      LIMIT 1000
+    `)).rows as Array<{
+      tenant_id: string;
+      cost_per_ticket_threshold_ore: number | string;
+      window_days: number | string;
+      min_tickets_for_alert: number | string;
+    }>;
+
+    if (budgetRows.length === 0) return [];
+
+    const candidates: AlertCandidate[] = [];
+
+    for (const b of budgetRows) {
+      const threshold = Number(b.cost_per_ticket_threshold_ore);
+      const days = Number(b.window_days);
+      const minTickets = Number(b.min_tickets_for_alert);
+
+      const aggRes = (await db.execute(sql`
+        WITH per_ticket AS (
+          SELECT ticket_id, SUM(cost_ore)::bigint AS ticket_cost
+          FROM helpdesk_agent_runs
+          WHERE tenant_id = ${b.tenant_id}
+            AND created_at >= NOW() - (${days} || ' days')::interval
+            AND decision <> 'skipped'
+          GROUP BY ticket_id
+        )
+        SELECT
+          COUNT(*)::int AS tickets,
+          COALESCE(AVG(ticket_cost), 0)::numeric AS avg_cost,
+          COALESCE(SUM(ticket_cost), 0)::bigint AS total_cost
+        FROM per_ticket
+      `)).rows as Array<{ tickets: number; avg_cost: string | number; total_cost: string | number }>;
+
+      const stats = aggRes[0] ?? { tickets: 0, avg_cost: 0, total_cost: 0 };
+      const tickets = Number(stats.tickets);
+      const avgCost = Math.round(Number(stats.avg_cost));
+      const totalCost = Number(stats.total_cost);
+
+      if (tickets < minTickets) continue;
+      if (avgCost <= threshold) continue;
+
+      const avgKr = (avgCost / 100).toFixed(2);
+      const thresholdKr = (threshold / 100).toFixed(2);
+      const totalKr = (totalCost / 100).toFixed(2);
+      const overspendOre = avgCost - threshold;
+      const overspendKr = (overspendOre / 100).toFixed(2);
+
+      candidates.push({
+        kind: "helpdesk_agent_cost_per_ticket_high" as const,
+        // entityKey pr. tenant — dedup-vinduet (24t) hindrer spam når
+        // bruddet vedvarer.
+        entityKey: b.tenant_id,
+        title: `Helpdesk-agent over budsjett (${avgKr} kr / sak)`,
+        message:
+          `Siste ${days} dager: ${tickets} sak(er) håndtert av AI-agenten med ` +
+          `snitt-kost ${avgKr} kr / sak (terskel ${thresholdKr} kr). ` +
+          `Total LLM-kost i vinduet: ${totalKr} kr. ` +
+          `Overspend: ${overspendKr} kr / sak.\n\n` +
+          `Sjekk KB-dekning, modell-valg og verktøy-bruk i AI-helpdesk-agent-` +
+          `dashboardet. Du kan justere terskelen samme sted.`,
+        link: "/admin/_shell/nettbutikk/helpdesk-agent",
+        logMeta: {
+          tenantId: b.tenant_id,
+          tickets,
+          avgCostOre: avgCost,
+          thresholdOre: threshold,
+          overspendOre,
+          windowDays: days,
+        },
+        dedupWindowMinutesOverride: HELPDESK_AGENT_BUDGET_DEDUP_MINUTES,
+      });
+    }
+
+    return candidates;
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findHelpdeskAgentBudgetBreaches feilet", { error: String(err) });
     return [];
   }
 }

@@ -17,6 +17,7 @@ import {
   helpdeskAgentRuns, helpdeskAgentActionsPending, helpdeskKbGaps,
 } from "@shared/schema";
 import { getDeflectionStats } from "../services/helpdesk/deflection-stats";
+import { getAgentBudget, setAgentBudget } from "../services/helpdesk/agent-budget";
 import {
   executePendingAction, runAgentForTicket, isEnabledForTenant,
 } from "../services/helpdesk/agent-runner";
@@ -34,6 +35,13 @@ function requireTenant(req: Request, res: Response): string | null {
 }
 
 const reviewSchema = z.object({ comment: z.string().max(1000).optional() });
+
+const budgetPatchSchema = z.object({
+  enabled: z.boolean().optional(),
+  costPerTicketThresholdOre: z.number().int().min(0).max(1_000_000).optional(),
+  windowDays: z.number().int().min(1).max(90).optional(),
+  minTicketsForAlert: z.number().int().min(1).max(10_000).optional(),
+});
 
 export function registerHelpdeskAgentRoutes(app: Express): void {
   app.get("/api/admin/helpdesk-agent/dashboard", requireAdmin, async (req, res) => {
@@ -111,6 +119,32 @@ export function registerHelpdeskAgentRoutes(app: Express): void {
     } catch (err) {
       logger.error(TAG, "manual run failed", { error: String(err) });
       res.status(500).json({ error: "run_failed" });
+    }
+  });
+
+  app.get("/api/admin/helpdesk-agent/budget", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    try {
+      const budget = await getAgentBudget(t);
+      res.json({ budget });
+    } catch (err) {
+      logger.error(TAG, "budget get failed", { error: String(err) });
+      res.status(500).json({ error: "budget_get_failed" });
+    }
+  });
+
+  app.put("/api/admin/helpdesk-agent/budget", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = budgetPatchSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    try {
+      const userId = req.session?.userId ?? null;
+      const budget = await setAgentBudget({ tenantId: t, ...parsed.data, updatedBy: userId });
+      await logAudit(req, "helpdesk_agent.budget.update", "helpdesk_agent_budget", t, parsed.data);
+      res.json({ budget });
+    } catch (err) {
+      logger.error(TAG, "budget put failed", { error: String(err) });
+      res.status(500).json({ error: "budget_put_failed" });
     }
   });
 
