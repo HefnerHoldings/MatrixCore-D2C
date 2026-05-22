@@ -285,7 +285,16 @@ interface AllRecipientsResponse {
     tenantId: string;
     tenantName: string | null;
     tenantSlug: string | null;
+    tenantStatus: string | null;
     recipients: RecipientsState;
+  }>;
+  // Task #3054 — Aktive tenanter uten egen override som faller på
+  // global fallback. Brukes til "Legg til override"-knapp.
+  withoutOverride: Array<{
+    tenantId: string;
+    tenantName: string;
+    tenantSlug: string;
+    tenantStatus: string;
   }>;
 }
 
@@ -603,7 +612,11 @@ function SuperadminTenantOverridesPanel() {
     queryFn: () => fetchJson<AllRecipientsResponse>("/api/admin/cdp/activation/alert-recipients/all"),
   });
   const [editingTenantId, setEditingTenantId] = useState<string | null>(null);
+  const [editingTenantName, setEditingTenantName] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  // Task #3054 — Skjul suspended tenants i lista uten override som
+  // standard; plattform-admin trenger sjelden å aksjonere på dem.
+  const [showSuspended, setShowSuspended] = useState(false);
 
   const remove = useMutation({
     mutationFn: async (tenantId: string) => {
@@ -669,9 +682,16 @@ function SuperadminTenantOverridesPanel() {
                   )}
                   <div style={{ fontSize: 11, color: "#666", fontFamily: "monospace" }}>{row.tenantId}</div>
                 </div>
+                {row.tenantStatus && (
+                  <TenantStatusBadge status={row.tenantStatus} testId={`badge-status-${row.tenantId}`} />
+                )}
                 <button
                   data-testid={`button-edit-tenant-override-${row.tenantId}`}
-                  onClick={() => { setEditingTenantId(row.tenantId); setFeedback(null); }}
+                  onClick={() => {
+                    setEditingTenantId(row.tenantId);
+                    setEditingTenantName(row.tenantName);
+                    setFeedback(null);
+                  }}
                   style={{ padding: "4px 10px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer", fontSize: 12 }}
                 >
                   Rediger
@@ -710,6 +730,67 @@ function SuperadminTenantOverridesPanel() {
         </div>
       )}
 
+      {q.data && q.data.withoutOverride.length > 0 && (() => {
+        const active = q.data.withoutOverride.filter((t) => t.tenantStatus === "active");
+        const trial = q.data.withoutOverride.filter((t) => t.tenantStatus === "trial");
+        const suspended = q.data.withoutOverride.filter((t) => t.tenantStatus === "suspended");
+        const other = q.data.withoutOverride.filter(
+          (t) => !["active", "trial", "suspended"].includes(t.tenantStatus),
+        );
+        const visible = [...active, ...trial, ...other, ...(showSuspended ? suspended : [])];
+        return (
+          <div style={{ marginTop: 20 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 6 }}>
+              <h4 style={{ fontSize: 13, margin: 0 }}>
+                Tenanter på global fallback ({active.length + trial.length + other.length}
+                {suspended.length > 0 && ` + ${suspended.length} suspended`})
+              </h4>
+              {suspended.length > 0 && (
+                <button
+                  data-testid="button-toggle-suspended"
+                  onClick={() => setShowSuspended((v) => !v)}
+                  style={{ padding: "2px 8px", background: "transparent", color: "#888", border: "1px solid #333", borderRadius: 4, cursor: "pointer", fontSize: 11 }}
+                >
+                  {showSuspended ? "Skjul suspended" : "Vis suspended"}
+                </button>
+              )}
+            </div>
+            <p style={{ color: "#888", fontSize: 11, marginBottom: 10 }}>
+              Disse tenantene mottar watchdog-varsler via global-mottakerne.
+              Større kunder med egen drift bør få egne kontaktpunkter.
+            </p>
+            <div style={{ display: "grid", gap: 4 }}>
+              {visible.map((t) => (
+                <div
+                  key={t.tenantId}
+                  data-testid={`row-tenant-no-override-${t.tenantId}`}
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #222", borderRadius: 4, background: "#0a0a0a" }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ fontSize: 12, color: "#ddd" }}>{t.tenantName}</span>
+                    <span style={{ marginLeft: 8, fontSize: 11, color: "#666", fontFamily: "monospace" }}>
+                      {t.tenantSlug}
+                    </span>
+                  </div>
+                  <TenantStatusBadge status={t.tenantStatus} testId={`badge-no-override-status-${t.tenantId}`} />
+                  <button
+                    data-testid={`button-add-override-${t.tenantId}`}
+                    onClick={() => {
+                      setEditingTenantId(t.tenantId);
+                      setEditingTenantName(t.tenantName);
+                      setFeedback(null);
+                    }}
+                    style={{ padding: "3px 10px", background: "#1a3a1f", color: "#eee", border: "1px solid #2e6b3a", borderRadius: 4, cursor: "pointer", fontSize: 11 }}
+                  >
+                    Legg til override
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       {feedback && (
         <div
           data-testid="feedback-tenant-override"
@@ -722,21 +803,54 @@ function SuperadminTenantOverridesPanel() {
       {editingTenantId && q.data && (
         <TenantOverrideEditor
           tenantId={editingTenantId}
-          tenantName={q.data.perTenant.find((r) => r.tenantId === editingTenantId)?.tenantName ?? null}
+          tenantName={
+            q.data.perTenant.find((r) => r.tenantId === editingTenantId)?.tenantName
+              ?? editingTenantName
+          }
           initial={
             q.data.perTenant.find((r) => r.tenantId === editingTenantId)?.recipients
               ?? { email: [], slackWebhook: null }
           }
-          onClose={() => setEditingTenantId(null)}
+          onClose={() => { setEditingTenantId(null); setEditingTenantName(null); }}
           onSaved={() => {
             setFeedback({ kind: "ok", msg: "Tenant-override lagret" });
             qc.invalidateQueries({ queryKey: ["cdp-alert-recipients-all"] });
             qc.invalidateQueries({ queryKey: ["cdp-alert-recipients"] });
             setEditingTenantId(null);
+            setEditingTenantName(null);
           }}
         />
       )}
     </div>
+  );
+}
+
+// Task #3054 — Statusbadge brukt både i override-listen og i lista
+// over tenanter på global fallback. Holder farger konsistente med
+// resten av admin-shell-en.
+function TenantStatusBadge({ status, testId }: { status: string; testId: string }) {
+  const map: Record<string, { bg: string; fg: string; label: string }> = {
+    active: { bg: "#1a3a1f", fg: "#a8e6b2", label: "active" },
+    trial: { bg: "#3a3a1a", fg: "#e6dca8", label: "trial" },
+    suspended: { bg: "#3a1a1a", fg: "#e6a8a8", label: "suspended" },
+  };
+  const cfg = map[status] ?? { bg: "#222", fg: "#aaa", label: status };
+  return (
+    <span
+      data-testid={testId}
+      style={{
+        padding: "1px 6px",
+        background: cfg.bg,
+        color: cfg.fg,
+        borderRadius: 3,
+        fontSize: 10,
+        fontFamily: "monospace",
+        textTransform: "uppercase",
+        letterSpacing: 0.5,
+      }}
+    >
+      {cfg.label}
+    </span>
   );
 }
 

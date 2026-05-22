@@ -562,25 +562,37 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     if (!scope.isSuperAdmin) return res.status(403).json({ error: "superadmin_required" });
     try {
       const cfg = await loadRecipientsConfig();
-      const tenantIds = Object.keys(cfg.perTenant);
-      const tenantMeta = new Map<string, { name: string; slug: string }>();
-      if (tenantIds.length > 0) {
-        const rows = (await db.execute<{ id: string; name: string; slug: string }>(sql`
-          SELECT id, name, slug FROM tenants WHERE id = ANY(${tenantIds}::text[])
-        `)).rows ?? [];
-        for (const r of rows) {
-          tenantMeta.set(r.id, { name: r.name, slug: r.slug });
-        }
+      const overrideIds = Object.keys(cfg.perTenant);
+      // Task #3054 — Hent ALLE tenanter (ikke bare de med override) slik
+      // at plattform-admin også ser hvilke som faller på global fallback
+      // og kan vurdere å opprette egne mottakere for dem.
+      const allRows = (await db.execute<{ id: string; name: string; slug: string; status: string }>(sql`
+        SELECT id, name, slug, status FROM tenants
+      `)).rows ?? [];
+      const tenantMeta = new Map<string, { name: string; slug: string; status: string }>();
+      for (const r of allRows) {
+        tenantMeta.set(r.id, { name: r.name, slug: r.slug, status: r.status });
       }
-      const perTenant = tenantIds
+      const perTenant = overrideIds
         .map((tid) => ({
           tenantId: tid,
           tenantName: tenantMeta.get(tid)?.name ?? null,
           tenantSlug: tenantMeta.get(tid)?.slug ?? null,
+          tenantStatus: tenantMeta.get(tid)?.status ?? null,
           recipients: cfg.perTenant[tid],
         }))
         .sort((a, b) => (a.tenantName ?? a.tenantId).localeCompare(b.tenantName ?? b.tenantId));
-      res.json({ global: cfg.global, perTenant });
+      const overrideSet = new Set(overrideIds);
+      const withoutOverride = allRows
+        .filter((r) => !overrideSet.has(r.id))
+        .map((r) => ({
+          tenantId: r.id,
+          tenantName: r.name,
+          tenantSlug: r.slug,
+          tenantStatus: r.status,
+        }))
+        .sort((a, b) => a.tenantName.localeCompare(b.tenantName));
+      res.json({ global: cfg.global, perTenant, withoutOverride });
     } catch (err) {
       logger.error("AdminCdpActivation", "load all recipients failed", { error: String(err) });
       res.status(500).json({ error: "load_failed" });
