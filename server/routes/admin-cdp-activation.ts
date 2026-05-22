@@ -635,6 +635,91 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     }
   });
 
+  // Task #3059 — Returnerer de N siste cdp_destination_drift-varslene
+  // for en gitt tenant, slik at superadmin-oversikten kan vise hva siste
+  // varsel(er) faktisk handlet om — destinasjonsnavn, brudd-typer og
+  // tidspunkt — uten å bytte tenant-kontekst og lete i Orb-historikken.
+  app.get(
+    "/api/admin/cdp/activation/alert-recipients/:tenantId/recent-alerts",
+    requireAdmin,
+    async (req, res) => {
+      const scope = scopedAdmin(req, res);
+      if (!scope) return;
+      if (!scope.isSuperAdmin) return res.status(403).json({ error: "superadmin_required" });
+      const tenantId = req.params.tenantId;
+      if (!tenantId) return res.status(400).json({ error: "tenantId_required" });
+      const limit = Math.min(Math.max(Number(req.query.limit) || 5, 1), 20);
+      try {
+        const rows = (await db.execute<{
+          id: string;
+          title: string;
+          message: string;
+          severity: string;
+          metadata: Record<string, unknown> | null;
+          created_at: Date;
+          dest_name: string | null;
+          dest_type: string | null;
+          dest_tenant_id: string | null;
+        }>(sql`
+          SELECT
+            orb.id,
+            orb.title,
+            orb.message,
+            orb.severity,
+            orb.metadata,
+            orb.created_at,
+            dest.name AS dest_name,
+            dest.type AS dest_type,
+            dest.tenant_id AS dest_tenant_id
+          FROM orb_notifications orb
+          LEFT JOIN cdp_destinations dest
+            ON dest.id = orb.metadata->>'destinationId'
+          WHERE orb.type = 'cdp_destination_drift'
+            AND COALESCE(orb.metadata->>'tenantId', dest.tenant_id) = ${tenantId}
+          ORDER BY orb.created_at DESC
+          LIMIT ${limit}
+        `)).rows ?? [];
+
+        const alerts = rows.map((r) => {
+          const meta = (r.metadata ?? {}) as Record<string, unknown>;
+          const destinationId = typeof meta.destinationId === "string" ? meta.destinationId : null;
+          const destinationName =
+            (typeof meta.destinationName === "string" && meta.destinationName) ||
+            r.dest_name ||
+            null;
+          const destinationType =
+            (typeof meta.destinationType === "string" && meta.destinationType) ||
+            r.dest_type ||
+            null;
+          const kinds = Array.isArray(meta.kinds)
+            ? meta.kinds.filter((k): k is string => typeof k === "string")
+            : [];
+          return {
+            id: r.id,
+            createdAt: new Date(r.created_at).toISOString(),
+            severity: r.severity,
+            title: r.title,
+            message: r.message,
+            destinationId,
+            destinationName,
+            destinationType,
+            kinds,
+            dropRate: typeof meta.dropRate === "number" ? meta.dropRate : null,
+            successRate: typeof meta.successRate === "number" ? meta.successRate : null,
+            deliveryRate: typeof meta.deliveryRate === "number" ? meta.deliveryRate : null,
+            hoursSinceLastSuccess:
+              typeof meta.hoursSinceLastSuccess === "number" ? meta.hoursSinceLastSuccess : null,
+            totalEvents: typeof meta.totalEvents === "number" ? meta.totalEvents : null,
+          };
+        });
+        res.json({ tenantId, alerts });
+      } catch (err) {
+        logger.error("AdminCdpActivation", "recent alerts failed", { error: String(err) });
+        res.status(500).json({ error: "load_failed" });
+      }
+    },
+  );
+
   app.delete("/api/admin/cdp/activation/alert-recipients", requireAdmin, async (req, res) => {
     const scope = scopedAdmin(req, res);
     if (!scope) return;
