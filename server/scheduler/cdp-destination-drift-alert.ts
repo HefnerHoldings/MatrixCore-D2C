@@ -476,6 +476,40 @@ async function dispatchAlert(
   return ok;
 }
 
+// Task #3049 — Test-helpers for "Send testvarsel"-knappen i admin-UI.
+// Bygger en eksempel-DriftBreach og eksponerer single-recipient-utsending
+// slik at admin-routen kan rapportere per-mottaker-status uten å
+// duplisere e-post-/Slack-payload-koden som watchdog-en allerede bruker.
+export function buildTestDriftBreach(tenantId: string | null = null): DriftBreach {
+  return {
+    destinationId: "test-destination",
+    destinationName: "Testvarsel fra admin",
+    destinationType: "test",
+    kinds: ["drop_rate", "success_rate"],
+    dropRate: 0.25,
+    successRate: 0.7,
+    p95LatencyMs: 1500,
+    totalEvents: 100,
+    tenantId,
+  };
+}
+
+export async function sendTestDriftEmail(
+  to: string,
+  breach: DriftBreach,
+): Promise<boolean> {
+  const { title, message } = buildAlertCopy(breach);
+  return sendEmailRecipients([to], breach, `[TEST] ${title}`, `[TESTVARSEL] ${message}`);
+}
+
+export async function sendTestDriftSlack(
+  webhookUrl: string,
+  breach: DriftBreach,
+): Promise<boolean> {
+  const { title, message } = buildAlertCopy(breach);
+  return postSlackWebhook(webhookUrl, breach, `[TEST] ${title}`, `[TESTVARSEL] ${message}`);
+}
+
 export interface ProcessCdpDestinationDriftResult {
   scanned: number;
   breached: number;
