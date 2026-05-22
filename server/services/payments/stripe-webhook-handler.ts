@@ -560,6 +560,22 @@ async function onChargeDispute(dispute: Stripe.Dispute, frontId: string | null):
     rawPayload: dispute as unknown as Record<string, unknown>,
   });
   logger.info(TAG, `dispute upserted ${dispute.id} (${dispute.status})`);
+
+  // Task #3034 — Trigge purchase_excluded mot ad-/CRM-destinasjoner for
+  // alle disputes som faktisk koster oss penger (needs_response = aktiv
+  // chargeback, lost = endelig tap). "warning_*" og "won" skal IKKE
+  // ekskluderes — det er enten varsel uten reell tap eller seire.
+  const shouldExclude = orderId && (dispute.status === "needs_response" || dispute.status === "lost");
+  if (shouldExclude) {
+    try {
+      const { excludeConversionForOrder } = await import("../cdp/conversion-holdback");
+      await excludeConversionForOrder(orderId!, "chargeback", `webhook:stripe:dispute:${dispute.id}`, dispute.reason ?? null);
+    } catch (err) {
+      logger.warn(TAG, "purchase_excluded trigger feilet (stripe dispute)", {
+        orderId, disputeId: dispute.id, error: String(err),
+      });
+    }
+  }
 }
 
 // Task #447 — payout-events. Vi får primært fra hovedrad-status; full

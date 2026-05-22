@@ -18,4 +18,9 @@ export async function ensureMultiTenantColumns(): Promise<void> {
   // snapshot-jobb skal kunne scope ad-spend pr. tenant. Eksisterende rader
   // uten tenant tilhører plattform-default-tenant 'matrixcore'.
   await db.execute(sql`ALTER TABLE ad_spend ADD COLUMN IF NOT EXISTS tenant_id varchar`);
+  // Task #3033 — Single-pixel-modell. Per-front bryter for hvordan
+  // tracking-events utfanges (dual/server_only/legacy). Default "dual"
+  // bevarer dagens oppførsel ved oppgradering — drift kan rulle fronter
+  // over til "server_only" én av gangen fra admin-konsollen.
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS tracking_mode text DEFAULT 'dual'`);
 }

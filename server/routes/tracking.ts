@@ -149,6 +149,34 @@ export function registerTrackingRoutes(app: Express) {
         trafficType: traffic.type,
       });
 
+      // Task #3019 — Publiser `page_view` til CDP-aktiveringsbussen så
+      // segment-/recommendations-/Orb-motorene kan reagere i sanntid.
+      // Deterministisk eventId basert på pageView.id sikrer dedupe.
+      if (!isAdminTraffic) {
+        try {
+          const { publishCustomerEvent } = await import("../services/cdp/customer-event-bus");
+          const { readConsentState } = await import("../services/cdp/consent-gate");
+          const sessCustomerId = (req.session as { customerId?: string | null } | undefined)?.customerId ?? null;
+          const consent = await readConsentState(sessCustomerId);
+          await publishCustomerEvent({
+            customerId: sessCustomerId,
+            anonymousId: visitorId,
+            eventName: "page_view",
+            eventId: `pageview:${pageView.id}`,
+            payload: {
+              url,
+              title: title ?? null,
+              referrer: referrer ?? null,
+              sessionId: session.id,
+              trafficType: traffic.type,
+            },
+            consent,
+          });
+        } catch (err) {
+          console.warn("CDP publish page_view feilet (soft):", err instanceof Error ? err.message : String(err));
+        }
+      }
+
       res.json({ success: true, sessionId: session.id, pageViewId: pageView.id });
     } catch (error) {
       console.error("Analytics pageview error:", error);

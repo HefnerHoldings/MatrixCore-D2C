@@ -87,6 +87,36 @@ export async function createTicket(input: CreateTicketInput): Promise<HelpdeskTi
         ticketId: row.id,
         payload: { channel: row.channel, subject: row.subject, status: row.status },
       });
+      // Task #3019 — Publiser `ticket_opened` til CDP-aktiveringsbussen
+      // slik at lookalike-bygger / churn-risk-modell / Orb-AI kan reagere
+      // i sanntid. Deterministisk eventId så re-publish dedupes.
+      try {
+        const { publishCustomerEvent } = await import("../cdp/customer-event-bus");
+        const { readConsentState } = await import("../cdp/consent-gate");
+        const consent = await readConsentState(row.customerId ?? null);
+        await publishCustomerEvent({
+          tenantId: row.tenantId,
+          frontId: row.frontId ?? null,
+          customerId: row.customerId ?? null,
+          email: row.contactEmail ?? null,
+          phone: row.contactPhone ?? null,
+          eventName: "ticket_opened",
+          eventId: `ticket:${row.id}:opened`,
+          payload: {
+            ticketId: row.id,
+            ticketNumber: row.ticketNumber,
+            channel: row.channel,
+            subject: row.subject,
+            priority: row.priority,
+            intent: row.intent ?? null,
+          },
+          consent,
+        });
+      } catch (err) {
+        logger.warn("Helpdesk", "CDP publish ticket_opened feilet (soft)", {
+          ticketId: row.id, error: err instanceof Error ? err.message : String(err),
+        });
+      }
       return row;
     } catch (err) {
       const msg = String(err instanceof Error ? err.message : err);

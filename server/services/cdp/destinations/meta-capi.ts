@@ -87,6 +87,24 @@ function mapEventName(name: string): string {
     case "product_view": return "ViewContent";
     case "page_view": return "PageView";
     case "subscription_started": return "Subscribe";
+    case "lead": return "Lead";
+    // Task #3034 — Meta har ikke et offisielt "negativt" Purchase-signal,
+    // men en custom event med samme event_id og value=0 hjelper Meta's
+    // attribution-modell å nedvurdere lookalike-signalet uten å havne i
+    // ad-blocker-listene. Vi bruker "PurchaseExcluded" som event_name.
+    case "purchase_excluded": return "PurchaseExcluded";
     default: return name;
   }
 }
+
+// Task #3034 — trackExclude bygger samme payload som en vanlig Purchase
+// med samme event_id, men event_name=PurchaseExcluded og value=0.
+metaCapiAdapter.trackExclude = async function trackExcludeImpl(destination, event) {
+  return metaCapiAdapter.trackEvent(destination, {
+    ...event,
+    eventName: "purchase_excluded",
+    conversion: event.conversion
+      ? { ...event.conversion, valueOre: 0 }
+      : event.conversion,
+  });
+};

@@ -989,6 +989,36 @@ export async function handleStorefrontReviewSubmit(req: Request, res: Response):
         orderId: validatedOrderId,
         verifiedPurchase: isVerifiedPurchase,
       });
+      // Task #3019 — Publiser `review_submitted` til CDP-aktiveringsbussen.
+      // Best-effort: en feil her må aldri rulle tilbake review-raden.
+      try {
+        const { publishCustomerEvent } = await import("../services/cdp/customer-event-bus");
+        const { readConsentState } = await import("../services/cdp/consent-gate");
+        const tenantId = ((req as { front?: { front?: { tenantId?: string | null } } }).front?.front?.tenantId) ?? null;
+        const frontId = ((req as { front?: { front?: { id?: string | null } } }).front?.front?.id) ?? null;
+        const consent = await readConsentState(null);
+        await publishCustomerEvent({
+          tenantId,
+          frontId,
+          customerId: null,
+          email: email ?? null,
+          eventName: "review_submitted",
+          eventId: `review:${review.id}:submitted`,
+          payload: {
+            reviewId: review.id,
+            productId: rest.productId ?? null,
+            productSlug: rest.productSlug ?? null,
+            rating: rest.rating ?? null,
+            orderId: validatedOrderId,
+            verifiedPurchase: isVerifiedPurchase,
+          },
+          consent,
+        });
+      } catch (err) {
+        logger.warn("Reviews", "CDP publish review_submitted feilet (soft)", {
+          reviewId: review.id, error: err instanceof Error ? err.message : String(err),
+        });
+      }
       res.status(201).json(review);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke opprette anmeldelse", { error: String(error) });

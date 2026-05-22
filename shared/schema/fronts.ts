@@ -73,6 +73,13 @@ export const SYSTEM_SETTING_KEYS = {
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
   // terskler og dedup-vindu). Lagres som JSONB i system_settings.
   DRIFTSKO_ALERTS: "driftsko_alerts",
+  // Task #3039 — Push-mottakere for CDP-destinasjon-watchdog (silent /
+  // delivery_rate_critical / drift). Per-tenant e-post-liste og valgfri
+  // Slack-webhook, med globalt fallback. Cooldown gjenbrukes fra
+  // orb_notifications-dedup (DEFAULT_COOLDOWN_HOURS). Skjema:
+  // cdpDestinationAlertRecipientsSchema (server/scheduler/
+  // cdp-destination-drift-alert.ts).
+  CDP_DESTINATION_ALERT_RECIPIENTS: "cdp_destination_alert_recipients",
   // Task #2260 — Retention (dager) for `driftsko_alert_snooze_history`.
   // Default 90 d, konsistent med øvrige drifts-telemetri-tabeller.
   // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }.
@@ -534,6 +541,13 @@ export const fronts = pgTable("fronts", {
   // operatør ser at migrasjonen "lever" på en gitt front.
   checkoutLastSuccessAt: timestamp("checkout_last_success_at"),
   checkoutLastSuccessProvider: text("checkout_last_success_provider"),
+  // Task #3033 — Single-pixel-modell: kunden installerer kun ett MatrixCORE-
+  // script-tag og all event-utfanning skjer server-side via activation-relayet.
+  //   "dual"        — klient-pixel + server-relay (dagens default, dobbelt-telling)
+  //   "server_only" — kun MatrixCORE-pixel + server-relay (anbefalt)
+  //   "legacy"      — kun klient-pixels (rollback / før migrering)
+  // Per-front bryter slik at vi kan rulle ut én front av gangen.
+  trackingMode: text("tracking_mode").default("dual"),
   // Task #2294 — Multi-tenant fundament. Front eies av en organization
   // (selskap). `primaryBrandId` peker på det visuelle hoved-brandet for
   // fronten (kan være null for konsern-/portfolio-sider). Sortimentet styres
@@ -556,6 +570,17 @@ export const fronts = pgTable("fronts", {
 // fleksibilitet, men kode må bruke disse konstantene).
 export const FRONT_SSL_STATUSES = ["pending", "verifying", "active", "failed"] as const;
 export type FrontSslStatus = typeof FRONT_SSL_STATUSES[number];
+
+// Task #3033 — Single-pixel-modus per front. Se kommentar på
+// `fronts.trackingMode`. Brukes som union-type alle steder vi leser/
+// skriver kolonnen — ingen string-literaler i kode.
+export const FRONT_TRACKING_MODES = ["dual", "server_only", "legacy"] as const;
+export type FrontTrackingMode = typeof FRONT_TRACKING_MODES[number];
+export const FRONT_TRACKING_MODE_LABELS: Record<FrontTrackingMode, string> = {
+  dual: "Dual (klient + server) — default",
+  server_only: "Server-only (kun MatrixCORE-pixel)",
+  legacy: "Legacy (kun klient-pixels)",
+};
 
 // Task #753 — Vipps Checkout → Kustom-migrasjon. Stabile koder for
 // `fronts.checkoutProvider`. Lesere/skrivere bruker disse konstantene

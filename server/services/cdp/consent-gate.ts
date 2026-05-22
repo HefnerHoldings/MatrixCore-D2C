@@ -63,6 +63,39 @@ export async function readConsentState(customerId: string | null | undefined): P
   }
 }
 
+// Task #3033 — Consent Mode v2-mapping for Google-økosystemet
+// (GA4, Google Ads). MatrixCORE-pixelen kaller `gtag('consent', ...)`
+// med dette objektet ved boot (default = DENIED) og ved hver
+// consent-endring (update). Mapping:
+//   - marketing      → ad_storage, ad_user_data, ad_personalization
+//   - tracking       → analytics_storage
+//   - personalization → personalization_storage
+// Funksjons- og security-storage hardkodes til "granted" siden disse
+// dekker drift av siden (sesjons-id, CSRF-cookies); de er ikke i vår
+// purpose-modell, men Consent Mode v2 forventer dem.
+export interface GoogleConsentModeV2 {
+  ad_storage: "granted" | "denied";
+  ad_user_data: "granted" | "denied";
+  ad_personalization: "granted" | "denied";
+  analytics_storage: "granted" | "denied";
+  personalization_storage: "granted" | "denied";
+  functionality_storage: "granted";
+  security_storage: "granted";
+}
+
+export function toGoogleConsentModeV2(state: ConsentState): GoogleConsentModeV2 {
+  const m = state.marketing ? "granted" : "denied";
+  return {
+    ad_storage: m,
+    ad_user_data: m,
+    ad_personalization: state.personalization ? "granted" : "denied",
+    analytics_storage: state.tracking ? "granted" : "denied",
+    personalization_storage: state.personalization ? "granted" : "denied",
+    functionality_storage: "granted",
+    security_storage: "granted",
+  };
+}
+
 /** Kontroller om alle påkrevde purposes er gitt. Tom liste = pass-through. */
 export function consentAllows(state: ConsentState, required: ConsentPurpose[]): boolean {
   if (required.length === 0) return true;

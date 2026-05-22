@@ -251,7 +251,11 @@ export function MatrixCoreLoader() {
           gap: 22,
         }}
       >
-        <WordmarkRule size={52} variant="dark" loading={true} />
+        {/* loading=false: HTML-splashen har allerede vist én loading-runde
+            som fyller bar-en helt til 100%. Hvis denne React-loaderen
+            rekker å rendre (f.eks. 6 s hard-fallback), skal vi IKKE starte
+            en ny 0%→28%-animasjon — det ville se ut som "runde to". */}
+        <WordmarkRule size={52} variant="dark" loading={false} />
 
         <LoadingText label={t("shell.loadingMatrixCore")} />
       </div>

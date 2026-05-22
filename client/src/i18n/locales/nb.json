@@ -1606,7 +1606,45 @@
         "timeline": "Sporings-tidslinje",
         "notes": "Notater",
         "communications": "Kommunikasjon",
+        "activation": "Aktivering",
         "ai": "AI-anbefalinger"
+      },
+      "activation": {
+        "title": "Aktiverings-tidslinje",
+        "filterAllDestinations": "Alle destinasjoner",
+        "refresh": "Oppdater",
+        "loading": "Laster aktiverings-events…",
+        "loadFailed": "Klarte ikke å laste aktiverings-events.",
+        "empty": "Ingen aktiverings-events for denne kunden i valgt periode.",
+        "entryCount_one": "{{count}} event",
+        "entryCount_other": "{{count}} events",
+        "resend": "Test relay",
+        "resendTitle": "Kjør en tørr-test for dette eventet",
+        "window": {
+          "24h": "Siste 24 timer",
+          "7d": "Siste 7 dager",
+          "30d": "Siste 30 dager",
+          "all": "Hele perioden"
+        },
+        "status": {
+          "sent": "Sendt",
+          "failed": "Feilet",
+          "dropped": "Droppet"
+        },
+        "reason": {
+          "consent": "Mangler samtykke",
+          "fraud": "Blokkert av svindel-vern",
+          "dedupe": "Duplikat-event",
+          "dedupe_insert_failed": "Dedupe-insert feilet",
+          "adapter_failed": "Adapter returnerte feil"
+        },
+        "toastDryRunOk": "Tørr-test ok",
+        "toastDryRunOkDesc": "Eventet ville blitt sendt til {{destination}}.",
+        "toastDryRunMissing": "Destinasjonen ville ikke mottatt eventet",
+        "toastDryRunMissingDesc": "{{destination}} kvalifiserer ikke lenger (samtykke, segment eller status er endret).",
+        "toastDryRunBlocked": "Blokkert av consent-gate",
+        "toastDryRunBlockedDesc": "Samtykke tillater ikke dette eventet.",
+        "toastDryRunFailed": "Tørr-test feilet"
       },
       "stats": {
         "title": "Kundestatistikk",

@@ -87,6 +87,64 @@ function ensureInternal(sub: Subscription | undefined): Subscription | null {
   return sub;
 }
 
+// Task #3019 — Publiser status-mutasjon på CDP-aktiveringsbussen så
+// lookalike-/churn-modeller og e-post-/SMS-/Orb-motorer kan reagere i
+// sanntid. Best-effort: en feil her må aldri rulle tilbake selve
+// abonnements-mutasjonen (state-maskinen er allerede committet).
+async function publishSubscriptionEvent(args: {
+  sub: Subscription;
+  kind: string;
+  eventName?: string;
+  extraPayload?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    const { db } = await import("../db");
+    const { sql } = await import("drizzle-orm");
+    const { publishCustomerEvent } = await import("./cdp/customer-event-bus");
+    const { readConsentState } = await import("./cdp/consent-gate");
+    let email: string | null = null;
+    let phone: string | null = null;
+    let tenantId: string | null = (args.sub as { tenantId?: string | null }).tenantId ?? null;
+    if (args.sub.customerId) {
+      try {
+        const rows = await db.execute<{ email: string | null; phone: string | null; tenant_id: string | null }>(
+          sql`SELECT email, phone, tenant_id FROM customers WHERE id = ${args.sub.customerId} LIMIT 1`,
+        );
+        const r = (rows as unknown as { rows: Array<{ email: string | null; phone: string | null; tenant_id: string | null }> }).rows?.[0];
+        email = r?.email ?? null;
+        phone = r?.phone ?? null;
+        tenantId = tenantId ?? r?.tenant_id ?? null;
+      } catch {
+        // best-effort
+      }
+    }
+    const consent = await readConsentState(args.sub.customerId ?? null);
+    await publishCustomerEvent({
+      tenantId,
+      frontId: (args.sub as { frontId?: string | null }).frontId ?? null,
+      customerId: args.sub.customerId ?? null,
+      email,
+      phone,
+      eventName: args.eventName ?? "subscription_event",
+      eventId: `sub:${args.sub.id}:${args.kind}:${Date.now()}`,
+      payload: {
+        subscriptionId: args.sub.id,
+        kind: args.kind,
+        planId: args.sub.planId ?? null,
+        status: args.sub.status,
+        ...(args.extraPayload ?? {}),
+      },
+      consent,
+    });
+  } catch (err) {
+    logger.warn("SubscriptionActions", "CDP publish feilet (soft)", {
+      subscriptionId: args.sub.id,
+      kind: args.kind,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 export async function pauseSubscription(id: string, opts: { until?: Date | null; actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
@@ -99,6 +157,7 @@ export async function pauseSubscription(id: string, opts: { until?: Date | null;
     payload: withAuditContext({ until: opts.until ? opts.until.toISOString() : null }, sub, updates, opts.actor),
     actor: actorLabel(opts.actor),
   });
+  if (updated) await publishSubscriptionEvent({ sub: updated, kind: "paused", extraPayload: { until: opts.until?.toISOString() ?? null } });
   return { ok: true, subscription: updated };
 }
 
@@ -114,6 +173,7 @@ export async function resumeSubscription(id: string, opts: { actor?: ActionActor
     payload: withAuditContext({}, sub, updates, opts.actor),
     actor: actorLabel(opts.actor),
   });
+  if (updated) await publishSubscriptionEvent({ sub: updated, kind: "resumed" });
   return { ok: true, subscription: updated };
 }
 
@@ -151,6 +211,15 @@ export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolea
     payload: withAuditContext({ atPeriodEnd: opts.atPeriodEnd, reason }, sub, updates, opts.actor),
     actor: actorLabel(opts.actor),
   });
+
+  if (updated) {
+    await publishSubscriptionEvent({
+      sub: updated,
+      kind: opts.atPeriodEnd ? "cancel_at_period_end" : "cancelled",
+      eventName: opts.atPeriodEnd ? "subscription_event" : "subscription_cancelled",
+      extraPayload: { atPeriodEnd: opts.atPeriodEnd, reason },
+    });
+  }
 
   // Task #748 — planlegg win-back-flow (3 steg) KUN når abonnementet
   // faktisk kanselleres umiddelbart. Når kunden velger "avslutt ved

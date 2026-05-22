@@ -93,6 +93,15 @@ export const cdpDestinationMetrics = pgTable("cdp_destination_metrics", {
   eventsDroppedDedupe: integer("events_dropped_dedupe").default(0).notNull(),
   eventsDroppedFraud: integer("events_dropped_fraud").default(0).notNull(),
   eventsFailed: integer("events_failed").default(0).notNull(),
+  // Task #3034 — fraud-gate på konverterings-relay.
+  // held_back: kjøp som er midlertidig stoppet på vei ut (høy fraud-score
+  // eller ubetalt faktura). released: tidligere hold-back som ble sluppet
+  // gjennom (manuell admin-approve eller faktura-paid). excluded: negativt
+  // signal sendt til destinasjon for å trekke tilbake en allerede
+  // rapportert konvertering.
+  eventsHeldBack: integer("events_held_back").default(0).notNull(),
+  eventsReleased: integer("events_released").default(0).notNull(),
+  eventsExcluded: integer("events_excluded").default(0).notNull(),
   latencyMsSum: bigint("latency_ms_sum", { mode: "number" }).default(0).notNull(),
   latencyMsCount: integer("latency_ms_count").default(0).notNull(),
   // p95-estimering: vi lagrer kun max for hvert bucket-vindu og bruker
@@ -106,3 +115,85 @@ export const cdpDestinationMetrics = pgTable("cdp_destination_metrics", {
 ]);
 
 export type CdpDestinationMetrics = typeof cdpDestinationMetrics.$inferSelect;
+
+// =====================================================================
+// cdp_customer_activation_log — per-customer aktiverings-historikk
+// (Task #3017). Skrives av activation-relay etter hver levering
+// (sent/failed/dropped) slik at kunde-profilen kan vise en tidslinje
+// over hva som ble sendt til hvilken destinasjon, og hvorfor noe ble
+// droppet (consent/dedupe/fraud). Holdes adskilt fra
+// `cdp_destination_metrics` (aggregert telemetri) for å unngå at hver
+// kunde-event blåser opp metrics-bucketene.
+// =====================================================================
+export const cdpCustomerActivationLog = pgTable("cdp_customer_activation_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  customerId: varchar("customer_id").notNull(),
+  destinationId: varchar("destination_id").notNull(),
+  destinationType: text("destination_type").notNull(),
+  eventName: text("event_name").notNull(),
+  eventId: text("event_id").notNull(),
+  // status: sent | failed | dropped
+  status: text("status").notNull(),
+  // reason: null for sent; ellers 'consent' | 'fraud' | 'dedupe' | 'error' | fri tekst
+  reason: text("reason"),
+  latencyMs: integer("latency_ms").default(0).notNull(),
+  occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_customer_activation_log_customer_idx").on(t.customerId, t.occurredAt),
+  index("cdp_customer_activation_log_customer_dest_idx").on(t.customerId, t.destinationId, t.occurredAt),
+  index("cdp_customer_activation_log_tenant_idx").on(t.tenantId, t.occurredAt),
+]);
+
+export type CdpCustomerActivationLog = typeof cdpCustomerActivationLog.$inferSelect;
+
+// =====================================================================
+// Task #3034 — cdp_pending_conversions: hold-back-kø for purchase-events
+// som er stoppet på vei ut til ad-/CRM-destinasjoner.
+//
+// Raden opprettes av activation-relay når en purchase/subscription_started
+// event treffer fraud-gate'n (composite_fraud_score >= terskel) eller
+// faktura-policy (paymentMethod='invoice' og ennå ikke betalt). Den
+// fjernes ikke når den slippes/avvises — i stedet flippes status, og raden
+// blir et audit-spor for hvorfor en gitt ordre ikke (eller akkurat) ble
+// rapportert til Meta/TikTok/Google/Klaviyo.
+//
+// Status-livssyklus:
+//   pending           — venter på admin-avgjørelse eller faktura-paid
+//   released          — sluppet gjennom; relay har republished eventet
+//   rejected          — admin avslo; ingen aktivering, men intet purchase_excluded
+//                       (kjøpet ble aldri rapportert, så ingen tilbaketrekking)
+//   excluded          — purchase_excluded sendt (typisk: chargeback/inkasso
+//                       traff EN ALLEREDE RELEASED rad)
+//   invoice_pending   — egen status for faktura-fallback (skiller fra
+//                       fraud-score hold-back); slippes automatisk ved
+//                       markInvoicePaid
+// =====================================================================
+export const cdpPendingConversions = pgTable("cdp_pending_conversions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  frontId: varchar("front_id"),
+  orderId: varchar("order_id"),
+  customerId: varchar("customer_id"),
+  // event_id matcher pixel-event_id slik at en eventuell release re-publishes
+  // med SAMME event_id og bruker den eksisterende dedupe-mekanismen i relayen.
+  eventId: text("event_id").notNull(),
+  eventName: text("event_name").notNull(),
+  // Hele CustomerEvent-payloaden serialisert. Brukes ved release/exclude.
+  eventPayload: jsonb("event_payload").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  fraudScore: integer("fraud_score"),
+  // 'fraud_score' | 'invoice_pending' | 'manual_review' | 'fraud_cluster' | 'chargeback' | 'inkasso_handoff'
+  reason: text("reason").notNull(),
+  status: text("status").default("pending").notNull(),
+  decidedBy: text("decided_by"),
+  decidedAt: timestamp("decided_at"),
+  // Fri-tekst-notat fra admin ved release/reject/exclude.
+  decisionNote: text("decision_note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_pending_conversions_tenant_status_idx").on(t.tenantId, t.status, t.createdAt),
+  index("cdp_pending_conversions_order_idx").on(t.orderId),
+  uniqueIndex("cdp_pending_conversions_event_unique_idx").on(t.eventId),
+]);
+
+export type CdpPendingConversion = typeof cdpPendingConversions.$inferSelect;

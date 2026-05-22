@@ -17,7 +17,12 @@ import { gateEvent, type ConsentPurpose } from "./consent-gate";
 import { customerEventBus } from "./customer-event-bus";
 import { getEventDestinationAdapter } from "./destinations/events-registry";
 import { resolveDestinationCredentials } from "./destination-credentials";
-import { recordDestinationActivation } from "./activation-telemetry";
+import { recordDestinationActivation, logCustomerActivation } from "./activation-telemetry";
+import {
+  holdBackConversion,
+  publishInvoiceLeadFallback,
+  shouldHoldBackConversion,
+} from "./conversion-holdback";
 import {
   requiredConsentForEvent,
   type CustomerEvent,
@@ -55,6 +60,29 @@ export async function relayEvent(event: CustomerEvent): Promise<void> {
   const gate = await gateEvent(event, required as ConsentPurpose[]);
   if (!gate.allowed) {
     await recordDropForAllDestinations(event, "consent");
+    return;
+  }
+
+  // Task #3034 — Fraud-gate på konverterings-relay. Sjekkes ETTER consent
+  // (consent-drop er en høyere-prioritet beslutning), men FØR vi treffer
+  // destinasjonene. Returnerer en beslutning hvis eventet må holdes
+  // tilbake (høy fraud-score) eller mellom-stoppes på faktura-policy.
+  const holdback = await shouldHoldBackConversion(event);
+  if (holdback) {
+    const inserted = await holdBackConversion(event, holdback);
+    if (inserted.created) {
+      await recordHoldBackForAllDestinations(event);
+      if (holdback.reason === "invoice_pending") {
+        // Faktura-fallback: send lead-signal nå slik at ad-modellene får
+        // ENGASJEMENT mens vi venter på betaling. purchase publiseres
+        // (= released) først når markInvoicePaid kaller release.
+        const orderId = typeof event.payload?.orderId === "string" ? event.payload.orderId : null;
+        if (orderId) await publishInvoiceLeadFallback(event, orderId);
+      }
+      logger.info(TAG, "purchase holdt tilbake av fraud-gate", {
+        eventId: event.eventId, reason: holdback.reason, fraudScore: holdback.fraudScore,
+      });
+    }
     return;
   }
 
@@ -104,6 +132,7 @@ async function deliverToDestination(
       await recordDestinationActivation({
         destinationId: row.id, tenantId: row.tenant_id, kind: "dedupe", latencyMs: 0,
       });
+      await logPerCustomer(event, row, "dropped", "dedupe", 0);
       return;
     }
   } catch (err) {
@@ -115,6 +144,7 @@ async function deliverToDestination(
     await recordDestinationActivation({
       destinationId: row.id, tenantId: row.tenant_id, kind: "failed", latencyMs: 0,
     });
+    await logPerCustomer(event, row, "failed", "dedupe_insert_failed", 0);
     return;
   }
 
@@ -133,18 +163,62 @@ async function deliverToDestination(
       hashedPhone: event.payload?.phone ? sha256(String(event.payload.phone).replace(/[^\d+]/g, "")) : null,
       conversion: extractConversion(event),
     };
-    const result = await adapter.trackEvent(destinationWithCreds, activation);
+    // Task #3034 — purchase_excluded rutes til adapter.trackExclude hvis
+    // implementert (Meta/TikTok/Google/Klaviyo har alle exclude-mappinger).
+    // Hvis adapteren mangler det, fall tilbake til trackEvent — adaptere
+    // som ikke vet hva purchase_excluded er svarer da `not_supported` og
+    // vi logger som excluded:not_supported i stedet for å feile lydløst.
+    const isExclude = event.eventName === "purchase_excluded";
+    const result = isExclude && adapter.trackExclude
+      ? await adapter.trackExclude(destinationWithCreds, activation)
+      : await adapter.trackEvent(destinationWithCreds, activation);
 
+    const successKind = isExclude ? "excluded" : "sent";
     await recordDestinationActivation({
       destinationId: row.id,
       tenantId: row.tenant_id,
-      kind: result.ok ? "sent" : "failed",
+      kind: result.ok ? successKind : "failed",
       latencyMs: result.latencyMs,
     });
+    await logPerCustomer(
+      event, row,
+      result.ok ? "sent" : "failed",
+      result.ok ? (isExclude ? "purchase_excluded" : null) : (result.error ?? "adapter_failed"),
+      result.latencyMs,
+    );
   } catch (err) {
     logger.warn(TAG, "trackEvent feilet", { destinationId: row.id, error: String(err) });
     await recordDestinationActivation({
       destinationId: row.id, tenantId: row.tenant_id, kind: "failed", latencyMs: 0,
+    });
+    await logPerCustomer(event, row, "failed", String(err).slice(0, 200), 0);
+  }
+}
+
+// Task #3017 — skriv per-kunde aktiverings-rad. Hopper over events som
+// ikke har customerId (anonyme) — disse er allerede dekket av aggregert
+// telemetri i cdp_destination_metrics.
+async function logPerCustomer(
+  event: CustomerEvent,
+  row: { id: string; type: string; tenant_id: string | null },
+  status: "sent" | "failed" | "dropped",
+  reason: string | null,
+  latencyMs: number,
+): Promise<void> {
+  if (!event.customerId) return;
+  try {
+    await logCustomerActivation({
+      tenantId: row.tenant_id ?? event.tenantId ?? null,
+      customerId: event.customerId,
+      destinationId: row.id,
+      destinationType: row.type,
+      eventName: event.eventName,
+      eventId: event.eventId,
+      status, reason, latencyMs,
+    });
+  } catch (err) {
+    logger.warn(TAG, "logCustomerActivation feilet", {
+      destinationId: row.id, customerId: event.customerId, error: String(err),
     });
   }
 }
@@ -157,6 +231,40 @@ function extractConversion(event: CustomerEvent): DestinationActivationEvent["co
   const currency = typeof p.currency === "string" && p.currency.length === 3 ? p.currency : "NOK";
   if (!orderId || valueOre <= 0) return null;
   return { orderId, valueOre, currency };
+}
+
+async function recordHoldBackForAllDestinations(event: CustomerEvent): Promise<void> {
+  await recordOutcomeForAllDestinations(event, "held_back", "held_back");
+}
+
+export async function recordReleasedForAllDestinations(event: CustomerEvent): Promise<void> {
+  await recordOutcomeForAllDestinations(event, "released", "released");
+}
+
+export async function recordExcludedForAllDestinations(event: CustomerEvent): Promise<void> {
+  await recordOutcomeForAllDestinations(event, "excluded", "excluded");
+}
+
+async function recordOutcomeForAllDestinations(
+  event: CustomerEvent,
+  kind: "held_back" | "released" | "excluded",
+  reasonLabel: string,
+): Promise<void> {
+  const destRows = (await db.execute<{ id: string; tenant_id: string | null; type: string }>(sql`
+    SELECT id, tenant_id, type FROM cdp_destinations
+     WHERE status = 'active'
+       AND (
+         (${event.tenantId}::text IS NULL AND tenant_id IS NULL)
+         OR (${event.tenantId}::text IS NOT NULL AND (tenant_id = ${event.tenantId} OR tenant_id IS NULL))
+       )
+  `)).rows ?? [];
+  for (const r of destRows) {
+    if (!getEventDestinationAdapter(r.type)) continue;
+    await recordDestinationActivation({
+      destinationId: r.id, tenantId: r.tenant_id, kind, latencyMs: 0,
+    });
+    await logPerCustomer(event, r, kind === "held_back" ? "dropped" : "sent", reasonLabel, 0);
+  }
 }
 
 async function recordDropForAllDestinations(event: CustomerEvent, reason: "consent" | "fraud"): Promise<void> {
@@ -175,6 +283,7 @@ async function recordDropForAllDestinations(event: CustomerEvent, reason: "conse
     await recordDestinationActivation({
       destinationId: r.id, tenantId: r.tenant_id, kind: reason, latencyMs: 0,
     });
+    await logPerCustomer(event, r, "dropped", reason, 0);
   }
   logger.info(TAG, "event droppet av gate", { eventId: event.eventId, reason });
 }

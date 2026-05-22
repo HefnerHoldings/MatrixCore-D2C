@@ -37,6 +37,7 @@ import {
   Trash2,
   StickyNote,
   MessageSquareText,
+  Radio,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -406,7 +407,7 @@ function shortenUrl(url: string) {
   }
 }
 
-type HubTab = "profile" | "orders" | "timeline" | "notes" | "communications" | "ai";
+type HubTab = "profile" | "orders" | "timeline" | "notes" | "communications" | "activation" | "ai";
 
 interface EmailPrefill { subject?: string; body?: string }
 interface RfmPrefill { segment?: string }
@@ -500,6 +501,7 @@ export function CustomerHub({ customerId }: { customerId: string }) {
           {activeTab === "timeline" && <TimelineTab customerId={customerId} />}
           {activeTab === "notes" && <NotesTab customerId={customerId} />}
           {activeTab === "communications" && <CommunicationsTab customerId={customerId} />}
+          {activeTab === "activation" && <ActivationTab customerId={customerId} />}
           {activeTab === "ai" && (
             <AiTab
               customerId={customerId}
@@ -625,6 +627,7 @@ function HubTabs({ active, onChange, badges }: {
     { key: "timeline", label: t("customers.hub.tabs.timeline"), icon: <Activity size={14} /> },
     { key: "notes", label: t("customers.hub.tabs.notes"), icon: <StickyNote size={14} /> },
     { key: "communications", label: t("customers.hub.tabs.communications"), icon: <MessageSquare size={14} /> },
+    { key: "activation", label: t("customers.hub.tabs.activation"), icon: <Radio size={14} /> },
     { key: "ai", label: t("customers.hub.tabs.ai"), icon: <Sparkles size={14} /> },
   ];
   return (
@@ -2105,6 +2108,268 @@ interface AiRecommendations {
   summary: string;
   actions: AiAction[];
   generatedAt: string;
+}
+
+// Task #3017 — Aktiverings-tidslinje for kunden.
+interface ActivationEntry {
+  id: string;
+  destinationId: string;
+  destinationName: string;
+  destinationType: string;
+  eventName: string;
+  eventId: string;
+  status: "sent" | "failed" | "dropped";
+  reason: string | null;
+  latencyMs: number;
+  occurredAt: string;
+}
+interface ActivationDestinationOption {
+  destinationId: string;
+  name: string;
+  type: string;
+}
+interface ActivationResponse {
+  customerId: string;
+  entries: ActivationEntry[];
+  destinations: ActivationDestinationOption[];
+}
+
+const ACTIVATION_WINDOWS = [
+  { key: "24h", hours: 24 },
+  { key: "7d", hours: 24 * 7 },
+  { key: "30d", hours: 24 * 30 },
+  { key: "all", hours: null },
+] as const;
+type ActivationWindowKey = (typeof ACTIVATION_WINDOWS)[number]["key"];
+
+function ActivationTab({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [destinationFilter, setDestinationFilter] = useState<string>("all");
+  const [windowFilter, setWindowFilter] = useState<ActivationWindowKey>("7d");
+
+  const sinceIso = useMemo(() => {
+    const win = ACTIVATION_WINDOWS.find((w) => w.key === windowFilter);
+    if (!win || win.hours === null) return null;
+    return new Date(Date.now() - win.hours * 3600_000).toISOString();
+  }, [windowFilter]);
+
+  const queryParams = useMemo(() => {
+    const p = new URLSearchParams();
+    if (destinationFilter !== "all") p.set("destinationId", destinationFilter);
+    if (sinceIso) p.set("since", sinceIso);
+    p.set("limitPerDestination", "50");
+    return p.toString();
+  }, [destinationFilter, sinceIso]);
+
+  const { data, isLoading, error, refetch, isFetching } = useQuery<ActivationResponse>({
+    queryKey: ["customer-activation", customerId, queryParams],
+    queryFn: () => apiRequest<ActivationResponse>(
+      `/api/admin/cdp/activation/customer/${customerId}?${queryParams}`,
+    ),
+  });
+
+  // Husk destinasjons-katalogen på tvers av re-fetcher slik at
+  // dropdown-en ikke "tømmes" når brukeren filtrerer den ned til én.
+  const [destCatalog, setDestCatalog] = useState<ActivationDestinationOption[]>([]);
+  useEffect(() => {
+    if (!data?.destinations) return;
+    setDestCatalog((prev) => {
+      const merged = new Map<string, ActivationDestinationOption>();
+      for (const d of prev) merged.set(d.destinationId, d);
+      for (const d of data.destinations) merged.set(d.destinationId, d);
+      return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
+    });
+  }, [data?.destinations]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, ActivationEntry[]>();
+    for (const e of data?.entries ?? []) {
+      const list = map.get(e.destinationId) ?? [];
+      list.push(e);
+      map.set(e.destinationId, list);
+    }
+    return Array.from(map.entries()).map(([destinationId, entries]) => {
+      const head = entries[0];
+      return {
+        destinationId,
+        destinationName: head?.destinationName ?? destinationId,
+        destinationType: head?.destinationType ?? "",
+        entries,
+      };
+    }).sort((a, b) => a.destinationName.localeCompare(b.destinationName));
+  }, [data?.entries]);
+
+  const relayMutation = useMutation({
+    mutationFn: async (entry: ActivationEntry) => {
+      return apiRequest<{ ok: boolean; consent: { allowed: boolean; reason: string | null }; destinations: Array<{ destinationId: string; wouldDeliver: boolean }> }>(
+        `/api/admin/cdp/activation/relay-test`,
+        {
+          method: "POST",
+          body: JSON.stringify({ customerId, eventName: entry.eventName, payload: {} }),
+        },
+      );
+    },
+    onSuccess: (res, entry) => {
+      const target = res.destinations.find((d) => d.destinationId === entry.destinationId);
+      if (!res.consent.allowed) {
+        toast({
+          title: t("customers.hub.activation.toastDryRunBlocked"),
+          description: res.consent.reason ?? t("customers.hub.activation.toastDryRunBlockedDesc"),
+          variant: "destructive",
+        });
+      } else if (target?.wouldDeliver) {
+        toast({
+          title: t("customers.hub.activation.toastDryRunOk"),
+          description: t("customers.hub.activation.toastDryRunOkDesc", { destination: entry.destinationName }),
+        });
+      } else {
+        toast({
+          title: t("customers.hub.activation.toastDryRunMissing"),
+          description: t("customers.hub.activation.toastDryRunMissingDesc", { destination: entry.destinationName }),
+        });
+      }
+    },
+    onError: (e: unknown) => {
+      toast({
+        title: t("customers.hub.activation.toastDryRunFailed"),
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      });
+    },
+  });
+
+  return (
+    <div className="space-y-4" data-testid="panel-activation-tab">
+      <div className="border border-stone-200 bg-white p-4 flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2 text-sm text-stone-700">
+          <Radio size={14} className="text-stone-500" />
+          <span className="font-medium">{t("customers.hub.activation.title")}</span>
+        </div>
+        <div className="flex-1" />
+        <select
+          value={destinationFilter}
+          onChange={(e) => setDestinationFilter(e.target.value)}
+          className="border border-stone-300 bg-white text-sm px-2 py-1.5"
+          data-testid="select-activation-destination"
+        >
+          <option value="all">{t("customers.hub.activation.filterAllDestinations")}</option>
+          {destCatalog.map((d) => (
+            <option key={d.destinationId} value={d.destinationId}>{d.name}</option>
+          ))}
+        </select>
+        <select
+          value={windowFilter}
+          onChange={(e) => setWindowFilter(e.target.value as ActivationWindowKey)}
+          className="border border-stone-300 bg-white text-sm px-2 py-1.5"
+          data-testid="select-activation-window"
+        >
+          {ACTIVATION_WINDOWS.map((w) => (
+            <option key={w.key} value={w.key}>{t(`customers.hub.activation.window.${w.key}`)}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          className="inline-flex items-center gap-1 px-2 py-1.5 border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 text-sm"
+          data-testid="button-activation-refresh"
+        >
+          <RefreshCw size={14} className={isFetching ? "animate-spin" : undefined} />
+          {t("customers.hub.activation.refresh")}
+        </button>
+      </div>
+
+      {isLoading && (
+        <div className="border border-stone-200 bg-white p-8 text-center text-sm text-stone-500" data-testid="status-activation-loading">
+          <Loader2 size={18} className="animate-spin inline-block mr-2" />
+          {t("customers.hub.activation.loading")}
+        </div>
+      )}
+
+      {error && !isLoading && (
+        <div className="border border-red-200 bg-red-50 p-4 text-sm text-red-800" data-testid="status-activation-error">
+          {t("customers.hub.activation.loadFailed")}
+        </div>
+      )}
+
+      {!isLoading && !error && grouped.length === 0 && (
+        <div className="border border-stone-200 bg-white p-8 text-center text-sm text-stone-500" data-testid="status-activation-empty">
+          {t("customers.hub.activation.empty")}
+        </div>
+      )}
+
+      {grouped.map((g) => (
+        <div key={g.destinationId} className="border border-stone-200 bg-white" data-testid={`panel-activation-destination-${g.destinationId}`}>
+          <div className="flex items-center justify-between px-4 py-2 border-b border-stone-200 bg-stone-50">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium text-stone-800" data-testid={`text-activation-dest-name-${g.destinationId}`}>
+                {g.destinationName}
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-stone-500">{g.destinationType}</span>
+            </div>
+            <span className="text-xs text-stone-500" data-testid={`text-activation-dest-count-${g.destinationId}`}>
+              {t("customers.hub.activation.entryCount", { count: g.entries.length })}
+            </span>
+          </div>
+          <ul className="divide-y divide-stone-100">
+            {g.entries.map((entry) => (
+              <li
+                key={entry.id}
+                className="px-4 py-2.5 flex items-start gap-3 text-sm"
+                data-testid={`row-activation-entry-${entry.id}`}
+              >
+                <ActivationStatusBadge status={entry.status} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-medium text-stone-800" data-testid={`text-activation-event-${entry.id}`}>{entry.eventName}</span>
+                    {entry.reason && (
+                      <span className="text-[11px] px-1.5 py-0.5 bg-stone-100 text-stone-700" data-testid={`text-activation-reason-${entry.id}`}>
+                        {t(`customers.hub.activation.reason.${entry.reason}`, { defaultValue: entry.reason })}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-stone-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                    <span>{new Date(entry.occurredAt).toLocaleString()}</span>
+                    {entry.status === "sent" && entry.latencyMs > 0 && (
+                      <span>· {entry.latencyMs} ms</span>
+                    )}
+                    <span className="truncate">· id: {entry.eventId}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => relayMutation.mutate(entry)}
+                  disabled={relayMutation.isPending}
+                  className="text-xs px-2 py-1 border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 inline-flex items-center gap-1 disabled:opacity-50"
+                  data-testid={`button-activation-resend-${entry.id}`}
+                  title={t("customers.hub.activation.resendTitle")}
+                >
+                  <Send size={12} /> {t("customers.hub.activation.resend")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ActivationStatusBadge({ status }: { status: "sent" | "failed" | "dropped" }) {
+  const { t } = useTranslation();
+  const cfg = status === "sent"
+    ? { bg: "bg-emerald-100", text: "text-emerald-800", icon: <CheckCircle2 size={12} /> }
+    : status === "failed"
+      ? { bg: "bg-red-100", text: "text-red-800", icon: <AlertTriangle size={12} /> }
+      : { bg: "bg-amber-100", text: "text-amber-800", icon: <X size={12} /> };
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${cfg.bg} ${cfg.text}`}
+      data-testid={`badge-activation-status-${status}`}
+    >
+      {cfg.icon} {t(`customers.hub.activation.status.${status}`)}
+    </span>
+  );
 }
 
 function AiTab({

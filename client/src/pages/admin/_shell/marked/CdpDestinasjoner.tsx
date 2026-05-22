@@ -237,6 +237,856 @@ export default function CdpDestinasjoner() {
       {showSyncs && (
         <SyncHistoryModal destinationId={showSyncs} onClose={() => setShowSyncs(null)} />
       )}
+
+      <WatchdogRecipientsPanel />
+    </div>
+  );
+}
+
+// Task #3047 — Watchdog-mottakere. Lar tenant-admin legge til/fjerne
+// e-post-adresser og lime inn Slack incoming-webhook uten å redigere
+// system_settings.cdp_destination_alert_recipients direkte i DB-en.
+interface RecipientsState {
+  email: string[];
+  slackWebhook: string | null;
+}
+interface RecipientsResponse {
+  scope: "global" | "tenant";
+  tenantId: string | null;
+  recipients: RecipientsState;
+  globalFallback: RecipientsState | null;
+  // Task #3053 — siste sendte testvarsel for revisjons-sporing
+  lastTest: {
+    adminUser: string;
+    adminDisplay: string | null;
+    at: string;
+    ok: boolean | null;
+    emailRecipientCount: number | null;
+    slackConfigured: boolean | null;
+  } | null;
+}
+
+// Task #3048 — Send-test resultat-shape fra
+// POST /api/admin/cdp/activation/alert-recipients/test
+interface AlertTestResponse {
+  ok: boolean;
+  tenantId: string | null;
+  result: {
+    email: { configured: boolean; recipients: string[]; ok: boolean; error?: string };
+    slack: { configured: boolean; webhookHost: string | null; ok: boolean; error?: string };
+  };
+}
+
+// Task #3050 — Superadmin-overview shape fra
+// GET /api/admin/cdp/activation/alert-recipients/all
+interface AllRecipientsResponse {
+  global: RecipientsState;
+  perTenant: Array<{
+    tenantId: string;
+    tenantName: string | null;
+    tenantSlug: string | null;
+    tenantStatus: string | null;
+    recipients: RecipientsState;
+  }>;
+  // Task #3054 — Aktive tenanter uten egen override som faller på
+  // global fallback. Brukes til "Legg til override"-knapp.
+  withoutOverride: Array<{
+    tenantId: string;
+    tenantName: string;
+    tenantSlug: string;
+    tenantStatus: string;
+  }>;
+}
+
+function WatchdogRecipientsPanel() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["cdp-alert-recipients"],
+    queryFn: () => fetchJson<RecipientsResponse>("/api/admin/cdp/activation/alert-recipients"),
+  });
+  const [emails, setEmails] = useState<string[]>([]);
+  const [slackWebhook, setSlackWebhook] = useState<string>("");
+  const [newEmail, setNewEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  // Task #3048 — Send test-varsel via samme dispatch-pipeline som ekte
+  // drift-brudd, slik at mottakerne kan bekrefte at e-post + Slack når
+  // frem uten å vente på neste reelle hendelse.
+  const [testResult, setTestResult] = useState<AlertTestResponse | null>(null);
+  const sendTest = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/cdp/activation/alert-recipients/test", {});
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        // Task #3053 — Vis rate-limit-melding fra serveren slik at
+        // admin forstår at testen ble blokkert, ikke at den feilet.
+        const msg = err.message ?? err.error ?? "test_failed";
+        throw new Error(msg);
+      }
+      return res.json() as Promise<AlertTestResponse>;
+    },
+    onSuccess: (data) => {
+      setTestResult(data);
+      // Task #3053 — Refresh "sist sendt"-stempelet etter en vellykket test.
+      qc.invalidateQueries({ queryKey: ["cdp-alert-recipients"] });
+    },
+  });
+
+  // Speil server-state inn i lokal state ved første lasting / scope-bytte.
+  const serverKey = q.data ? `${q.data.scope}:${q.data.tenantId ?? ""}` : null;
+  if (q.data && serverKey !== loadedKey) {
+    setEmails(q.data.recipients.email);
+    setSlackWebhook(q.data.recipients.slackWebhook ?? "");
+    setLoadedKey(serverKey);
+  }
+
+  // Task #3050 — Superadmin uten valgt tenant (scope "global") får
+  // også oversikten over alle tenanter med konfigurerte mottakere.
+  const isSuperadminGlobal = q.data?.scope === "global";
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const body = {
+        email: emails,
+        slackWebhook: slackWebhook.trim() === "" ? null : slackWebhook.trim(),
+      };
+      const res = await apiRequest("PUT", "/api/admin/cdp/activation/alert-recipients", body);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const msg = err.issues?.[0]?.message ?? err.error ?? "save_failed";
+        throw new Error(msg);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      setError(null);
+      setSavedAt(Date.now());
+      qc.invalidateQueries({ queryKey: ["cdp-alert-recipients"] });
+      qc.invalidateQueries({ queryKey: ["cdp-alert-recipients-all"] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const addEmail = () => {
+    const v = newEmail.trim();
+    if (!v) return;
+    if (!emailRe.test(v)) { setError("Ugyldig e-post-adresse"); return; }
+    if (emails.includes(v)) { setError("E-posten er allerede lagt til"); return; }
+    setEmails([...emails, v]);
+    setNewEmail("");
+    setError(null);
+  };
+  const removeEmail = (e: string) => setEmails(emails.filter((x) => x !== e));
+
+  const scopeLabel = q.data?.scope === "global"
+    ? "Global fallback (alle tenanter)"
+    : "Denne tenanten";
+
+  return (
+    <div
+      data-testid="panel-watchdog-recipients"
+      style={{ marginTop: 32, padding: 16, border: "1px solid #2a2a2a", borderRadius: 6, background: "#0e0e0e" }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+        <h2 style={{ fontSize: 18, flex: 1 }}>Watchdog-mottakere</h2>
+        <span style={{ fontSize: 11, color: "#888" }}>Scope: {scopeLabel}</span>
+      </div>
+      <p style={{ color: "#888", fontSize: 12, marginBottom: 12 }}>
+        Når CDP-watchdog oppdager drift, silent destinasjon eller kritisk delivery-rate,
+        sendes varsel til disse mottakerne i tillegg til admin-bjelle og Orb.
+        La lista stå tom for kun in-app-varsler.
+        {q.data?.scope === "tenant" && q.data.globalFallback && (q.data.globalFallback.email.length > 0 || q.data.globalFallback.slackWebhook) && (
+          <span style={{ display: "block", marginTop: 6, color: "#999" }}>
+            Global fallback aktiv:
+            {q.data.globalFallback.email.length > 0 && ` ${q.data.globalFallback.email.length} e-post`}
+            {q.data.globalFallback.slackWebhook && " + Slack-webhook"}
+            . Tenant-spesifikke e-poster legges på toppen av global; Slack-webhook overstyrer.
+          </span>
+        )}
+      </p>
+
+      {q.isLoading && <div style={{ color: "#888", fontSize: 13 }}>Laster…</div>}
+
+      {!q.isLoading && (
+        <div style={{ display: "grid", gap: 16 }}>
+          <div>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>E-post-mottakere</div>
+            <div style={{ display: "grid", gap: 4, marginBottom: 8 }}>
+              {emails.length === 0 && (
+                <div data-testid="text-no-emails" style={{ fontSize: 12, color: "#666" }}>
+                  Ingen e-post-mottakere lagt til.
+                </div>
+              )}
+              {emails.map((e) => (
+                <div
+                  key={e}
+                  data-testid={`row-email-${e}`}
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 8px", border: "1px solid #2a2a2a", borderRadius: 4, background: "#141414" }}
+                >
+                  <span style={{ fontFamily: "monospace", fontSize: 12, color: "#ddd", flex: 1 }}>{e}</span>
+                  <button
+                    data-testid={`button-remove-email-${e}`}
+                    onClick={() => removeEmail(e)}
+                    style={{ padding: "2px 8px", background: "#3a0e1a", color: "#eee", border: "1px solid #5a1a2a", borderRadius: 4, cursor: "pointer", fontSize: 11 }}
+                  >
+                    Fjern
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                data-testid="input-new-email"
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addEmail(); } }}
+                placeholder="drift@selskap.no"
+                style={{ flex: 1, padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+              />
+              <button
+                data-testid="button-add-email"
+                onClick={addEmail}
+                style={{ padding: "4px 12px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer", fontSize: 12 }}
+              >
+                Legg til
+              </button>
+            </div>
+          </div>
+
+          <label>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>Slack incoming-webhook (URL)</div>
+            <input
+              data-testid="input-slack-webhook"
+              type="url"
+              value={slackWebhook}
+              onChange={(e) => setSlackWebhook(e.target.value)}
+              placeholder="https://hooks.slack.com/services/…"
+              style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+            />
+            <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>
+              La feltet stå tomt for å fjerne webhook. URL valideres ved lagring.
+            </div>
+          </label>
+
+          {error && (
+            <div data-testid="error-recipients" style={{ color: "#a01a3a", fontSize: 12 }}>
+              Feil: {error}
+            </div>
+          )}
+          {savedAt && !error && !save.isPending && (
+            <div data-testid="text-saved" style={{ color: "#3fb05a", fontSize: 12 }}>
+              Lagret.
+            </div>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button
+              data-testid="button-send-test-alert"
+              onClick={() => { setTestResult(null); sendTest.mutate(); }}
+              disabled={
+                sendTest.isPending ||
+                save.isPending ||
+                (emails.length === 0 && slackWebhook.trim() === "")
+              }
+              title={emails.length === 0 && slackWebhook.trim() === ""
+                ? "Legg til e-post-mottaker eller Slack-webhook først"
+                : "Sender et syntetisk drift-varsel via samme pipeline som ekte alerts."}
+              style={{
+                padding: "6px 14px",
+                background: "#222",
+                color: "#eee",
+                border: "1px solid #444",
+                borderRadius: 4,
+                cursor: sendTest.isPending ? "not-allowed" : "pointer",
+                fontSize: 13,
+              }}
+            >
+              {sendTest.isPending ? "Sender test…" : "Send test-varsel"}
+            </button>
+            <button
+              data-testid="button-save-recipients"
+              onClick={() => save.mutate()}
+              disabled={save.isPending}
+              style={{ padding: "6px 14px", background: "#d4af37", color: "#111", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 13 }}
+            >
+              {save.isPending ? "Lagrer…" : "Lagre mottakere"}
+            </button>
+          </div>
+
+          {sendTest.isError && (
+            <div data-testid="text-alert-test-error" style={{ color: "#a01a3a", fontSize: 12 }}>
+              Klarte ikke sende test-varsel: {(sendTest.error as Error)?.message ?? "ukjent feil"}
+            </div>
+          )}
+
+          {/* Task #3053 — Audit-spor: hvem sendte siste testvarsel og når. */}
+          {q.data?.lastTest && (
+            <div
+              data-testid="text-last-test"
+              style={{ fontSize: 12, color: "#888", marginTop: 4 }}
+            >
+              Sist sendt testvarsel:{" "}
+              <span data-testid="text-last-test-at" style={{ color: "#ccc" }}>
+                {new Date(q.data.lastTest.at).toLocaleString("nb-NO")}
+              </span>
+              {" av "}
+              <span data-testid="text-last-test-admin" style={{ color: "#ccc" }}>
+                {q.data.lastTest.adminDisplay ?? q.data.lastTest.adminUser}
+              </span>
+              {typeof q.data.lastTest.emailRecipientCount === "number" && (
+                <span style={{ marginLeft: 6 }}>
+                  ({q.data.lastTest.emailRecipientCount} e-post-mottaker(e)
+                  {q.data.lastTest.slackConfigured ? " + Slack" : ""})
+                </span>
+              )}
+              {q.data.lastTest.ok === false && (
+                <span style={{ color: "#a01a3a", marginLeft: 6 }}>— minst én kanal feilet</span>
+              )}
+            </div>
+          )}
+
+          {testResult && (
+            <div
+              data-testid="panel-alert-test-result"
+              style={{
+                marginTop: 4,
+                padding: 10,
+                border: `1px solid ${testResult.ok ? "#2e6b3a" : "#6b2e3a"}`,
+                borderRadius: 4,
+                background: "#0a0a0b",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ marginBottom: 6, fontWeight: 600 }}>
+                {testResult.ok
+                  ? "Test-varsel sendt — kanalene returnerte OK."
+                  : "Test-varsel kjørt, men minst én kanal feilet."}
+              </div>
+              <div data-testid="text-test-result-email">
+                E-post:{" "}
+                {!testResult.result.email.configured
+                  ? <span style={{ color: "#888" }}>ikke konfigurert</span>
+                  : testResult.result.email.ok
+                    ? <span style={{ color: "#3fb05a" }}>OK</span>
+                    : <span style={{ color: "#a01a3a" }}>FEIL{testResult.result.email.error ? ` — ${testResult.result.email.error}` : ""}</span>}
+                {testResult.result.email.configured && testResult.result.email.recipients.length > 0 && (
+                  <span style={{ color: "#888", marginLeft: 6 }}>
+                    ({testResult.result.email.recipients.length} mottaker(e))
+                  </span>
+                )}
+              </div>
+              <div data-testid="text-test-result-slack">
+                Slack:{" "}
+                {!testResult.result.slack.configured
+                  ? <span style={{ color: "#888" }}>ikke konfigurert</span>
+                  : testResult.result.slack.ok
+                    ? <span style={{ color: "#3fb05a" }}>OK</span>
+                    : <span style={{ color: "#a01a3a" }}>FEIL{testResult.result.slack.error ? ` — ${testResult.result.slack.error}` : ""}</span>}
+                {testResult.result.slack.webhookHost && (
+                  <span style={{ color: "#888", marginLeft: 6 }}>
+                    ({testResult.result.slack.webhookHost})
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isSuperadminGlobal && <SuperadminTenantOverridesPanel />}
+    </div>
+  );
+}
+
+// Task #3050 — Superadmin-only oversikt over per-tenant overrides.
+// Vises kun når innlogget plattform-admin er i global scope (ingen
+// valgt tenant). Lar admin redigere/fjerne en hvilken som helst tenant
+// sin watchdog-mottaker-liste uten å bytte tenant-kontekst.
+function SuperadminTenantOverridesPanel() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["cdp-alert-recipients-all"],
+    queryFn: () => fetchJson<AllRecipientsResponse>("/api/admin/cdp/activation/alert-recipients/all"),
+  });
+  const [editingTenantId, setEditingTenantId] = useState<string | null>(null);
+  const [editingTenantName, setEditingTenantName] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  // Task #3054 — Skjul suspended tenants i lista uten override som
+  // standard; plattform-admin trenger sjelden å aksjonere på dem.
+  const [showSuspended, setShowSuspended] = useState(false);
+
+  const remove = useMutation({
+    mutationFn: async (tenantId: string) => {
+      const res = await apiRequest(
+        "DELETE",
+        `/api/admin/cdp/activation/alert-recipients?tenantId=${encodeURIComponent(tenantId)}`,
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error ?? "delete_failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      setFeedback({ kind: "ok", msg: "Tenant-override fjernet" });
+      qc.invalidateQueries({ queryKey: ["cdp-alert-recipients-all"] });
+      qc.invalidateQueries({ queryKey: ["cdp-alert-recipients"] });
+    },
+    onError: (err: Error) => setFeedback({ kind: "err", msg: err.message }),
+  });
+
+  return (
+    <div
+      data-testid="panel-tenant-overrides"
+      style={{ marginTop: 24, padding: 16, border: "1px solid #2a2a2a", borderRadius: 6, background: "#0e0e0e" }}
+    >
+      <h3 style={{ fontSize: 15, marginBottom: 6 }}>Per-tenant overrides (superadmin)</h3>
+      <p style={{ color: "#888", fontSize: 12, marginBottom: 12 }}>
+        Tenanter med egne watchdog-mottakere overstyrer global fallback over.
+        Tenanter uten oppføring her bruker automatisk global-mottakerne.
+      </p>
+
+      {q.isLoading && <div style={{ color: "#888", fontSize: 13 }}>Laster oversikt…</div>}
+      {q.error && (
+        <div data-testid="error-tenant-overrides" style={{ color: "#a01a3a", fontSize: 12 }}>
+          Kunne ikke laste oversikt: {String(q.error)}
+        </div>
+      )}
+
+      {q.data && q.data.perTenant.length === 0 && (
+        <div data-testid="text-no-tenant-overrides" style={{ color: "#666", fontSize: 12 }}>
+          Ingen tenanter har egne mottakere — alle bruker global fallback.
+        </div>
+      )}
+
+      {q.data && q.data.perTenant.length > 0 && (
+        <div style={{ display: "grid", gap: 8 }}>
+          {q.data.perTenant.map((row) => (
+            <div
+              key={row.tenantId}
+              data-testid={`row-tenant-override-${row.tenantId}`}
+              style={{ border: "1px solid #2a2a2a", borderRadius: 4, padding: 10, background: "#141414" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <div style={{ flex: 1 }}>
+                  <strong style={{ fontSize: 13 }}>
+                    {row.tenantName ?? <em style={{ color: "#888" }}>(slettet tenant)</em>}
+                  </strong>
+                  {row.tenantSlug && (
+                    <span style={{ marginLeft: 8, fontSize: 11, color: "#888", fontFamily: "monospace" }}>
+                      {row.tenantSlug}
+                    </span>
+                  )}
+                  <div style={{ fontSize: 11, color: "#666", fontFamily: "monospace" }}>{row.tenantId}</div>
+                </div>
+                {row.tenantStatus && (
+                  <TenantStatusBadge status={row.tenantStatus} testId={`badge-status-${row.tenantId}`} />
+                )}
+                <button
+                  data-testid={`button-edit-tenant-override-${row.tenantId}`}
+                  onClick={() => {
+                    setEditingTenantId(row.tenantId);
+                    setEditingTenantName(row.tenantName);
+                    setFeedback(null);
+                  }}
+                  style={{ padding: "4px 10px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer", fontSize: 12 }}
+                >
+                  Rediger
+                </button>
+                <button
+                  data-testid={`button-remove-tenant-override-${row.tenantId}`}
+                  onClick={() => {
+                    if (confirm(`Fjerne watchdog-override for ${row.tenantName ?? row.tenantId}? Tenanten faller da tilbake til global liste.`)) {
+                      remove.mutate(row.tenantId);
+                    }
+                  }}
+                  disabled={remove.isPending}
+                  style={{ padding: "4px 10px", background: "#3a0e1a", color: "#eee", border: "1px solid #5a1a2a", borderRadius: 4, cursor: "pointer", fontSize: 12 }}
+                >
+                  Fjern
+                </button>
+              </div>
+              <div style={{ fontSize: 12, color: "#bbb" }}>
+                {row.recipients.email.length > 0 ? (
+                  <span data-testid={`text-emails-${row.tenantId}`}>
+                    {row.recipients.email.length} e-post: {row.recipients.email.join(", ")}
+                  </span>
+                ) : (
+                  <span style={{ color: "#666" }}>Ingen e-post-mottakere</span>
+                )}
+                <span style={{ marginLeft: 8 }}>
+                  {row.recipients.slackWebhook ? (
+                    <span style={{ color: "#3fb05a" }}>· Slack-webhook satt</span>
+                  ) : (
+                    <span style={{ color: "#666" }}>· ingen Slack</span>
+                  )}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.data && q.data.withoutOverride.length > 0 && (() => {
+        const active = q.data.withoutOverride.filter((t) => t.tenantStatus === "active");
+        const trial = q.data.withoutOverride.filter((t) => t.tenantStatus === "trial");
+        const suspended = q.data.withoutOverride.filter((t) => t.tenantStatus === "suspended");
+        const other = q.data.withoutOverride.filter(
+          (t) => !["active", "trial", "suspended"].includes(t.tenantStatus),
+        );
+        const visible = [...active, ...trial, ...other, ...(showSuspended ? suspended : [])];
+        return (
+          <div style={{ marginTop: 20 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 6 }}>
+              <h4 style={{ fontSize: 13, margin: 0 }}>
+                Tenanter på global fallback ({active.length + trial.length + other.length}
+                {suspended.length > 0 && ` + ${suspended.length} suspended`})
+              </h4>
+              {suspended.length > 0 && (
+                <button
+                  data-testid="button-toggle-suspended"
+                  onClick={() => setShowSuspended((v) => !v)}
+                  style={{ padding: "2px 8px", background: "transparent", color: "#888", border: "1px solid #333", borderRadius: 4, cursor: "pointer", fontSize: 11 }}
+                >
+                  {showSuspended ? "Skjul suspended" : "Vis suspended"}
+                </button>
+              )}
+            </div>
+            <p style={{ color: "#888", fontSize: 11, marginBottom: 10 }}>
+              Disse tenantene mottar watchdog-varsler via global-mottakerne.
+              Større kunder med egen drift bør få egne kontaktpunkter.
+            </p>
+            <div style={{ display: "grid", gap: 4 }}>
+              {visible.map((t) => (
+                <div
+                  key={t.tenantId}
+                  data-testid={`row-tenant-no-override-${t.tenantId}`}
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #222", borderRadius: 4, background: "#0a0a0a" }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ fontSize: 12, color: "#ddd" }}>{t.tenantName}</span>
+                    <span style={{ marginLeft: 8, fontSize: 11, color: "#666", fontFamily: "monospace" }}>
+                      {t.tenantSlug}
+                    </span>
+                  </div>
+                  <TenantStatusBadge status={t.tenantStatus} testId={`badge-no-override-status-${t.tenantId}`} />
+                  <button
+                    data-testid={`button-add-override-${t.tenantId}`}
+                    onClick={() => {
+                      setEditingTenantId(t.tenantId);
+                      setEditingTenantName(t.tenantName);
+                      setFeedback(null);
+                    }}
+                    style={{ padding: "3px 10px", background: "#1a3a1f", color: "#eee", border: "1px solid #2e6b3a", borderRadius: 4, cursor: "pointer", fontSize: 11 }}
+                  >
+                    Legg til override
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      {feedback && (
+        <div
+          data-testid="feedback-tenant-override"
+          style={{ marginTop: 10, fontSize: 12, color: feedback.kind === "ok" ? "#3fb05a" : "#a01a3a" }}
+        >
+          {feedback.msg}
+        </div>
+      )}
+
+      {editingTenantId && q.data && (
+        <TenantOverrideEditor
+          tenantId={editingTenantId}
+          tenantName={
+            q.data.perTenant.find((r) => r.tenantId === editingTenantId)?.tenantName
+              ?? editingTenantName
+          }
+          initial={
+            q.data.perTenant.find((r) => r.tenantId === editingTenantId)?.recipients
+              ?? { email: [], slackWebhook: null }
+          }
+          onClose={() => { setEditingTenantId(null); setEditingTenantName(null); }}
+          onSaved={() => {
+            setFeedback({ kind: "ok", msg: "Tenant-override lagret" });
+            qc.invalidateQueries({ queryKey: ["cdp-alert-recipients-all"] });
+            qc.invalidateQueries({ queryKey: ["cdp-alert-recipients"] });
+            setEditingTenantId(null);
+            setEditingTenantName(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Task #3054 — Statusbadge brukt både i override-listen og i lista
+// over tenanter på global fallback. Holder farger konsistente med
+// resten av admin-shell-en.
+function TenantStatusBadge({ status, testId }: { status: string; testId: string }) {
+  const map: Record<string, { bg: string; fg: string; label: string }> = {
+    active: { bg: "#1a3a1f", fg: "#a8e6b2", label: "active" },
+    trial: { bg: "#3a3a1a", fg: "#e6dca8", label: "trial" },
+    suspended: { bg: "#3a1a1a", fg: "#e6a8a8", label: "suspended" },
+  };
+  const cfg = map[status] ?? { bg: "#222", fg: "#aaa", label: status };
+  return (
+    <span
+      data-testid={testId}
+      style={{
+        padding: "1px 6px",
+        background: cfg.bg,
+        color: cfg.fg,
+        borderRadius: 3,
+        fontSize: 10,
+        fontFamily: "monospace",
+        textTransform: "uppercase",
+        letterSpacing: 0.5,
+      }}
+    >
+      {cfg.label}
+    </span>
+  );
+}
+
+function TenantOverrideEditor({ tenantId, tenantName, initial, onClose, onSaved }: {
+  tenantId: string;
+  tenantName: string | null;
+  initial: RecipientsState;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [emails, setEmails] = useState<string[]>(initial.email);
+  const [slackWebhook, setSlackWebhook] = useState<string>(initial.slackWebhook ?? "");
+  const [newEmail, setNewEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // Task #3055 — Send et test-varsel mot akkurat denne tenantens lagrede
+  // mottakere via samme dispatch-pipeline som ekte watchdog-alerts.
+  // Bruker den lagrede konfigurasjonen — usavde endringer må lagres
+  // først for å tas med i testen.
+  const [testResult, setTestResult] = useState<AlertTestResponse | null>(null);
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const body = {
+        email: emails,
+        slackWebhook: slackWebhook.trim() === "" ? null : slackWebhook.trim(),
+      };
+      const res = await apiRequest(
+        "PUT",
+        `/api/admin/cdp/activation/alert-recipients?tenantId=${encodeURIComponent(tenantId)}`,
+        body,
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const msg = err.issues?.[0]?.message ?? err.error ?? "save_failed";
+        throw new Error(msg);
+      }
+      return res.json();
+    },
+    onSuccess: () => onSaved(),
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const sendTest = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest(
+        "POST",
+        "/api/admin/cdp/activation/alert-recipients/test",
+        { tenantId },
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error ?? "test_failed");
+      }
+      return res.json() as Promise<AlertTestResponse>;
+    },
+    onSuccess: (data) => setTestResult(data),
+  });
+
+  const addEmail = () => {
+    const v = newEmail.trim();
+    if (!v) return;
+    if (!emailRe.test(v)) { setError("Ugyldig e-post-adresse"); return; }
+    if (emails.includes(v)) { setError("E-posten er allerede lagt til"); return; }
+    setEmails([...emails, v]);
+    setNewEmail("");
+    setError(null);
+  };
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100 }}>
+      <div style={{ background: "#0e0e0e", border: "1px solid #333", borderRadius: 8, padding: 24, width: "min(640px, 95vw)", maxHeight: "90vh", overflowY: "auto" }}>
+        <h3 style={{ fontSize: 16, marginBottom: 4 }}>
+          Rediger watchdog-mottakere
+        </h3>
+        <div style={{ fontSize: 12, color: "#888", marginBottom: 16 }}>
+          Tenant: <strong>{tenantName ?? tenantId}</strong>
+          <span style={{ marginLeft: 8, fontFamily: "monospace" }}>{tenantId}</span>
+        </div>
+
+        <div style={{ display: "grid", gap: 16 }}>
+          <div>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>E-post-mottakere</div>
+            <div style={{ display: "grid", gap: 4, marginBottom: 8 }}>
+              {emails.length === 0 && (
+                <div style={{ fontSize: 12, color: "#666" }}>Ingen e-post-mottakere lagt til.</div>
+              )}
+              {emails.map((e) => (
+                <div
+                  key={e}
+                  data-testid={`row-tenant-email-${e}`}
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 8px", border: "1px solid #2a2a2a", borderRadius: 4, background: "#141414" }}
+                >
+                  <span style={{ fontFamily: "monospace", fontSize: 12, color: "#ddd", flex: 1 }}>{e}</span>
+                  <button
+                    data-testid={`button-remove-tenant-email-${e}`}
+                    onClick={() => setEmails(emails.filter((x) => x !== e))}
+                    style={{ padding: "2px 8px", background: "#3a0e1a", color: "#eee", border: "1px solid #5a1a2a", borderRadius: 4, cursor: "pointer", fontSize: 11 }}
+                  >
+                    Fjern
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                data-testid="input-new-tenant-email"
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addEmail(); } }}
+                placeholder="drift@selskap.no"
+                style={{ flex: 1, padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+              />
+              <button
+                data-testid="button-add-tenant-email"
+                onClick={addEmail}
+                style={{ padding: "4px 12px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer", fontSize: 12 }}
+              >
+                Legg til
+              </button>
+            </div>
+          </div>
+
+          <label>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>Slack incoming-webhook (URL)</div>
+            <input
+              data-testid="input-tenant-slack-webhook"
+              type="url"
+              value={slackWebhook}
+              onChange={(e) => setSlackWebhook(e.target.value)}
+              placeholder="https://hooks.slack.com/services/…"
+              style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+            />
+          </label>
+
+          {error && (
+            <div data-testid="error-tenant-editor" style={{ color: "#a01a3a", fontSize: 12 }}>
+              Feil: {error}
+            </div>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button
+              data-testid="button-send-test-tenant-override"
+              onClick={() => { setTestResult(null); sendTest.mutate(); }}
+              disabled={
+                sendTest.isPending ||
+                save.isPending ||
+                (initial.email.length === 0 && !initial.slackWebhook)
+              }
+              title={initial.email.length === 0 && !initial.slackWebhook
+                ? "Lagre minst én e-post-mottaker eller Slack-webhook før du tester."
+                : "Sender testvarsel til den lagrede mottaker-lista for denne tenanten."}
+              style={{
+                padding: "6px 12px",
+                background: "#222",
+                color: "#eee",
+                border: "1px solid #444",
+                borderRadius: 4,
+                cursor: sendTest.isPending ? "not-allowed" : "pointer",
+                fontSize: 13,
+              }}
+            >
+              {sendTest.isPending ? "Sender test…" : "Send test-varsel"}
+            </button>
+            <button
+              data-testid="button-cancel-tenant-override"
+              onClick={onClose}
+              style={{ padding: "6px 12px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer" }}
+            >
+              Avbryt
+            </button>
+            <button
+              data-testid="button-save-tenant-override"
+              onClick={() => save.mutate()}
+              disabled={save.isPending}
+              style={{ padding: "6px 14px", background: "#d4af37", color: "#111", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 13 }}
+            >
+              {save.isPending ? "Lagrer…" : "Lagre"}
+            </button>
+          </div>
+
+          {sendTest.isError && (
+            <div data-testid="text-tenant-test-error" style={{ color: "#a01a3a", fontSize: 12 }}>
+              Klarte ikke sende test-varsel.
+            </div>
+          )}
+
+          {testResult && (
+            <div
+              data-testid="panel-tenant-test-result"
+              style={{
+                marginTop: 4,
+                padding: 10,
+                border: `1px solid ${testResult.ok ? "#2e6b3a" : "#6b2e3a"}`,
+                borderRadius: 4,
+                background: "#0a0a0b",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ marginBottom: 6, fontWeight: 600 }}>
+                {testResult.ok
+                  ? "Test-varsel sendt — kanalene returnerte OK."
+                  : "Test-varsel kjørt, men minst én kanal feilet."}
+              </div>
+              <div data-testid="text-tenant-test-email">
+                E-post:{" "}
+                {!testResult.result.email.configured
+                  ? <span style={{ color: "#888" }}>ikke konfigurert</span>
+                  : testResult.result.email.ok
+                    ? <span style={{ color: "#3fb05a" }}>OK</span>
+                    : <span style={{ color: "#a01a3a" }}>FEIL{testResult.result.email.error ? ` — ${testResult.result.email.error}` : ""}</span>}
+                {testResult.result.email.configured && testResult.result.email.recipients.length > 0 && (
+                  <span style={{ color: "#888", marginLeft: 6 }}>
+                    ({testResult.result.email.recipients.length} mottaker(e))
+                  </span>
+                )}
+              </div>
+              <div data-testid="text-tenant-test-slack">
+                Slack:{" "}
+                {!testResult.result.slack.configured
+                  ? <span style={{ color: "#888" }}>ikke konfigurert</span>
+                  : testResult.result.slack.ok
+                    ? <span style={{ color: "#3fb05a" }}>OK</span>
+                    : <span style={{ color: "#a01a3a" }}>FEIL{testResult.result.slack.error ? ` — ${testResult.result.slack.error}` : ""}</span>}
+                {testResult.result.slack.webhookHost && (
+                  <span style={{ color: "#888", marginLeft: 6 }}>
+                    ({testResult.result.slack.webhookHost})
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
