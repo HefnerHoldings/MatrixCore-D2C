@@ -1,0 +1,36 @@
+{
+  "slug": "kb-abonnement-info",
+  "subject": "Hvordan funker abonnement?",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde07@example.no",
+    "name": "Hege"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hvordan fungerer abonnementet deres?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "pauseSubscription",
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "abonnement hvordan fungerer",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Du får levering hver 30. dag, kan pause når som helst."
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "slug": "order-status-no-tracking",
+  "subject": "Mangler sporing",
+  "channel": "email",
+  "customer": {
+    "email": "kunde16@example.no",
+    "name": "Tom"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Har ikke fått sporingsnummer på ordre 67890."
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "getOrder",
+        "input": {
+          "wooOrderId": "67890"
+        }
+      },
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "sporingsnummer",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Sporingsnummer sendes på e-post når pakken plukkes."
+  }
+}

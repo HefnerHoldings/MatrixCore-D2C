@@ -1,0 +1,35 @@
+{
+  "slug": "refund-late-delivery",
+  "subject": "Sen levering",
+  "channel": "email",
+  "customer": {
+    "email": "kunde19@example.no",
+    "name": "Tina"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Pakken kom tre uker for sent. Krever delvis refusjon. Ordre A-1003."
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "refundOrder",
+        "input": {
+          "orderId": "A-1003",
+          "amountOre": 10000,
+          "reason": "Sen levering kompensasjon"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

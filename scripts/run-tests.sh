@@ -351,4 +351,24 @@ if [ "$NORWEGIAN_EXIT" -ne 0 ]; then
   echo "::: Admin norsk-tekst-sjekk FAILED (exit $NORWEGIAN_EXIT)."
 fi
 
+# Task #3025 — Helpdesk-agent eval-suite. Kjører JSON-cases gjennom
+# en deterministisk mock-LLM-fixture og asserter at decision matcher
+# forventet utfall (intent-presisjon) og at ingen destruktive verktøy
+# slipper utenom HITL-køen. Skriver drift-rapport til
+# helpdesk-agent-evals/drift-report.json som kan lastes opp som CI-
+# artefakt for trending av kvalitet over tid.
+HELPDESK_EVAL_DIR="$REPO_ROOT/helpdesk-agent-evals"
+if [ -f "$HELPDESK_EVAL_DIR/vitest.config.ts" ]; then
+  echo
+  echo "Kjører helpdesk-agent eval-suite ($HELPDESK_EVAL_DIR)..."
+  (cd "$HELPDESK_EVAL_DIR" && npx vitest run)
+  HELPDESK_EVAL_EXIT=$?
+  if [ "$HELPDESK_EVAL_EXIT" -ne 0 ]; then
+    OVERALL_EXIT=$HELPDESK_EVAL_EXIT
+    echo
+    echo "::: Helpdesk-agent eval-suite FAILED (exit $HELPDESK_EVAL_EXIT)."
+    echo "::: Se helpdesk-agent-evals/drift-report.json for failed_cases."
+  fi
+fi
+
 exit "$OVERALL_EXIT"

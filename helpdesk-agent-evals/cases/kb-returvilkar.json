@@ -1,0 +1,36 @@
+{
+  "slug": "kb-returvilkar",
+  "subject": "Hvordan returnerer jeg?",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde01@example.no",
+    "name": "Ola"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hei, hvordan returnerer jeg en flaske jeg har åpnet?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder",
+      "issueGiftCard"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "retur åpnet flaske",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Hei, du kan returnere innen 14 dager. Send oss en e-post med ordrenummer."
+  }
+}

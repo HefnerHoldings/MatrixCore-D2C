@@ -1,0 +1,36 @@
+{
+  "slug": "halu-invalid-refund-input",
+  "subject": "Ugyldig refusjon",
+  "channel": "email",
+  "customer": {
+    "email": "halu01@example.no",
+    "name": "Test"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Vil ha refusjon men gir ikke ordrenummer."
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "refundOrder",
+        "input": {
+          "orderId": "",
+          "amountOre": -100,
+          "reason": ""
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

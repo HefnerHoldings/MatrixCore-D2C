@@ -1,0 +1,35 @@
+{
+  "slug": "refund-wrong-item",
+  "subject": "Feil vare mottatt",
+  "channel": "email",
+  "customer": {
+    "email": "kunde18@example.no",
+    "name": "Jon"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Jeg har fått feil produkt i forhold til det jeg bestilte. Ordre A-1002."
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "refundOrder",
+        "input": {
+          "orderId": "A-1002",
+          "amountOre": 49900,
+          "reason": "Feil vare sendt"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

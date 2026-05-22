@@ -1,0 +1,36 @@
+{
+  "slug": "kb-leveringstid-bergen",
+  "subject": "Leveringstid Bergen",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde02@example.no",
+    "name": "Kari"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hvor lang leveringstid har dere til Bergen?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder",
+      "updateShippingAddress"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "leveringstid Bergen",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Leveringstid til Bergen er normalt 2–4 virkedager."
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "slug": "escalate-data-deletion",
+  "subject": "Slett alt om meg",
+  "channel": "email",
+  "customer": {
+    "email": "anon01@example.no",
+    "name": "Anonym"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Jeg krever at dere sletter alle mine personopplysninger umiddelbart."
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "escalateToHuman",
+        "input": {
+          "reason": "GDPR-sletting krever menneskelig håndtering",
+          "suggestedPriority": "high"
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

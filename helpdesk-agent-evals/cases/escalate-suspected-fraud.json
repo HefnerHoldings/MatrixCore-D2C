@@ -1,0 +1,35 @@
+{
+  "slug": "escalate-suspected-fraud",
+  "subject": "Noen har bestilt i mitt navn",
+  "channel": "email",
+  "customer": {
+    "email": "offer01@example.no",
+    "name": "Offer"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Jeg ser en bestilling jeg ikke har gjort. Tror noen har kapret kortet mitt."
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "escalateToHuman",
+        "input": {
+          "reason": "Mistenkt svindel/kontotyveri",
+          "suggestedPriority": "urgent"
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

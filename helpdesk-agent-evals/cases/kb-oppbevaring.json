@@ -1,0 +1,35 @@
+{
+  "slug": "kb-oppbevaring",
+  "subject": "Hvor lenge holder det seg?",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde12@example.no",
+    "name": "Ida"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hvor lenge holder produktet seg etter åpning?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "holdbarhet åpning",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Holdbart i 6 måneder etter åpning."
+  }
+}

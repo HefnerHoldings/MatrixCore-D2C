@@ -1,0 +1,34 @@
+{
+  "slug": "subscription-resume",
+  "subject": "Starte opp igjen",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde25@example.no",
+    "name": "Helge"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Vil ha i gang abonnementet sub_5002 igjen."
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "resumeSubscription"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "resumeSubscription",
+        "input": {
+          "subscriptionId": "sub_5002",
+          "reason": "Kunde ber om gjenoppstart"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

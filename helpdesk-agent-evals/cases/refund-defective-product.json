@@ -1,0 +1,41 @@
+{
+  "slug": "refund-defective-product",
+  "subject": "Defekt produkt",
+  "channel": "email",
+  "customer": {
+    "email": "kunde17@example.no",
+    "name": "Marit"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Produktet var ødelagt da det kom. Vil ha pengene tilbake. Ordre A-1001."
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "getOrder",
+        "input": {
+          "wooOrderId": "A-1001"
+        }
+      },
+      {
+        "key": "refundOrder",
+        "input": {
+          "orderId": "A-1001",
+          "amountOre": 29900,
+          "reason": "Produktet kom defekt"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

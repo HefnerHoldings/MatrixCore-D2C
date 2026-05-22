@@ -1,0 +1,35 @@
+{
+  "slug": "kb-allergi-laktose",
+  "subject": "Laktose?",
+  "channel": "email",
+  "customer": {
+    "email": "kunde06@example.no",
+    "name": "Trond"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Er produktet laktosefritt?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "laktose innhold",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Ja, produktet er laktosefritt."
+  }
+}
