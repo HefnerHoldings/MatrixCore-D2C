@@ -26,10 +26,15 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Når session-statusen er bestemt har vi noe ekte å vise (login eller
-  // admin-shell). Si fra til HTML-splashen at den kan fjerne seg.
+  // Når session-statusen er "anonymous" rendrer vi AdminLogin direkte
+  // (ikke lazy-loaded), så da kan splashen fjernes umiddelbart. For
+  // "authenticated" venter vi i stedet til den lazy-loadede admin-
+  // komponenten er ferdig montert (SplashDismiss inni Suspense-boundary
+  // i Page.tsx kaller __mcAdminReady da). Hvis vi dismisser splash for
+  // tidlig ser brukeren et kort blink av Suspense sin egen MatrixCore-
+  // loader-fallback.
   useEffect(() => {
-    if (state.status === "loading") return;
+    if (state.status !== "anonymous") return;
     const ready = (window as unknown as { __mcAdminReady?: () => void }).__mcAdminReady;
     if (typeof ready === "function") ready();
   }, [state.status]);

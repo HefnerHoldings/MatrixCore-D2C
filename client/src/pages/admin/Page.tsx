@@ -22,6 +22,27 @@ import { useFeatureMode } from "@/hooks/useFeatureToggle";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 
 import { useTranslation } from "react-i18next";
+
+/**
+ * Fjerner HTML-splashen i index.html FØRST når selve admin-komponenten
+ * faktisk har montert (dvs. når lazy-chunken er ferdig lastet og
+ * Suspense har resolved). Tidligere ble splash dismissed direkte fra
+ * AdminAuthGate i det øyeblikket auth-sjekken var ferdig — men da var
+ * ofte den lazy-loadede admin-siden enda ikke klar, og Suspense viste
+ * sin egen MatrixCoreLoader-fallback i mellom. Det så ut som "to
+ * loading-skjermer rett etter hverandre".
+ *
+ * Plasseres INNI Suspense-boundary slik at useEffect kun fyrer etter at
+ * alle lazy-children har resolved.
+ */
+function SplashDismiss() {
+  useEffect(() => {
+    const dismiss = (window as unknown as { __mcAdminReady?: () => void })
+      .__mcAdminReady;
+    if (typeof dismiss === "function") dismiss();
+  }, []);
+  return null;
+}
 /**
  * Task #783 — Bygg reverse-mapping fra component-navn (slik
  * `_routes.ts` bruker) → catalog-key. F.eks. komponenten "McpKlienter"
@@ -171,6 +192,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
         className="flex h-screen w-screen items-center justify-center bg-[#0B1220] text-slate-300"
         data-testid="admin-page-feature-disabled"
       >
+        <SplashDismiss />
         <div className="max-w-md rounded border border-slate-800 bg-[#0E1626] p-6 text-center">
           <p className="text-[11px] uppercase tracking-[0.18em] text-amber-400">
             ⊘ funksjon ikke aktivert
@@ -197,6 +219,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
         className="flex h-screen w-screen items-center justify-center bg-[#0B1220] text-slate-300"
         data-testid="admin-page-not-found"
       >
+        <SplashDismiss />
         <div className="max-w-md rounded border border-slate-800 bg-[#0E1626] p-6 text-center">
           <p className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
             ! ikke funnet
@@ -221,7 +244,14 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
 
   return (
     <div className="admin-nerve-scope relative h-screen w-screen overflow-y-auto bg-[#0B1220]" data-testid="admin-page-shell">
-      <Suspense fallback={<MatrixCoreLoader />}>
+      {/* fallback={null}: HTML-splashen i index.html dekker allerede skjermen
+          fram til SplashDismiss under monterer (etter at lazy-chunken er
+          løst). Hvis vi brukte <MatrixCoreLoader /> her ville den
+          rendret en duplikat lasteskjerm i det øyeblikket HTML-splashen
+          fades ut — det er nettopp "to loading-skjermer rett etter
+          hverandre" som brukeren rapporterte. */}
+      <Suspense fallback={null}>
+        <SplashDismiss />
         <AdminUserBoundary>
           <NerveNavSelectProvider value={handleNavSelect}>
             <NerveHubSelectProvider value={handleHubSelect}>

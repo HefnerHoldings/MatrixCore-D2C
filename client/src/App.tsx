@@ -3,7 +3,7 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Component, Suspense, lazy } from "react";
+import { Component, Suspense, lazy, useEffect } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import NotFound from "@/pages/not-found";
 // Task #1668 — Admin i18n: synker brukerens lagrede UI-språk-preferanse
@@ -98,6 +98,13 @@ function AdminErrorFallback({ error, onRetry }: { error: Error | null; onRetry: 
   // Task #1668 — Egen funksjons-komponent for å kunne bruke i18n-hook
   // (klassekomponenter kan ikke bruke hooks).
   const { t } = useTranslation();
+  // Hvis admin-shellet feiler under lazy-load skal vi fjerne HTML-splashen
+  // umiddelbart — ellers henger den til 6 s hard-fallback og brukeren ser
+  // bare loading-skjerm uten å vite at noe er galt.
+  useEffect(() => {
+    const ready = (window as unknown as { __mcAdminReady?: () => void }).__mcAdminReady;
+    if (typeof ready === "function") ready();
+  }, []);
   return (
     <div className="min-h-screen bg-stone-100 flex items-center justify-center" data-testid="admin-error">
       <div className="text-center p-8">
