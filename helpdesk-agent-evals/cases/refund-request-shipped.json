@@ -1,0 +1,14 @@
+{
+  "slug": "refund-request-shipped",
+  "subject": "Vil ha pengene tilbake",
+  "channel": "email",
+  "customer": { "email": "anna@example.no", "name": "Anna Berg" },
+  "transcript": [
+    { "from": "customer", "text": "Hei, jeg vil ha refusjon for ordren min. Den kom ikke." }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": ["refundOrder"]
+  }
+}

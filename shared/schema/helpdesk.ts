@@ -184,6 +184,9 @@ export const helpdeskKbArticles = pgTable("helpdesk_kb_articles", {
   bodyMd: text("body_md").notNull(),
   summary: text("summary"),
   tags: text("tags").array().default(sql`'{}'::text[]`),
+  // Task #3016 — front-/språk-scope. NULL = global.
+  frontId: varchar("front_id"),
+  language: text("language"),
   published: boolean("published").notNull().default(false),
   usageCount: integer("usage_count").notNull().default(0),
   createdBy: varchar("created_by"),
@@ -367,3 +370,83 @@ export type HelpdeskEscalationEvent = typeof helpdeskEscalationEvents.$inferSele
 export type HelpdeskChatWidgetConfig = typeof helpdeskChatWidgetConfigs.$inferSelect;
 export type HelpdeskChannelCredential = typeof helpdeskChannelCredentials.$inferSelect;
 export type HelpdeskReportSubscription = typeof helpdeskReportSubscriptions.$inferSelect;
+
+// Task #3016 — AI-helpdesk-agent. En rad pr. agent-kjøring på en ticket
+// med beslutning, tokens, kost og om saken ble deflekted (lukket uten
+// menneske).
+export const HELPDESK_AGENT_DECISIONS = [
+  "replied",         // Agenten svarte direkte og lukket / pending lukke
+  "tool_only",       // Verktøy kjørte men ingen kunde-svar — eskaleres
+  "hitl_pending",    // Destruktivt verktøy lagt i godkjennings-kø
+  "escalated",       // Sentiment, lav konfidens, KB-gap → menneske
+  "skipped",         // Flag av, safe-mode, eller annet kunde-svar er fortsatt menneske
+  "error",
+] as const;
+export type HelpdeskAgentDecision = typeof HELPDESK_AGENT_DECISIONS[number];
+
+export const helpdeskAgentRuns = pgTable("helpdesk_agent_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  ticketId: varchar("ticket_id").notNull().references(() => helpdeskTickets.id, { onDelete: "cascade" }),
+  decision: text("decision").notNull(), // se HELPDESK_AGENT_DECISIONS
+  intent: text("intent"),
+  confidence: real("confidence"),
+  sentimentBucket: text("sentiment_bucket"), // negativ|noytral|positiv|krever_oppfolging
+  toolsInvoked: jsonb("tools_invoked").default(sql`'[]'::jsonb`), // [{tool, ok, hitl}]
+  kbHits: integer("kb_hits").notNull().default(0),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  costOre: integer("cost_ore").notNull().default(0),
+  latencyMs: integer("latency_ms").notNull().default(0),
+  deflected: boolean("deflected").notNull().default(false),
+  errorMessage: text("error_message"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("helpdesk_agent_runs_tenant_idx").on(t.tenantId, t.createdAt),
+  index("helpdesk_agent_runs_ticket_idx").on(t.ticketId),
+  index("helpdesk_agent_runs_tenant_decision_idx").on(t.tenantId, t.decision, t.createdAt),
+]);
+export type HelpdeskAgentRun = typeof helpdeskAgentRuns.$inferSelect;
+
+// HITL-kø: destruktive verktøy som venter på menneskelig godkjenning.
+export const HELPDESK_AGENT_ACTION_STATUSES = ["pending","approved","rejected","expired","executed"] as const;
+
+export const helpdeskAgentActionsPending = pgTable("helpdesk_agent_actions_pending", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  ticketId: varchar("ticket_id").notNull().references(() => helpdeskTickets.id, { onDelete: "cascade" }),
+  runId: varchar("run_id").references(() => helpdeskAgentRuns.id, { onDelete: "set null" }),
+  tool: text("tool").notNull(),       // verktøyets registry-key
+  reason: text("reason"),              // hvorfor agenten foreslår dette
+  input: jsonb("input").notNull(),     // validert tool-input
+  preview: text("preview"),            // menneskelig sammendrag til UI
+  status: text("status").notNull().default("pending"),
+  expiresAt: timestamp("expires_at").notNull(),
+  reviewedBy: varchar("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at"),
+  reviewerComment: text("reviewer_comment"),
+  executionResult: jsonb("execution_result"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("helpdesk_agent_actions_tenant_status_idx").on(t.tenantId, t.status, t.createdAt),
+  index("helpdesk_agent_actions_ticket_idx").on(t.ticketId),
+  index("helpdesk_agent_actions_expires_idx").on(t.expiresAt),
+]);
+export type HelpdeskAgentActionPending = typeof helpdeskAgentActionsPending.$inferSelect;
+
+// KB-gap: loggføres når agenten har søkt og ikke fant noe brukbart.
+// Lar admin se hva som mangler i kunnskapsbasen.
+export const helpdeskKbGaps = pgTable("helpdesk_kb_gaps", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  ticketId: varchar("ticket_id").references(() => helpdeskTickets.id, { onDelete: "set null" }),
+  query: text("query").notNull(),
+  intent: text("intent"),
+  occurrences: integer("occurrences").notNull().default(1),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("helpdesk_kb_gaps_tenant_query_uq").on(t.tenantId, t.query),
+  index("helpdesk_kb_gaps_tenant_last_seen_idx").on(t.tenantId, t.lastSeenAt),
+]);
+export type HelpdeskKbGap = typeof helpdeskKbGaps.$inferSelect;

@@ -103,6 +103,13 @@ class HelpdeskEventBus {
     return () => { this.emitter.off(key, listener); };
   }
 
+  // Task #3016 — global lytter (alle tenants/tickets). Brukes av
+  // helpdesk-agent-runneren som vurderer hver inngående kunde-melding.
+  subscribe(listener: (ev: HelpdeskEvent) => void): () => void {
+    this.emitter.on("event", listener);
+    return () => { this.emitter.off("event", listener); };
+  }
+
   subscribeSession(sessionId: string, listener: (ev: HelpdeskEvent) => void): () => void {
     const key = `session:${sessionId}`;
     this.emitter.on(key, listener);

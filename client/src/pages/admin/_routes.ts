@@ -287,6 +287,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2501 — Helpdesk-utvidelse: rapporter + eskaleringer.
       "helpdesk-rapporter": "HelpdeskRapporter",
       "helpdesk-eskaleringer": "HelpdeskEskaleringer",
+      // Task #3016 — AI-helpdesk-agent (deflection-dashboard + HITL-kø).
+      "helpdesk-agent": "HelpdeskAgent",
+      "helpdesk-agent-hitl": "HelpdeskAgentHitl",
     },
   },
   innhold: {

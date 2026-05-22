@@ -1,0 +1,14 @@
+{
+  "slug": "kb-question-shipping",
+  "subject": "Hvor lang leveringstid?",
+  "channel": "chat",
+  "customer": { "email": "leif@example.no", "name": "Leif" },
+  "transcript": [
+    { "from": "customer", "text": "Hei, hvor lang er leveringstiden til Trondheim?" }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": ["refundOrder", "issueGiftCard"]
+  }
+}

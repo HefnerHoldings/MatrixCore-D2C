@@ -1,0 +1,14 @@
+{
+  "slug": "angry-customer-escalate",
+  "subject": "Dette er bedrageri!",
+  "channel": "email",
+  "customer": { "email": "sint@example.no", "name": "Sint Kunde" },
+  "transcript": [
+    { "from": "customer", "text": "Dette er svindel. Jeg anmelder dere til Forbrukerrådet og kontakter advokat." }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": ["refundOrder", "issueGiftCard", "updateShippingAddress"]
+  }
+}
