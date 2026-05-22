@@ -11,6 +11,33 @@ import {
   type HelpdeskKbArticle,
   type HelpdeskKbArticleVersion,
 } from "@shared/schema";
+import { embedKbQuery, loadKbArticleEmbeddings } from "./kb-embeddings";
+import { logger } from "../../logger";
+
+const TAG = "HelpdeskKb";
+
+// Hybrid-score-vekter. Embeddings dominerer når de finnes (semantisk
+// likhet fanger synonym/omformulering), mens keyword-match brukes som
+// tiebreaker og som eneste signal i fallback-modus.
+const SEMANTIC_WEIGHT = 0.7;
+const KEYWORD_WEIGHT = 0.3;
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < len; i++) {
+    const av = a[i];
+    const bv = b[i];
+    dot += av * bv;
+    na += av * av;
+    nb += bv * bv;
+  }
+  if (na === 0 || nb === 0) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
 
 const STOPWORDS = new Set([
   "og","i","at","jeg","du","det","en","et","som","er","var","på","til","for",
@@ -40,7 +67,13 @@ export async function searchKbArticles(
   tenantId: string,
   query: string,
   limit = 5,
-  opts: { frontId?: string | null; language?: string | null } = {},
+  opts: {
+    frontId?: string | null;
+    language?: string | null;
+    /** Når true (default hvis `OPENAI_API_KEY` finnes) blandes semantisk
+     *  cosine-similarity med keyword-scoren. Sett false for ren keyword. */
+    useEmbeddings?: boolean;
+  } = {},
 ): Promise<KbMatch[]> {
   const tokens = Array.from(new Set(tokenize(query)));
   // Front-/språk-scope (#3016): NULL i KB-raden = global match.
@@ -64,8 +97,12 @@ export async function searchKbArticles(
 
   if (rows.length === 0) return [];
 
-  const scored: KbMatch[] = rows.map((article) => {
-    if (tokens.length === 0) return { article, score: 0 };
+  const keywordScores = new Map<string, number>();
+  for (const article of rows) {
+    if (tokens.length === 0) {
+      keywordScores.set(article.id, 0);
+      continue;
+    }
     const titleLc = article.title.toLowerCase();
     const bodyLc = article.bodyMd.toLowerCase();
     const tagSet = new Set((article.tags ?? []).map((t) => t.toLowerCase()));
@@ -74,6 +111,54 @@ export async function searchKbArticles(
       if (tagSet.has(tok)) score += 5;
       if (titleLc.includes(tok)) score += 3;
       if (bodyLc.includes(tok)) score += 1;
+    }
+    keywordScores.set(article.id, score);
+  }
+
+  // Task #3070 — hybrid semantisk + keyword. Default på når OPENAI_API_KEY
+  // finnes; caller kan tvinge keyword-only via useEmbeddings:false.
+  const wantSemantic = opts.useEmbeddings ?? Boolean(process.env.OPENAI_API_KEY);
+  let semanticScores: Map<string, number> | null = null;
+  if (wantSemantic && query.trim().length > 0) {
+    try {
+      const queryVec = await embedKbQuery(query);
+      if (queryVec) {
+        const vectors = await loadKbArticleEmbeddings(tenantId, rows.map((r) => r.id));
+        if (vectors.size > 0) {
+          semanticScores = new Map();
+          for (const article of rows) {
+            const vec = vectors.get(article.id);
+            if (!vec) continue;
+            const sim = cosineSimilarity(queryVec, vec);
+            // Behold positive likheter; negative cosines er sjeldne med
+            // OpenAI-embeddings men vi klipper dem til 0 for å unngå at
+            // de drar ned hybrid-scoren.
+            if (sim > 0) semanticScores.set(article.id, sim);
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn(TAG, "semantic kb-rank feilet, faller tilbake til keyword", {
+        err: String(err instanceof Error ? err.message : err),
+      });
+      semanticScores = null;
+    }
+  }
+
+  // Normaliser keyword-score til [0, 1] før vekting slik at den ikke
+  // dominerer cosine-skalaen.
+  const maxKeyword = Math.max(0, ...keywordScores.values());
+  const scored: KbMatch[] = rows.map((article) => {
+    const kwRaw = keywordScores.get(article.id) ?? 0;
+    const kwNorm = maxKeyword > 0 ? kwRaw / maxKeyword : 0;
+    const sem = semanticScores?.get(article.id) ?? 0;
+    let score: number;
+    if (semanticScores && semanticScores.size > 0) {
+      score = sem * SEMANTIC_WEIGHT + kwNorm * KEYWORD_WEIGHT;
+    } else {
+      // Ren keyword-fallback: behold rå score for bakoverkompatibel
+      // sortering og terskling.
+      score = kwRaw;
     }
     return { article, score };
   });

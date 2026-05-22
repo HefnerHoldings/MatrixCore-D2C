@@ -123,6 +123,60 @@ export async function refreshKbArticleEmbedding(
   }
 }
 
+/** Embedder en fritekst-query for semantisk KB-oppslag. Returnerer null
+ *  hvis OPENAI_API_KEY mangler eller kallet feiler — caller bør da
+ *  falle tilbake til ren keyword-rangering. */
+export async function embedKbQuery(query: string): Promise<number[] | null> {
+  if (!process.env.OPENAI_API_KEY) return null;
+  const trimmed = query.trim().slice(0, 2000);
+  if (!trimmed) return null;
+  try {
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const resp = await openai.embeddings.create({ model: MODEL, input: trimmed });
+    const vector = resp.data[0]?.embedding as number[] | undefined;
+    return vector && vector.length > 0 ? vector : null;
+  } catch (err) {
+    logger.warn(TAG, "embedKbQuery feilet", { err: String(err instanceof Error ? err.message : err) });
+    return null;
+  }
+}
+
+export const KB_EMBEDDING_MODEL = MODEL;
+
+/** Henter lagrede artikkel-embeddings for tenanten. Returnerer tom map
+ *  hvis tabellen ikke finnes ennå. */
+export async function loadKbArticleEmbeddings(
+  tenantId: string,
+  articleIds: string[],
+): Promise<Map<string, number[]>> {
+  const out = new Map<string, number[]>();
+  if (articleIds.length === 0) return out;
+  try {
+    await ensureKbEmbeddingsTable();
+    const rows = await db.execute<{ article_id: string; vector_json: unknown }>(sql`
+      SELECT article_id, vector_json
+      FROM helpdesk_kb_article_embeddings
+      WHERE tenant_id = ${tenantId}
+        AND model = ${MODEL}
+        AND article_id IN (${sql.join(articleIds.map((id) => sql`${id}`), sql`, `)})
+    `);
+    const list = (rows as { rows?: Array<{ article_id: string; vector_json: unknown }> }).rows
+      ?? (rows as unknown as Array<{ article_id: string; vector_json: unknown }>);
+    for (const r of list ?? []) {
+      const raw = r.vector_json;
+      let vec: number[] | null = null;
+      if (Array.isArray(raw)) vec = raw as number[];
+      else if (typeof raw === "string") {
+        try { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) vec = parsed; } catch { /* ignore */ }
+      }
+      if (vec && vec.length > 0) out.set(r.article_id, vec);
+    }
+  } catch (err) {
+    logger.warn(TAG, "loadKbArticleEmbeddings feilet", { err: String(err) });
+  }
+  return out;
+}
+
 /** Fire-and-forget wrapper som logger eventuelle feil. */
 export function scheduleKbEmbeddingRefresh(tenantId: string, articleId: string): void {
   refreshKbArticleEmbedding(tenantId, articleId).catch((err) => {
