@@ -389,7 +389,20 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     }
     try {
       const cfg = await loadRecipientsConfig();
-      const { isGlobal, tenantId } = scopeKeyFor(scope);
+      // Task #3050 — Superadmin kan override en spesifikk tenant uten
+      // å bytte tenant-kontekst ved å sende `?tenantId=<id>`. Vanlig
+      // admin styres alltid av sin egen scope; query-paramet ignoreres.
+      const overrideTenantId = typeof req.query.tenantId === "string" && req.query.tenantId.length > 0
+        ? req.query.tenantId
+        : null;
+      let isGlobal: boolean;
+      let tenantId: string | null;
+      if (scope.isSuperAdmin && overrideTenantId) {
+        isGlobal = false;
+        tenantId = overrideTenantId;
+      } else {
+        ({ isGlobal, tenantId } = scopeKeyFor(scope));
+      }
       const isEmpty = parsed.data.email.length === 0 && !parsed.data.slackWebhook;
       let next: CdpDestinationAlertRecipients;
       if (isGlobal) {
@@ -419,6 +432,66 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     } catch (err) {
       logger.error("AdminCdpActivation", "save recipients failed", { error: String(err) });
       res.status(500).json({ error: "save_failed" });
+    }
+  });
+
+  // Task #3050 — Superadmin-overview: returnerer hele recipients-
+  // konfig pluss tenant-metadata (navn/slug) for hver per-tenant-
+  // oppføring slik at plattform-admin kan styre alle override-er fra
+  // ett sted uten å bytte tenant-kontekst. Vanlige admin-er får 403.
+  app.get("/api/admin/cdp/activation/alert-recipients/all", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    if (!scope.isSuperAdmin) return res.status(403).json({ error: "superadmin_required" });
+    try {
+      const cfg = await loadRecipientsConfig();
+      const tenantIds = Object.keys(cfg.perTenant);
+      const tenantMeta = new Map<string, { name: string; slug: string }>();
+      if (tenantIds.length > 0) {
+        const rows = (await db.execute<{ id: string; name: string; slug: string }>(sql`
+          SELECT id, name, slug FROM tenants WHERE id = ANY(${tenantIds}::text[])
+        `)).rows ?? [];
+        for (const r of rows) {
+          tenantMeta.set(r.id, { name: r.name, slug: r.slug });
+        }
+      }
+      const perTenant = tenantIds
+        .map((tid) => ({
+          tenantId: tid,
+          tenantName: tenantMeta.get(tid)?.name ?? null,
+          tenantSlug: tenantMeta.get(tid)?.slug ?? null,
+          recipients: cfg.perTenant[tid],
+        }))
+        .sort((a, b) => (a.tenantName ?? a.tenantId).localeCompare(b.tenantName ?? b.tenantId));
+      res.json({ global: cfg.global, perTenant });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "load all recipients failed", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  app.delete("/api/admin/cdp/activation/alert-recipients", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    if (!scope.isSuperAdmin) return res.status(403).json({ error: "superadmin_required" });
+    const tenantId = typeof req.query.tenantId === "string" ? req.query.tenantId : "";
+    if (!tenantId) return res.status(400).json({ error: "tenantId_required" });
+    try {
+      const cfg = await loadRecipientsConfig();
+      if (!(tenantId in cfg.perTenant)) {
+        return res.status(404).json({ error: "not_found" });
+      }
+      const perTenant = { ...cfg.perTenant };
+      delete perTenant[tenantId];
+      const validated = cdpDestinationAlertRecipientsSchema.parse({ ...cfg, perTenant });
+      await setSystemSetting(
+        SYSTEM_SETTING_KEYS.CDP_DESTINATION_ALERT_RECIPIENTS,
+        validated,
+      );
+      res.json({ ok: true, tenantId });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "delete recipients failed", { error: String(err) });
+      res.status(500).json({ error: "delete_failed" });
     }
   });
 }
