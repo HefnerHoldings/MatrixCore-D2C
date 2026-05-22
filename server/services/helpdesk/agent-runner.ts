@@ -18,6 +18,7 @@ import {
   helpdeskAgentRuns, helpdeskAgentActionsPending,
 } from "@shared/schema";
 import { runTemplate } from "../ai-prompts-store";
+import { recordKbGap } from "./kb";
 import { evaluateToggle } from "../feature-toggles";
 import { helpdeskEventBus, type HelpdeskEvent } from "./helpdesk-event-bus";
 import { classifySentiment } from "./sentiment-gate";
@@ -255,13 +256,25 @@ export async function runAgentForTicket(args: {
       toolsInvoked.push({ tool: planned.tool, ok: result.ok, error: result.error ?? null, data: result.data });
       if (planned.tool === "searchKnowledgeBase" && result.ok) {
         const d = result.data as { hits?: number; context?: string } | undefined;
-        kbHits += d?.hits ?? 0;
+        const stepHits = d?.hits ?? 0;
+        kbHits += stepHits;
         // Forsterk konteksten LLM får på neste steg med faktisk
         // KB-tekst — uten dette grunnlegger ikke svaret seg på KB.
         if (d?.context) {
           kbContextAccumulated = kbContextAccumulated
             ? `${kbContextAccumulated}\n---\n${d.context}`
             : d.context;
+        }
+        // Task #3071 — loggfør at agenten faktisk søkte uten å finne
+        // brukbare treff. Helperen er throttlet per (tenant, query),
+        // så gjentatte kall i samme run/loop teller bare én gang.
+        if (stepHits === 0) {
+          const q = String((planned.input as { query?: unknown })?.query ?? "").trim();
+          if (q) {
+            await recordKbGap(args.tenantId, q, lastDecision?.intent ?? null, {
+              ticketId: args.ticketId,
+            }).catch((err) => logger.warn(TAG, "recordKbGap failed", { error: String(err) }));
+          }
         }
       }
       // Hvis verktøyet kom tilbake med requiresHitl, kø-legg på neste runde.

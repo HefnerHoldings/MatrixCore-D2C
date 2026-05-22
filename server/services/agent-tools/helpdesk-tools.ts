@@ -13,7 +13,7 @@ import {
 } from "@shared/schema";
 import { logger } from "../../logger";
 import { registerAgentTool, type AgentToolDefinition } from "./registry";
-import { searchKbArticles, formatKbContextForPrompt, incrementKbUsage } from "../helpdesk/kb";
+import { searchKbArticles, formatKbContextForPrompt, incrementKbUsage, recordKbGap } from "../helpdesk/kb";
 import { appendMessage } from "../helpdesk/ticket-store";
 
 const TAG = "HelpdeskTools";
@@ -54,14 +54,11 @@ const searchKnowledgeBaseTool: AgentToolDefinition<
       for (const h of hits) {
         await incrementKbUsage(ctx.tenantId, h.article.id).catch(() => {});
       }
-      // Logg KB-gap om vi ikke fant noe brukbart.
+      // Logg KB-gap om vi ikke fant noe brukbart. Selve helperen
+      // dedupliserer per-minutt så det er trygt at agent-runneren også
+      // kaller den på samme query.
       if (hits.length === 0) {
-        await db.execute(sql`
-          INSERT INTO helpdesk_kb_gaps (tenant_id, ticket_id, query, intent, occurrences, last_seen_at)
-          VALUES (${ctx.tenantId}, ${ctx.ticketId ?? null}, ${input.query}, NULL, 1, NOW())
-          ON CONFLICT (tenant_id, query)
-          DO UPDATE SET occurrences = helpdesk_kb_gaps.occurrences + 1, last_seen_at = NOW()
-        `).catch((err) => logger.warn(TAG, "kb-gap log failed", { error: String(err) }));
+        await recordKbGap(ctx.tenantId, input.query, null, { ticketId: ctx.ticketId ?? null });
       }
       return { ok: true, data: { hits: hits.length, context: formatKbContextForPrompt(hits) } };
     } catch (err) {

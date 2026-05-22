@@ -5,6 +5,7 @@
 // raskt, og dekker FAQ/retur/frakt-oppslag.
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
+import { logger } from "../../logger";
 import {
   helpdeskKbArticles,
   helpdeskKbArticleVersions,
@@ -268,6 +269,61 @@ export async function incrementKbUsage(tenantId: string, id: string): Promise<vo
     .update(helpdeskKbArticles)
     .set({ usageCount: sql`${helpdeskKbArticles.usageCount} + 1` })
     .where(and(eq(helpdeskKbArticles.tenantId, tenantId), eq(helpdeskKbArticles.id, id)));
+}
+
+// Task #3071 — KB-gap-logging.
+// Når agenten søker uten å finne brukbare treff vil vi at admin skal se
+// hva som mangler i kunnskapsbasen. Helperen er fail-soft (logger og
+// svelger feil), og throttles per (tenant, normalisert query) slik at
+// støyende loops eller raske re-promter ikke teller flere ganger på
+// samme minutt.
+const KB_GAP_THROTTLE_MS = 60_000;
+const recentGapWrites = new Map<string, number>();
+
+function normalizeGapQuery(q: string): string {
+  return q.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 500);
+}
+
+function pruneGapThrottle(now: number): void {
+  if (recentGapWrites.size < 1000) return;
+  for (const [k, t] of recentGapWrites) {
+    if (now - t > KB_GAP_THROTTLE_MS) recentGapWrites.delete(k);
+  }
+}
+
+export async function recordKbGap(
+  tenantId: string,
+  query: string,
+  intent?: string | null,
+  opts: { ticketId?: string | null } = {},
+): Promise<void> {
+  const norm = normalizeGapQuery(query);
+  if (!tenantId || norm.length < 2) return;
+  const key = `${tenantId}::${norm}`;
+  const now = Date.now();
+  const last = recentGapWrites.get(key);
+  if (last && now - last < KB_GAP_THROTTLE_MS) return;
+  recentGapWrites.set(key, now);
+  pruneGapThrottle(now);
+  try {
+    await db.execute(sql`
+      INSERT INTO helpdesk_kb_gaps (tenant_id, ticket_id, query, intent, occurrences, last_seen_at)
+      VALUES (${tenantId}, ${opts.ticketId ?? null}, ${query.trim().slice(0, 500)}, ${intent ?? null}, 1, NOW())
+      ON CONFLICT (tenant_id, query)
+      DO UPDATE SET
+        occurrences = helpdesk_kb_gaps.occurrences + 1,
+        last_seen_at = NOW(),
+        intent = COALESCE(EXCLUDED.intent, helpdesk_kb_gaps.intent),
+        ticket_id = COALESCE(EXCLUDED.ticket_id, helpdesk_kb_gaps.ticket_id)
+    `);
+  } catch (err) {
+    logger.warn("HelpdeskKb", "recordKbGap failed", { error: String(err) });
+  }
+}
+
+/** Test-hook: tilbakestiller throttle-cache. */
+export function __resetKbGapThrottleForTests(): void {
+  recentGapWrites.clear();
 }
 
 /** Bygg en kort kontekst-streng som mates til Orb-prompten. */
