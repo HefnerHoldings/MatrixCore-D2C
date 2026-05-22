@@ -8,11 +8,13 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+import { logAudit } from "../audit";
 import { requireTenantContext, tenantScopeMiddleware, type TenantContext } from "../middleware/tenant-scope";
 import { getComputedTraits, refreshTraitsFor } from "../services/cdp/computed-traits";
 import { getActivationTelemetry, getCustomerActivationLog, getDestinationDeliveryHealth } from "../services/cdp/activation-telemetry";
-import { sql } from "drizzle-orm";
+import { sql, and, eq, desc } from "drizzle-orm";
 import { db } from "../db";
+import { auditLogs, users } from "@shared/schema";
 import { gateEvent, type ConsentPurpose } from "../services/cdp/consent-gate";
 import { getEventDestinationAdapter } from "../services/cdp/destinations/events-registry";
 import { requiredConsentForEvent } from "@shared/contracts/cdp-activation";
@@ -265,6 +267,28 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
   const alertTestBody = z.object({
     tenantId: z.string().min(1).max(200).nullable().optional(),
   });
+  // Task #3053 — Per-admin rate-limit (maks 3 tester pr. minutt) for
+  // alert-recipients/test. Inline token-bucket holdes adskilt fra
+  // `adminRateLimit` så vi kan kjøre en mye strammere terskel uten å
+  // påvirke andre admin-endepunkter. Buckets ryddes lazily ved hver tick.
+  const ALERT_TEST_RL_WINDOW_MS = 60_000;
+  const ALERT_TEST_RL_MAX = 3;
+  const alertTestBuckets = new Map<string, number[]>();
+  function tickAlertTestBucket(userId: string): { allowed: boolean; retryAfterSec: number } {
+    const now = Date.now();
+    const hits = alertTestBuckets.get(userId) ?? [];
+    while (hits.length > 0 && hits[0] <= now - ALERT_TEST_RL_WINDOW_MS) hits.shift();
+    if (hits.length >= ALERT_TEST_RL_MAX) {
+      const oldest = hits[0] ?? now;
+      const retryAfterMs = ALERT_TEST_RL_WINDOW_MS - (now - oldest);
+      alertTestBuckets.set(userId, hits);
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil(retryAfterMs / 1000)) };
+    }
+    hits.push(now);
+    alertTestBuckets.set(userId, hits);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
   app.post("/api/admin/cdp/activation/alert-recipients/test", requireAdmin, async (req, res) => {
     const scope = scopedAdmin(req, res);
     if (!scope) return;
@@ -276,12 +300,45 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     const tenantId = scope.isSuperAdmin
       ? (requestedTenant ?? scope.ctx.tenantId ?? null)
       : (scope.ctx.tenantId ?? null);
+
+    // Task #3053 — Rate-limit pr. admin-bruker så en uoppmerksom
+    // dobbel-klikk eller skript ikke kan spamme mottakerne med
+    // testvarsler. Audit-loggen under fanger likevel forsøket.
+    const adminUserId = req.session?.userId ?? "unknown";
+    const rl = tickAlertTestBucket(adminUserId);
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      await logAudit(req, "cdp.alert_recipients.test_rate_limited", "cdp_alert_recipients", tenantId, {
+        scope: scope.isSuperAdmin && !scope.ctx.tenantId ? "global" : "tenant",
+        tenantId,
+        retryAfterSec: rl.retryAfterSec,
+      });
+      return res.status(429).json({
+        error: "rate_limited",
+        message: `Maks ${ALERT_TEST_RL_MAX} testvarsler pr. minutt pr. admin. Prøv igjen om ${rl.retryAfterSec}s.`,
+        retryAfterSec: rl.retryAfterSec,
+      });
+    }
+
     try {
       const result = await sendTestCdpDestinationAlert(tenantId);
       const overallOk =
         (result.email.configured ? result.email.ok : true) &&
         (result.slack.configured ? result.slack.ok : true) &&
         (result.email.configured || result.slack.configured);
+      // Task #3053 — Audit-spor for hvem som sendte testvarsel og når.
+      // Lagrer scope + antall mottakere + kanal-status så vi i ettertid
+      // kan se om en mottaker-klage stammer fra en test eller ekte alert.
+      await logAudit(req, "cdp.alert_recipients.test", "cdp_alert_recipients", tenantId, {
+        scope: scope.isSuperAdmin && !scope.ctx.tenantId ? "global" : "tenant",
+        tenantId,
+        ok: overallOk,
+        emailConfigured: result.email.configured,
+        emailRecipientCount: result.email.recipients.length,
+        emailOk: result.email.ok,
+        slackConfigured: result.slack.configured,
+        slackOk: result.slack.ok,
+      });
       res.json({
         ok: overallOk,
         tenantId,
@@ -289,6 +346,11 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
       });
     } catch (err) {
       logger.error("AdminCdpActivation", "alert test failed", { error: String(err) });
+      await logAudit(req, "cdp.alert_recipients.test_failed", "cdp_alert_recipients", tenantId, {
+        scope: scope.isSuperAdmin && !scope.ctx.tenantId ? "global" : "tenant",
+        tenantId,
+        error: String(err),
+      });
       res.status(500).json({ error: "test_failed" });
     }
   });
@@ -368,11 +430,66 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
       const recipients = isGlobal
         ? cfg.global
         : (tenantId && cfg.perTenant[tenantId]) || { email: [], slackWebhook: null };
+
+      // Task #3053 — Slå opp siste sendte testvarsel for dette scope-et
+      // (entity_id matcher tenantId, eller NULL for global). Bruker
+      // composite-indeks (entity_type, entity_id, created_at desc).
+      const entityIdCond = tenantId
+        ? eq(auditLogs.entityId, tenantId)
+        : sql`${auditLogs.entityId} IS NULL`;
+      const lastTestRows = await db
+        .select({
+          adminUser: auditLogs.adminUser,
+          createdAt: auditLogs.createdAt,
+          details: auditLogs.details,
+        })
+        .from(auditLogs)
+        .where(and(
+          eq(auditLogs.action, "cdp.alert_recipients.test"),
+          eq(auditLogs.entityType, "cdp_alert_recipients"),
+          entityIdCond,
+        ))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(1);
+
+      let lastTest: {
+        adminUser: string;
+        adminDisplay: string | null;
+        at: string;
+        ok: boolean | null;
+        emailRecipientCount: number | null;
+        slackConfigured: boolean | null;
+      } | null = null;
+      if (lastTestRows.length > 0) {
+        const row = lastTestRows[0];
+        let adminDisplay: string | null = null;
+        try {
+          const [u] = await db
+            .select({ displayName: users.displayName, username: users.username, email: users.email })
+            .from(users)
+            .where(eq(users.id, row.adminUser))
+            .limit(1);
+          if (u) adminDisplay = u.displayName || u.username || u.email || null;
+        } catch (err) {
+          logger.warn("AdminCdpActivation", "load test admin display failed", { error: String(err) });
+        }
+        const d = (row.details ?? {}) as Record<string, unknown>;
+        lastTest = {
+          adminUser: row.adminUser,
+          adminDisplay,
+          at: row.createdAt.toISOString(),
+          ok: typeof d.ok === "boolean" ? d.ok : null,
+          emailRecipientCount: typeof d.emailRecipientCount === "number" ? d.emailRecipientCount : null,
+          slackConfigured: typeof d.slackConfigured === "boolean" ? d.slackConfigured : null,
+        };
+      }
+
       res.json({
         scope: isGlobal ? "global" : "tenant",
         tenantId,
         recipients,
         globalFallback: isGlobal ? null : cfg.global,
+        lastTest,
       });
     } catch (err) {
       logger.error("AdminCdpActivation", "load recipients failed", { error: String(err) });

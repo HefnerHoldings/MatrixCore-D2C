@@ -255,6 +255,15 @@ interface RecipientsResponse {
   tenantId: string | null;
   recipients: RecipientsState;
   globalFallback: RecipientsState | null;
+  // Task #3053 — siste sendte testvarsel for revisjons-sporing
+  lastTest: {
+    adminUser: string;
+    adminDisplay: string | null;
+    at: string;
+    ok: boolean | null;
+    emailRecipientCount: number | null;
+    slackConfigured: boolean | null;
+  } | null;
 }
 
 // Task #3048 — Send-test resultat-shape fra
@@ -301,11 +310,18 @@ function WatchdogRecipientsPanel() {
       const res = await apiRequest("POST", "/api/admin/cdp/activation/alert-recipients/test", {});
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error ?? "test_failed");
+        // Task #3053 — Vis rate-limit-melding fra serveren slik at
+        // admin forstår at testen ble blokkert, ikke at den feilet.
+        const msg = err.message ?? err.error ?? "test_failed";
+        throw new Error(msg);
       }
       return res.json() as Promise<AlertTestResponse>;
     },
-    onSuccess: (data) => setTestResult(data),
+    onSuccess: (data) => {
+      setTestResult(data);
+      // Task #3053 — Refresh "sist sendt"-stempelet etter en vellykket test.
+      qc.invalidateQueries({ queryKey: ["cdp-alert-recipients"] });
+    },
   });
 
   // Speil server-state inn i lokal state ved første lasting / scope-bytte.
@@ -493,7 +509,33 @@ function WatchdogRecipientsPanel() {
 
           {sendTest.isError && (
             <div data-testid="text-alert-test-error" style={{ color: "#a01a3a", fontSize: 12 }}>
-              Klarte ikke sende test-varsel.
+              Klarte ikke sende test-varsel: {(sendTest.error as Error)?.message ?? "ukjent feil"}
+            </div>
+          )}
+
+          {/* Task #3053 — Audit-spor: hvem sendte siste testvarsel og når. */}
+          {q.data?.lastTest && (
+            <div
+              data-testid="text-last-test"
+              style={{ fontSize: 12, color: "#888", marginTop: 4 }}
+            >
+              Sist sendt testvarsel:{" "}
+              <span data-testid="text-last-test-at" style={{ color: "#ccc" }}>
+                {new Date(q.data.lastTest.at).toLocaleString("nb-NO")}
+              </span>
+              {" av "}
+              <span data-testid="text-last-test-admin" style={{ color: "#ccc" }}>
+                {q.data.lastTest.adminDisplay ?? q.data.lastTest.adminUser}
+              </span>
+              {typeof q.data.lastTest.emailRecipientCount === "number" && (
+                <span style={{ marginLeft: 6 }}>
+                  ({q.data.lastTest.emailRecipientCount} e-post-mottaker(e)
+                  {q.data.lastTest.slackConfigured ? " + Slack" : ""})
+                </span>
+              )}
+              {q.data.lastTest.ok === false && (
+                <span style={{ color: "#a01a3a", marginLeft: 6 }}>— minst én kanal feilet</span>
+              )}
             </div>
           )}
 
