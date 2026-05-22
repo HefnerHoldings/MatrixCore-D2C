@@ -287,6 +287,10 @@ interface AllRecipientsResponse {
     tenantSlug: string | null;
     tenantStatus: string | null;
     recipients: RecipientsState;
+    // Task #3057 — Tidspunkt for siste drift-/silent-varsel som ble
+    // sendt for denne tenanten. null = aldri varslet (eller eldre enn
+    // orb_notifications-historikken vi har lagret).
+    lastAlertAt: string | null;
   }>;
   // Task #3054 — Aktive tenanter uten egen override som faller på
   // global fallback. Brukes til "Legg til override"-knapp.
@@ -295,6 +299,10 @@ interface AllRecipientsResponse {
     tenantName: string;
     tenantSlug: string;
     tenantStatus: string;
+    // Task #3057 — Tidspunkt for siste varsel også for tenanter på
+    // global fallback, slik at admin kan prioritere hvem som trenger
+    // egne mottakere.
+    lastAlertAt: string | null;
   }>;
 }
 
@@ -685,6 +693,10 @@ function SuperadminTenantOverridesPanel() {
                 {row.tenantStatus && (
                   <TenantStatusBadge status={row.tenantStatus} testId={`badge-status-${row.tenantId}`} />
                 )}
+                <LastAlertBadge
+                  at={row.lastAlertAt}
+                  testId={`badge-last-alert-${row.tenantId}`}
+                />
                 <button
                   data-testid={`button-edit-tenant-override-${row.tenantId}`}
                   onClick={() => {
@@ -773,6 +785,10 @@ function SuperadminTenantOverridesPanel() {
                     </span>
                   </div>
                   <TenantStatusBadge status={t.tenantStatus} testId={`badge-no-override-status-${t.tenantId}`} />
+                  <LastAlertBadge
+                    at={t.lastAlertAt}
+                    testId={`badge-last-alert-no-override-${t.tenantId}`}
+                  />
                   <button
                     data-testid={`button-add-override-${t.tenantId}`}
                     onClick={() => {
@@ -822,6 +838,56 @@ function SuperadminTenantOverridesPanel() {
         />
       )}
     </div>
+  );
+}
+
+// Task #3057 — Vis "siste watchdog-varsel" pr. tenant. Markerer
+// tydelig hvis det er sendt et varsel i løpet av de siste 7 dagene
+// slik at plattform-admin kan prioritere hvem som trenger egne
+// kontaktpunkter. Tomt felt hvis tenanten aldri har fått varsel.
+function LastAlertBadge({ at, testId }: { at: string | null; testId: string }) {
+  if (!at) {
+    return (
+      <span
+        data-testid={testId}
+        style={{ fontSize: 11, color: "#555", fontStyle: "italic" }}
+      >
+        Aldri varslet
+      </span>
+    );
+  }
+  const ts = new Date(at);
+  const now = Date.now();
+  const ageMs = now - ts.getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const ageDays = ageMs / dayMs;
+  const recent = ageDays <= 7;
+  const fmt = ts.toLocaleString("nb-NO", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const relative = ageDays < 1
+    ? `${Math.max(1, Math.round(ageMs / (60 * 60 * 1000)))}t siden`
+    : `${Math.round(ageDays)}d siden`;
+  return (
+    <span
+      data-testid={testId}
+      title={`Siste watchdog-varsel: ${fmt}`}
+      style={{
+        fontSize: 11,
+        padding: "1px 6px",
+        borderRadius: 3,
+        fontFamily: "monospace",
+        background: recent ? "#3a1a1a" : "#1a1a1a",
+        color: recent ? "#ffb3a8" : "#888",
+        border: recent ? "1px solid #6b2e2e" : "1px solid #2a2a2a",
+      }}
+    >
+      {recent ? "● " : ""}Siste varsel: {relative}
+    </span>
   );
 }
 

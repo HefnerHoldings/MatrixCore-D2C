@@ -573,6 +573,29 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
       for (const r of allRows) {
         tenantMeta.set(r.id, { name: r.name, slug: r.slug, status: r.status });
       }
+
+      // Task #3057 — Siste watchdog-varsel pr. tenant. Henter fra
+      // orb_notifications der type=`cdp_destination_drift`. Nyere varsler
+      // (etter denne tasken) har tenantId direkte i metadata; eldre må
+      // løses ved å joine på cdp_destinations.id = metadata->>'destinationId'.
+      const lastAlertRows = (await db.execute<{ tenant_id: string; last_alert_at: Date }>(sql`
+        SELECT
+          COALESCE(orb.metadata->>'tenantId', dest.tenant_id) AS tenant_id,
+          MAX(orb.created_at) AS last_alert_at
+        FROM orb_notifications orb
+        LEFT JOIN cdp_destinations dest
+          ON dest.id = orb.metadata->>'destinationId'
+        WHERE orb.type = 'cdp_destination_drift'
+          AND COALESCE(orb.metadata->>'tenantId', dest.tenant_id) IS NOT NULL
+        GROUP BY COALESCE(orb.metadata->>'tenantId', dest.tenant_id)
+      `)).rows ?? [];
+      const lastAlertByTenant = new Map<string, string>();
+      for (const r of lastAlertRows) {
+        if (r.tenant_id && r.last_alert_at) {
+          lastAlertByTenant.set(r.tenant_id, new Date(r.last_alert_at).toISOString());
+        }
+      }
+
       const perTenant = overrideIds
         .map((tid) => ({
           tenantId: tid,
@@ -580,6 +603,7 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
           tenantSlug: tenantMeta.get(tid)?.slug ?? null,
           tenantStatus: tenantMeta.get(tid)?.status ?? null,
           recipients: cfg.perTenant[tid],
+          lastAlertAt: lastAlertByTenant.get(tid) ?? null,
         }))
         .sort((a, b) => (a.tenantName ?? a.tenantId).localeCompare(b.tenantName ?? b.tenantId));
       const overrideSet = new Set(overrideIds);
@@ -590,6 +614,7 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
           tenantName: r.name,
           tenantSlug: r.slug,
           tenantStatus: r.status,
+          lastAlertAt: lastAlertByTenant.get(r.id) ?? null,
         }))
         .sort((a, b) => a.tenantName.localeCompare(b.tenantName));
       res.json({ global: cfg.global, perTenant, withoutOverride });
