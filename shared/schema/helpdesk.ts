@@ -189,6 +189,11 @@ export const helpdeskKbArticles = pgTable("helpdesk_kb_articles", {
   language: text("language"),
   published: boolean("published").notNull().default(false),
   usageCount: integer("usage_count").notNull().default(0),
+  // Task #3023 — Embedding-metadata for semantisk søk. Selve vektoren
+  // ligger i `helpdesk_kb_article_embeddings` slik at vi kan bytte
+  // modell uten å migrere artikkel-raden.
+  embeddingComputedAt: timestamp("embedding_computed_at"),
+  embeddingSourceHash: text("embedding_source_hash"),
   createdBy: varchar("created_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -199,9 +204,35 @@ export const helpdeskKbArticles = pgTable("helpdesk_kb_articles", {
 
 export const insertHelpdeskKbArticleSchema = createInsertSchema(helpdeskKbArticles).omit({
   id: true, createdAt: true, updatedAt: true, usageCount: true,
+  embeddingComputedAt: true, embeddingSourceHash: true,
 });
 export type InsertHelpdeskKbArticle = z.infer<typeof insertHelpdeskKbArticleSchema>;
 export type HelpdeskKbArticle = typeof helpdeskKbArticles.$inferSelect;
+
+// Task #3023 — Versjons-historikk for KB-artikler. Hver lagring av
+// title/body/summary/tags snapshottes som en ny versjon slik at admin
+// kan se hva som er endret over tid og rulle tilbake ved behov.
+export const helpdeskKbArticleVersions = pgTable("helpdesk_kb_article_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  articleId: varchar("article_id").notNull().references(() => helpdeskKbArticles.id, { onDelete: "cascade" }),
+  versionNumber: integer("version_number").notNull(),
+  title: text("title").notNull(),
+  slug: text("slug").notNull(),
+  bodyMd: text("body_md").notNull(),
+  summary: text("summary"),
+  tags: text("tags").array().default(sql`'{}'::text[]`),
+  frontId: varchar("front_id"),
+  language: text("language"),
+  published: boolean("published").notNull().default(false),
+  changedBy: varchar("changed_by"),
+  changeNote: text("change_note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("helpdesk_kb_article_versions_article_ver_uq").on(t.articleId, t.versionNumber),
+  index("helpdesk_kb_article_versions_tenant_idx").on(t.tenantId, t.articleId, t.createdAt),
+]);
+export type HelpdeskKbArticleVersion = typeof helpdeskKbArticleVersions.$inferSelect;
 
 // Task #2465 — CSAT pr. helpdesk-sak. Én rad pr. ticket (unique). sentAt
 // settes når invitasjonen sendes; score/comment/answeredAt populeres når

@@ -5,7 +5,12 @@
 // raskt, og dekker FAQ/retur/frakt-oppslag.
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { helpdeskKbArticles, type HelpdeskKbArticle } from "@shared/schema";
+import {
+  helpdeskKbArticles,
+  helpdeskKbArticleVersions,
+  type HelpdeskKbArticle,
+  type HelpdeskKbArticleVersion,
+} from "@shared/schema";
 
 const STOPWORDS = new Set([
   "og","i","at","jeg","du","det","en","et","som","er","var","på","til","for",
@@ -117,6 +122,60 @@ export function slugify(input: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80) || "artikkel";
+}
+
+/** Snapshotter gjeldende state av artikkelen som ny versjon. */
+export async function snapshotKbArticleVersion(
+  tenantId: string,
+  articleId: string,
+  opts: { changedBy?: string | null; changeNote?: string | null } = {},
+): Promise<HelpdeskKbArticleVersion | null> {
+  const [article] = await db
+    .select()
+    .from(helpdeskKbArticles)
+    .where(and(eq(helpdeskKbArticles.tenantId, tenantId), eq(helpdeskKbArticles.id, articleId)))
+    .limit(1);
+  if (!article) return null;
+  const [{ max }] = await db
+    .select({ max: sql<number>`COALESCE(MAX(${helpdeskKbArticleVersions.versionNumber}), 0)` })
+    .from(helpdeskKbArticleVersions)
+    .where(eq(helpdeskKbArticleVersions.articleId, articleId));
+  const nextVersion = Number(max ?? 0) + 1;
+  const [row] = await db
+    .insert(helpdeskKbArticleVersions)
+    .values({
+      tenantId,
+      articleId,
+      versionNumber: nextVersion,
+      title: article.title,
+      slug: article.slug,
+      bodyMd: article.bodyMd,
+      summary: article.summary,
+      tags: article.tags ?? [],
+      frontId: article.frontId,
+      language: article.language,
+      published: article.published,
+      changedBy: opts.changedBy ?? null,
+      changeNote: opts.changeNote ?? null,
+    })
+    .returning();
+  return row;
+}
+
+export async function listKbArticleVersions(
+  tenantId: string,
+  articleId: string,
+  limit = 50,
+): Promise<HelpdeskKbArticleVersion[]> {
+  return db
+    .select()
+    .from(helpdeskKbArticleVersions)
+    .where(and(
+      eq(helpdeskKbArticleVersions.tenantId, tenantId),
+      eq(helpdeskKbArticleVersions.articleId, articleId),
+    ))
+    .orderBy(desc(helpdeskKbArticleVersions.versionNumber))
+    .limit(limit);
 }
 
 export async function incrementKbUsage(tenantId: string, id: string): Promise<void> {
