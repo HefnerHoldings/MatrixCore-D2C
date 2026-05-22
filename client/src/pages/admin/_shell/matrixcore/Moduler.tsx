@@ -1462,125 +1462,155 @@ export default function Moduler() {
           </CardContent>
         </Card>
 
-        {/* Kategori-navigator: erstatter både tilstand-stripe og kategori-chip-radene. */}
-        <Card data-testid="tilstand-stripe">
-          <CardContent className="p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-sm font-semibold tracking-tight">Kategorier</div>
-                <div className="text-[11px] text-zinc-500">
-                  Velg en kategori for å fokusere — eller la "Alle" stå og åpne hver kategori du vil se nærmere på.
-                  {!healthAvailable && " Live helse-data er ikke tilgjengelig — alt vises som ukjent."}
-                </div>
+        {/* Kategori-navigator: lett filter-rad (ikke et tungt kort) — flisene
+            er det visuelle fokuset, headeren er kun en stille label-stripe. */}
+        <section
+          data-testid="tilstand-stripe"
+          aria-label="Kategori-navigator"
+          className="space-y-3"
+        >
+          <div className="flex items-end justify-between gap-3 border-b border-zinc-200/60 dark:border-zinc-800/50 pb-2">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.14em] font-medium text-zinc-500">
+                Kategorier
               </div>
-              <div className="flex items-center gap-2">
-                <div
-                  className="inline-flex rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden"
-                  role="group"
-                  aria-label="Visning"
-                  data-testid="toggle-vis"
-                >
-                  <button
-                    type="button"
-                    data-testid="toggle-vis-kort"
-                    aria-pressed={vis === "kort"}
-                    onClick={() => setVis("kort")}
-                    className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors ${
-                      vis === "kort"
-                        ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
-                        : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
-                    }`}
-                    title="Kort-visning"
-                  >
-                    <LayoutGrid className="w-3 h-3" />
-                    <span className="hidden sm:inline">Kort</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="toggle-vis-liste"
-                    aria-pressed={vis === "liste"}
-                    onClick={() => setVis("liste")}
-                    className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors border-l border-zinc-200/70 dark:border-zinc-800/60 ${
-                      vis === "liste"
-                        ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
-                        : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
-                    }`}
-                    title="Liste-visning"
-                  >
-                    <ListIcon className="w-3 h-3" />
-                    <span className="hidden sm:inline">Liste</span>
-                  </button>
-                </div>
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono hidden md:block">
-                  {kategoriCounts.totalt} moduler · {KATEGORIER.length} kategorier
-                </div>
+              <div className="text-[11px] text-zinc-500 mt-0.5">
+                Velg én for å fokusere — eller la <span className="text-zinc-700 dark:text-zinc-300">Alle</span> stå og åpne kategoriene du vil se nærmere på.
+                {!healthAvailable && (
+                  <span className="text-amber-600 dark:text-amber-400"> Live helse-data ikke tilgjengelig.</span>
+                )}
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" data-testid="filter-kategori-grid">
-              <button
-                type="button"
-                data-testid="filter-kategori-alle"
-                onClick={() => setKategoriFilter("alle")}
-                className={`text-left rounded border px-2 py-2 transition-colors ${
-                  kategoriFilter === "alle"
-                    ? "border-zinc-400 bg-zinc-50 dark:bg-zinc-800/40"
-                    : "border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300"
-                }`}
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-mono hidden md:block">
+                {kategoriCounts.totalt} moduler · {KATEGORIER.length} kategorier
+              </div>
+              <div
+                className="inline-flex rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden bg-white/40 dark:bg-zinc-900/30"
+                role="group"
+                aria-label="Visning"
+                data-testid="toggle-vis"
               >
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-medium tracking-tight">Alle</span>
-                  <span className="ml-auto text-[10px] font-mono text-zinc-500">{kategoriCounts.totalt}</span>
-                </div>
-                <div className="text-[10px] text-zinc-500 mt-0.5">Vis sammendrag pr. kategori</div>
-              </button>
-              {KATEGORIER.map((k) => {
-                const t = tilstandPerKategori.get(k.id) ?? { gronn: 0, gul: 0, graa: 0, total: 0 };
-                const tot = t.total || 1;
-                const gPct = (t.gronn / tot) * 100;
-                const yPct = (t.gul / tot) * 100;
-                const aPct = (t.graa / tot) * 100;
-                const n = kategoriCounts.counts.get(k.id) ?? 0;
-                const KIcon = k.icon;
-                const active = kategoriFilter === k.id;
-                return (
-                  <button
-                    key={k.id}
-                    type="button"
-                    data-testid={`filter-kategori-${k.id}`}
-                    onClick={() => setKategoriFilter(active ? "alle" : k.id)}
-                    disabled={n === 0}
-                    className={`text-left rounded border px-2 py-2 transition-colors ${
-                      active
-                        ? "border-zinc-400 bg-zinc-50 dark:bg-zinc-800/40"
-                        : "border-zinc-200/70 dark:border-zinc-800/60 hover:border-zinc-300"
-                    } ${n === 0 ? "opacity-40" : ""}`}
-                  >
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <KIcon className="w-3.5 h-3.5 shrink-0" style={{ color: k.accent.hex }} />
-                      <span className="text-[11px] font-medium tracking-tight truncate">{k.navn}</span>
-                      <span className="ml-auto text-[10px] font-mono text-zinc-500" data-testid={`stripe-kategori-${k.id}`}>
-                        {n}
-                      </span>
-                    </div>
-                    <div className="h-1 w-full rounded-full overflow-hidden bg-zinc-200/70 dark:bg-zinc-800 flex">
-                      {gPct > 0 && <div className="h-full bg-emerald-500" style={{ width: `${gPct}%` }} />}
-                      {yPct > 0 && <div className="h-full bg-amber-500" style={{ width: `${yPct}%` }} />}
-                      {aPct > 0 && <div className="h-full bg-zinc-300 dark:bg-zinc-700" style={{ width: `${aPct}%` }} />}
-                    </div>
-                  </button>
-                );
-              })}
+                <button
+                  type="button"
+                  data-testid="toggle-vis-kort"
+                  aria-pressed={vis === "kort"}
+                  onClick={() => setVis("kort")}
+                  className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors ${
+                    vis === "kort"
+                      ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                      : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                  }`}
+                  title="Kort-visning"
+                >
+                  <LayoutGrid className="w-3 h-3" />
+                  <span className="hidden sm:inline">Kort</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="toggle-vis-liste"
+                  aria-pressed={vis === "liste"}
+                  onClick={() => setVis("liste")}
+                  className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors border-l border-zinc-200/70 dark:border-zinc-800/60 ${
+                    vis === "liste"
+                      ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                      : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                  }`}
+                  title="Liste-visning"
+                >
+                  <ListIcon className="w-3 h-3" />
+                  <span className="hidden sm:inline">Liste</span>
+                </button>
+              </div>
             </div>
-            <div
-              className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono pt-1"
-              data-testid="text-route-coverage"
+          </div>
+
+          <div
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2"
+            data-testid="filter-kategori-grid"
+          >
+            <button
+              type="button"
+              data-testid="filter-kategori-alle"
+              onClick={() => setKategoriFilter("alle")}
+              className={`group relative text-left rounded-lg border px-2.5 py-2 transition-all ${
+                kategoriFilter === "alle"
+                  ? "border-zinc-400 bg-white shadow-sm dark:border-zinc-600 dark:bg-zinc-900/60"
+                  : "border-zinc-200/60 bg-white/60 hover:border-zinc-300 hover:bg-white dark:border-zinc-800/50 dark:bg-zinc-900/20 dark:hover:bg-zinc-900/50"
+              }`}
             >
-              Rute-dekning: {ROUTE_COVERAGE.totaltRouter - ROUTE_COVERAGE.aliasSkjult} canonical av{" "}
-              {ROUTE_COVERAGE.totaltRouter} registrerte ruter ({ROUTE_COVERAGE.aliasSkjult} alias skjult) +{" "}
-              {INTEGRASJONER_UTEN_RUTE.length} eksterne integrasjoner.
-            </div>
-          </CardContent>
-        </Card>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 text-[10px] font-semibold">
+                  ★
+                </span>
+                <span className="text-[11px] font-medium tracking-tight">Alle</span>
+                <span className="ml-auto text-[10px] font-mono text-zinc-500">{kategoriCounts.totalt}</span>
+              </div>
+              <div className="text-[10px] text-zinc-500 mt-1">Sammendrag pr. kategori</div>
+            </button>
+            {KATEGORIER.map((k) => {
+              const t = tilstandPerKategori.get(k.id) ?? { gronn: 0, gul: 0, graa: 0, total: 0 };
+              const tot = t.total || 1;
+              const gPct = (t.gronn / tot) * 100;
+              const yPct = (t.gul / tot) * 100;
+              const aPct = (t.graa / tot) * 100;
+              const n = kategoriCounts.counts.get(k.id) ?? 0;
+              const KIcon = k.icon;
+              const active = kategoriFilter === k.id;
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  data-testid={`filter-kategori-${k.id}`}
+                  onClick={() => setKategoriFilter(active ? "alle" : k.id)}
+                  disabled={n === 0}
+                  className={`group relative text-left rounded-lg border px-2.5 py-2 transition-all ${
+                    active
+                      ? "border-zinc-400 bg-white shadow-sm dark:border-zinc-600 dark:bg-zinc-900/60"
+                      : "border-zinc-200/60 bg-white/60 hover:border-zinc-300 hover:bg-white dark:border-zinc-800/50 dark:bg-zinc-900/20 dark:hover:bg-zinc-900/50"
+                  } ${n === 0 ? "opacity-40" : ""}`}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r"
+                      style={{ background: k.accent.hex }}
+                    />
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="inline-flex items-center justify-center w-5 h-5 rounded shrink-0"
+                      style={{ background: `${k.accent.hex}1a`, color: k.accent.hex }}
+                    >
+                      <KIcon className="w-3 h-3" />
+                    </span>
+                    <span className="text-[11px] font-medium tracking-tight truncate">{k.navn}</span>
+                    <span
+                      className="ml-auto text-[10px] font-mono text-zinc-500"
+                      data-testid={`stripe-kategori-${k.id}`}
+                    >
+                      {n}
+                    </span>
+                  </div>
+                  <div className="h-[3px] w-full rounded-full overflow-hidden bg-zinc-200/60 dark:bg-zinc-800/70 flex mt-1.5">
+                    {gPct > 0 && <div className="h-full bg-emerald-500" style={{ width: `${gPct}%` }} />}
+                    {yPct > 0 && <div className="h-full bg-amber-500" style={{ width: `${yPct}%` }} />}
+                    {aPct > 0 && <div className="h-full bg-zinc-300 dark:bg-zinc-700" style={{ width: `${aPct}%` }} />}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            className="text-[10px] uppercase tracking-wider text-zinc-400 font-mono"
+            data-testid="text-route-coverage"
+          >
+            Rute-dekning: {ROUTE_COVERAGE.totaltRouter - ROUTE_COVERAGE.aliasSkjult} canonical av{" "}
+            {ROUTE_COVERAGE.totaltRouter} registrerte ruter ({ROUTE_COVERAGE.aliasSkjult} alias skjult) +{" "}
+            {INTEGRASJONER_UTEN_RUTE.length} eksterne integrasjoner.
+          </div>
+        </section>
 
         <BackendModulDialog
           modul={valgtBackendModul}
