@@ -164,5 +164,7 @@ export const SEEDED_PROMPT_KEYS = [
   "helpdesk_orb_reply",
   // Task #2445 — Helpdesk frustrasjons-scoring (LLM-versjon).
   "helpdesk_frustration_score",
+  // Task #3016 — Helpdesk AI-agent: tool-loop-beslutning.
+  "helpdesk_agent_decide",
 ] as const;
 export type SeededPromptKey = typeof SEEDED_PROMPT_KEYS[number];

@@ -1358,6 +1358,18 @@ export function startScheduler(intervalMinutes: number = 180): void {
   // tilbake. Egen 5-min tick slik at backoff-trappa (5/10/20/40/80/120
   // min) faktisk respekteres — hvis dette lå i hourly ville første
   // retry alltid ventet minst 60 min uansett hva backoffForAttempts sa.
+  // Task #3016 — Utløp HITL-handlinger som ikke ble behandlet innen
+  // 24 t. Setter status='expired' så de slipper å hope seg opp.
+  setInterval(async () => {
+    try {
+      const { expirePendingActions } = await import("../services/helpdesk/agent-runner");
+      const n = await expirePendingActions();
+      if (n > 0) logger.info("Scheduler", "HelpdeskAgentHitlExpire", { expired: n });
+    } catch (err) {
+      logger.warn("Scheduler", "HelpdeskAgentHitlExpire feilet", { error: String(err) });
+    }
+  }, 30 * 60 * 1000);
+
   helpdeskEmailReplyRetryInterval = setInterval(async () => {
     if (isHelpdeskEmailReplyRetryRunning) return;
     isHelpdeskEmailReplyRetryRunning = true;

@@ -287,6 +287,12 @@ interface AllRecipientsResponse {
     tenantSlug: string | null;
     tenantStatus: string | null;
     recipients: RecipientsState;
+    // Task #3057 — Tidspunkt for siste drift-/silent-varsel som ble
+    // sendt for denne tenanten. null = aldri varslet (eller eldre enn
+    // orb_notifications-historikken vi har lagret).
+    lastAlertAt: string | null;
+    // Task #3060 — Antall watchdog-varsler siste 7 dager. 0 = ingen.
+    alertCount7d: number;
   }>;
   // Task #3054 — Aktive tenanter uten egen override som faller på
   // global fallback. Brukes til "Legg til override"-knapp.
@@ -295,6 +301,12 @@ interface AllRecipientsResponse {
     tenantName: string;
     tenantSlug: string;
     tenantStatus: string;
+    // Task #3057 — Tidspunkt for siste varsel også for tenanter på
+    // global fallback, slik at admin kan prioritere hvem som trenger
+    // egne mottakere.
+    lastAlertAt: string | null;
+    // Task #3060 — Antall watchdog-varsler siste 7 dager. 0 = ingen.
+    alertCount7d: number;
   }>;
 }
 
@@ -685,6 +697,16 @@ function SuperadminTenantOverridesPanel() {
                 {row.tenantStatus && (
                   <TenantStatusBadge status={row.tenantStatus} testId={`badge-status-${row.tenantId}`} />
                 )}
+                <AlertCount7dBadge
+                  count={row.alertCount7d}
+                  testId={`badge-alert-count-7d-${row.tenantId}`}
+                />
+                <LastAlertBadge
+                  at={row.lastAlertAt}
+                  tenantId={row.tenantId}
+                  tenantName={row.tenantName ?? row.tenantSlug ?? row.tenantId}
+                  testId={`badge-last-alert-${row.tenantId}`}
+                />
                 <button
                   data-testid={`button-edit-tenant-override-${row.tenantId}`}
                   onClick={() => {
@@ -773,6 +795,16 @@ function SuperadminTenantOverridesPanel() {
                     </span>
                   </div>
                   <TenantStatusBadge status={t.tenantStatus} testId={`badge-no-override-status-${t.tenantId}`} />
+                  <AlertCount7dBadge
+                    count={t.alertCount7d}
+                    testId={`badge-alert-count-7d-no-override-${t.tenantId}`}
+                  />
+                  <LastAlertBadge
+                    at={t.lastAlertAt}
+                    tenantId={t.tenantId}
+                    tenantName={t.tenantName}
+                    testId={`badge-last-alert-no-override-${t.tenantId}`}
+                  />
                   <button
                     data-testid={`button-add-override-${t.tenantId}`}
                     onClick={() => {
@@ -822,6 +854,287 @@ function SuperadminTenantOverridesPanel() {
         />
       )}
     </div>
+  );
+}
+
+// Task #3057 / #3059 — Vis "siste watchdog-varsel" pr. tenant. Markerer
+// tydelig hvis det er sendt et varsel i løpet av de siste 7 dagene
+// slik at plattform-admin kan prioritere hvem som trenger egne
+// kontaktpunkter. Klikkbar når tenanten faktisk er varslet — åpner en
+// popover med de siste 3-5 cdp_destination_drift-varslene, slik at
+// admin slipper å bytte tenant-kontekst og lete i Orb-historikken for
+// å forstå hva varselet handlet om.
+interface RecentAlert {
+  id: string;
+  createdAt: string;
+  severity: string;
+  title: string;
+  message: string;
+  destinationId: string | null;
+  destinationName: string | null;
+  destinationType: string | null;
+  kinds: string[];
+  dropRate: number | null;
+  successRate: number | null;
+  deliveryRate: number | null;
+  hoursSinceLastSuccess: number | null;
+  totalEvents: number | null;
+}
+interface RecentAlertsResponse {
+  tenantId: string;
+  alerts: RecentAlert[];
+}
+
+const KIND_LABEL: Record<string, string> = {
+  drop_rate: "Drop-rate",
+  success_rate: "Suksess-rate",
+  p95_latency: "P95-latens",
+  silent: "Silent destinasjon",
+  delivery_rate: "Levering-rate",
+};
+
+function formatRelative(at: string): string {
+  const ts = new Date(at);
+  const now = Date.now();
+  const ageMs = now - ts.getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const ageDays = ageMs / dayMs;
+  if (ageDays < 1) {
+    const hours = Math.max(1, Math.round(ageMs / (60 * 60 * 1000)));
+    return `${hours}t siden`;
+  }
+  return `${Math.round(ageDays)}d siden`;
+}
+
+function LastAlertBadge({ at, tenantId, tenantName, testId }: {
+  at: string | null;
+  tenantId: string;
+  tenantName: string;
+  testId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!at) {
+    return (
+      <span
+        data-testid={testId}
+        style={{ fontSize: 11, color: "#555", fontStyle: "italic" }}
+      >
+        Aldri varslet
+      </span>
+    );
+  }
+  const ts = new Date(at);
+  const now = Date.now();
+  const ageMs = now - ts.getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const ageDays = ageMs / dayMs;
+  const recent = ageDays <= 7;
+  const fmt = ts.toLocaleString("nb-NO", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return (
+    <>
+      <button
+        data-testid={testId}
+        type="button"
+        onClick={() => setOpen(true)}
+        title={`Siste watchdog-varsel: ${fmt}\nKlikk for detaljer`}
+        style={{
+          fontSize: 11,
+          padding: "1px 6px",
+          borderRadius: 3,
+          fontFamily: "monospace",
+          background: recent ? "#3a1a1a" : "#1a1a1a",
+          color: recent ? "#ffb3a8" : "#888",
+          border: recent ? "1px solid #6b2e2e" : "1px solid #2a2a2a",
+          cursor: "pointer",
+        }}
+      >
+        {recent ? "● " : ""}Siste varsel: {formatRelative(at)}
+      </button>
+      {open && (
+        <RecentAlertsPopover
+          tenantId={tenantId}
+          tenantName={tenantName}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function RecentAlertsPopover({ tenantId, tenantName, onClose }: {
+  tenantId: string;
+  tenantName: string;
+  onClose: () => void;
+}) {
+  const q = useQuery({
+    queryKey: ["cdp-recent-alerts", tenantId],
+    queryFn: () =>
+      fetchJson<RecentAlertsResponse>(
+        `/api/admin/cdp/activation/alert-recipients/${encodeURIComponent(tenantId)}/recent-alerts?limit=5`,
+      ),
+  });
+  return (
+    <div
+      data-testid={`popover-recent-alerts-${tenantId}`}
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.5)",
+        zIndex: 1000,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 20,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "#111",
+          border: "1px solid #333",
+          borderRadius: 6,
+          padding: 16,
+          maxWidth: 560,
+          width: "100%",
+          maxHeight: "80vh",
+          overflow: "auto",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <div style={{ flex: 1 }}>
+            <h3 style={{ fontSize: 15, margin: 0 }}>Siste watchdog-varsler</h3>
+            <div style={{ fontSize: 11, color: "#888", marginTop: 2 }}>{tenantName}</div>
+          </div>
+          <button
+            data-testid={`button-close-recent-alerts-${tenantId}`}
+            type="button"
+            onClick={onClose}
+            style={{ padding: "4px 10px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer", fontSize: 12 }}
+          >
+            Lukk
+          </button>
+        </div>
+
+        {q.isLoading && <div style={{ color: "#888", fontSize: 13 }}>Laster…</div>}
+        {q.error && (
+          <div data-testid={`error-recent-alerts-${tenantId}`} style={{ color: "#a01a3a", fontSize: 12 }}>
+            Kunne ikke laste varsler: {String(q.error)}
+          </div>
+        )}
+        {q.data && q.data.alerts.length === 0 && (
+          <div data-testid={`text-no-recent-alerts-${tenantId}`} style={{ color: "#666", fontSize: 12 }}>
+            Ingen drift-varsler funnet for denne tenanten.
+          </div>
+        )}
+        {q.data && q.data.alerts.length > 0 && (
+          <div style={{ display: "grid", gap: 8 }}>
+            {q.data.alerts.map((a) => {
+              const ts = new Date(a.createdAt);
+              const fmt = ts.toLocaleString("nb-NO", {
+                year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit",
+              });
+              const severityColor =
+                a.severity === "critical" || a.severity === "error" ? "#ffb3a8"
+                  : a.severity === "warning" ? "#eab308"
+                    : "#aaa";
+              return (
+                <div
+                  key={a.id}
+                  data-testid={`row-recent-alert-${a.id}`}
+                  style={{ border: "1px solid #2a2a2a", borderRadius: 4, padding: 10, background: "#141414" }}
+                >
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 4 }}>
+                    <strong style={{ fontSize: 13, color: "#eee", flex: 1 }}>
+                      {a.destinationName ?? <em style={{ color: "#888" }}>(ukjent destinasjon)</em>}
+                      {a.destinationType && (
+                        <span style={{ marginLeft: 6, fontSize: 11, color: "#888", fontFamily: "monospace" }}>
+                          {a.destinationType}
+                        </span>
+                      )}
+                    </strong>
+                    <span style={{ fontSize: 10, color: severityColor, textTransform: "uppercase", fontFamily: "monospace" }}>
+                      {a.severity}
+                    </span>
+                    <span style={{ fontSize: 11, color: "#888", fontFamily: "monospace" }} title={fmt}>
+                      {formatRelative(a.createdAt)}
+                    </span>
+                  </div>
+                  {a.kinds.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>
+                      {a.kinds.map((k) => (
+                        <span
+                          key={k}
+                          data-testid={`tag-kind-${a.id}-${k}`}
+                          style={{ fontSize: 10, padding: "1px 6px", background: "#2a1a1a", color: "#ffb3a8", border: "1px solid #5a2a2a", borderRadius: 3, fontFamily: "monospace" }}
+                        >
+                          {KIND_LABEL[k] ?? k}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 12, color: "#bbb", marginBottom: 6, whiteSpace: "pre-wrap" }}>
+                    {a.message}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#888", display: "flex", flexWrap: "wrap", gap: 10 }}>
+                    {a.dropRate !== null && <span>drop: {(a.dropRate * 100).toFixed(1)}%</span>}
+                    {a.successRate !== null && <span>suksess: {(a.successRate * 100).toFixed(1)}%</span>}
+                    {a.deliveryRate !== null && <span>levering: {(a.deliveryRate * 100).toFixed(1)}%</span>}
+                    {a.hoursSinceLastSuccess !== null && <span>{a.hoursSinceLastSuccess.toFixed(1)}t siden suksess</span>}
+                    {a.totalEvents !== null && <span>{a.totalEvents} events</span>}
+                  </div>
+                  {a.destinationId && (
+                    <div style={{ marginTop: 8 }}>
+                      <a
+                        data-testid={`link-open-destination-${a.id}`}
+                        href={`/admin/_shell/cdp-aktivering?destinasjon=${encodeURIComponent(a.destinationId)}`}
+                        style={{ fontSize: 11, color: "#d4af37", textDecoration: "none" }}
+                      >
+                        Åpne i CDP-aktiverings-konsollen →
+                      </a>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Task #3060 — Vis antall watchdog-varsler de siste 7 dagene pr.
+// tenant. Skiller engangshendelser fra kronisk dårlig leveranse:
+// 0 varsler vises ikke (unngår støy), 1-2 vises dempet, 3+ markeres
+// kraftig slik at plattform-admin kan prioritere egne kontaktpunkter.
+function AlertCount7dBadge({ count, testId }: { count: number; testId: string }) {
+  if (!count || count <= 0) return null;
+  const chronic = count >= 3;
+  return (
+    <span
+      data-testid={testId}
+      title={`${count} watchdog-varsel${count === 1 ? "" : "er"} siste 7 dager`}
+      style={{
+        fontSize: 11,
+        padding: "1px 6px",
+        borderRadius: 3,
+        fontFamily: "monospace",
+        background: chronic ? "#5a1320" : "#2a1a1a",
+        color: chronic ? "#ffd0c8" : "#d8a0a0",
+        border: chronic ? "1px solid #a8324a" : "1px solid #4a2a2a",
+        fontWeight: chronic ? 700 : 400,
+      }}
+    >
+      {chronic ? "⚠ " : ""}{count} varsel{count === 1 ? "" : "er"}/7d
+    </span>
   );
 }
 

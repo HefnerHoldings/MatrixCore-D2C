@@ -107,6 +107,7 @@ import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
 import { registerHelpdeskAdminRoutes } from "./routes/helpdesk-admin";
 import { registerHelpdeskExtensionRoutes } from "./routes/helpdesk-extensions";
+import { registerHelpdeskAgentRoutes } from "./routes/helpdesk-agent";
 import { registerHelpdeskWebhookRoutes } from "./routes/webhooks-helpdesk";
 import { registerSocialDmWebhookRoutes } from "./routes/webhooks-social-dm";
 import { registerStorefrontChatRoutes } from "./routes/storefront-chat";
@@ -1502,6 +1503,8 @@ export async function registerRoutes(
   registerInboxAdminRoutes(app);
   registerHelpdeskAdminRoutes(app);
   registerHelpdeskExtensionRoutes(app);
+  // Task #3016 — AI-helpdesk-agent (dashboard + HITL-kø).
+  registerHelpdeskAgentRoutes(app);
   registerHelpdeskWebhookRoutes(app);
   registerSocialDmWebhookRoutes(app);
   registerStorefrontChatRoutes(app);

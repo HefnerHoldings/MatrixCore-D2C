@@ -264,6 +264,16 @@ function gracefulShutdown(signal: string) {
   // Task #481 — registrer alle bro-baserte connectors i base-registry-en.
   bootConnectorRegistry();
 
+  // Task #3016 — Start AI-helpdesk-agent runneren. Lytter på
+  // helpdeskEventBus, skrur seg selv av per tenant via feature-toggle
+  // `helpdesk_agent` (default off).
+  try {
+    const { startHelpdeskAgentRunner } = await import("./services/helpdesk/agent-runner");
+    startHelpdeskAgentRunner();
+  } catch (err) {
+    logger.warn("Boot", "Kunne ikke starte helpdesk-agent runner", { error: String(err) });
+  }
+
   // Task #487 — Idempotent demo-front for storefront-kontrakt-testing.
   try {
     const { ensureStorefrontDemoFront } = await import("./seed-storefront-demo");

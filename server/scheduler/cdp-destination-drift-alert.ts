@@ -438,6 +438,10 @@ async function dispatchAlert(
         deliveryRate: b.deliveryRate,
         hoursSinceLastSuccess: b.hoursSinceLastSuccess,
         deliveryWindowEvents: b.deliveryWindowEvents,
+        // Task #3057 — Lagre tenantId i metadata slik at superadmin-
+        // oversikten kan vise "siste varsel pr. tenant" uten å måtte
+        // joine på cdp_destinations for hver oppslag.
+        tenantId: b.tenantId ?? null,
       },
     );
     ok = true;

@@ -35,15 +35,26 @@ export async function searchKbArticles(
   tenantId: string,
   query: string,
   limit = 5,
+  opts: { frontId?: string | null; language?: string | null } = {},
 ): Promise<KbMatch[]> {
   const tokens = Array.from(new Set(tokenize(query)));
+  // Front-/språk-scope (#3016): NULL i KB-raden = global match.
+  // Bare hvis caller spesifiserer frontId/language strammer vi inn —
+  // ellers returnerer vi alle published-artikler i tenant.
+  const where = and(
+    eq(helpdeskKbArticles.tenantId, tenantId),
+    eq(helpdeskKbArticles.published, true),
+    opts.frontId
+      ? sql`(${helpdeskKbArticles.frontId} IS NULL OR ${helpdeskKbArticles.frontId} = ${opts.frontId})`
+      : sql`true`,
+    opts.language
+      ? sql`(${helpdeskKbArticles.language} IS NULL OR ${helpdeskKbArticles.language} = ${opts.language})`
+      : sql`true`,
+  );
   const rows = await db
     .select()
     .from(helpdeskKbArticles)
-    .where(and(
-      eq(helpdeskKbArticles.tenantId, tenantId),
-      eq(helpdeskKbArticles.published, true),
-    ))
+    .where(where)
     .limit(200);
 
   if (rows.length === 0) return [];
