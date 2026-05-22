@@ -237,6 +237,195 @@ export default function CdpDestinasjoner() {
       {showSyncs && (
         <SyncHistoryModal destinationId={showSyncs} onClose={() => setShowSyncs(null)} />
       )}
+
+      <WatchdogRecipientsPanel />
+    </div>
+  );
+}
+
+// Task #3047 — Watchdog-mottakere. Lar tenant-admin legge til/fjerne
+// e-post-adresser og lime inn Slack incoming-webhook uten å redigere
+// system_settings.cdp_destination_alert_recipients direkte i DB-en.
+interface RecipientsState {
+  email: string[];
+  slackWebhook: string | null;
+}
+interface RecipientsResponse {
+  scope: "global" | "tenant";
+  tenantId: string | null;
+  recipients: RecipientsState;
+  globalFallback: RecipientsState | null;
+}
+
+function WatchdogRecipientsPanel() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["cdp-alert-recipients"],
+    queryFn: () => fetchJson<RecipientsResponse>("/api/admin/cdp/activation/alert-recipients"),
+  });
+  const [emails, setEmails] = useState<string[]>([]);
+  const [slackWebhook, setSlackWebhook] = useState<string>("");
+  const [newEmail, setNewEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+
+  // Speil server-state inn i lokal state ved første lasting / scope-bytte.
+  const serverKey = q.data ? `${q.data.scope}:${q.data.tenantId ?? ""}` : null;
+  if (q.data && serverKey !== loadedKey) {
+    setEmails(q.data.recipients.email);
+    setSlackWebhook(q.data.recipients.slackWebhook ?? "");
+    setLoadedKey(serverKey);
+  }
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const body = {
+        email: emails,
+        slackWebhook: slackWebhook.trim() === "" ? null : slackWebhook.trim(),
+      };
+      const res = await apiRequest("PUT", "/api/admin/cdp/activation/alert-recipients", body);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const msg = err.issues?.[0]?.message ?? err.error ?? "save_failed";
+        throw new Error(msg);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      setError(null);
+      setSavedAt(Date.now());
+      qc.invalidateQueries({ queryKey: ["cdp-alert-recipients"] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const addEmail = () => {
+    const v = newEmail.trim();
+    if (!v) return;
+    if (!emailRe.test(v)) { setError("Ugyldig e-post-adresse"); return; }
+    if (emails.includes(v)) { setError("E-posten er allerede lagt til"); return; }
+    setEmails([...emails, v]);
+    setNewEmail("");
+    setError(null);
+  };
+  const removeEmail = (e: string) => setEmails(emails.filter((x) => x !== e));
+
+  const scopeLabel = q.data?.scope === "global"
+    ? "Global fallback (alle tenanter)"
+    : "Denne tenanten";
+
+  return (
+    <div
+      data-testid="panel-watchdog-recipients"
+      style={{ marginTop: 32, padding: 16, border: "1px solid #2a2a2a", borderRadius: 6, background: "#0e0e0e" }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+        <h2 style={{ fontSize: 18, flex: 1 }}>Watchdog-mottakere</h2>
+        <span style={{ fontSize: 11, color: "#888" }}>Scope: {scopeLabel}</span>
+      </div>
+      <p style={{ color: "#888", fontSize: 12, marginBottom: 12 }}>
+        Når CDP-watchdog oppdager drift, silent destinasjon eller kritisk delivery-rate,
+        sendes varsel til disse mottakerne i tillegg til admin-bjelle og Orb.
+        La lista stå tom for kun in-app-varsler.
+        {q.data?.scope === "tenant" && q.data.globalFallback && (q.data.globalFallback.email.length > 0 || q.data.globalFallback.slackWebhook) && (
+          <span style={{ display: "block", marginTop: 6, color: "#999" }}>
+            Global fallback aktiv:
+            {q.data.globalFallback.email.length > 0 && ` ${q.data.globalFallback.email.length} e-post`}
+            {q.data.globalFallback.slackWebhook && " + Slack-webhook"}
+            . Tenant-spesifikke e-poster legges på toppen av global; Slack-webhook overstyrer.
+          </span>
+        )}
+      </p>
+
+      {q.isLoading && <div style={{ color: "#888", fontSize: 13 }}>Laster…</div>}
+
+      {!q.isLoading && (
+        <div style={{ display: "grid", gap: 16 }}>
+          <div>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>E-post-mottakere</div>
+            <div style={{ display: "grid", gap: 4, marginBottom: 8 }}>
+              {emails.length === 0 && (
+                <div data-testid="text-no-emails" style={{ fontSize: 12, color: "#666" }}>
+                  Ingen e-post-mottakere lagt til.
+                </div>
+              )}
+              {emails.map((e) => (
+                <div
+                  key={e}
+                  data-testid={`row-email-${e}`}
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 8px", border: "1px solid #2a2a2a", borderRadius: 4, background: "#141414" }}
+                >
+                  <span style={{ fontFamily: "monospace", fontSize: 12, color: "#ddd", flex: 1 }}>{e}</span>
+                  <button
+                    data-testid={`button-remove-email-${e}`}
+                    onClick={() => removeEmail(e)}
+                    style={{ padding: "2px 8px", background: "#3a0e1a", color: "#eee", border: "1px solid #5a1a2a", borderRadius: 4, cursor: "pointer", fontSize: 11 }}
+                  >
+                    Fjern
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                data-testid="input-new-email"
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addEmail(); } }}
+                placeholder="drift@selskap.no"
+                style={{ flex: 1, padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+              />
+              <button
+                data-testid="button-add-email"
+                onClick={addEmail}
+                style={{ padding: "4px 12px", background: "#222", color: "#eee", border: "1px solid #444", borderRadius: 4, cursor: "pointer", fontSize: 12 }}
+              >
+                Legg til
+              </button>
+            </div>
+          </div>
+
+          <label>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>Slack incoming-webhook (URL)</div>
+            <input
+              data-testid="input-slack-webhook"
+              type="url"
+              value={slackWebhook}
+              onChange={(e) => setSlackWebhook(e.target.value)}
+              placeholder="https://hooks.slack.com/services/…"
+              style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }}
+            />
+            <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>
+              La feltet stå tomt for å fjerne webhook. URL valideres ved lagring.
+            </div>
+          </label>
+
+          {error && (
+            <div data-testid="error-recipients" style={{ color: "#a01a3a", fontSize: 12 }}>
+              Feil: {error}
+            </div>
+          )}
+          {savedAt && !error && !save.isPending && (
+            <div data-testid="text-saved" style={{ color: "#3fb05a", fontSize: 12 }}>
+              Lagret.
+            </div>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button
+              data-testid="button-save-recipients"
+              onClick={() => save.mutate()}
+              disabled={save.isPending}
+              style={{ padding: "6px 14px", background: "#d4af37", color: "#111", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 13 }}
+            >
+              {save.isPending ? "Lagrer…" : "Lagre mottakere"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

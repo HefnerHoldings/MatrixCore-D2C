@@ -17,7 +17,13 @@ import { gateEvent, type ConsentPurpose } from "../services/cdp/consent-gate";
 import { getEventDestinationAdapter } from "../services/cdp/destinations/events-registry";
 import { requiredConsentForEvent } from "@shared/contracts/cdp-activation";
 import { getSystemSetting, setSystemSetting } from "../storage/fronts";
-import { SNOOZE_SETTING_KEY } from "../scheduler/cdp-destination-drift-alert";
+import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
+import {
+  SNOOZE_SETTING_KEY,
+  cdpDestinationAlertRecipientsSchema,
+  cdpDestinationAlertTenantSchema,
+  type CdpDestinationAlertRecipients,
+} from "../scheduler/cdp-destination-drift-alert";
 
 type SnoozeMap = Record<string, string>;
 
@@ -290,6 +296,92 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     } catch (err) {
       logger.error("AdminCdpActivation", "snooze failed", { error: String(err) });
       res.status(500).json({ error: "snooze_failed" });
+    }
+  });
+
+  // Task #3047 — Admin-UI for watchdog-push-mottakere. Lar tenant-admin
+  // styre e-post-liste og Slack-webhook for sin egen tenant uten å
+  // redigere system_settings-JSON i DB-en. Superadmin uten valgt tenant
+  // styrer global-fallback. Lagring valideres med samme schema som
+  // watchdog-en bruker i loadAlertRecipients().
+  async function loadRecipientsConfig(): Promise<CdpDestinationAlertRecipients> {
+    const raw = await getSystemSetting<unknown>(
+      SYSTEM_SETTING_KEYS.CDP_DESTINATION_ALERT_RECIPIENTS,
+    );
+    if (!raw) return { global: { email: [], slackWebhook: null }, perTenant: {} };
+    const parsed = cdpDestinationAlertRecipientsSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { global: { email: [], slackWebhook: null }, perTenant: {} };
+    }
+    return parsed.data;
+  }
+
+  function scopeKeyFor(scope: ScopedAdmin): { isGlobal: boolean; tenantId: string | null } {
+    const tenantId = scope.ctx.tenantId ?? null;
+    if (scope.isSuperAdmin && !tenantId) return { isGlobal: true, tenantId: null };
+    return { isGlobal: false, tenantId };
+  }
+
+  app.get("/api/admin/cdp/activation/alert-recipients", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    try {
+      const cfg = await loadRecipientsConfig();
+      const { isGlobal, tenantId } = scopeKeyFor(scope);
+      const recipients = isGlobal
+        ? cfg.global
+        : (tenantId && cfg.perTenant[tenantId]) || { email: [], slackWebhook: null };
+      res.json({
+        scope: isGlobal ? "global" : "tenant",
+        tenantId,
+        recipients,
+        globalFallback: isGlobal ? null : cfg.global,
+      });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "load recipients failed", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  app.put("/api/admin/cdp/activation/alert-recipients", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const parsed = cdpDestinationAlertTenantSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    }
+    try {
+      const cfg = await loadRecipientsConfig();
+      const { isGlobal, tenantId } = scopeKeyFor(scope);
+      const isEmpty = parsed.data.email.length === 0 && !parsed.data.slackWebhook;
+      let next: CdpDestinationAlertRecipients;
+      if (isGlobal) {
+        next = { ...cfg, global: parsed.data };
+      } else {
+        if (!tenantId) return res.status(403).json({ error: "tenant_required" });
+        const perTenant = { ...cfg.perTenant };
+        if (isEmpty) {
+          delete perTenant[tenantId];
+        } else {
+          perTenant[tenantId] = parsed.data;
+        }
+        next = { ...cfg, perTenant };
+      }
+      // Re-valider hele payload før vi skriver til system_settings.
+      const validated = cdpDestinationAlertRecipientsSchema.parse(next);
+      await setSystemSetting(
+        SYSTEM_SETTING_KEYS.CDP_DESTINATION_ALERT_RECIPIENTS,
+        validated,
+      );
+      res.json({
+        ok: true,
+        scope: isGlobal ? "global" : "tenant",
+        tenantId,
+        recipients: parsed.data,
+      });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "save recipients failed", { error: String(err) });
+      res.status(500).json({ error: "save_failed" });
     }
   });
 }
