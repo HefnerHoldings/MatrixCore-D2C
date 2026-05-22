@@ -291,6 +291,8 @@ interface AllRecipientsResponse {
     // sendt for denne tenanten. null = aldri varslet (eller eldre enn
     // orb_notifications-historikken vi har lagret).
     lastAlertAt: string | null;
+    // Task #3060 — Antall watchdog-varsler siste 7 dager. 0 = ingen.
+    alertCount7d: number;
   }>;
   // Task #3054 — Aktive tenanter uten egen override som faller på
   // global fallback. Brukes til "Legg til override"-knapp.
@@ -303,6 +305,8 @@ interface AllRecipientsResponse {
     // global fallback, slik at admin kan prioritere hvem som trenger
     // egne mottakere.
     lastAlertAt: string | null;
+    // Task #3060 — Antall watchdog-varsler siste 7 dager. 0 = ingen.
+    alertCount7d: number;
   }>;
 }
 
@@ -693,6 +697,10 @@ function SuperadminTenantOverridesPanel() {
                 {row.tenantStatus && (
                   <TenantStatusBadge status={row.tenantStatus} testId={`badge-status-${row.tenantId}`} />
                 )}
+                <AlertCount7dBadge
+                  count={row.alertCount7d}
+                  testId={`badge-alert-count-7d-${row.tenantId}`}
+                />
                 <LastAlertBadge
                   at={row.lastAlertAt}
                   testId={`badge-last-alert-${row.tenantId}`}
@@ -785,6 +793,10 @@ function SuperadminTenantOverridesPanel() {
                     </span>
                   </div>
                   <TenantStatusBadge status={t.tenantStatus} testId={`badge-no-override-status-${t.tenantId}`} />
+                  <AlertCount7dBadge
+                    count={t.alertCount7d}
+                    testId={`badge-alert-count-7d-no-override-${t.tenantId}`}
+                  />
                   <LastAlertBadge
                     at={t.lastAlertAt}
                     testId={`badge-last-alert-no-override-${t.tenantId}`}
@@ -887,6 +899,33 @@ function LastAlertBadge({ at, testId }: { at: string | null; testId: string }) {
       }}
     >
       {recent ? "● " : ""}Siste varsel: {relative}
+    </span>
+  );
+}
+
+// Task #3060 — Vis antall watchdog-varsler de siste 7 dagene pr.
+// tenant. Skiller engangshendelser fra kronisk dårlig leveranse:
+// 0 varsler vises ikke (unngår støy), 1-2 vises dempet, 3+ markeres
+// kraftig slik at plattform-admin kan prioritere egne kontaktpunkter.
+function AlertCount7dBadge({ count, testId }: { count: number; testId: string }) {
+  if (!count || count <= 0) return null;
+  const chronic = count >= 3;
+  return (
+    <span
+      data-testid={testId}
+      title={`${count} watchdog-varsel${count === 1 ? "" : "er"} siste 7 dager`}
+      style={{
+        fontSize: 11,
+        padding: "1px 6px",
+        borderRadius: 3,
+        fontFamily: "monospace",
+        background: chronic ? "#5a1320" : "#2a1a1a",
+        color: chronic ? "#ffd0c8" : "#d8a0a0",
+        border: chronic ? "1px solid #a8324a" : "1px solid #4a2a2a",
+        fontWeight: chronic ? 700 : 400,
+      }}
+    >
+      {chronic ? "⚠ " : ""}{count} varsel{count === 1 ? "" : "er"}/7d
     </span>
   );
 }

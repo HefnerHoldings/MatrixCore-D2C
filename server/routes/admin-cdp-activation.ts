@@ -578,10 +578,14 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
       // orb_notifications der type=`cdp_destination_drift`. Nyere varsler
       // (etter denne tasken) har tenantId direkte i metadata; eldre må
       // løses ved å joine på cdp_destinations.id = metadata->>'destinationId'.
-      const lastAlertRows = (await db.execute<{ tenant_id: string; last_alert_at: Date }>(sql`
+      // Task #3060 — Henter samtidig antall varsler de siste 7 dagene
+      // slik at superadmin kan skille engangshendelser fra kronisk dårlig
+      // leveranse uten ekstra query-rundtur.
+      const lastAlertRows = (await db.execute<{ tenant_id: string; last_alert_at: Date; count_7d: string | number }>(sql`
         SELECT
           COALESCE(orb.metadata->>'tenantId', dest.tenant_id) AS tenant_id,
-          MAX(orb.created_at) AS last_alert_at
+          MAX(orb.created_at) AS last_alert_at,
+          COUNT(*) FILTER (WHERE orb.created_at > NOW() - INTERVAL '7 days') AS count_7d
         FROM orb_notifications orb
         LEFT JOIN cdp_destinations dest
           ON dest.id = orb.metadata->>'destinationId'
@@ -590,9 +594,14 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
         GROUP BY COALESCE(orb.metadata->>'tenantId', dest.tenant_id)
       `)).rows ?? [];
       const lastAlertByTenant = new Map<string, string>();
+      const alertCount7dByTenant = new Map<string, number>();
       for (const r of lastAlertRows) {
         if (r.tenant_id && r.last_alert_at) {
           lastAlertByTenant.set(r.tenant_id, new Date(r.last_alert_at).toISOString());
+        }
+        if (r.tenant_id) {
+          const n = typeof r.count_7d === "string" ? parseInt(r.count_7d, 10) : Number(r.count_7d);
+          if (Number.isFinite(n) && n > 0) alertCount7dByTenant.set(r.tenant_id, n);
         }
       }
 
@@ -604,6 +613,7 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
           tenantStatus: tenantMeta.get(tid)?.status ?? null,
           recipients: cfg.perTenant[tid],
           lastAlertAt: lastAlertByTenant.get(tid) ?? null,
+          alertCount7d: alertCount7dByTenant.get(tid) ?? 0,
         }))
         .sort((a, b) => (a.tenantName ?? a.tenantId).localeCompare(b.tenantName ?? b.tenantId));
       const overrideSet = new Set(overrideIds);
@@ -615,6 +625,7 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
           tenantSlug: r.slug,
           tenantStatus: r.status,
           lastAlertAt: lastAlertByTenant.get(r.id) ?? null,
+          alertCount7d: alertCount7dByTenant.get(r.id) ?? 0,
         }))
         .sort((a, b) => a.tenantName.localeCompare(b.tenantName));
       res.json({ global: cfg.global, perTenant, withoutOverride });
