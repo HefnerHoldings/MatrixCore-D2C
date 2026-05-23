@@ -35,6 +35,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { logger } from "../logger";
 import { dispatchAdHocAlert } from "../services/notifications/driftsko-alerts";
+import { processProdSnapshotRefresh } from "./prod-snapshot-refresh";
 
 const TAG = "RlsNightlyDryRun";
 
@@ -181,6 +182,26 @@ export async function processRlsNightlyDryRun(): Promise<RlsNightlyDryRunResult>
 
   const reportDir = process.env.RLS_NIGHTLY_DRY_RUN_REPORT_DIR?.trim() || REPORT_DIR_DEFAULT;
   await fsp.mkdir(reportDir, { recursive: true }).catch(() => undefined);
+
+  // 0) Task #3116 — Sørg for at vi har en frisk prod-snapshot FØR vi
+  //    refresh-er shadow-DB-en fra den. Snapshot-jobben er idempotent
+  //    pr. UTC-døgn (returnerer `already_done` hvis runDailyTasks
+  //    allerede kjørte den i parallell), så det er trygt å kalle her
+  //    også for å garantere ordering uavhengig av scheduler-rekkefølgen.
+  //    Default OFF — hvis PROD_SNAPSHOT_ENABLED ikke er satt får vi
+  //    `skipped` og fortsetter mot eksisterende snapshot/shadow-state.
+  try {
+    const snap = await processProdSnapshotRefresh();
+    if (snap.status === "failed") {
+      logger.warn(TAG, "Prod-snapshot feilet — refresh-cmd vil bruke forrige snapshot", {
+        consecutiveFailures: snap.consecutiveFailures,
+      });
+    } else {
+      logger.info(TAG, "Prod-snapshot OK før refresh-cmd", { status: snap.status });
+    }
+  } catch (err) {
+    logger.error(TAG, "processProdSnapshotRefresh kastet", { error: String(err) });
+  }
 
   // 1) Optional shadow-DB refresh.
   const refreshCmd = process.env.RLS_NIGHTLY_DRY_RUN_REFRESH_CMD?.trim();

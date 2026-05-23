@@ -69,6 +69,29 @@ mot en kopi av prod-DB-en. Da fanger vi opp glemte
    DB-navnet MÅ inneholde `shadow`, `dryrun`, eller `test` — `rls-dry-run.sh`
    nekter å kjøre mot andre navn (sikkerhets-guard).
 
+   **Task #3116 — automatisk dump.** I prod settes
+   `PROD_SNAPSHOT_ENABLED=true` slik at den daglige
+   `processProdSnapshotRefresh`-jobben i scheduleren kjører `pg_dump` mot
+   `PROD_SNAPSHOT_SOURCE_DB_URL` og lagrer dumpen under
+   `PROD_SNAPSHOT_DEST_DIR/snapshot-<ts>.dump` (default
+   `.local/prod-snapshot/`). Pointer-filen `latest.path` oppdateres
+   atomisk og leses av `scripts/refresh-shadow-from-snapshot.sh`. Jobben
+   er idempotent pr. UTC-døgn, og dispatcher
+   `prod_snapshot_failed`-driftsalarm når pg_dump har feilet to dager på
+   rad (dedup pr. døgn). `RLS_NIGHTLY_DRY_RUN_REFRESH_CMD` settes
+   typisk til `bash scripts/refresh-shadow-from-snapshot.sh`.
+
+   **PII-/hemmelighets-maskering.** Snapshot-jobben kjører pg_dump med
+   `--exclude-table-data=<tabell>` for en konfigurerbar liste
+   (`PROD_SNAPSHOT_EXCLUDE_TABLE_DATA`, default dekker
+   `connector_secrets`, `psp_webhook_events`,
+   `psp_webhook_event_dedup`, `session`, `sessions`, `api_tokens`,
+   `service_account_keys`, `two_factor_secrets`). Strukturen tas med,
+   men radene utelates — så hemmeligheter forlater aldri prod. For
+   ytterligere felt-nivå maskering (kunde-emails, telefon, etc.) kan
+   `PROD_SNAPSHOT_MASK_SQL` peke på en SQL-fil som refresh-skriptet
+   kjører etter `pg_restore`.
+
 2. **Kjør dry-run-skriptet**:
    ```bash
    DATABASE_URL=postgresql://.../matrixcore_rls_shadow \

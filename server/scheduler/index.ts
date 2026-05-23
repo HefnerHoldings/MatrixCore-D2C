@@ -1004,6 +1004,16 @@ async function runDailyTasks(): Promise<void> {
         const { evaluateProfitAlertRules } = await import("../services/profit-engine/profit-alert-rules");
         return evaluateProfitAlertRules();
       })(),
+      // Task #3116 — Daglig pg_dump av prod-DB til en trygt-lagret
+      // snapshot som RLS-dry-run-jobben (#3111) restorer inn i shadow-
+      // DB-en. Default OFF (PROD_SNAPSHOT_ENABLED). Idempotent pr.
+      // UTC-døgn så processRlsNightlyDryRun trygt kan kalle den inline
+      // for å garantere ordering. Dispatcher prod_snapshot_failed-
+      // alarm når pg_dump har feilet to dager på rad.
+      (async () => {
+        const { processProdSnapshotRefresh } = await import("./prod-snapshot-refresh");
+        return processProdSnapshotRefresh();
+      })(),
       // Task #3111 — Nattlig automatisert RLS-dry-run mot shadow-DB.
       // Default OFF (gated på RLS_NIGHTLY_DRY_RUN_ENABLED + krever
       // RLS_NIGHTLY_DRY_RUN_DB_URL). Når på: refresh-er shadow-DB-en
@@ -1085,6 +1095,7 @@ async function runDailyTasks(): Promise<void> {
       "ProfitFactsSnapshot",
       "ProfitInsightsAi",
       "ProfitAlertRules",
+      "ProdSnapshotRefresh",
       "RlsNightlyDryRun",
     ];
     const ran: string[] = [];
