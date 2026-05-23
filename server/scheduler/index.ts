@@ -776,6 +776,11 @@ async function runDailyTasks(): Promise<void> {
     // docs/architecture/23-telemetry-retention.md.
     const { processSystemEventsPrune } = await import("./system-events-prune");
     const { processReferralTrackingEventsPrune } = await import("./referral-tracking-events-prune");
+    // Task #3120 — nattlig prune av `push_delivery_log` (Task #3107). Default
+    // 30 d, batchet 10k rader/iter. Konfig: system_settings
+    // (`push_delivery_log_retention`) eller env
+    // `PUSH_DELIVERY_LOG_RETENTION_DAYS` (range 7–365).
+    const { processPushDeliveryLogPrune } = await import("./push-delivery-log-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -932,6 +937,7 @@ async function runDailyTasks(): Promise<void> {
       processActivityLogPrune(),
       processSystemEventsPrune(),
       processReferralTrackingEventsPrune(),
+      processPushDeliveryLogPrune(),
       processVideoReviewUploadsCleanup(),
       processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),

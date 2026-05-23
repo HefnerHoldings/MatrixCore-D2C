@@ -238,6 +238,13 @@ export const SYSTEM_SETTING_KEYS = {
   // iterasjon. Konfigurerbar via env
   // `REFERRAL_TRACKING_EVENTS_RETENTION_DAYS` (range 30–730).
   REFERRAL_TRACKING_EVENTS_RETENTION: "referral_tracking_events_retention",
+  // Task #3120 — Retention-konfig for `push_delivery_log` (Task #3107).
+  // En nattlig prune-jobb (`processPushDeliveryLogPrune` under
+  // `server/scheduler/push-delivery-log-prune.ts`) sletter rader eldre
+  // enn `retentionDays` (default 30) batchet i 10k rader pr. iterasjon.
+  // Konfigurerbar via env `PUSH_DELIVERY_LOG_RETENTION_DAYS` (range 7–365).
+  // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }
+  PUSH_DELIVERY_LOG_RETENTION: "push_delivery_log_retention",
   // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
   // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
   // (`shared/schema/customer-extras.ts`). Leses av
