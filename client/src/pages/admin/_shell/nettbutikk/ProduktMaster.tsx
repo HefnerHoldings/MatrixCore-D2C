@@ -895,6 +895,94 @@ function MissingCostPriceSection({ toast, qc }: {
     onSettled: () => { setSavingId(null); },
   });
 
+  // Task #3121 — CSV/TSV-paste for å fylle ut innkjøpspris i bulk fra
+  // regneark. Hver linje er "slug,kostpris" (tab/semikolon/komma godtas).
+  // Mapping skjer mot produkt-id via slug (fallback: product_id direkte).
+  // "Lagre alle" trigger sekvensiell PATCH med progress-toast.
+  const [pasteText, setPasteText] = useState("");
+  const [pasteSummary, setPasteSummary] = useState<string | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
+
+  const applyPaste = (raw: string) => {
+    const text = raw.replace(/\r\n?/g, "\n").trim();
+    if (!text) return;
+    const lines = text.split("\n").filter((l) => l.trim().length > 0);
+    if (lines.length === 0) return;
+    const sep = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : ",";
+    let startIdx = 0;
+    const firstCol = lines[0].split(sep)[0]?.trim().toLowerCase() ?? "";
+    if (firstCol === "slug" || firstCol === "product_id" || firstCol === "id") startIdx = 1;
+    const bySlug = new Map<string, string>();
+    const byId = new Set<string>();
+    for (const p of missing) {
+      if (p.slug) bySlug.set(p.slug.trim().toLowerCase(), p.product_id);
+      byId.add(p.product_id);
+    }
+    const nextDrafts: Record<string, string> = { ...drafts };
+    let applied = 0;
+    let unmatched = 0;
+    let invalid = 0;
+    for (let i = startIdx; i < lines.length; i++) {
+      const cells = lines[i].split(sep).map((c) => c.trim());
+      const [key, priceRaw] = cells;
+      if (!key || !priceRaw) { invalid++; continue; }
+      const lookup = key.toLowerCase();
+      const productId = bySlug.get(lookup) ?? (byId.has(key) ? key : undefined);
+      if (!productId) { unmatched++; continue; }
+      const normalized = priceRaw.replace(/\s/g, "").replace(",", ".");
+      const kr = parseFloat(normalized);
+      if (!isFinite(kr) || kr <= 0) { invalid++; continue; }
+      nextDrafts[productId] = normalized;
+      applied++;
+    }
+    setDrafts(nextDrafts);
+    const parts = [`${applied} rad(er) klar til lagring`];
+    if (unmatched > 0) parts.push(`${unmatched} uten match på slug`);
+    if (invalid > 0) parts.push(`${invalid} ugyldig pris`);
+    setPasteSummary(`Bulk-paste: ${parts.join(", ")}.`);
+    setPasteText("");
+  };
+
+  const saveAllDrafts = async () => {
+    const entries = Object.entries(drafts).filter(([, v]) => v.trim().length > 0);
+    if (entries.length === 0) return;
+    setBulkProgress({ done: 0, total: entries.length, failed: 0 });
+    let done = 0;
+    let failed = 0;
+    const failures: Array<{ productId: string; message: string }> = [];
+    const toastId = toast({
+      title: "Lagrer innkjøpspriser…",
+      description: `0 / ${entries.length}`,
+    });
+    for (const [productId, costKr] of entries) {
+      try {
+        await saveM.mutateAsync({ productId, costKr });
+        done++;
+      } catch (e) {
+        failed++;
+        failures.push({ productId, message: e instanceof Error ? e.message : String(e) });
+      }
+      setBulkProgress({ done: done + failed, total: entries.length, failed });
+      toastId.update({
+        id: toastId.id,
+        title: "Lagrer innkjøpspriser…",
+        description: `${done + failed} / ${entries.length}${failed > 0 ? ` (${failed} feilet)` : ""}`,
+      });
+    }
+    toastId.update({
+      id: toastId.id,
+      title: failed === 0 ? "Bulk-lagring ferdig" : `Bulk-lagring ferdig med ${failed} feil`,
+      description: `${done} oppdatert${failed > 0 ? `, ${failed} feilet` : ""}`,
+      variant: failed === 0 ? undefined : "destructive",
+    });
+    if (failures.length > 0) {
+      setPasteSummary(`Feil ved ${failures.length} rad(er): ${failures.slice(0, 3).map((f) => f.productId).join(", ")}${failures.length > 3 ? "…" : ""}`);
+    }
+    setBulkProgress(null);
+  };
+
+  const draftCount = Object.values(drafts).filter((v) => v.trim().length > 0).length;
+
   return (
     <Card className="col-span-12" data-testid="card-missing-cost-price">
       <button
@@ -922,6 +1010,46 @@ function MissingCostPriceSection({ toast, qc }: {
             <div className="text-sm text-stone-500" data-testid="text-missing-cost-empty">
               Ingen produkter mangler innkjøpspris.
             </div>
+          )}
+          {missing.length > 0 && (
+            <details className="border border-stone-200 rounded bg-stone-50/50" data-testid="details-missing-cost-paste">
+              <summary className="cursor-pointer text-xs px-2 py-1.5 text-stone-600 hover:text-stone-900 select-none">
+                Lim inn fra Excel/CSV (slug, innkjøpspris — én rad pr. produkt)
+              </summary>
+              <div className="p-2 space-y-2">
+                <textarea
+                  className="w-full border border-stone-300 rounded px-2 py-1 text-xs font-mono"
+                  rows={4}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder={"slug\tinnkjopspris\nroyal-tan-mousse\t89,00\nvita-pura-c-serum\t142,50"}
+                  data-testid="textarea-missing-cost-paste"
+                />
+                <div className="flex gap-2 items-center flex-wrap">
+                  <button
+                    className="px-2 py-1 text-xs rounded bg-stone-200 hover:bg-stone-300 disabled:opacity-50"
+                    disabled={!pasteText.trim() || bulkProgress !== null}
+                    onClick={() => applyPaste(pasteText)}
+                    data-testid="button-apply-missing-cost-paste"
+                  >Bruk paste</button>
+                  <button
+                    className="px-3 py-1 text-xs rounded bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+                    disabled={draftCount === 0 || bulkProgress !== null}
+                    onClick={() => { void saveAllDrafts(); }}
+                    data-testid="button-save-all-missing-cost"
+                  >
+                    {bulkProgress
+                      ? `Lagrer… ${bulkProgress.done}/${bulkProgress.total}`
+                      : `Lagre alle (${draftCount})`}
+                  </button>
+                  {pasteSummary && <span className="text-xs text-stone-600" data-testid="text-missing-cost-paste-summary">{pasteSummary}</span>}
+                </div>
+                <p className="text-[10px] text-stone-500">
+                  Aksepterer tab-, semikolon- eller komma-separator. Komma og punktum godtas som desimal.
+                  Slug matches mot produkter i begge listene under (header-rad "slug,…" hoppes over). "Lagre alle" kjører én PATCH pr. rad.
+                </p>
+              </div>
+            </details>
           )}
           {missing.length > 0 && (
             <MissingCostTable
