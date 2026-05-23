@@ -175,6 +175,22 @@ export interface BatchedDeleteOptions {
   maxIterations?: number;
   sleepMsBetween?: number;
   timestampColumn?: string;
+  /**
+   * Valgfritt ekstra WHERE-fragment som ANDes inn i victims-CTE-en. Brukes
+   * for å avgrense pruningen til en delmengde (f.eks. `status = 'failed'`).
+   * Caller-kontrollert SQL — må ikke inneholde `;`, `--` eller blokk-
+   * kommentar-markører. Tenkt for enkle predikater på status-kolonner.
+   */
+  extraWhereSql?: string;
+}
+
+function assertSafeWhereFragment(frag: string): void {
+  if (frag.length === 0 || frag.length > 200) {
+    throw new Error("Ugyldig extraWhereSql (lengde)");
+  }
+  if (/;|--|\/\*|\*\//.test(frag)) {
+    throw new Error("Ugyldig extraWhereSql (forbudt tegn)");
+  }
 }
 
 export async function batchedRetentionDelete(
@@ -186,6 +202,11 @@ export async function batchedRetentionDelete(
   const batchSize = Math.min(Math.max(opts.batchSize ?? 10_000, 100), 50_000);
   const maxIterations = opts.maxIterations ?? 100;
   const sleepMs = Math.max(opts.sleepMsBetween ?? 50, 0);
+  let extraWhereClause = "";
+  if (opts.extraWhereSql) {
+    assertSafeWhereFragment(opts.extraWhereSql);
+    extraWhereClause = ` AND (${opts.extraWhereSql})`;
+  }
 
   let total = 0;
   let iterations = 0;
@@ -196,7 +217,7 @@ export async function batchedRetentionDelete(
       const res = (await db.execute(sql.raw(
         `WITH victims AS (` +
         `  SELECT ctid FROM ${opts.table} ` +
-        `  WHERE ${tsCol} < '${opts.cutoff.toISOString()}' ` +
+        `  WHERE ${tsCol} < '${opts.cutoff.toISOString()}'${extraWhereClause} ` +
         `  LIMIT ${batchSize} ` +
         `) ` +
         `DELETE FROM ${opts.table} t USING victims v WHERE t.ctid = v.ctid`,
