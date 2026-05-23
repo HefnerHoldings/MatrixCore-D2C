@@ -1,0 +1,35 @@
+{
+  "slug": "kb-ingredienser",
+  "subject": "Innholder produktet gluten?",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde05@example.no",
+    "name": "Lise"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Inneholder produktet gluten? Jeg er glutenintolerant."
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "gluten ingredienser",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Produktet er glutenfritt."
+  }
+}

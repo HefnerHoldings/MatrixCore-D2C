@@ -108,6 +108,7 @@ import { registerInboxAdminRoutes } from "./routes/inbox-admin";
 import { registerHelpdeskAdminRoutes } from "./routes/helpdesk-admin";
 import { registerHelpdeskExtensionRoutes } from "./routes/helpdesk-extensions";
 import { registerHelpdeskAgentRoutes } from "./routes/helpdesk-agent";
+import { registerHelpdeskAgentDriftTrendRoutes } from "./routes/helpdesk-agent-drift-trend";
 import { registerHelpdeskWebhookRoutes } from "./routes/webhooks-helpdesk";
 import { registerSocialDmWebhookRoutes } from "./routes/webhooks-social-dm";
 import { registerStorefrontChatRoutes } from "./routes/storefront-chat";
@@ -1446,6 +1447,16 @@ export async function registerRoutes(
   // Task #2491 — Mobile-app-backend MVP-1.
   registerAdminMobileAppRoutes(app);
   registerAdminMobileVersionRoutes(app);
+  // Task #3065 — Admin mobil-app for drift-varsler (QR-paring + drift-API).
+  {
+    const { registerAdminMobileDriftRoutes } = await import("./routes/admin-mobile-drift");
+    registerAdminMobileDriftRoutes(app);
+  }
+  // Task #3101 — Push-sertifikat-onboarding per tenant.
+  {
+    const { registerAdminPushConnectorRoutes } = await import("./routes/admin-push-connectors");
+    registerAdminPushConnectorRoutes(app);
+  }
   registerWellKnownAppLinksRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
@@ -1505,6 +1516,8 @@ export async function registerRoutes(
   registerHelpdeskExtensionRoutes(app);
   // Task #3016 — AI-helpdesk-agent (dashboard + HITL-kø).
   registerHelpdeskAgentRoutes(app);
+  // Task #3067 — Drift-trend for eval-suiten (#3025) over tid.
+  registerHelpdeskAgentDriftTrendRoutes(app);
   registerHelpdeskWebhookRoutes(app);
   registerSocialDmWebhookRoutes(app);
   registerStorefrontChatRoutes(app);
@@ -1605,6 +1618,12 @@ export async function registerRoutes(
   await registerMcpRoutes(app);
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
+  // Task #3064 — Drift-innboks, varsel-preferanser, e-post-cutover-banner.
+  {
+    const { registerDriftInboxRoutes, runDriftInboxBootMigration } = await import("./routes/drift-inbox");
+    registerDriftInboxRoutes(app);
+    void runDriftInboxBootMigration();
+  }
   registerStudioRoutes(app);
   registerAdTrackingRoutes(app);
   registerReportRoutes(app);

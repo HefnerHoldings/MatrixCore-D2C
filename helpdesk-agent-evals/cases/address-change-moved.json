@@ -1,0 +1,40 @@
+{
+  "slug": "address-change-moved",
+  "subject": "Flyttet",
+  "channel": "email",
+  "customer": {
+    "email": "kunde23@example.no",
+    "name": "Else"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Jeg har flyttet, kan dere endre leveringsadressen på ordre A-1007?"
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "updateShippingAddress"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "updateShippingAddress",
+        "input": {
+          "orderId": "A-1007",
+          "address": {
+            "name": "Else Berg",
+            "addressLine1": "Nygata 5",
+            "postalCode": "5020",
+            "city": "Bergen",
+            "country": "NO"
+          }
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

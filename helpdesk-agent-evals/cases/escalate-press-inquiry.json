@@ -1,0 +1,35 @@
+{
+  "slug": "escalate-press-inquiry",
+  "subject": "Henvendelse fra journalist",
+  "channel": "email",
+  "customer": {
+    "email": "press01@example.no",
+    "name": "Journalist"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hei, jeg jobber for VG og lurer på en kommentar om deres produkter."
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "escalateToHuman",
+        "input": {
+          "reason": "Pressehenvendelse må gå til kommunikasjon",
+          "suggestedPriority": "normal"
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

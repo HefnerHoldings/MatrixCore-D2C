@@ -260,6 +260,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "helpdesk-apningstider", label: "Åpningstider", icon: <span>◷</span>, active: isActive("helpdesk-apningstider") },
         { id: "helpdesk-eskaleringer", label: "Eskaleringer", icon: <span>↑</span>, active: isActive("helpdesk-eskaleringer") },
         { id: "helpdesk-rapporter", label: "Service-rapporter", icon: <span>▤</span>, active: isActive("helpdesk-rapporter") },
+        // Task #3067 — Drift-trend for AI-helpdesk-agentens eval-suite (#3025).
+        { id: "helpdesk-agent-drift", label: "AI-agent kvalitets-trend", icon: <span>📈</span>, active: isActive("helpdesk-agent-drift") },
         { id: "rma",      label: "nav.items.returns",         icon: <span>↶</span>, active: isActive("rma") },
       ],
     },
@@ -719,6 +721,23 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "aktivitet", label: "nav.items.activityStream", icon: <span>≡</span>, active: isActive("aktivitet") },
         { id: "moduler",   label: "nav.items.modules",        icon: <span>◰</span>, active: isActive("moduler") },
         { id: "driftsko",  label: "nav.items.opsQueue",       icon: <span>◫</span>, active: isActive("driftsko") },
+        // Task #3064 — Drift-innboks: alle drift-varsler in-app
+        // (default e-post AV; kritiske går fortsatt på e-post).
+        // Task #3090 — Egen under-rad for varsel-preferanser slik at admin
+        // kan hoppe rett til siden uten å åpne innboksen først.
+        {
+          id: "drift-innboks",
+          label: "Drift-innboks",
+          icon: <span>✉</span>,
+          active: isActive("drift-innboks") || isActive("varsel-preferanser"),
+          children: [
+            {
+              id: "varsel-preferanser",
+              label: "Varsel-preferanser",
+              active: isActive("varsel-preferanser"),
+            },
+          ],
+        },
       ],
     },
     {
@@ -1843,6 +1862,9 @@ export function NerveShell({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      {/* Task #3064 — Engangs cutover-banner som forklarer at drift-varsler
+          ikke lenger spammer e-post. Kan skjules per bruker. */}
+      <DriftInboxCutoverBanner />
       {/* Hub-strip — global hub-velger (spans full width above everything) */}
       <div
         className="relative flex items-stretch h-12 shrink-0 px-3 z-20"
@@ -3699,3 +3721,67 @@ export function runStatusPill(input: RunPillInput): RunPillData | null {
 }
 
 export type { ReactNode } from "react";
+
+/** Task #3064 — Engangs cutover-banner: forklarer at drift-varsler
+ *  ikke lenger sendes på e-post som default. Henter status fra
+ *  `/api/admin/drift-inbox/banner` og lar brukeren skjule det. */
+export function DriftInboxCutoverBanner() {
+  const [state, setState] = useState<{ active: boolean; dismissed: boolean } | null>(null);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/drift-inbox/banner", { credentials: "include" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { active?: boolean; dismissed?: boolean };
+        if (!cancelled) setState({ active: data.active === true, dismissed: data.dismissed === true });
+      } catch {
+        // stille feil — banner er ikke kritisk
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  if (hidden || !state || !state.active || state.dismissed) return null;
+  const dismiss = async () => {
+    setHidden(true);
+    try {
+      await fetch("/api/admin/drift-inbox/banner/dismiss", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // ignore — vi har allerede skjult lokalt
+    }
+  };
+  return (
+    <div
+      className="flex items-center justify-between gap-3 px-4 py-2 text-xs bg-amber-50 border-b border-amber-200 text-amber-900"
+      data-testid="banner-drift-inbox-cutover"
+    >
+      <span>
+        <strong>Drift-varsler i admin.</strong>{" "}
+        Vi har sluttet å sende drift-varsler på e-post som standard. Alle varsler
+        finnes nå i Drift-innboksen. Kritiske varsler går fortsatt på e-post.
+        Du kan endre dette under varsel-preferanser.
+      </span>
+      <div className="flex items-center gap-2 shrink-0">
+        <a
+          href="/admin/matrixcore/drift-innboks"
+          className="underline hover:no-underline"
+          data-testid="link-banner-open-inbox"
+        >
+          Åpne drift-innboks
+        </a>
+        <button
+          type="button"
+          onClick={dismiss}
+          className="px-2 py-0.5 border border-amber-300 rounded hover:bg-amber-100"
+          data-testid="button-banner-dismiss"
+        >
+          Skjul
+        </button>
+      </div>
+    </div>
+  );
+}

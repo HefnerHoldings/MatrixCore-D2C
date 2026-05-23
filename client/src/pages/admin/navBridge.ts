@@ -69,6 +69,9 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // oversikt
     aktivitet: { kind: "hubPage", hub: "matrixcore", page: "aktivitet" },
     driftsko: { kind: "hubPage", hub: "matrixcore", page: "driftsko" },
+    // Task #3064 / #3090 — Drift-innboks + dedikert varsel-preferanser-side.
+    "drift-innboks": { kind: "hubPage", hub: "matrixcore", page: "drift-innboks" },
+    "varsel-preferanser": { kind: "hubPage", hub: "matrixcore", page: "varsel-preferanser" },
     // organisasjon & sikkerhet
     "org-profil": { kind: "hubPage", hub: "matrixcore", page: "org-profil" },
     // Task #607 — synliggjorte nav-items i MatrixCore → ORGANISASJON.

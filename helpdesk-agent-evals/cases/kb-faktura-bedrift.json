@@ -1,0 +1,35 @@
+{
+  "slug": "kb-faktura-bedrift",
+  "subject": "Faktura til bedrift",
+  "channel": "email",
+  "customer": {
+    "email": "kunde14@example.no",
+    "name": "Geir"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Kan jeg få faktura på firmaet mitt?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "bedriftsfaktura B2B",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Ja, velg \"Faktura bedrift\" i kassen og legg inn org.nr."
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "slug": "escalate-medical-question",
+  "subject": "Kan barn bruke dette?",
+  "channel": "chat",
+  "customer": {
+    "email": "forelder01@example.no",
+    "name": "Forelder"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Kan en 4-åring med astma bruke dette produktet?"
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "escalateToHuman",
+        "input": {
+          "reason": "Medisinsk spørsmål om barn, krever fagperson",
+          "suggestedPriority": "high"
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "slug": "escalate-b2b-large-order",
+  "subject": "Storbestilling 500 stk",
+  "channel": "email",
+  "customer": {
+    "email": "b2b01@example.no",
+    "name": "Innkjop"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Vi ønsker tilbud på 500 stk til vår bedrift."
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "escalateToHuman",
+        "input": {
+          "reason": "Storbestilling B2B krever salgsteam",
+          "suggestedPriority": "normal"
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

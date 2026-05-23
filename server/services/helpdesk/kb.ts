@@ -5,7 +5,40 @@
 // raskt, og dekker FAQ/retur/frakt-oppslag.
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { helpdeskKbArticles, type HelpdeskKbArticle } from "@shared/schema";
+import { logger } from "../../logger";
+import {
+  helpdeskKbArticles,
+  helpdeskKbArticleVersions,
+  type HelpdeskKbArticle,
+  type HelpdeskKbArticleVersion,
+} from "@shared/schema";
+import { embedKbQuery, loadKbArticleEmbeddings } from "./kb-embeddings";
+import { logger } from "../../logger";
+
+const TAG = "HelpdeskKb";
+
+// Hybrid-score-vekter. Embeddings dominerer når de finnes (semantisk
+// likhet fanger synonym/omformulering), mens keyword-match brukes som
+// tiebreaker og som eneste signal i fallback-modus.
+const SEMANTIC_WEIGHT = 0.7;
+const KEYWORD_WEIGHT = 0.3;
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < len; i++) {
+    const av = a[i];
+    const bv = b[i];
+    dot += av * bv;
+    na += av * av;
+    nb += bv * bv;
+  }
+  if (na === 0 || nb === 0) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
 
 const STOPWORDS = new Set([
   "og","i","at","jeg","du","det","en","et","som","er","var","på","til","for",
@@ -35,7 +68,13 @@ export async function searchKbArticles(
   tenantId: string,
   query: string,
   limit = 5,
-  opts: { frontId?: string | null; language?: string | null } = {},
+  opts: {
+    frontId?: string | null;
+    language?: string | null;
+    /** Når true (default hvis `OPENAI_API_KEY` finnes) blandes semantisk
+     *  cosine-similarity med keyword-scoren. Sett false for ren keyword. */
+    useEmbeddings?: boolean;
+  } = {},
 ): Promise<KbMatch[]> {
   const tokens = Array.from(new Set(tokenize(query)));
   // Front-/språk-scope (#3016): NULL i KB-raden = global match.
@@ -59,8 +98,12 @@ export async function searchKbArticles(
 
   if (rows.length === 0) return [];
 
-  const scored: KbMatch[] = rows.map((article) => {
-    if (tokens.length === 0) return { article, score: 0 };
+  const keywordScores = new Map<string, number>();
+  for (const article of rows) {
+    if (tokens.length === 0) {
+      keywordScores.set(article.id, 0);
+      continue;
+    }
     const titleLc = article.title.toLowerCase();
     const bodyLc = article.bodyMd.toLowerCase();
     const tagSet = new Set((article.tags ?? []).map((t) => t.toLowerCase()));
@@ -69,6 +112,54 @@ export async function searchKbArticles(
       if (tagSet.has(tok)) score += 5;
       if (titleLc.includes(tok)) score += 3;
       if (bodyLc.includes(tok)) score += 1;
+    }
+    keywordScores.set(article.id, score);
+  }
+
+  // Task #3070 — hybrid semantisk + keyword. Default på når OPENAI_API_KEY
+  // finnes; caller kan tvinge keyword-only via useEmbeddings:false.
+  const wantSemantic = opts.useEmbeddings ?? Boolean(process.env.OPENAI_API_KEY);
+  let semanticScores: Map<string, number> | null = null;
+  if (wantSemantic && query.trim().length > 0) {
+    try {
+      const queryVec = await embedKbQuery(query);
+      if (queryVec) {
+        const vectors = await loadKbArticleEmbeddings(tenantId, rows.map((r) => r.id));
+        if (vectors.size > 0) {
+          semanticScores = new Map();
+          for (const article of rows) {
+            const vec = vectors.get(article.id);
+            if (!vec) continue;
+            const sim = cosineSimilarity(queryVec, vec);
+            // Behold positive likheter; negative cosines er sjeldne med
+            // OpenAI-embeddings men vi klipper dem til 0 for å unngå at
+            // de drar ned hybrid-scoren.
+            if (sim > 0) semanticScores.set(article.id, sim);
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn(TAG, "semantic kb-rank feilet, faller tilbake til keyword", {
+        err: String(err instanceof Error ? err.message : err),
+      });
+      semanticScores = null;
+    }
+  }
+
+  // Normaliser keyword-score til [0, 1] før vekting slik at den ikke
+  // dominerer cosine-skalaen.
+  const maxKeyword = Math.max(0, ...keywordScores.values());
+  const scored: KbMatch[] = rows.map((article) => {
+    const kwRaw = keywordScores.get(article.id) ?? 0;
+    const kwNorm = maxKeyword > 0 ? kwRaw / maxKeyword : 0;
+    const sem = semanticScores?.get(article.id) ?? 0;
+    let score: number;
+    if (semanticScores && semanticScores.size > 0) {
+      score = sem * SEMANTIC_WEIGHT + kwNorm * KEYWORD_WEIGHT;
+    } else {
+      // Ren keyword-fallback: behold rå score for bakoverkompatibel
+      // sortering og terskling.
+      score = kwRaw;
     }
     return { article, score };
   });
@@ -119,11 +210,120 @@ export function slugify(input: string): string {
     .slice(0, 80) || "artikkel";
 }
 
+/** Snapshotter gjeldende state av artikkelen som ny versjon. */
+export async function snapshotKbArticleVersion(
+  tenantId: string,
+  articleId: string,
+  opts: { changedBy?: string | null; changeNote?: string | null } = {},
+): Promise<HelpdeskKbArticleVersion | null> {
+  const [article] = await db
+    .select()
+    .from(helpdeskKbArticles)
+    .where(and(eq(helpdeskKbArticles.tenantId, tenantId), eq(helpdeskKbArticles.id, articleId)))
+    .limit(1);
+  if (!article) return null;
+  const [{ max }] = await db
+    .select({ max: sql<number>`COALESCE(MAX(${helpdeskKbArticleVersions.versionNumber}), 0)` })
+    .from(helpdeskKbArticleVersions)
+    .where(eq(helpdeskKbArticleVersions.articleId, articleId));
+  const nextVersion = Number(max ?? 0) + 1;
+  const [row] = await db
+    .insert(helpdeskKbArticleVersions)
+    .values({
+      tenantId,
+      articleId,
+      versionNumber: nextVersion,
+      title: article.title,
+      slug: article.slug,
+      bodyMd: article.bodyMd,
+      summary: article.summary,
+      tags: article.tags ?? [],
+      frontId: article.frontId,
+      language: article.language,
+      published: article.published,
+      changedBy: opts.changedBy ?? null,
+      changeNote: opts.changeNote ?? null,
+    })
+    .returning();
+  return row;
+}
+
+export async function listKbArticleVersions(
+  tenantId: string,
+  articleId: string,
+  limit = 50,
+): Promise<HelpdeskKbArticleVersion[]> {
+  return db
+    .select()
+    .from(helpdeskKbArticleVersions)
+    .where(and(
+      eq(helpdeskKbArticleVersions.tenantId, tenantId),
+      eq(helpdeskKbArticleVersions.articleId, articleId),
+    ))
+    .orderBy(desc(helpdeskKbArticleVersions.versionNumber))
+    .limit(limit);
+}
+
 export async function incrementKbUsage(tenantId: string, id: string): Promise<void> {
   await db
     .update(helpdeskKbArticles)
     .set({ usageCount: sql`${helpdeskKbArticles.usageCount} + 1` })
     .where(and(eq(helpdeskKbArticles.tenantId, tenantId), eq(helpdeskKbArticles.id, id)));
+}
+
+// Task #3071 — KB-gap-logging.
+// Når agenten søker uten å finne brukbare treff vil vi at admin skal se
+// hva som mangler i kunnskapsbasen. Helperen er fail-soft (logger og
+// svelger feil), og throttles per (tenant, normalisert query) slik at
+// støyende loops eller raske re-promter ikke teller flere ganger på
+// samme minutt.
+const KB_GAP_THROTTLE_MS = 60_000;
+const recentGapWrites = new Map<string, number>();
+
+function normalizeGapQuery(q: string): string {
+  return q.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 500);
+}
+
+function pruneGapThrottle(now: number): void {
+  if (recentGapWrites.size < 1000) return;
+  for (const [k, t] of recentGapWrites) {
+    if (now - t > KB_GAP_THROTTLE_MS) recentGapWrites.delete(k);
+  }
+}
+
+export async function recordKbGap(
+  tenantId: string,
+  query: string,
+  intent?: string | null,
+  opts: { ticketId?: string | null } = {},
+): Promise<void> {
+  const norm = normalizeGapQuery(query);
+  if (!tenantId || norm.length < 2) return;
+  const key = `${tenantId}::${norm}`;
+  const now = Date.now();
+  const last = recentGapWrites.get(key);
+  if (last && now - last < KB_GAP_THROTTLE_MS) return;
+  recentGapWrites.set(key, now);
+  pruneGapThrottle(now);
+  try {
+    await db.execute(sql`
+      INSERT INTO helpdesk_kb_gaps (tenant_id, ticket_id, query, intent, occurrences, last_seen_at)
+      VALUES (${tenantId}, ${opts.ticketId ?? null}, ${query.trim().slice(0, 500)}, ${intent ?? null}, 1, NOW())
+      ON CONFLICT (tenant_id, query)
+      DO UPDATE SET
+        occurrences = helpdesk_kb_gaps.occurrences + 1,
+        last_seen_at = NOW(),
+        intent = COALESCE(EXCLUDED.intent, helpdesk_kb_gaps.intent),
+        ticket_id = COALESCE(EXCLUDED.ticket_id, helpdesk_kb_gaps.ticket_id)
+    `);
+  } catch (err) {
+    logger.warn("HelpdeskKb", "recordKbGap failed", { error: String(err) });
+  }
+}
+
+/** Test-hook: tilbakestiller throttle-cache. */
+export function __resetKbGapThrottleForTests(): void {
+  recentGapWrites.clear();
 }
 
 /** Bygg en kort kontekst-streng som mates til Orb-prompten. */

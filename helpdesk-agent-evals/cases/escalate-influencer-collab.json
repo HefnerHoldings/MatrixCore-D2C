@@ -1,0 +1,35 @@
+{
+  "slug": "escalate-influencer-collab",
+  "subject": "Samarbeid",
+  "channel": "email",
+  "customer": {
+    "email": "inf01@example.no",
+    "name": "Influencer"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hei, jeg har 50k følgere og vil høre om samarbeid."
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "escalateToHuman",
+        "input": {
+          "reason": "Influencer-samarbeid håndteres av marketing",
+          "suggestedPriority": "low"
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

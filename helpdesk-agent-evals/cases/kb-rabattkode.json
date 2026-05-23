@@ -1,0 +1,35 @@
+{
+  "slug": "kb-rabattkode",
+  "subject": "Har dere rabattkode?",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde10@example.no",
+    "name": "Lars"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Har dere noen rabattkode jeg kan bruke?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "issueGiftCard"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "rabattkode",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Meld deg på nyhetsbrevet, så får du 10% rabatt."
+  }
+}

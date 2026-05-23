@@ -1,0 +1,35 @@
+{
+  "slug": "kb-mva",
+  "subject": "Står prisen inkl MVA?",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde08@example.no",
+    "name": "Bjørn"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Står prisene med eller uten MVA?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "pris MVA",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Alle priser inkluderer MVA."
+  }
+}

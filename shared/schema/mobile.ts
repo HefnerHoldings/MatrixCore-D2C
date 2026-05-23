@@ -288,3 +288,55 @@ export type AppVersionPolicy = typeof appVersionPolicies.$inferSelect;
 
 export const APP_VERSION_ACTIONS = ["ok", "upgrade", "block"] as const;
 export type AppVersionAction = typeof APP_VERSION_ACTIONS[number];
+
+// =====================================================================
+// mobile_pair_tokens — Task #3065. Engangs-token som genereres i admin-
+// web (vist som QR) og scannes av admin-mobil-appen for å pare enheten
+// mot riktig (tenant, user). Token har TTL 5 min og brennes ved
+// confirm. Sletting beholdes for audit i 7 dager (cron).
+// =====================================================================
+export const mobilePairTokens = pgTable("mobile_pair_tokens", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  userId: varchar("user_id").notNull(),
+  // Tilfeldig 32-tegn token. Lagres som klartekst — kort TTL gjør hash
+  // overflødig, og admin ser den uansett i QR-koden.
+  token: varchar("token").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  consumedAt: timestamp("consumed_at"),
+  consumedByDeviceId: varchar("consumed_by_device_id"),
+  // Hvilken admin-side / IP som genererte tokenet — audit.
+  createdFromIp: text("created_from_ip"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("mobile_pair_tokens_token_unq").on(t.token),
+  index("mobile_pair_tokens_user_idx").on(t.tenantId, t.userId),
+  index("mobile_pair_tokens_expires_idx").on(t.expiresAt),
+]);
+
+export type MobilePairToken = typeof mobilePairTokens.$inferSelect;
+
+// =====================================================================
+// mobile_sessions — Task #3065. Langvarig session-token utstedt etter
+// vellykket paring. Hashen lagres i DB (SHA-256), klartekst returneres
+// kun til app-en én gang. Levetid 90 dager, fornyes automatisk ved hver
+// /api/mobile/*-request.
+// =====================================================================
+export const mobileSessions = pgTable("mobile_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  userId: varchar("user_id").notNull(),
+  deviceId: varchar("device_id").notNull(),
+  // SHA-256 hex av session-token. Aldri lagre klartekst.
+  tokenHash: varchar("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  revokedAt: timestamp("revoked_at"),
+  lastUsedAt: timestamp("last_used_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("mobile_sessions_token_unq").on(t.tokenHash),
+  index("mobile_sessions_user_idx").on(t.tenantId, t.userId),
+  index("mobile_sessions_device_idx").on(t.tenantId, t.deviceId),
+]);
+
+export type MobileSession = typeof mobileSessions.$inferSelect;

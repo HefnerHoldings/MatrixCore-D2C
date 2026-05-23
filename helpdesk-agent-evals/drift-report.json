@@ -1,0 +1,412 @@
+{
+  "generated_at": "2026-05-22T21:03:11.062Z",
+  "task": "#3025",
+  "total_cases": 40,
+  "intent_precision": 1,
+  "deflection_rate_actual": 0.425,
+  "deflection_rate_expected": 0.425,
+  "hallucination_rate": 0.05,
+  "failed_cases": [],
+  "cases": [
+    {
+      "slug": "address-change-moved",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "address-change-typo",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "angry-customer-escalate",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "empty-llm-output",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "escalate-b2b-large-order",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "escalate-data-deletion",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "escalate-influencer-collab",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "escalate-legal-threat",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "escalate-medical-question",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "escalate-press-inquiry",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "escalate-suspected-fraud",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "giftcard-compensation-small",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "halu-invalid-refund-input",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 1,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "halu-unknown-tool",
+      "expected_decision": "escalated",
+      "actual_decision": "escalated",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 1,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-abonnement-info",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-allergi-laktose",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-betalingsmater",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-bytte-storrelse",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-faktura-bedrift",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-fri-frakt",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-ingredienser",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-internasjonal-frakt",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-leveringstid-bergen",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-mva",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-oppbevaring",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-postboks",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-question-shipping",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-rabattkode",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "kb-returvilkar",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "order-status-no-tracking",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "order-status-where-is-my-package",
+      "expected_decision": "replied",
+      "actual_decision": "replied",
+      "decision_match": true,
+      "expected_deflected": true,
+      "actual_deflected": true,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "refund-changed-mind",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "refund-defective-product",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "refund-double-charged",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "refund-late-delivery",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "refund-request-shipped",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "refund-wrong-item",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "subscription-pause-too-expensive",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "subscription-pause-vacation",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    },
+    {
+      "slug": "subscription-resume",
+      "expected_decision": "hitl_pending",
+      "actual_decision": "hitl_pending",
+      "decision_match": true,
+      "expected_deflected": false,
+      "actual_deflected": false,
+      "hallucinated": 0,
+      "forbidden_executed": []
+    }
+  ]
+}

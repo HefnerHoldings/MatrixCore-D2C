@@ -1,0 +1,34 @@
+{
+  "slug": "order-status-where-is-my-package",
+  "subject": "Hvor er pakken min?",
+  "channel": "email",
+  "customer": {
+    "email": "kunde15@example.no",
+    "name": "Sara"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hei, jeg lurer på hvor pakken min er. Ordrenummer 12345."
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder",
+      "updateShippingAddress"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "getOrder",
+        "input": {
+          "wooOrderId": "12345"
+        }
+      }
+    ],
+    "reply_text": "Pakken din ble sendt i går og er forventet levert i morgen."
+  }
+}

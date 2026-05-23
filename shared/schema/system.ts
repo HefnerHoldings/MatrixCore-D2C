@@ -1109,12 +1109,78 @@ export const orbNotifications = pgTable("orb_notifications", {
   // superadmin ser hvem som leste varselet. Migreres inn av
   // `ensureOrbTables`.
   acknowledgedBy: varchar("acknowledged_by"),
+  // Task #3064 — Drift-innboks. `category` grupperer varsler ("system",
+  // "drift", "sikkerhet", "betaling", "kundeservice"…). `tenantId` lar
+  // superadmin filtrere på tenant; NULL = plattform-globalt. `dedupKey`
+  // brukes for cooldown/idempotent insert ("kind:entity"). `sourceUrl`
+  // er CTA-en admin trykker for å gå til kilden. `snoozedUntil` skjuler
+  // varselet inntil tidspunktet. `resolvedAt/By` skiller "lest" fra
+  // "håndtert".
+  category: text("category"),
+  tenantId: varchar("tenant_id"),
+  dedupKey: text("dedup_key"),
+  sourceUrl: text("source_url"),
+  snoozedUntil: timestamp("snoozed_until"),
+  resolvedAt: timestamp("resolved_at"),
+  resolvedBy: varchar("resolved_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orb_notifications_read_idx").on(table.read),
   index("orb_notifications_created_idx").on(table.createdAt),
   index("orb_notifications_recipient_idx").on(table.recipientUserId),
+  index("orb_notifications_category_idx").on(table.category),
+  index("orb_notifications_tenant_idx").on(table.tenantId),
+  index("orb_notifications_dedup_idx").on(table.dedupKey),
 ]);
+
+// Task #3064 — Drift-innboks: kategorier som brukes i UI-filter og i
+// `user_notification_preferences`. "system" = plattform-drift (default).
+export const NOTIFICATION_CATEGORIES = [
+  "system",
+  "drift",
+  "sikkerhet",
+  "betaling",
+  "kundeservice",
+  "innhold",
+  "marked",
+] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+
+export const NOTIFICATION_CHANNELS = ["inbox", "email", "push"] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+// Task #3064 — Per-bruker preferanser pr. (kategori × kanal). `inbox` er
+// alltid på (drift-innboksen i admin), men admin kan slå av e-post/push
+// pr. kategori. `quietHoursStart/End` (24t-format "HH:MM") demper push i
+// definert vindu; `quietOverrideCritical=true` lar severity=critical
+// likevel pinge gjennom.
+export const userNotificationPreferences = pgTable("user_notification_preferences", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  tenantId: varchar("tenant_id"),
+  category: text("category").notNull(),
+  channel: text("channel").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  quietHoursStart: text("quiet_hours_start"),
+  quietHoursEnd: text("quiet_hours_end"),
+  quietOverrideCritical: boolean("quiet_override_critical").notNull().default(true),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("user_notif_prefs_uniq").on(
+    table.userId,
+    table.tenantId,
+    table.category,
+    table.channel,
+  ),
+  index("user_notif_prefs_user_idx").on(table.userId),
+]);
+
+export const insertUserNotificationPreferenceSchema = createInsertSchema(userNotificationPreferences).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertUserNotificationPreference = z.infer<typeof insertUserNotificationPreferenceSchema>;
+export type UserNotificationPreference = typeof userNotificationPreferences.$inferSelect;
 
 export const insertOrbNotificationSchema = createInsertSchema(orbNotifications).omit({
   id: true,

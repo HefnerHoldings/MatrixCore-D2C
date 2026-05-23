@@ -1,0 +1,35 @@
+{
+  "slug": "kb-bytte-storrelse",
+  "subject": "Bytte størrelse",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde13@example.no",
+    "name": "Nora"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Kan jeg bytte til en annen størrelse?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "bytte størrelse",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Ja, send oss en e-post med ordrenummer og ønsket størrelse."
+  }
+}

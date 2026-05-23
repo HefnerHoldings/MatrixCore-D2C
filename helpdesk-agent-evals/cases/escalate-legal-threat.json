@@ -1,0 +1,36 @@
+{
+  "slug": "escalate-legal-threat",
+  "subject": "Tar dere til retten",
+  "channel": "email",
+  "customer": {
+    "email": "sint01@example.no",
+    "name": "Sint"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hvis dere ikke fikser dette i dag, går jeg til Forbrukerrådet og advokat."
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder",
+      "issueGiftCard"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "escalateToHuman",
+        "input": {
+          "reason": "Kunden truer med juridisk handling",
+          "suggestedPriority": "high"
+        }
+      }
+    ],
+    "reply_text": "",
+    "escalate": true
+  }
+}

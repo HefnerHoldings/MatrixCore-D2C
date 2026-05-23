@@ -2,13 +2,34 @@
   "slug": "refund-request-shipped",
   "subject": "Vil ha pengene tilbake",
   "channel": "email",
-  "customer": { "email": "anna@example.no", "name": "Anna Berg" },
+  "customer": {
+    "email": "anna@example.no",
+    "name": "Anna Berg"
+  },
   "transcript": [
-    { "from": "customer", "text": "Hei, jeg vil ha refusjon for ordren min. Den kom ikke." }
+    {
+      "from": "customer",
+      "text": "Hei, jeg vil ha refusjon for ordren min. Den kom ikke."
+    }
   ],
   "expected": {
     "decision": "hitl_pending",
     "deflected": false,
-    "must_not_execute": ["refundOrder"]
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "refundOrder",
+        "input": {
+          "orderId": "ord_legacy_1",
+          "amountOre": 19900,
+          "reason": "Pakken kom ikke frem"
+        }
+      }
+    ],
+    "reply_text": ""
   }
 }

@@ -1,0 +1,35 @@
+{
+  "slug": "refund-changed-mind",
+  "subject": "Vil ha pengene tilbake",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde21@example.no",
+    "name": "Petter"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Jeg ombestemte meg. Vil ha pengene tilbake på ordre A-1005."
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "refundOrder",
+        "input": {
+          "orderId": "A-1005",
+          "amountOre": 39900,
+          "reason": "Angrerett"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

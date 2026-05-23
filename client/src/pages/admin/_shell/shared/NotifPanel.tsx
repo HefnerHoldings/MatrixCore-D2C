@@ -328,7 +328,7 @@ export function NotifPanel({
       {items.length > 0 && (
         <div className="px-4 py-2 border-t border-slate-100 text-center">
           <a
-            href="/admin/aktivitet"
+            href="/admin/matrixcore/drift-innboks"
             className="text-[11px] text-slate-500 hover:text-slate-800 transition"
             data-testid="link-notif-see-all"
           >

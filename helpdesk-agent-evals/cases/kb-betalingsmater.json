@@ -1,0 +1,35 @@
+{
+  "slug": "kb-betalingsmater",
+  "subject": "Betalingsmåter",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde04@example.no",
+    "name": "Mette"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hvilke betalingsmåter tilbyr dere?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "betalingsmåter",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Vi tilbyr Vipps, Klarna, kort og faktura."
+  }
+}

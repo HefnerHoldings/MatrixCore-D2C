@@ -1,0 +1,35 @@
+{
+  "slug": "kb-fri-frakt",
+  "subject": "Når har dere fri frakt?",
+  "channel": "email",
+  "customer": {
+    "email": "kunde03@example.no",
+    "name": "Per"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Har dere fri frakt over en viss sum?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "fri frakt grense",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Vi har fri frakt på ordre over 500 kr."
+  }
+}

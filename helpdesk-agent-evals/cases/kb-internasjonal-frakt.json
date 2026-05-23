@@ -1,0 +1,35 @@
+{
+  "slug": "kb-internasjonal-frakt",
+  "subject": "Sender dere til Sverige?",
+  "channel": "email",
+  "customer": {
+    "email": "kunde11@example.no",
+    "name": "Anders"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Sender dere til Sverige?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "levering Sverige internasjonalt",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Ja, vi sender til hele Norden."
+  }
+}

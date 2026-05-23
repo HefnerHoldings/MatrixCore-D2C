@@ -1,0 +1,34 @@
+{
+  "slug": "subscription-pause-too-expensive",
+  "subject": "Har ikke råd",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde26@example.no",
+    "name": "Berit"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Har ikke råd akkurat nå, pause sub_5003 i tre måneder."
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "pauseSubscription"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "pauseSubscription",
+        "input": {
+          "subscriptionId": "sub_5003",
+          "reason": "Økonomi"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "slug": "subscription-pause-vacation",
+  "subject": "Pause abonnement",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde24@example.no",
+    "name": "Inger"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Kan dere pause abonnementet mitt sub_5001 i sommer?"
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "pauseSubscription"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "pauseSubscription",
+        "input": {
+          "subscriptionId": "sub_5001",
+          "reason": "Ferie"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

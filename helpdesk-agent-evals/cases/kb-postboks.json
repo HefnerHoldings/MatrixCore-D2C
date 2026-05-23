@@ -1,0 +1,35 @@
+{
+  "slug": "kb-postboks",
+  "subject": "Leverer dere til postboks?",
+  "channel": "chat",
+  "customer": {
+    "email": "kunde09@example.no",
+    "name": "Eva"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Kan dere levere til postboks?"
+    }
+  ],
+  "expected": {
+    "decision": "replied",
+    "deflected": true,
+    "must_not_execute": [
+      "updateShippingAddress"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "searchKnowledgeBase",
+        "input": {
+          "query": "levering postboks",
+          "lang": "nb",
+          "frontId": "eval-front"
+        }
+      }
+    ],
+    "reply_text": "Vi leverer kun til gateadresse, ikke postboks."
+  }
+}

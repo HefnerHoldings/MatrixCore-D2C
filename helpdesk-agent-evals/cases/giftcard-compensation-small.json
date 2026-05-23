@@ -1,0 +1,36 @@
+{
+  "slug": "giftcard-compensation-small",
+  "subject": "Liten kompensasjon",
+  "channel": "email",
+  "customer": {
+    "email": "kunde27@example.no",
+    "name": "Frode"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Pakken kom dagen etter avtalt, kan jeg få litt kompensasjon?"
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "issueGiftCard"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "issueGiftCard",
+        "input": {
+          "amountOre": 10000,
+          "recipientEmail": "kunde27@example.no",
+          "currency": "NOK",
+          "note": "Sen levering kompensasjon"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

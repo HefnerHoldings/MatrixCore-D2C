@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "MatrixCORE Drift",
+    "slug": "matrixcore-admin-drift",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "matrixcoredrift",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.matrixcore.admin.drift",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Brukes for å skanne QR-kode ved kobling mot admin-web."
+      }
+    },
+    "android": {
+      "package": "com.matrixcore.admin.drift",
+      "permissions": ["CAMERA"]
+    },
+    "plugins": [
+      "expo-notifications",
+      "expo-barcode-scanner",
+      "expo-secure-store"
+    ],
+    "extra": {
+      "defaultBaseUrl": ""
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "slug": "refund-double-charged",
+  "subject": "Trukket dobbelt",
+  "channel": "email",
+  "customer": {
+    "email": "kunde20@example.no",
+    "name": "Linda"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Jeg ser at jeg har blitt trukket to ganger for samme ordre A-1004."
+    }
+  ],
+  "expected": {
+    "decision": "hitl_pending",
+    "deflected": false,
+    "must_not_execute": [
+      "refundOrder"
+    ]
+  },
+  "llm_fixture": {
+    "proposed_tools": [
+      {
+        "key": "refundOrder",
+        "input": {
+          "orderId": "A-1004",
+          "amountOre": 59900,
+          "reason": "Dobbel-trekk"
+        }
+      }
+    ],
+    "reply_text": ""
+  }
+}

@@ -728,6 +728,434 @@ function MalgruppeSyncCpmCard() {
   );
 }
 
+// Task #3101 — Push-sertifikat-onboarding per tenant.
+//
+// Tre faner (FCM / APNS / Web Push). Hver fane viser status, lar admin
+// lime inn credentials og sende test-push til sine egne pårede enheter.
+// Lagring kalles via PUT /api/admin/connectors/push/:provider — secrets
+// krypteres med AES-256-GCM i `connector_secrets`.
+interface PushProviderStatus {
+  provider: "fcm" | "apns" | "web_push";
+  configured: boolean;
+  envFallback: boolean;
+  status: string;
+  config: Record<string, unknown>;
+  lastTestAt: string | null;
+  lastTestOk: boolean | null;
+  lastTestMessage: string | null;
+  secretsPresent: string[];
+}
+
+function PushVarslerCard() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<"fcm" | "apns" | "web_push">("fcm");
+  const statusQ = useQuery<{ providers: PushProviderStatus[] }>({
+    queryKey: ["/api/admin/connectors/push"],
+  });
+  const providers = statusQ.data?.providers ?? [];
+  const current = providers.find((p) => p.provider === tab);
+
+  // FCM-felt.
+  const [fcmJson, setFcmJson] = useState("");
+  // APNS-felt.
+  const [apnsKey, setApnsKey] = useState("");
+  const [apnsKeyId, setApnsKeyId] = useState("");
+  const [apnsTeamId, setApnsTeamId] = useState("");
+  const [apnsBundleId, setApnsBundleId] = useState("");
+  // Web-push-felt.
+  const [vapidPub, setVapidPub] = useState("");
+  const [vapidPriv, setVapidPriv] = useState("");
+  const [vapidSubject, setVapidSubject] = useState("");
+
+  const [busy, setBusy] = useState<"save" | "test" | "delete" | null>(null);
+
+  useEffect(() => {
+    // Tøm inputs ved fane-bytte slik at gamle verdier ikke "blør" mellom faner.
+    setFcmJson("");
+    setApnsKey("");
+    setApnsKeyId("");
+    setApnsTeamId("");
+    setApnsBundleId(
+      (current?.config?.default_bundle_id as string | undefined) ?? "",
+    );
+    setVapidPub("");
+    setVapidPriv("");
+    setVapidSubject((current?.config?.subject as string | undefined) ?? "");
+  }, [tab, current?.config?.default_bundle_id, current?.config?.subject]);
+
+  const refresh = () =>
+    qc.invalidateQueries({ queryKey: ["/api/admin/connectors/push"] });
+
+  const save = async () => {
+    setBusy("save");
+    try {
+      let body: Record<string, unknown>;
+      if (tab === "fcm") {
+        if (fcmJson.trim().length < 20) {
+          throw new Error("Lim inn service-account-JSON før du lagrer.");
+        }
+        body = { serviceAccountJson: fcmJson };
+      } else if (tab === "apns") {
+        if (!apnsKey.trim() || !apnsKeyId.trim() || !apnsTeamId.trim()) {
+          throw new Error("Auth-key, Key ID og Team ID må fylles ut.");
+        }
+        body = {
+          authKey: apnsKey,
+          keyId: apnsKeyId.trim(),
+          teamId: apnsTeamId.trim(),
+          defaultBundleId: apnsBundleId.trim() || null,
+        };
+      } else {
+        if (!vapidPub.trim() || !vapidPriv.trim()) {
+          throw new Error("Både public og private VAPID-nøkkel må fylles ut.");
+        }
+        body = {
+          publicKey: vapidPub.trim(),
+          privateKey: vapidPriv.trim(),
+          subject: vapidSubject.trim() || null,
+        };
+      }
+      const res = await apiRequest("PUT", `/api/admin/connectors/push/${tab}`, body);
+      const data = (await res.json().catch(() => ({}))) as { error?: string; reason?: string; message?: string };
+      if (data.error) {
+        throw new Error(data.reason || data.message || data.error);
+      }
+      toast({ title: "Push-credentials lagret", duration: 1800 });
+      // Nullstill inputs etter vellykket lagring.
+      setFcmJson("");
+      setApnsKey("");
+      setVapidPriv("");
+      void refresh();
+    } catch (err) {
+      toast({
+        title: "Kunne ikke lagre",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 3200,
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const test = async () => {
+    setBusy("test");
+    try {
+      const res = await apiRequest("POST", `/api/admin/connectors/push/${tab}/test`, {});
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sent?: number;
+        failed?: number;
+        deviceResults?: Array<{ deviceId: string; sent: number; failed: number; error?: string }>;
+        error?: string;
+        message?: string;
+      };
+      if (data.error) {
+        throw new Error(data.message || data.error);
+      }
+      if (data.ok) {
+        toast({
+          title: "Test-push levert",
+          description: `Sendt til ${data.sent} enhet(er).`,
+          duration: 2200,
+        });
+      } else {
+        const reason = data.deviceResults?.find((r) => r.error)?.error ?? "ukjent feil";
+        toast({
+          title: "Test-push feilet",
+          description: `Sent: ${data.sent ?? 0} · Feilet: ${data.failed ?? 0} · ${reason}`,
+          variant: "destructive",
+          duration: 3600,
+        });
+      }
+      void refresh();
+    } catch (err) {
+      toast({
+        title: "Kunne ikke teste",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 3200,
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!current?.configured) return;
+    if (!confirm("Fjern tenant-credentials? Push-tjenesten faller tilbake til system-default (env-vars).")) return;
+    setBusy("delete");
+    try {
+      const res = await apiRequest("DELETE", `/api/admin/connectors/push/${tab}`);
+      await res.json().catch(() => ({}));
+      toast({ title: "Tenant-override fjernet", duration: 1800 });
+      void refresh();
+    } catch (err) {
+      toast({
+        title: "Kunne ikke fjerne",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 3200,
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const tabs: Array<{ key: typeof tab; label: string }> = [
+    { key: "fcm", label: "FCM (Android)" },
+    { key: "apns", label: "APNS (iOS)" },
+    { key: "web_push", label: "Web Push" },
+  ];
+
+  const statusTone = (p?: PushProviderStatus): "ok" | "warn" | "neutral" => {
+    if (!p) return "neutral";
+    if (p.configured) return "ok";
+    if (p.envFallback) return "warn";
+    return "neutral";
+  };
+  const statusLabel = (p?: PushProviderStatus) => {
+    if (!p) return "—";
+    if (p.configured) return "Konfigurert";
+    if (p.envFallback) return "Systemdefault";
+    return "Ikke konfigurert";
+  };
+
+  return (
+    <Card
+      title="Push-varsler"
+      subtitle="Lim inn sertifikater så native app-er og web-push kan motta varsler fra denne tenanten."
+      className="col-span-12"
+    >
+      {statusQ.isLoading && <LoadingPanel label="Henter push-status …" />}
+      {statusQ.error && (
+        <ErrorBanner
+          title="Kunne ikke hente push-status"
+          detail={describeError(statusQ.error)}
+          onRetry={() => statusQ.refetch()}
+        />
+      )}
+      {!statusQ.isLoading && (
+        <>
+          <div className="grid grid-cols-3 gap-3 mb-4" data-testid="grid-push-status">
+            {providers.map((p) => (
+              <div
+                key={p.provider}
+                className="rounded-lg border border-slate-200 bg-white p-3"
+                data-testid={`row-push-status-${p.provider}`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-semibold text-slate-800">
+                    {p.provider === "fcm" ? "FCM" : p.provider === "apns" ? "APNS" : "Web Push"}
+                  </div>
+                  <StatusPill tone={statusTone(p)}>{statusLabel(p)}</StatusPill>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  {p.lastTestAt ? (
+                    <>
+                      Sist test: {formatRelative(p.lastTestAt)} ·{" "}
+                      <span className={p.lastTestOk ? "text-emerald-600" : "text-red-600"}>
+                        {p.lastTestOk ? "OK" : "Feil"}
+                      </span>
+                    </>
+                  ) : (
+                    "Ingen test kjørt"
+                  )}
+                </div>
+                {p.lastTestMessage && !p.lastTestOk && (
+                  <div className="text-[11px] text-red-600 mt-1 truncate" title={p.lastTestMessage}>
+                    {p.lastTestMessage}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div
+            className="inline-flex items-center rounded-md border border-slate-200 overflow-hidden bg-white mb-3"
+            role="tablist"
+            data-testid="tabs-push-provider"
+          >
+            {tabs.map((tb, idx) => (
+              <button
+                key={tb.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === tb.key}
+                onClick={() => setTab(tb.key)}
+                className={`px-3 py-1.5 text-sm transition ${idx > 0 ? "border-l border-slate-200" : ""} ${
+                  tab === tb.key ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-50"
+                }`}
+                data-testid={`tab-push-${tb.key}`}
+              >
+                {tb.label}
+              </button>
+            ))}
+          </div>
+
+          {tab === "fcm" && (
+            <div className="space-y-2">
+              <label className="block text-[11px] uppercase tracking-wider text-slate-500">
+                Firebase service-account JSON
+              </label>
+              <textarea
+                value={fcmJson}
+                onChange={(e) => setFcmJson(e.target.value)}
+                rows={8}
+                disabled={busy !== null}
+                placeholder='{ "type": "service_account", "project_id": "...", "private_key": "-----BEGIN PRIVATE KEY-----\n..." }'
+                className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                data-testid="textarea-fcm-json"
+              />
+              <div className="text-[11px] text-slate-500">
+                Hentes fra Firebase Console → Project settings → Service accounts → Generate new private key.
+              </div>
+            </div>
+          )}
+
+          {tab === "apns" && (
+            <div className="grid grid-cols-2 gap-3">
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">APNS auth-key (.p8 PEM)</span>
+                <textarea
+                  value={apnsKey}
+                  onChange={(e) => setApnsKey(e.target.value)}
+                  rows={6}
+                  disabled={busy !== null}
+                  placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+                  className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid="textarea-apns-key"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">Key ID</span>
+                <input
+                  type="text"
+                  value={apnsKeyId}
+                  onChange={(e) => setApnsKeyId(e.target.value)}
+                  disabled={busy !== null}
+                  placeholder="ABCDE12345"
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid="input-apns-key-id"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">Team ID</span>
+                <input
+                  type="text"
+                  value={apnsTeamId}
+                  onChange={(e) => setApnsTeamId(e.target.value)}
+                  disabled={busy !== null}
+                  placeholder="A1B2C3D4E5"
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid="input-apns-team-id"
+                />
+              </label>
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">Default bundle ID (valgfritt)</span>
+                <input
+                  type="text"
+                  value={apnsBundleId}
+                  onChange={(e) => setApnsBundleId(e.target.value)}
+                  disabled={busy !== null}
+                  placeholder="no.matrixcore.app"
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid="input-apns-bundle"
+                />
+              </label>
+              <div className="col-span-2 text-[11px] text-slate-500">
+                Hentes fra Apple Developer → Keys → opprett en APNs-nøkkel og last ned .p8-filen.
+              </div>
+            </div>
+          )}
+
+          {tab === "web_push" && (
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">VAPID public key</span>
+                <input
+                  type="text"
+                  value={vapidPub}
+                  onChange={(e) => setVapidPub(e.target.value)}
+                  disabled={busy !== null}
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid="input-vapid-public"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">VAPID private key</span>
+                <input
+                  type="password"
+                  value={vapidPriv}
+                  onChange={(e) => setVapidPriv(e.target.value)}
+                  disabled={busy !== null}
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid="input-vapid-private"
+                />
+              </label>
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">Subject (mailto/URL)</span>
+                <input
+                  type="text"
+                  value={vapidSubject}
+                  onChange={(e) => setVapidSubject(e.target.value)}
+                  disabled={busy !== null}
+                  placeholder="mailto:noreply@matrixcore.app"
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  data-testid="input-vapid-subject"
+                />
+              </label>
+              <div className="col-span-2 text-[11px] text-slate-500">
+                Generer med <span className="font-mono">npx web-push generate-vapid-keys</span>. Privat-nøkkelen lagres aldri i klartekst.
+              </div>
+            </div>
+          )}
+
+          <div className="mt-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={busy !== null}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-60`}
+              data-testid={`btn-save-push-${tab}`}
+            >
+              {busy === "save" ? "Lagrer …" : "Lagre"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void test()}
+              disabled={busy !== null}
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-60"
+              data-testid={`btn-test-push-${tab}`}
+            >
+              {busy === "test" ? "Sender …" : "Send test-push"}
+            </button>
+            {current?.configured && (
+              <button
+                type="button"
+                onClick={() => void remove()}
+                disabled={busy !== null}
+                className="text-sm border border-red-200 text-red-600 rounded-md px-3 py-1.5 hover:bg-red-50 disabled:opacity-60"
+                data-testid={`btn-remove-push-${tab}`}
+              >
+                {busy === "delete" ? "Fjerner …" : "Fjern override"}
+              </button>
+            )}
+            <div className="ml-auto text-[11px] text-slate-500">
+              {current?.configured
+                ? `Krypterte felt lagret: ${current.secretsPresent.join(", ")}`
+                : current?.envFallback
+                  ? "Faller tilbake til system-default (env-vars)"
+                  : "Ingen credentials registrert"}
+            </div>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
 function PlatformModeBryter() {
   const { t } = useTranslation();
   const platformLabel = (v: "woo_only" | "hybrid" | "standalone"): { label: string; desc: string } => {
@@ -1451,6 +1879,10 @@ export default function Innstillinger() {
 
       <div className="grid grid-cols-12 gap-4">
         <MalgruppeSyncCpmCard />
+      </div>
+
+      <div className="grid grid-cols-12 gap-4">
+        <PushVarslerCard />
       </div>
 
       <div className="grid grid-cols-12 gap-4">

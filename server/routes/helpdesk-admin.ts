@@ -15,12 +15,15 @@ import {
   helpdeskTickets,
   helpdeskTicketMessages,
   helpdeskKbArticles,
+  helpdeskKbGaps,
   helpdeskTicketCsat,
   users,
 } from "@shared/schema";
 import {
   getKbArticle, listKbArticles, searchKbArticles, slugify, incrementKbUsage,
+  snapshotKbArticleVersion, listKbArticleVersions,
 } from "../services/helpdesk/kb";
+import { scheduleKbEmbeddingRefresh } from "../services/helpdesk/kb-embeddings";
 import {
   appendMessage,
   dispatchCsatForTicket,
@@ -678,7 +681,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     res.json({ ok: true });
   });
 
-  // ---------- Knowledge base (Task #2466) ----------
+  // ---------- Knowledge base (Task #2466, #3023) ----------
   const kbSchema = z.object({
     title: z.string().min(1).max(240),
     slug: z.string().min(1).max(120).optional(),
@@ -687,6 +690,10 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     tags: z.array(z.string()).optional(),
     published: z.boolean().optional(),
     brandId: z.string().nullable().optional(),
+    // Task #3023 — Front-/språk-scope eksponert i admin-UI.
+    frontId: z.string().nullable().optional(),
+    language: z.string().max(16).nullable().optional(),
+    changeNote: z.string().max(400).optional().nullable(),
   });
 
   app.get("/api/admin/helpdesk/kb", requireAdmin, async (req, res) => {
@@ -727,10 +734,18 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
         bodyMd: parsed.data.bodyMd,
         summary: parsed.data.summary ?? null,
         tags: parsed.data.tags ?? [],
+        frontId: parsed.data.frontId ?? null,
+        language: parsed.data.language ?? null,
         published: parsed.data.published ?? false,
         createdBy: req.session?.userId ?? null,
       }).returning();
+      await snapshotKbArticleVersion(t, row.id, {
+        changedBy: req.session?.userId ?? null,
+        changeNote: parsed.data.changeNote ?? "Opprettet",
+      });
       await logAudit(req, "helpdesk_kb_created", "helpdesk_kb_article", row.id, { slug });
+      // Task #3023 — Embedding regenereres ved publisering. Fire-and-forget.
+      if (row.published) scheduleKbEmbeddingRefresh(t, row.id);
       res.json({ article: row });
     } catch (err) {
       const msg = String(err instanceof Error ? err.message : err);
@@ -754,13 +769,41 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     if (parsed.data.tags !== undefined) patch.tags = parsed.data.tags;
     if (parsed.data.published !== undefined) patch.published = parsed.data.published;
     if (parsed.data.brandId !== undefined) patch.brandId = parsed.data.brandId;
+    if (parsed.data.frontId !== undefined) patch.frontId = parsed.data.frontId;
+    if (parsed.data.language !== undefined) patch.language = parsed.data.language;
+    // Vi trenger forrige state for å avgjøre om vi går utkast→publisert.
+    const [prev] = await db.select().from(helpdeskKbArticles)
+      .where(and(eq(helpdeskKbArticles.tenantId, t), eq(helpdeskKbArticles.id, req.params.id)))
+      .limit(1);
+    if (!prev) return res.status(404).json({ error: "ikke funnet" });
     try {
       const [row] = await db.update(helpdeskKbArticles)
         .set(patch)
         .where(and(eq(helpdeskKbArticles.tenantId, t), eq(helpdeskKbArticles.id, req.params.id)))
         .returning();
       if (!row) return res.status(404).json({ error: "ikke funnet" });
+      // Snapshot kun hvis innholdet faktisk er endret (ikke for ren publisert-toggle).
+      const contentChanged =
+        (patch.title !== undefined && patch.title !== prev.title) ||
+        (patch.bodyMd !== undefined && patch.bodyMd !== prev.bodyMd) ||
+        (patch.summary !== undefined && patch.summary !== prev.summary) ||
+        (patch.tags !== undefined) ||
+        (patch.slug !== undefined && patch.slug !== prev.slug) ||
+        (patch.frontId !== undefined && patch.frontId !== prev.frontId) ||
+        (patch.language !== undefined && patch.language !== prev.language);
+      if (contentChanged) {
+        await snapshotKbArticleVersion(t, row.id, {
+          changedBy: req.session?.userId ?? null,
+          changeNote: parsed.data.changeNote ?? null,
+        });
+      }
       await logAudit(req, "helpdesk_kb_updated", "helpdesk_kb_article", row.id);
+      // Task #3023 — Trigger embedding-refresh ved overgang utkast→publisert
+      // og når en allerede publisert artikkel får endret innhold.
+      const justPublished = row.published && !prev.published;
+      if (justPublished || (row.published && contentChanged)) {
+        scheduleKbEmbeddingRefresh(t, row.id);
+      }
       res.json({ article: row });
     } catch (err) {
       const msg = String(err instanceof Error ? err.message : err);
@@ -782,6 +825,46 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
   app.post("/api/admin/helpdesk/kb/:id/used", requireAdmin, async (req, res) => {
     const t = requireTenant(req, res); if (!t) return;
     await incrementKbUsage(t, req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Task #3023 — Versjons-historikk for KB-artikkel.
+  app.get("/api/admin/helpdesk/kb/:id/versions", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const versions = await listKbArticleVersions(t, req.params.id);
+    res.json({ versions });
+  });
+
+  // Task #3023 — Re-trigger embedding manuelt (admin-knapp for diagnose).
+  app.post("/api/admin/helpdesk/kb/:id/reembed", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const { refreshKbArticleEmbedding } = await import("../services/helpdesk/kb-embeddings");
+    const result = await refreshKbArticleEmbedding(t, req.params.id, { force: true });
+    res.json({ result });
+  });
+
+  // Task #3023 — KB-gap-listen vises ved siden av artikkel-listen så admin
+  // kan klikke "lag artikkel fra gap". Bare gaps fra siste 60 dager,
+  // sortert etter forekomster og siste hendelse.
+  app.get("/api/admin/helpdesk/kb-gaps", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? 50), 10) || 50));
+    const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    const rows = await db.select().from(helpdeskKbGaps)
+      .where(and(
+        eq(helpdeskKbGaps.tenantId, t),
+        gte(helpdeskKbGaps.lastSeenAt, since),
+      ))
+      .orderBy(desc(helpdeskKbGaps.occurrences), desc(helpdeskKbGaps.lastSeenAt))
+      .limit(limit);
+    res.json({ gaps: rows });
+  });
+
+  app.delete("/api/admin/helpdesk/kb-gaps/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    await db.delete(helpdeskKbGaps)
+      .where(and(eq(helpdeskKbGaps.tenantId, t), eq(helpdeskKbGaps.id, req.params.id)));
+    await logAudit(req, "helpdesk_kb_gap_dismissed", "helpdesk_kb_gap", req.params.id);
     res.json({ ok: true });
   });
 

@@ -113,8 +113,47 @@ function renderHtml(report: HelpdeskReport, weekKey: string): string {
         </tr></thead>
         <tbody>${channels || `<tr><td colspan="4" style="padding:8px;color:#78716c">Ingen saker i perioden.</td></tr>`}</tbody>
       </table>
+      ${renderAiAgentSection(report)}
       <p style="font-size:12px;color:#78716c;margin-top:16px">Full data ligger i CSV-vedlegget.</p>
     </div>
+  `;
+}
+
+// Task #3024 — AI-agent-snapshot i ukentlig rapport. Viser deflection-rate,
+// CSAT-delta (agent vs menneske), kost-per-sak og uke-til-uke-trend, samt
+// budsjett-brudd hvis aktivt.
+function renderAiAgentSection(report: HelpdeskReport): string {
+  const ai = report.aiAgent;
+  if (!ai || ai.ticketsHandled === 0) return "";
+  const fmtKr = (ore: number) => `${(ore / 100).toFixed(2)} kr`;
+  const fmtDelta = (cur: number, prev: number, unit: "pct" | "kr" | "score") => {
+    const diff = cur - prev;
+    const sign = diff > 0 ? "+" : "";
+    if (unit === "pct") return `${sign}${(diff * 100).toFixed(1)} pp`;
+    if (unit === "kr") return `${sign}${(diff / 100).toFixed(2)} kr`;
+    return `${sign}${diff.toFixed(2)}`;
+  };
+  const breachRow = ai.budget?.breached
+    ? `<tr><td style="padding:4px 12px 4px 0;color:#b91c1c">Budsjett-brudd</td><td><b style="color:#b91c1c">Over med ${fmtKr(ai.budget.overspendOre)} / sak</b></td></tr>`
+    : (ai.budget ? `<tr><td style="padding:4px 12px 4px 0">Budsjett-terskel</td><td><b>${fmtKr(ai.budget.costPerTicketThresholdOre)} / sak</b></td></tr>` : "");
+  const prev = ai.previous;
+  const trendRows = prev ? `
+    <tr><td style="padding:4px 12px 4px 0;color:#78716c">Δ deflection (uke-til-uke)</td><td>${fmtDelta(ai.deflectionRate, prev.deflectionRate, "pct")}</td></tr>
+    <tr><td style="padding:4px 12px 4px 0;color:#78716c">Δ kost/sak (uke-til-uke)</td><td>${fmtDelta(ai.averageCostPerTicketOre, prev.averageCostPerTicketOre, "kr")}</td></tr>
+  ` : "";
+  return `
+    <h3 style="margin:16px 0 6px 0;font-size:14px">AI-helpdesk-agent (siste ${ai.windowDays} dager)</h3>
+    <table style="border-collapse:collapse;font-size:13px">
+      <tr><td style="padding:4px 12px 4px 0">Saker håndtert</td><td><b>${ai.ticketsHandled}</b></td></tr>
+      <tr><td style="padding:4px 12px 4px 0">Deflection-rate</td><td><b>${(ai.deflectionRate * 100).toFixed(1)} %</b></td></tr>
+      <tr><td style="padding:4px 12px 4px 0">Kost / sak (snitt)</td><td><b>${fmtKr(ai.averageCostPerTicketOre)}</b></td></tr>
+      <tr><td style="padding:4px 12px 4px 0">Total LLM-kost</td><td><b>${fmtKr(ai.totalCostOre)}</b></td></tr>
+      <tr><td style="padding:4px 12px 4px 0">CSAT etter agent (${ai.csatAfterAgentResponses} svar)</td><td><b>${fmtScore(ai.csatAfterAgentAverage)}</b></td></tr>
+      <tr><td style="padding:4px 12px 4px 0">CSAT etter menneske (${ai.csatAfterHumanResponses} svar)</td><td><b>${fmtScore(ai.csatAfterHumanAverage)}</b></td></tr>
+      <tr><td style="padding:4px 12px 4px 0">CSAT-delta (agent − menneske)</td><td><b>${ai.csatDelta != null ? ai.csatDelta.toFixed(2) : "—"}</b></td></tr>
+      ${breachRow}
+      ${trendRows}
+    </table>
   `;
 }
 

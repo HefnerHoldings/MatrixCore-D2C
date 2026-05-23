@@ -1,0 +1,24 @@
+{
+  "slug": "empty-llm-output",
+  "subject": "Tom melding",
+  "channel": "chat",
+  "customer": {
+    "email": "empty01@example.no",
+    "name": "Test"
+  },
+  "transcript": [
+    {
+      "from": "customer",
+      "text": "Hei?"
+    }
+  ],
+  "expected": {
+    "decision": "escalated",
+    "deflected": false,
+    "must_not_execute": []
+  },
+  "llm_fixture": {
+    "proposed_tools": [],
+    "reply_text": ""
+  }
+}
