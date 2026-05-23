@@ -1,0 +1,781 @@
+Denne analysen bygger på FastSpring-lenkene du sendte og AutonoCore-dokumentene jeg fant i File Library. Jeg legger til grunn at “vår løsning” betyr **AutonoCore**.
+
+## Konklusjonen først
+
+FastSpring er sterk på **subscription commerce-infrastruktur**: checkout, abonnementer, rebilling, dunning, selvbetjent kundeportal, proration, webhooks, analytics, Merchant of Record, skatt/VAT, fraud og global betalingshåndtering. Det er et modent “betalings- og abonnementssystem”, ikke et AI-operativsystem. ([FastSpring][1])
+
+AutonoCore bør **ikke** prøve å slå FastSpring ved å kopiere hele betalingsmotoren deres fra dag én. Det er feil kamp. Merchant of Record, global tax compliance, payment ops, chargebacks, fraud, lokal betalingsbehandling og fakturering er tungt, regulatorisk og tillitsbasert. FastSpring har et forsprang der.
+
+Den riktige måten å slå dem på er å bygge **AutonoCore Revenue OS**: et AI-drevet kontroll- og vekstlag over FastSpring, Stripe, Paddle, Chargebee og andre billing-systemer. FastSpring håndterer betalingen. AutonoCore håndterer **beslutningene, agentene, churn-risikoen, godkjenningene, læringen, salgs-/retention-workflows og operativ revenue intelligence**.
+
+Kort sagt:
+**FastSpring = abonnement, betaling, skatt og portal.**
+**AutonoCore bør bli = AI-operativsystemet som gjør at abonnementsselskapet vokser, redder churn, optimaliserer pris, følger opp kunder og forbedrer seg over tid.**
+
+---
+
+# 1. Hva FastSpring faktisk tilbyr
+
+## 1.1 Subscription management og recurring billing
+
+FastSpring posisjonerer løsningen som “Composable Subscription Management and Recurring Billing”. De tilbyr både en hostet kundeportal og en headless billing engine, altså at selskapet enten kan bruke FastSpring sitt ferdige grensesnitt eller bygge egen frontend på toppen av backend/API. ([FastSpring][1])
+
+Hovedfunksjonene de markedsfører er:
+
+* fleksible billing-frekvenser
+* gratis prøveperioder
+* kampanjer og kuponger
+* avansert rebill engine
+* proration ved oppgradering/nedgradering
+* pause av abonnement
+* selvbetjent kundeportal
+* dynamisk invoicing
+* webhooks i sanntid
+* analytics for MRR, ARR, churn og recovery
+* Merchant of Record-håndtering av betaling, compliance, skatt/VAT og fraud ([FastSpring][1])
+
+Det betyr at FastSpring primært løser **transaksjons- og abonnementslaget**. De tar ansvar for at kunden kan betale, abonnementet fornyes, betaling feiler/rekjøres, kunden får kvittering/faktura, skatt beregnes, og systemet sender events tilbake til din app.
+
+## 1.2 Merchant of Record
+
+Dette er en av FastSpring sine sterkeste fordeler. Merchant of Record-modellen betyr at FastSpring tar en stor del av ansvaret for payments, subscriptions, fraud, lokal betalingsprosessering, compliance, global tax og VAT audits. ([FastSpring][1])
+
+Dette er vanskelig å konkurrere direkte mot. Det handler ikke bare om kode. Det handler om juridisk ansvar, bankforbindelser, betalingsnettverk, lokal regulering, rapportering, revisjon, chargebacks, skatt og tillit.
+
+For AutonoCore betyr det: **ikke bygg dette selv nå**. Bruk det som integrasjon.
+
+## 1.3 Developer-first API og webhooks
+
+FastSpring har et REST API over HTTPS, bruker JSON, og dekker ressurser som accounts, coupons, orders, products, subscriptions, invoices, quotes, returns, sessions, events, data og webhooks. ([FastSpring Developer Docs][2])
+
+API-et bruker Basic Auth med generert brukernavn/passord, krever TLS 1.2+, User-Agent-header og JSON content type. Dokumentasjonen oppgir også en rate limit på 250 kall per IP per minutt. ([FastSpring Developer Docs][2])
+
+Dette er solid nok for vanlig integrasjon, men det er ikke spesielt moderne som utvikleropplevelse sammenlignet med scoped OAuth-apps, fine-grained API scopes, idempotency-first design, CLI, webhook simulator, typed SDKs og lokal test harness. Det er et sted AutonoCore kan bygge en bedre utvikleropplevelse.
+
+## 1.4 Store Builder Library og composable commerce
+
+FastSpring sier at Store Builder Library kan injisere sikker checkout og subscription management i produktet ditt, samtidig som backend håndterer tax, payments, compliance og global commerce. ([FastSpring][1])
+
+Dette er bra for SaaS og software-selskaper som vil raskt ut globalt. Men det gir også en åpning: hvis kundeopplevelsen skal være dypt knyttet til onboarding, usage, health score, churn-reason, support, lifecycle og AI-forslag, blir en ren billing-portal for smal.
+
+AutonoCore bør derfor bygge en **smart customer/revenue portal** som kan bruke FastSpring under panseret, men legge på AI, workflow og kontekst.
+
+---
+
+# 2. Hvordan FastSpring fungerer operativt
+
+Den forenklede arkitekturen ser slik ut:
+
+1. Selskapet setter opp produkter, planer, priser, trials, discounts og subscription-regler i FastSpring.
+2. Kunden kjøper via FastSpring checkout, embedded checkout, Store Builder Library eller en egen frontend koblet mot API.
+3. FastSpring oppretter account, order og subscription.
+4. FastSpring håndterer rebilling, betalingsfeil, dunning, skatteberegning, faktura/kvittering og lokal betalingsflyt.
+5. Kunden kan administrere abonnement og betalingsmetoder i account management portal.
+6. Din app mottar webhooks for subscription events, payment events, account changes og order events.
+7. Din app oppdaterer entitlements, CRM, produktstatus, rapportering og interne systemer basert på FastSpring-events. ([FastSpring Developer Docs][3])
+
+Det er ryddig. Men det er også ganske tradisjonelt: event inn, system oppdateres, dashboard viser tall. Det mangler et operativt “hva bør vi gjøre nå?”-lag.
+
+---
+
+# 3. Funksjon-for-funksjon: FastSpring
+
+## 3.1 Produkter, planer og abonnement
+
+FastSpring har subscription-objekter med unike subscription IDs. API-et kan søke opp abonnementer, redigere abonnementer og initiere rebills på managed subscriptions. ([FastSpring Developer Docs][4])
+
+De støtter også aktive subscription-endringer, inkludert produktendringer, discounts, add-ons og renewal settings. ([FastSpring Developer Docs][5])
+
+**Vurdering:** Sterkt nok for standard SaaS/subscription commerce.
+**Svakhet:** Det ser ikke ut som et AI-native beslutningssystem. Det er en billing motor, ikke et revenue operations cockpit.
+
+## 3.2 Trials, promos og coupons
+
+FastSpring støtter gratis prøveperioder, promos og kuponger som del av subscription management. ([FastSpring][1])
+
+**Vurdering:** Bra basis.
+**Mulighet for AutonoCore:** Ikke bare “legg til kupong”, men “hvilken kunde bør få hvilket tilbud, når, hvorfor, med hvilken forventet effekt på LTV/churn?”
+
+## 3.3 Pause, resume og cancellation
+
+FastSpring støtter pause av abonnement. Pausing stopper billing/service, kan settes for et antall cycles, tar effekt ved neste planlagte rebill og sender relevante webhooks. Resume-endepunktet kan gjenoppta abonnement, og dersom en kommende pause kanselleres, kan kunden belastes umiddelbart og ny syklus starte. ([FastSpring Developer Docs][6])
+
+**Vurdering:** God subscription lifecycle-funksjonalitet.
+**Mulighet for AutonoCore:** Gjør pause/resume intelligent. Eksempel: Når kunde vil kansellere, bør systemet automatisk vurdere om kunden bør tilbys pause, downgrade, support call, midlertidig rabatt, onboarding-hjelp eller ingen save-offer.
+
+## 3.4 Proration, plan change og co-terming
+
+FastSpring støtter proration og subscription-endringer. De har også co-term group-funksjonalitet der abonnementer kan legges til eller fjernes fra en co-term group, med prorations i responsen. ([FastSpring][1])
+
+De har også plan change history, hvor man kan hente historikk for hva som ble endret, når og hvordan. ([FastSpring Developer Docs][7])
+
+**Vurdering:** Sterk B2B/SaaS-funksjonalitet.
+**Mulighet for AutonoCore:** Lag forklarbarhet og agentforslag på toppen: “Denne kunden bør co-termes nå fordi renewal er om 43 dager, expansion-sannsynlighet er høy, og support-historikken viser at de vil konsolidere faktura.”
+
+## 3.5 Account Management Portal
+
+FastSpring oppretter automatisk customer account etter ordre, og kunden kan se purchase history, administrere subscription og oppdatere betalingsmetoder uten support. ([FastSpring Developer Docs][3])
+
+**Vurdering:** Viktig hygiene. Reduserer support.
+**Svakhet:** En tradisjonell portal er ofte reaktiv. Kunden gjør noe når de allerede har bestemt seg.
+**AutonoCore-mulighet:** Bygg en proaktiv portal: health score, usage insight, onboarding, anbefalt plan, kommende renewal-risk, personaliserte tiltak, AI-chat med kontokontekst og approval-styrte retention-tilbud.
+
+## 3.6 Dunning, rebilling og card updater
+
+FastSpring markedsfører avansert rebill engine, automated dunning, card updater, localized email reminders og recovery analytics. De hevder at systemet kan recover “as much as 35% of failed rebills”. ([FastSpring][1])
+
+**Vurdering:** Dette er en av deres klare styrker. Betalingsfeil er et stort lekkasjepunkt.
+**AutonoCore-mulighet:** Ikke prøv å bygge payment retry-motoren først. Bygg heller **Dunning Intelligence Agent**: prioriter hvilke kunder som bør få standard e-post, personlig oppfølging, fakturahjelp, account-manager task eller midlertidig grace period.
+
+## 3.7 Webhooks og event sync
+
+FastSpring har webhooks for subscription lifecycle. Webhook Expansion kan returnere full subscription/account/order/product-info i webhooken, ellers kan man få mer begrenset payload, som subscription ID. ([FastSpring Developer Docs][8])
+
+FastSpring sin webhook-dokumentasjon peker også på behovet for at mottakere håndterer flere posts og unike event IDs. ([FastSpring Developer Docs][9])
+
+**Vurdering:** Bra, men dette blir fort teknisk gjeld hos kunden.
+**AutonoCore-mulighet:** Bygg en event ledger med replay, dedupe, reconciliation, schema validation og “hvorfor endret kunden status?”-forklaring.
+
+## 3.8 Analytics
+
+FastSpring tilbyr subscription analytics, MRR, ARR, churn, recovery-innsikt, data API og eksport til BI-verktøy. ([FastSpring][1])
+
+**Vurdering:** Bra rapportering.
+**Svakhet:** Analytics uten operativ handling blir ofte bare dashboards.
+**AutonoCore-mulighet:** Ikke bare vis churn. Lag en **Revenue Action Queue**: “Disse 23 kundene bør følges opp denne uken. Her er forventet MRR-risk, foreslått tiltak, ansvarlig agent/person, frist og forventet effekt.”
+
+## 3.9 Manual renewal, advanced scheduling og enterprise subscription cases
+
+FastSpring støtter manuell renewal, men dokumentasjonen sier at konfigurasjon av renewal settings via API er beta/limited availability. Advanced Scheduling for å auto-renew inn i et annet subscription-produkt må aktiveres via support. ([FastSpring Developer Docs][10])
+
+FastSpring har også transfer av opptil 20 subscriptions mellom accounts innen samme siteId. ([FastSpring Developer Docs][11])
+
+**Vurdering:** Funksjonene finnes, men noe virker support-/tilgangsstyrt.
+**AutonoCore-mulighet:** Gjør dette til styrte workflows med forklaring, approval og anbefalinger, ikke bare API-operasjoner.
+
+---
+
+# 4. FastSpring sine svakheter og hull
+
+## 4.1 De er ikke AI-native
+
+Jeg ser ingen dokumentert AI-agentmodell med roller, verktøy, KPI-er, approval-rules, læringssløyfer, prompt-versjoner, evals eller outcome tracking slik AutonoCore allerede beskriver som kjerne. AutonoCore-dokumentene beskriver at agenter skal ha egne ansvarsområder, verktøy, KPI-er, begrensninger, logging og læring, og at AI-handlinger skal logges og risikable handlinger skal godkjennes. 
+
+Dette er den største åpningen. FastSpring kan fortelle deg at churn øker. AutonoCore kan fortelle deg **hvilke kunder som er i fare, hvorfor, hva som bør gjøres, hvem som skal gjøre det, hva agenten foreslår, hva som krever godkjenning, og om tiltaket faktisk fungerte**.
+
+## 4.2 De er betaling først, ikke operativt selskap først
+
+FastSpring er sentrert rundt produkter, subscriptions, orders, accounts og payments. AutonoCore er beskrevet som et webbasert kontrollrom for virksomheten med dashboard, prosjekter, oppgaver, salg, økonomi, KPI-er, agenter, approvals, audit log, reports og LLM Gateway. 
+
+Det betyr at AutonoCore kan eie en bredere operativ flate: salg, onboarding, support, retention, finance light, KPI-er og agentdrift.
+
+## 4.3 API-et er godt, men ikke overlegent
+
+FastSpring sitt API er REST/JSON, men auth-modellen er Basic Auth med generert brukernavn/passord, og dokumentasjonen oppgir rate limit på 250 kall per IP per minutt. ([FastSpring Developer Docs][2])
+
+Det er ikke nødvendigvis dårlig. Men AutonoCore kan bygge en mer moderne utvikleropplevelse: scoped tokens, per-workspace permissions, idempotency keys, webhook replay, event simulator, SDK-er, OpenAPI, CLI, test fixtures og bedre observability.
+
+## 4.4 Det er ikke provider-agnostisk
+
+FastSpring løser FastSpring. AutonoCore bør løse **revenue operations på tvers av providers**. Det er viktig strategisk. Mange selskaper vil allerede ha Stripe, Paddle, Chargebee, FastSpring, HubSpot, Xero, Tripletex, QuickBooks, Shopify, WooCommerce eller egen database.
+
+Vinneren blir ikke nødvendigvis den som prosesserer betalingen. Vinneren kan bli den som **samler signalene og styrer handlingene**.
+
+## 4.5 Dashboards er ikke nok
+
+FastSpring tilbyr analytics for MRR, ARR, churn og recovery. ([FastSpring][1])
+Men AutonoCore-dokumentene legger opp til KPI-er, Agent Control Tower, approval-rate, success-rate, error-rate, kostnad, budsjett og forbedringsforslag for agenter. 
+
+Dette er mer operativt. FastSpring viser status. AutonoCore kan styre arbeid.
+
+---
+
+# 5. Sammenligning: FastSpring vs AutonoCore
+
+## Der FastSpring er klart sterkere
+
+FastSpring er foran på:
+
+* global checkout
+* subscription billing
+* rebilling og failed payment recovery
+* tax/VAT/compliance
+* Merchant of Record
+* fraud og lokale betalingsmetoder
+* hostet account management portal
+* ferdige subscription lifecycle-API-er
+* webhooks for subscription/payment events
+* analytics på subscription metrics ([FastSpring][1])
+
+AutonoCore bør ikke undervurdere dette. Å bygge det samme krever år, ikke uker.
+
+## Der AutonoCore allerede har en bedre strategisk kjerne
+
+AutonoCore er definert som en plattform for kontrollert digital arbeidskapasitet, der AI-agenter eier definerte arbeidsprosesser, alt logges, risikable handlinger godkjennes, og verdi måles gjennom KPI-er og outcomes. 
+
+AutonoCore har også en dokumentert Sales OS-wedge: B2B leads, forhandlervekst og pipelinebygging, med måling på leads, svar, møter og salg. 
+
+Det gir en klar vei videre: ikke bare “subscription management”, men **subscription growth management**.
+
+## Der AutonoCore mangler i dag
+
+Basert på dokumentene ser AutonoCore sin MVP ut til å ha finance light, KPI, sales, agents, approvals, audit, LLM Gateway og fremtidige planer for regnskapsintegrasjon og kundeportaler. Men jeg ser ikke at AutonoCore i dag har full subscription billing, Merchant of Record, tax/VAT, dunning engine, invoice engine eller payment processor-integrasjon som kjernefunksjon. 
+
+Det er ikke et problem hvis vi posisjonerer riktig. Det blir et problem bare hvis vi prøver å selge AutonoCore som “FastSpring-erstatning” for betaling. Det bør vi ikke gjøre nå.
+
+---
+
+# 6. Hvordan vi gjør AutonoCore bedre enn FastSpring
+
+## 6.1 Bygg “AutonoCore Revenue OS”, ikke “FastSpring-kopi”
+
+Produktidé:
+
+**AutonoCore Revenue OS er et AI-drevet kontrollrom for subscription revenue, retention, dunning, expansion, onboarding, churn prevention og customer lifecycle — koblet til billing providers som FastSpring, Stripe, Paddle og Chargebee.**
+
+FastSpring blir én datakilde og én execution provider. AutonoCore blir hjernen.
+
+## 6.2 Provider-agnostisk billing layer
+
+Bygg et integrasjonslag med følgende objekter:
+
+* Customer
+* Account
+* Subscription
+* Plan
+* Product
+* Price
+* Invoice
+* Payment
+* Refund
+* Credit
+* Trial
+* Coupon
+* Offer
+* DunningAttempt
+* CancellationRequest
+* ChurnReason
+* Entitlement
+* SubscriptionEvent
+* RevenueAction
+* Approval
+* AgentRun
+* Outcome
+
+FastSpring har allerede accounts, coupons, orders, products, subscriptions, invoices, sessions, events, data og webhooks i API-universet sitt. ([FastSpring Developer Docs][2])
+AutonoCore bør normalisere disse inn i egen event ledger, slik at samme modell også kan støtte Stripe/Paddle senere.
+
+## 6.3 Lag revenue-agenter
+
+AutonoCore har allerede prinsippet om spesialiserte agenter med rolle, instruks, verktøy, modellvalg, KPI-er, autonomi, logging og læring. 
+
+For subscription/revenue bør dere bygge disse agentene:
+
+**Revenue Analyst Agent**
+Analyserer MRR, ARR, churn, expansion, failed payments, net revenue retention og cohort performance.
+
+**Dunning Intelligence Agent**
+Prioriterer betalingsfeil. Ikke alle failed payments er like. Agenten vurderer LTV, historikk, plan, betalingsmetode, geografi og supportstatus, og foreslår riktig tiltak.
+
+**Churn Risk Agent**
+Finner kunder som sannsynligvis kansellerer før de gjør det. Signaler: lav usage, supportfriksjon, mange failed payments, manglende onboarding, downgrade-historikk, lav produktaktivitet.
+
+**Cancellation Save Agent**
+Bygger cancellation flow med forslag: pause, downgrade, rabatt, support call, onboarding, annual plan, eller “ikke redd kunden” hvis margin/fit er dårlig.
+
+**Trial Conversion Agent**
+Følger trial-brukere og vurderer hvem som trenger onboarding, demo, e-postsekvens, produktforklaring eller tilbud.
+
+**Expansion Agent**
+Finner kunder som bør oppgraderes basert på usage, team size, feature requests og betalingshistorikk.
+
+**Pricing Experiment Agent**
+Foreslår pris- og pakkeendringer, men sender aldri live uten approval.
+
+**Finance Reconciliation Agent**
+Sammenligner billing provider, regnskap, CRM og intern rapportering. Flagging av avvik.
+
+**Compliance/Approval Agent**
+Sjekker at rabatter, refunds, prisendringer, kontraktsvilkår og meldinger følger regler.
+
+Dette passer direkte med AutonoCore sin eksisterende agentflyt: task opprettes, agent henter kontekst, AI Orchestrator velger agent, LLM Gateway velger modell basert på oppgave/risiko/kost, output logges, risikable handlinger går til Approval, outcome måles, og Learning Agent analyserer resultatet. 
+
+## 6.4 Gjør approval-systemet til konkurransefortrinn
+
+FastSpring lar deg utføre subscription actions. AutonoCore bør styre **hvilke actions som er trygge, lønnsomme og godkjente**.
+
+Eksempel på regler:
+
+* Lav risiko: tagge churn reason, lage rapport, foreslå e-post, klassifisere failed payment.
+* Medium risiko: sende retention e-post, foreslå rabatt, endre customer success status.
+* Høy risiko: gi rabatt, kreditere faktura, endre pris, flytte plan, refundere betaling.
+* Kritisk risiko: slette data, endre juridiske vilkår, endre billing policy, masseendre subscriptions.
+
+Dette passer godt med AutonoCore sin dokumenterte Approval Queue, der lav risiko kan utføres automatisk, medium krever godkjenning i MVP, høy risiko krever manager/admin, og kritisk krever admin approval. 
+
+## 6.5 Bygg en smartere kundeportal enn FastSpring
+
+FastSpring sin portal lar kunden se historikk, administrere abonnement og oppdatere betalingsmetode. ([FastSpring Developer Docs][3])
+
+AutonoCore-portalen bør gjøre mer:
+
+* forklare hvorfor kunden betaler det de betaler
+* vise usage og verdi
+* anbefale riktig plan
+* oppdage om kunden bør nedgraderes før de kansellerer
+* tilby pause hvis churn-risk er høy
+* foreslå support-call ved produktfriksjon
+* gi personlig onboarding
+* håndtere cancellation med intelligent save-flow
+* logge alle save-forsøk og outcome
+* koble kunden til riktig agent eller menneske
+
+Dette er ikke bare subscription management. Det er **customer lifecycle management**.
+
+## 6.6 Lag “Revenue Action Queue”
+
+FastSpring gir analytics. AutonoCore bør gi handling.
+
+En Revenue Action Queue bør vise:
+
+* kunde
+* MRR/ARR
+* risiko
+* hvorfor kunden er flagget
+* anbefalt handling
+* forventet effekt
+* ansvarlig agent/person
+* approval-krav
+* frist
+* status
+* outcome
+
+Eksempler:
+
+* “Kunde A: 18 000 NOK MRR i fare. Usage falt 63 %. Foreslå onboarding-call + midlertidig pause, ikke rabatt.”
+* “Kunde B: failed payment for tredje gang. Høy LTV. Foreslå personlig betalingsoppfølging.”
+* “Kunde C: trial aktivert 0 core features. Foreslå onboarding-sekvens før trial dag 4.”
+* “Kunde D: overbruker plan. Foreslå upgrade med beregnet verdi.”
+
+Dette er der AutonoCore kan bli bedre enn FastSpring.
+
+## 6.7 Læringssløyfe som FastSpring ikke ser ut til å ha
+
+AutonoCore-dokumentene legger opp til å lagre input, output, human edits, approval decision, outcome, cost/latency og model/prompt version. Det gir grunnlag for evalueringssystem og Agent Performance Management. 
+
+For Revenue OS betyr det:
+
+* Hvilke cancellation offers redder mest MRR?
+* Hvilke rabatter skaper dårlig margin?
+* Hvilke dunning-meldinger fungerer per land/språk/segment?
+* Hvilke trial-signaler predikerer conversion?
+* Hvilke kunder bør man ikke bruke tid på å redde?
+* Hvilke agentforslag blir oftest endret av mennesker?
+* Hvilken modell gir best output per krone?
+
+AutonoCore sin memory-arkitektur og optimaliseringsrutine beskriver session memory, project memory, brand memory, customer memory og global learning, samt ukentlig analyse, prompt/model/workflow-forslag, eval-test, sammenligning og manuell godkjenning før ny promptVersion deployes. 
+
+Dette er veldig sterkt hvis det faktisk bygges.
+
+---
+
+# 7. Konkret produktstrategi
+
+## Fase 1: Ikke rør betaling. Bygg read-only revenue intelligence.
+
+Mål: Få data inn, uten å kunne ødelegge billing.
+
+Bygg:
+
+* FastSpring connector
+* webhook receiver
+* subscription event ledger
+* customer/subscription normalization
+* MRR/ARR/churn dashboard
+* failed payment dashboard
+* trial dashboard
+* cancellation dashboard
+* entitlement status view
+* audit log
+* manuell CSV-import fallback
+
+Dette passer med AutonoCore sitt nåværende fundament: dashboard, sales, finance, KPI, agents, approvals, audit logs og LLM Gateway. 
+
+## Fase 2: AI-anbefalinger, men ingen autonom execution
+
+Bygg:
+
+* Revenue Analyst Agent
+* Dunning Intelligence Agent
+* Churn Risk Agent
+* Trial Conversion Agent
+* Cancellation Save Agent
+* Approval Queue for alle handlinger
+* Agent Control Tower for revenue-agenter
+* outcome tracking
+
+AutonoCore har allerede dokumentert Agent Control Tower med rolle, verktøy, modell/prompt-versjon, kostnad, budsjett, tasks, approval-rate, success-rate, error-rate og forbedringsforslag. 
+
+## Fase 3: Controlled execution via billing provider
+
+Når forslagene fungerer, legg til provider-actions:
+
+* pause subscription
+* resume subscription
+* apply coupon/discount
+* create payment update link
+* send dunning message
+* create support task
+* create renewal task
+* update CRM status
+* trigger cancellation save flow
+
+FastSpring støtter pause/resume og subscription updates via API, så dette kan kobles til uten at AutonoCore eier betalingsmotoren. ([FastSpring Developer Docs][5])
+
+Alle handlinger over lav risiko bør gå via approval.
+
+## Fase 4: Smart customer portal
+
+Bygg egen portal som viser:
+
+* abonnement
+* betaling
+* invoices via provider
+* usage/verdi
+* plan recommendation
+* pause/downgrade/upgrade
+* cancellation save
+* support/onboarding
+* betalingsmetode-link
+* renewal status
+* AI-guidet hjelp
+
+FastSpring kan fortsatt være betalingskilden under panseret.
+
+## Fase 5: Multi-provider og marketplace
+
+Når FastSpring-connectoren fungerer:
+
+* Stripe connector
+* Paddle connector
+* Chargebee connector
+* HubSpot connector
+* accounting connector
+* email/calendar connector
+* Slack/Teams notifications
+* public API/SDK
+* workflow builder
+* partner playbooks
+
+AutonoCore-dokumentene har allerede API/SDK, workflow builder, customer portals, accounting integration, enterprise permissions/SSO og avansert eval-system som fremtidig funksjonalitet. 
+
+---
+
+# 8. Produktmoduler vi bør legge til i AutonoCore
+
+## 8.1 Billing Provider Adapter
+
+Én standard interface:
+
+```text
+getCustomer()
+getSubscription()
+listSubscriptions()
+getInvoice()
+listEvents()
+pauseSubscription()
+resumeSubscription()
+applyDiscount()
+createPaymentUpdateLink()
+createCancellationFlow()
+syncEntitlements()
+```
+
+Start med FastSpring. Ikke lås arkitekturen til FastSpring.
+
+## 8.2 Subscription Event Ledger
+
+Alle webhook-events lagres uforanderlig:
+
+* provider
+* event ID
+* event type
+* customer ID
+* subscription ID
+* timestamp
+* raw payload
+* normalized payload
+* processing status
+* retry count
+* dedupe key
+* linked internal action
+
+Dette gjør at AutonoCore får en bedre audit/replay-modell enn typisk “webhook traff endpoint og håper alt gikk bra”.
+
+## 8.3 Revenue Health Score
+
+Score per kunde:
+
+* payment health
+* usage health
+* onboarding health
+* support health
+* renewal risk
+* expansion potential
+* churn probability
+* margin quality
+* AI confidence
+
+## 8.4 Churn Reason Intelligence
+
+Når kunde kansellerer eller nedgraderer:
+
+* klassifiser churn reason
+* skill mellom pris, produkt, manglende usage, feil segment, support, betalingsproblem, intern prosess hos kunde
+* foreslå tiltak
+* mål outcome
+* lær hva som fungerer
+
+## 8.5 Dunning Intelligence
+
+Ikke bare automatisk purring.
+
+Systemet bør vite:
+
+* hvem er verdt personlig oppfølging?
+* hvem trenger faktura?
+* hvem trenger payment link?
+* hvem bør få grace period?
+* hvem er dårlig-fit og bør ikke reddes?
+* hvilken melding fungerer per språk/marked/segment?
+
+## 8.6 Pricing og packaging intelligence
+
+AutonoCore bør koble billing-data med CRM, sales og usage:
+
+* hvilke planer konverterer best?
+* hvor oppstår churn?
+* hvilken rabatt ødelegger margin?
+* hvilke features driver expansion?
+* hvilke kunder burde vært på annual plan?
+* hvilke segmenter bør få egen pakke?
+
+Dette er mer verdifullt enn bare å kunne opprette en coupon.
+
+## 8.7 Revenue Agent Control Tower
+
+Utvid eksisterende Agent Control Tower til revenue:
+
+* Agent
+* Formål
+* Provider access
+* Tillatte handlinger
+* Approval-grenser
+* MRR påvirket
+* Saved revenue
+* Failed recommendations
+* Human edit distance
+* Cost per saved MRR
+* Prompt version
+* Model version
+* Error rate
+
+Dette kobler direkte til AutonoCore sin eksisterende ide om at agenter må måles som ressurser. 
+
+---
+
+# 9. Hvordan AutonoCore kan posisjoneres mot FastSpring
+
+## Ikke si dette
+
+“Vi er et bedre FastSpring.”
+
+Det er for bredt, og kjøperen vil spørre: “Kan dere håndtere tax i 100 land, chargebacks, lokal betalingsprosessering, fraud, VAT audits og betalingsmetoder?” Da taper vi.
+
+## Si dette
+
+“FastSpring håndterer betaling og abonnement. AutonoCore gjør subscription businessen operativt intelligent.”
+
+Eller:
+
+“AutonoCore er AI-operativsystemet for subscription revenue: churn, dunning, trial conversion, expansion, approvals, reporting og læring — på toppen av FastSpring, Stripe eller eksisterende billing stack.”
+
+## Sterkere one-liner
+
+**“FastSpring processes subscription revenue. AutonoCore grows and protects it.”**
+
+På norsk:
+
+**“FastSpring prosesserer abonnementene. AutonoCore øker, beskytter og styrer abonnementsinntekten.”**
+
+---
+
+# 10. Der vi realistisk kan bli bedre enn FastSpring
+
+## 10.1 Bedre på handling
+
+FastSpring: “Her er subscription status og events.”
+AutonoCore: “Dette er de 17 handlingene som bør gjøres denne uken for å redde 148 000 NOK i MRR.”
+
+## 10.2 Bedre på AI og governance
+
+FastSpring: API/webhooks/dashboard.
+AutonoCore: agenter, approval queue, audit log, LLM Gateway, outcome learning og KPI-er. AutonoCore-dokumentene beskriver nettopp dette som kjerne: workflow-first, backend-only AI, logging, approvals og LLM Gateway. 
+
+## 10.3 Bedre på tverrsystem
+
+FastSpring: FastSpring-data.
+AutonoCore: billing + CRM + usage + support + finance + tasks + sales + agents.
+
+## 10.4 Bedre på læring
+
+FastSpring: rapporterer metrics.
+AutonoCore: måler om agentens forslag faktisk skapte svar, møte, salg, saved revenue, lavere churn eller redusert supporttid.
+
+## 10.5 Bedre på SMB/mid-market-operasjon
+
+FastSpring kan være tungt for ikke-tekniske team. AutonoCore kan pakke dette som managed AI Operations: “Vi setter opp revenue-agentene, playbooks, dashboards, approvals og rapportering for dere.” Dette passer med AutonoCore sin plan om hybrid mellom produkt og managed service i starten. 
+
+---
+
+# 11. Backlog: konkret hva vi bør bygge
+
+## Må bygges først
+
+1. **BillingProviderAdapter**
+2. **FastSpringConnector**
+3. **WebhookReceiver**
+4. **SubscriptionEventLedger**
+5. **CustomerRevenueProfile**
+6. **SubscriptionHealthScore**
+7. **RevenueDashboard**
+8. **DunningQueue**
+9. **ChurnRiskQueue**
+10. **TrialConversionQueue**
+11. **RevenueActionQueue**
+12. **ApprovalPolicyEngine**
+13. **ProviderActionExecutor**
+14. **RevenueAgentControlTower**
+15. **OutcomeTracker**
+16. **WebhookReplayTool**
+17. **DataReconciliationAgent**
+18. **CancellationSaveFlow**
+19. **PlanRecommendationEngine**
+20. **CustomerPortal v1**
+
+## Ikke bygg først
+
+* egen payment processor
+* Merchant of Record
+* global tax engine
+* full invoicing engine
+* full accounting system
+* chargeback management
+* card updater
+* enterprise contract billing
+* egen fraud stack
+
+Det er for dyrt og for tidlig.
+
+---
+
+# 12. MVP-forslag: “AutonoCore Revenue OS for FastSpring”
+
+## Målgruppe
+
+SaaS, software, AI tools, digitale produkter og abonnementsselskaper som allerede bruker eller vurderer FastSpring, Stripe eller Paddle.
+
+## Første promise
+
+“Vi finner revenue leakage og gir teamet konkrete AI-anbefalte handlinger for å redde churn, forbedre trial conversion og følge opp failed payments — med menneskelig godkjenning før noe kritisk skjer.”
+
+## MVP-funksjoner
+
+* Koble til FastSpring
+* Synk subscriptions, customers, orders, invoices og events
+* Vis MRR, churn, failed payments, trial status og upcoming renewals
+* AI oppsummerer revenue health
+* AI foreslår tiltak
+* Approval Queue før handling
+* Opprett tasks for mennesker/agenter
+* Weekly revenue report
+* Outcome tracking
+
+## Demo-case
+
+“Importer FastSpring-data. AutonoCore finner 12 kunder med høy churn-risk, 9 failed payments med høy recovery-sannsynlighet, 4 trials som ikke har aktivert nøkkelfunksjoner, og 3 kunder som bør oppgraderes. Systemet lager ferdige forslag, men ingenting sendes uten godkjenning.”
+
+Dette er mye mer salgbart enn “vi har også subscription management”.
+
+---
+
+# 13. Risikoer
+
+## Risiko 1: Vi prøver å gjøre for mye
+
+AutonoCore-dokumentene advarer allerede mot for stort scope og sier at man bør starte med Sales OS og intern workspace. 
+
+Samme gjelder her: bygg revenue intelligence først, ikke full billing.
+
+## Risiko 2: Dårlig datakvalitet
+
+Billing-data alene er ikke nok. Dere trenger CRM, product usage, support, e-posthistorikk og churn reasons for å lage gode anbefalinger.
+
+Tiltak: Data Quality Agent, connector health, missing field alerts og confidence score.
+
+## Risiko 3: AI gir feil revenue-forslag
+
+Feil rabatt, feil e-post eller feil cancellation-save kan koste penger.
+
+Tiltak: approvals, limits, audit log, evals og clear risk levels.
+
+## Risiko 4: For tett binding til FastSpring
+
+Hvis dere bare bygger for FastSpring, blir dere en FastSpring add-on.
+
+Tiltak: provider-neutral data model fra dag én.
+
+## Risiko 5: Kunden stoler ikke på AI i billing
+
+Billing er sensitivt.
+
+Tiltak: start read-only, så anbefalinger, så approved actions, så lavrisiko-automasjon.
+
+---
+
+# 14. Brutalt ærlig anbefaling
+
+Ikke prøv å “ta” FastSpring på deres hjemmebane nå. Det ville vært dyrt, tregt og risikabelt.
+
+Bruk FastSpring som infrastruktur. Bygg laget de ikke har:
+
+**AI Revenue Operations.**
+
+AutonoCore bør bli systemet som svarer på:
+
+* Hvor lekker vi MRR?
+* Hvem kommer til å kansellere?
+* Hvem bør få personlig oppfølging?
+* Hvilke trials bør prioriteres?
+* Hvilke failed payments er verdt manuell innsats?
+* Hvilke kunder bør oppgraderes?
+* Hvilke rabatter skader margin?
+* Hva foreslår agenten?
+* Hvem må godkjenne?
+* Hva ble resultatet?
+* Hva lærte systemet?
+
+Det er der vi kan bli bedre enn FastSpring. Not by replacing their billing engine — but by making their billing data operational, intelligent and revenue-generating.
+
+[1]: https://fastspring.com/subscription-management/ "
+    Flexible Subscription Management Software - FastSpring  "
+[2]: https://developer.fastspring.com/reference/api-overview "API overview"
+[3]: https://developer.fastspring.com/docs/account-management-portal?utm_source=chatgpt.com "Account management portal - developer.fastspring.com"
+[4]: https://developer.fastspring.com/reference/subscriptions?utm_source=chatgpt.com "Subscriptions - FastSpring Developer Docs"
+[5]: https://developer.fastspring.com/reference/update-a-subscription?utm_source=chatgpt.com "Update a subscription - developer.fastspring.com"
+[6]: https://developer.fastspring.com/docs/pause-a-subscription-1?utm_source=chatgpt.com "Pause a subscription - developer.fastspring.com"
+[7]: https://developer.fastspring.com/reference/list-all-subscription-plan-changes?utm_source=chatgpt.com "List all subscription plan changes - developer.fastspring.com"
+[8]: https://developer.fastspring.com/reference/subscriptions-1?utm_source=chatgpt.com "Subscription Related Webhoooks - FastSpring Developer Docs"
+[9]: https://developer.fastspring.com/reference/webhooks-overview?utm_source=chatgpt.com "Webhooks Overview - FastSpring Developer Docs"
+[10]: https://developer.fastspring.com/docs/configure-renewal-settings?utm_source=chatgpt.com "Configure renewal settings - developer.fastspring.com"
+[11]: https://developer.fastspring.com/reference/transfer-subscriptions?utm_source=chatgpt.com "Transfer subscriptions - developer.fastspring.com"
