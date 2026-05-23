@@ -317,6 +317,43 @@ export function renderRejectionsSummaryEmail(summary: TenantSummary, baseUrl: st
   return { subject, html };
 }
 
+// Task #3092 — Eksportert helper for test/produksjon. Skriver ÉN drift-
+// innboks-rad pr. (tenant, Oslo-dato) med kategori="marked", tenant_id
+// satt og stabil dedup_key. Hovedjobben kaller denne; integration-testen
+// kaller den direkte med en syntetisk summary slik at vi verifiserer at
+// alarmen faktisk havner i drift-innboksen med riktig filter-treff.
+export async function dispatchRejectionsDigestToInbox(
+  tenantId: string,
+  tenantName: string,
+  summary: TenantSummary,
+  osloDate: string,
+  subjectOverride?: string,
+): Promise<void> {
+  const subject = subjectOverride
+    ?? (summary.totalNewLast24h > 0
+      ? `[MatrixCORE] ${summary.total} avviste produkt-oppføringer (+${summary.totalNewLast24h} nye siste 24t)`
+      : `[MatrixCORE] ${summary.total} avviste produkt-oppføringer (stabilt, ingen nye siste 24t)`);
+  const { dispatch } = await import("../services/notifications/dispatch");
+  await dispatch({
+    tenantId,
+    category: "marked",
+    kind: "daily_rejected_summary",
+    severity: summary.totalNewLast24h > 0 ? "warning" : "info",
+    title: subject.replace(/^\[MatrixCORE\]\s*/, ""),
+    body: `${summary.total} avviste produkt-oppføring${summary.total === 1 ? "" : "er"} på tvers av ${summary.byChannel.length} kanal${summary.byChannel.length === 1 ? "" : "er"}. ${summary.totalNewLast24h > 0 ? `${summary.totalNewLast24h} nye siste 24 timer.` : "Ingen nye siste 24 timer — stabilt restparti."}`,
+    dedupKey: `daily_rejected_summary:${tenantId}:${osloDate}`,
+    cooldownHours: 23,
+    sourceUrl: `/admin/nettbutikk/salgskanaler`,
+    metadata: {
+      tenantName,
+      osloDate,
+      total: summary.total,
+      totalNewLast24h: summary.totalNewLast24h,
+      channels: summary.byChannel.length,
+    },
+  });
+}
+
 export interface DailySummaryResult {
   tenants: number;
   summariesBuilt: number;
@@ -426,25 +463,7 @@ export async function processChannelRejectionsDailySummary(): Promise<DailySumma
       // dedupKey pr. (tenant, Oslo-dato) garanterer én rad pr. døgn pr.
       // tenant — samme idempotens-vindu som automation_runs-raden.
       try {
-        const { dispatch } = await import("../services/notifications/dispatch");
-        await dispatch({
-          tenantId: t.id,
-          category: "marked",
-          kind: "daily_rejected_summary",
-          severity: summary.totalNewLast24h > 0 ? "warning" : "info",
-          title: subject.replace(/^\[MatrixCORE\]\s*/, ""),
-          body: `${summary.total} avviste produkt-oppføring${summary.total === 1 ? "" : "er"} på tvers av ${summary.byChannel.length} kanal${summary.byChannel.length === 1 ? "" : "er"}. ${summary.totalNewLast24h > 0 ? `${summary.totalNewLast24h} nye siste 24 timer.` : "Ingen nye siste 24 timer — stabilt restparti."}`,
-          dedupKey: `daily_rejected_summary:${t.id}:${osloDate}`,
-          cooldownHours: 23,
-          sourceUrl: `/admin/nettbutikk/salgskanaler`,
-          metadata: {
-            tenantName: t.name,
-            osloDate,
-            total: summary.total,
-            totalNewLast24h: summary.totalNewLast24h,
-            channels: summary.byChannel.length,
-          },
-        });
+        await dispatchRejectionsDigestToInbox(t.id, t.name, summary, osloDate, subject);
       } catch (err) {
         logger.warn(TAG, "drift-innbox dispatch feilet", { tenantId: t.id, error: String(err) });
       }

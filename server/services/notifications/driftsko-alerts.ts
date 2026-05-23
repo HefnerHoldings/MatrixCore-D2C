@@ -2646,3 +2646,10 @@ async function findHelpdeskAgentBudgetBreaches(): Promise<AlertCandidate[]> {
     return [];
   }
 }
+
+// Task #3092 — Test-only eksport av den interne dispatchAlert-funksjonen
+// slik at integration-testen kan pumpe en syntetisk AlertCandidate gjennom
+// dispatch()-pipen og verifisere at orb_notifications-raden har riktig
+// (category, tenant_id, dedup_key).
+export const __testing = { dispatchAlert };
+export type { AlertCandidate };

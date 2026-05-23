@@ -648,3 +648,9 @@ export async function sendTestCdpDestinationAlert(
 function safeHost(url: string): string | null {
   try { return new URL(url).host; } catch { return null; }
 }
+
+// Task #3092 — Test-only eksport av den interne dispatchAlert-funksjonen
+// slik at integration-testen kan pumpe en syntetisk DriftBreach gjennom
+// dispatch()-pipen og verifisere at orb_notifications-raden får riktig
+// (category, tenant_id, dedup_key).
+export const __testing = { dispatchAlert };
