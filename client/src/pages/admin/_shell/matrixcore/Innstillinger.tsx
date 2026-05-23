@@ -909,6 +909,36 @@ function PushVarslerCard() {
     { key: "web_push", label: "Web Push" },
   ];
 
+  // Task #3107 — Siste leveringer pr provider. Polles hvert 30s slik at
+  // admin ser nye feil dukke opp uten å måtte reloade siden.
+  const deliveriesQ = useQuery<{
+    provider: string;
+    failed24h: number;
+    deliveries: Array<{
+      id: string;
+      status: "ok" | "failed" | "skipped";
+      deviceId: string | null;
+      userId: string | null;
+      errorCode: string | null;
+      errorMessage: string | null;
+      createdAt: string;
+    }>;
+    total?: number;
+  }>({
+    queryKey: [`/api/admin/connectors/push/${tab}/deliveries`],
+    refetchInterval: 30_000,
+  });
+  const failed24h = deliveriesQ.data?.failed24h ?? 0;
+  const deliveries = deliveriesQ.data?.deliveries ?? [];
+
+  // Task #3119 — full historikk-modal.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const deliveryStatusTone = (s: string): "ok" | "warn" | "neutral" => {
+    if (s === "ok") return "ok";
+    if (s === "failed") return "warn";
+    return "neutral";
+  };
+
   const statusTone = (p?: PushProviderStatus): "ok" | "warn" | "neutral" => {
     if (!p) return "neutral";
     if (p.configured) return "ok";
@@ -966,6 +996,14 @@ function PushVarslerCard() {
                 {p.lastTestMessage && !p.lastTestOk && (
                   <div className="text-[11px] text-red-600 mt-1 truncate" title={p.lastTestMessage}>
                     {p.lastTestMessage}
+                  </div>
+                )}
+                {p.provider === tab && failed24h > 0 && (
+                  <div
+                    className="text-[11px] text-red-600 mt-1 font-medium"
+                    data-testid={`text-push-failed-24h-${p.provider}`}
+                  >
+                    {failed24h} feilet siste 24t
                   </div>
                 )}
               </div>
@@ -1150,9 +1188,466 @@ function PushVarslerCard() {
                   : "Ingen credentials registrert"}
             </div>
           </div>
+
+          {/* Task #3107 — Siste leveringer pr provider. */}
+          <div className="mt-5 pt-4 border-t border-slate-100" data-testid={`section-push-deliveries-${tab}`}>
+            <div className="flex items-center justify-between mb-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-800">Siste leveringer</div>
+                <div className="text-[11px] text-slate-500">
+                  Siste 20 push-forsøk for {tab === "fcm" ? "FCM" : tab === "apns" ? "APNS" : "Web Push"}. Oppdateres hvert 30. sekund.
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50"
+                  data-testid={`btn-open-history-${tab}`}
+                >
+                  Se all historikk
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deliveriesQ.refetch()}
+                  disabled={deliveriesQ.isFetching}
+                  className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 disabled:opacity-60"
+                  data-testid={`btn-refresh-deliveries-${tab}`}
+                >
+                  {deliveriesQ.isFetching ? "Henter …" : "Oppdater"}
+                </button>
+              </div>
+            </div>
+            {deliveriesQ.isLoading ? (
+              <div className="text-[12px] text-slate-500">Henter leveringer …</div>
+            ) : deliveriesQ.error ? (
+              <div className="text-[12px] text-red-600" data-testid={`text-deliveries-error-${tab}`}>
+                Kunne ikke hente leveringer: {describeError(deliveriesQ.error)}
+              </div>
+            ) : deliveries.length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid={`text-deliveries-empty-${tab}`}>
+                Ingen registrerte leveringer ennå.
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                <table className="w-full text-[12px]" data-testid={`table-deliveries-${tab}`}>
+                  <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="text-left px-3 py-1.5 font-medium">Tid</th>
+                      <th className="text-left px-3 py-1.5 font-medium">Mottaker</th>
+                      <th className="text-left px-3 py-1.5 font-medium">Status</th>
+                      <th className="text-left px-3 py-1.5 font-medium">Feilkode</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deliveries.map((d) => (
+                      <tr
+                        key={d.id}
+                        className="border-t border-slate-100"
+                        data-testid={`row-delivery-${d.id}`}
+                      >
+                        <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap" title={d.createdAt}>
+                          {formatRelative(d.createdAt)}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-700 font-mono truncate max-w-[200px]" title={d.deviceId ?? ""}>
+                          {d.deviceId ? d.deviceId.slice(0, 12) + "…" : "—"}
+                        </td>
+                        <td className="px-3 py-1.5">
+                          <StatusPill tone={deliveryStatusTone(d.status)}>
+                            {d.status === "ok" ? "Levert" : d.status === "failed" ? "Feilet" : "Hoppet over"}
+                          </StatusPill>
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-600 font-mono">
+                          {d.errorCode ? (
+                            <span
+                              className={d.status === "failed" ? "text-red-600" : "text-slate-500"}
+                              title={d.errorMessage ?? d.errorCode}
+                            >
+                              {d.errorCode}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {historyOpen && (
+            <PushDeliveriesHistoryModal
+              provider={tab}
+              onClose={() => setHistoryOpen(false)}
+            />
+          )}
         </>
       )}
     </Card>
+  );
+}
+
+interface PushDeliveryRow {
+  id: string;
+  status: "ok" | "failed" | "skipped";
+  deviceId: string | null;
+  userId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+const PAGE_SIZE = 50;
+
+function PushDeliveriesHistoryModal({
+  provider,
+  onClose,
+}: {
+  provider: "fcm" | "apns" | "web_push";
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const [deviceId, setDeviceId] = useState("");
+  const [userId, setUserId] = useState("");
+  const [status, setStatus] = useState<"" | "ok" | "failed" | "skipped">("");
+  const [errorCode, setErrorCode] = useState("");
+  const [since, setSince] = useState<"" | "24h" | "7d" | "30d" | "all">("7d");
+  const [q, setQ] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const sinceIso = useMemo(() => {
+    if (since === "" || since === "all") return undefined;
+    const ms =
+      since === "24h" ? 24 * 3600_000 : since === "7d" ? 7 * 86400_000 : 30 * 86400_000;
+    return new Date(Date.now() - ms).toISOString();
+  }, [since]);
+
+  const buildQuery = (extra?: Record<string, string>) => {
+    const p = new URLSearchParams();
+    if (deviceId.trim()) p.set("deviceId", deviceId.trim());
+    if (userId.trim()) p.set("userId", userId.trim());
+    if (status) p.set("status", status);
+    if (errorCode.trim()) p.set("errorCode", errorCode.trim());
+    if (sinceIso) p.set("since", sinceIso);
+    if (q.trim()) p.set("q", q.trim());
+    if (extra) for (const [k, v] of Object.entries(extra)) p.set(k, v);
+    return p;
+  };
+
+  const params = buildQuery({
+    limit: String(PAGE_SIZE),
+    offset: String(offset),
+  });
+
+  const historyQ = useQuery<{
+    deliveries: PushDeliveryRow[];
+    total: number;
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+  }>({
+    queryKey: [
+      `/api/admin/connectors/push/${provider}/deliveries`,
+      params.toString(),
+    ],
+    queryFn: async () => {
+      const res = await apiRequest(
+        "GET",
+        `/api/admin/connectors/push/${provider}/deliveries?${params.toString()}`,
+      );
+      return res.json();
+    },
+  });
+
+  // Reset offset når filtre endrer seg.
+  useEffect(() => {
+    setOffset(0);
+  }, [deviceId, userId, status, errorCode, since, q]);
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const csvParams = buildQuery({ format: "csv" });
+      const res = await apiRequest(
+        "GET",
+        `/api/admin/connectors/push/${provider}/deliveries?${csvParams.toString()}`,
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `push-deliveries-${provider}-${new Date()
+        .toISOString()
+        .replace(/[:.]/g, "-")}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast({ title: "CSV-eksport startet", duration: 1800 });
+    } catch (err) {
+      toast({
+        title: "Kunne ikke eksportere",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 3200,
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const rows = historyQ.data?.deliveries ?? [];
+  const total = historyQ.data?.total ?? 0;
+  const hasMore = historyQ.data?.hasMore ?? false;
+  const providerLabel =
+    provider === "fcm" ? "FCM" : provider === "apns" ? "APNS" : "Web Push";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+      onClick={onClose}
+      data-testid={`modal-push-history-${provider}`}
+    >
+      <div
+        className="bg-white rounded-lg shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200">
+          <div>
+            <div className="text-base font-semibold text-slate-800">
+              Push-leveringshistorikk — {providerLabel}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Filtrer og søk i hele historikken. CSV-eksport tar med inntil 10 000 rader for revisjon.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-500 hover:text-slate-800 text-xl leading-none px-2"
+            data-testid={`btn-close-history-${provider}`}
+            aria-label="Lukk"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="px-5 py-3 border-b border-slate-100 grid grid-cols-12 gap-2 text-[12px]">
+          <label className="col-span-3 flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500">Device-ID</span>
+            <input
+              type="text"
+              value={deviceId}
+              onChange={(e) => setDeviceId(e.target.value)}
+              placeholder="device_…"
+              className="rounded-md border border-slate-200 px-2 py-1 font-mono text-xs"
+              data-testid={`input-history-device-${provider}`}
+            />
+          </label>
+          <label className="col-span-3 flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500">Bruker-ID</span>
+            <input
+              type="text"
+              value={userId}
+              onChange={(e) => setUserId(e.target.value)}
+              placeholder="user_…"
+              className="rounded-md border border-slate-200 px-2 py-1 font-mono text-xs"
+              data-testid={`input-history-user-${provider}`}
+            />
+          </label>
+          <label className="col-span-2 flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500">Status</span>
+            <select
+              value={status}
+              onChange={(e) =>
+                setStatus(e.target.value as "" | "ok" | "failed" | "skipped")
+              }
+              className="rounded-md border border-slate-200 px-2 py-1 text-xs bg-white"
+              data-testid={`select-history-status-${provider}`}
+            >
+              <option value="">Alle</option>
+              <option value="ok">Levert</option>
+              <option value="failed">Feilet</option>
+              <option value="skipped">Hoppet over</option>
+            </select>
+          </label>
+          <label className="col-span-2 flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500">Feilkode</span>
+            <input
+              type="text"
+              value={errorCode}
+              onChange={(e) => setErrorCode(e.target.value)}
+              placeholder="fcm_404"
+              className="rounded-md border border-slate-200 px-2 py-1 font-mono text-xs"
+              data-testid={`input-history-error-${provider}`}
+            />
+          </label>
+          <label className="col-span-2 flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500">Periode</span>
+            <select
+              value={since}
+              onChange={(e) =>
+                setSince(e.target.value as "" | "24h" | "7d" | "30d" | "all")
+              }
+              className="rounded-md border border-slate-200 px-2 py-1 text-xs bg-white"
+              data-testid={`select-history-since-${provider}`}
+            >
+              <option value="24h">Siste 24t</option>
+              <option value="7d">Siste 7 dager</option>
+              <option value="30d">Siste 30 dager</option>
+              <option value="all">All historikk</option>
+            </select>
+          </label>
+          <label className="col-span-9 flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500">
+              Fritekst-søk (device, bruker, feilkode, melding)
+            </span>
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Søk …"
+              className="rounded-md border border-slate-200 px-2 py-1 text-sm"
+              data-testid={`input-history-search-${provider}`}
+            />
+          </label>
+          <div className="col-span-3 flex items-end justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDeviceId("");
+                setUserId("");
+                setStatus("");
+                setErrorCode("");
+                setSince("7d");
+                setQ("");
+              }}
+              className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid={`btn-history-reset-${provider}`}
+            >
+              Nullstill
+            </button>
+            <button
+              type="button"
+              onClick={() => void exportCsv()}
+              disabled={exporting}
+              className="text-[12px] bg-slate-800 text-white rounded-md px-3 py-1.5 hover:bg-slate-700 disabled:opacity-60"
+              data-testid={`btn-history-export-${provider}`}
+            >
+              {exporting ? "Eksporterer …" : "Eksporter CSV"}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-auto px-5 py-3">
+          {historyQ.isLoading ? (
+            <div className="text-[12px] text-slate-500">Henter historikk …</div>
+          ) : historyQ.error ? (
+            <div className="text-[12px] text-red-600" data-testid={`text-history-error-${provider}`}>
+              Kunne ikke hente historikk: {describeError(historyQ.error)}
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="text-[12px] text-slate-500" data-testid={`text-history-empty-${provider}`}>
+              Ingen treff for valgte filtre.
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-md border border-slate-200">
+              <table className="w-full text-[12px]" data-testid={`table-history-${provider}`}>
+                <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 sticky top-0">
+                  <tr>
+                    <th className="text-left px-3 py-1.5 font-medium">Tid</th>
+                    <th className="text-left px-3 py-1.5 font-medium">Device-ID</th>
+                    <th className="text-left px-3 py-1.5 font-medium">Bruker</th>
+                    <th className="text-left px-3 py-1.5 font-medium">Status</th>
+                    <th className="text-left px-3 py-1.5 font-medium">Feilkode</th>
+                    <th className="text-left px-3 py-1.5 font-medium">Feilmelding</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((d) => (
+                    <tr
+                      key={d.id}
+                      className="border-t border-slate-100"
+                      data-testid={`row-history-${d.id}`}
+                    >
+                      <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap" title={d.createdAt}>
+                        {formatRelative(d.createdAt)}
+                      </td>
+                      <td className="px-3 py-1.5 font-mono text-slate-700 truncate max-w-[180px]" title={d.deviceId ?? ""}>
+                        {d.deviceId ?? "—"}
+                      </td>
+                      <td className="px-3 py-1.5 font-mono text-slate-700 truncate max-w-[160px]" title={d.userId ?? ""}>
+                        {d.userId ?? "—"}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <StatusPill
+                          tone={
+                            d.status === "ok" ? "ok" : d.status === "failed" ? "warn" : "neutral"
+                          }
+                        >
+                          {d.status === "ok"
+                            ? "Levert"
+                            : d.status === "failed"
+                              ? "Feilet"
+                              : "Hoppet over"}
+                        </StatusPill>
+                      </td>
+                      <td className="px-3 py-1.5 font-mono text-slate-600">
+                        {d.errorCode ?? "—"}
+                      </td>
+                      <td
+                        className="px-3 py-1.5 text-slate-600 truncate max-w-[280px]"
+                        title={d.errorMessage ?? ""}
+                      >
+                        {d.errorMessage ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between px-5 py-3 border-t border-slate-200 text-[12px] text-slate-600">
+          <div data-testid={`text-history-count-${provider}`}>
+            Viser {rows.length === 0 ? 0 : offset + 1}–{offset + rows.length} av {total}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              disabled={offset === 0 || historyQ.isFetching}
+              className="border border-slate-200 rounded-md px-3 py-1 hover:bg-slate-50 disabled:opacity-50"
+              data-testid={`btn-history-prev-${provider}`}
+            >
+              Forrige
+            </button>
+            <button
+              type="button"
+              onClick={() => setOffset(offset + PAGE_SIZE)}
+              disabled={!hasMore || historyQ.isFetching}
+              className="border border-slate-200 rounded-md px-3 py-1 hover:bg-slate-50 disabled:opacity-50"
+              data-testid={`btn-history-next-${provider}`}
+            >
+              Neste
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

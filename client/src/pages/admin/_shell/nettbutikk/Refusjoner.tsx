@@ -167,6 +167,9 @@ export default function Refusjoner() {
       ordre: orderRef(it),
       kunde: customerLabel(it),
       belop: `kr ${formatNok(Number(it.refund.amountOre || 0) / 100)}`,
+      // Task #3098 — slik at wizarden kan hente ekte ordrelinjer.
+      orderId: it.refund.orderId || it.order?.id,
+      amountOre: Number(it.refund.amountOre || 0),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
@@ -441,6 +444,8 @@ export default function Refusjoner() {
                               ordre: orderRef(it),
                               kunde: customerLabel(it),
                               belop: `kr ${formatNok(Number(r.amountOre || 0) / 100)}`,
+                              orderId: r.orderId || it.order?.id,
+                              amountOre: Number(r.amountOre || 0),
                             }, r.id)}
                             className={`text-[11px] ${accent.text} font-medium hover:underline`}
                             data-testid={`btn-vis-${r.id}`}

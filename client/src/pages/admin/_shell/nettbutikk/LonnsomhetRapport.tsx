@@ -21,6 +21,9 @@ interface ProductRow {
   revenue: number; cost: number; margin: number;
   avg_margin_pct: string; return_cost: number;
   estimated_margin: number; diff_vs_estimate: number;
+  // Task #3100 — true når products.cost_price_ore ikke er satt; UI
+  // viser "Mangler innkjøpspris"-advarsel i stedet for falskt 100%-tall.
+  missing_cost_price?: boolean;
 }
 interface ChannelRow {
   channel: string | null; cycle_bucket: string | null; order_count: number;
@@ -225,6 +228,29 @@ export default function LonnsomhetRapport() {
 
       {tab === "produkter" && (
         <Section loading={products.isLoading} error={products.error}>
+          {(products.data?.missingCostPriceCount ?? 0) > 0 && (
+            <div
+              data-testid="banner-missing-cost-price"
+              style={{
+                marginBottom: 16,
+                padding: "10px 14px",
+                background: "#3a2a10",
+                border: "1px solid #a06a1a",
+                borderRadius: 6,
+                color: "#f5d28b",
+                fontSize: 13,
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+              }}
+            >
+              <strong>Mangler innkjøpspris:</strong>
+              <span>
+                {products.data?.missingCostPriceCount} produkt(er) i denne perioden har ingen innkjøpspris.
+                Marginene under er ikke til å stole på før dette er rettet.
+              </span>
+            </div>
+          )}
           <div style={{ display: "grid", gap: 16, gridTemplateColumns: "1fr 1fr", marginBottom: 16 }}>
             <ProductSummary
               title="Topp 10 lønnsomme"
@@ -328,8 +354,19 @@ function ProductSummary({ title, rows, testId, negative }: {
                 </Link>
               ) : r.name}
               {" — "}
-              <strong style={{ color: negative ? "#a01a3a" : "inherit" }}>{NOK(r.margin)}</strong>
-              {" "}({r.avg_margin_pct ?? "0"}%)
+              {r.missing_cost_price ? (
+                <span
+                  data-testid={`text-missing-cost-${r.product_id ?? r.name}`}
+                  style={{ color: "#f5d28b" }}
+                >
+                  Mangler innkjøpspris
+                </span>
+              ) : (
+                <>
+                  <strong style={{ color: negative ? "#a01a3a" : "inherit" }}>{NOK(r.margin)}</strong>
+                  {" "}({r.avg_margin_pct ?? "0"}%)
+                </>
+              )}
             </li>
           ))}
         </ol>
@@ -353,30 +390,67 @@ function ProductTable({ rows }: { rows: ProductRow[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={r.product_id ?? i} data-testid={`row-product-${r.product_id ?? i}`}>
-              <td style={{ padding: 6 }}>{r.name}</td>
-              <td style={{ padding: 6 }}>{r.units_sold}</td>
-              <td style={{ padding: 6 }}>{r.order_count}</td>
-              <td style={{ padding: 6 }}>{NOK(r.revenue)}</td>
-              <td style={{ padding: 6 }}>{NOK(r.cost)}</td>
-              <td style={{ padding: 6 }}>{NOK(r.margin)}</td>
-              <td style={{ padding: 6 }}>{r.avg_margin_pct ?? "0"} %</td>
-              <td style={{ padding: 6 }}>{NOK(r.return_cost)}</td>
-              <td style={{ padding: 6 }}>{NOK(r.diff_vs_estimate)}</td>
-              <td style={{ padding: 6 }}>
-                {r.product_id && (
-                  <Link
-                    href={`/admin/nettbutikk/pris-kalkulator?productId=${r.product_id}`}
-                    data-testid={`link-pris-kalk-${r.product_id}`}
-                    style={{ color: "inherit", textDecoration: "underline", fontSize: 12 }}
-                  >
-                    Pris-kalk
-                  </Link>
-                )}
-              </td>
-            </tr>
-          ))}
+          {rows.map((r, i) => {
+            const missing = !!r.missing_cost_price;
+            const warn = missing
+              ? { background: "rgba(160, 106, 26, 0.12)" }
+              : undefined;
+            return (
+              <tr
+                key={r.product_id ?? i}
+                data-testid={`row-product-${r.product_id ?? i}`}
+                style={warn}
+              >
+                <td style={{ padding: 6 }}>
+                  {r.name}
+                  {missing && (
+                    <span
+                      data-testid={`badge-missing-cost-${r.product_id ?? i}`}
+                      style={{
+                        marginLeft: 8,
+                        padding: "1px 6px",
+                        borderRadius: 4,
+                        background: "#a06a1a",
+                        color: "#fff",
+                        fontSize: 11,
+                      }}
+                    >
+                      Mangler innkjøpspris
+                    </span>
+                  )}
+                </td>
+                <td style={{ padding: 6 }}>{r.units_sold}</td>
+                <td style={{ padding: 6 }}>{r.order_count}</td>
+                <td style={{ padding: 6 }}>{NOK(r.revenue)}</td>
+                <td style={{ padding: 6 }}>{missing ? "—" : NOK(r.cost)}</td>
+                <td style={{ padding: 6 }}>{missing ? "—" : NOK(r.margin)}</td>
+                <td style={{ padding: 6 }}>{missing ? "—" : `${r.avg_margin_pct ?? "0"} %`}</td>
+                <td style={{ padding: 6 }}>{NOK(r.return_cost)}</td>
+                <td style={{ padding: 6 }}>{missing ? "—" : NOK(r.diff_vs_estimate)}</td>
+                <td style={{ padding: 6 }}>
+                  {r.product_id && (
+                    missing ? (
+                      <Link
+                        href={`/admin/nettbutikk/produkt-master?productId=${r.product_id}`}
+                        data-testid={`link-fix-cost-${r.product_id}`}
+                        style={{ color: "#f5d28b", textDecoration: "underline", fontSize: 12 }}
+                      >
+                        Fyll inn i PIM
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/admin/nettbutikk/pris-kalkulator?productId=${r.product_id}`}
+                        data-testid={`link-pris-kalk-${r.product_id}`}
+                        style={{ color: "inherit", textDecoration: "underline", fontSize: 12 }}
+                      >
+                        Pris-kalk
+                      </Link>
+                    )
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

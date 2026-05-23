@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "../shared/_shell";
 import { loadRefundComment, saveRefundComment, nowHM, nowDateTime, nowTs } from "../shared/_hubPersistence";
 import { LaastForklaring } from "../shared/_laastForklaring";
@@ -105,140 +105,38 @@ export type RefusjonRecord = {
   belop: string;
   arsak?: string;
   produkt?: string;
+  // Task #3098 — orderId må følge med så wizarden kan hente ekte
+  // ordrelinjer via /api/admin/orders/:id. Mangler den (f.eks. manuell
+  // refusjon uten ordre) viser wizarden "Velg ordre først".
+  orderId?: string;
+  // Task #3098 — eksakt refusjons-beløp i øre, slik at sendTilApi
+  // slipper å re-parse den formaterte `belop`-strengen (som ikke
+  // håndterer desimal-komma korrekt).
+  amountOre?: number;
 };
 
-const standardRecord: RefusjonRecord = {
-  id: "RET-1042",
-  ordre: "#RT-10847",
-  kunde: "—",
-  belop: "kr 1 890",
-};
+// Task #3098 — fjernet legacy `detaljerByRefusjon`-seed (RET-1042 etc.)
+// og `fallbackDetalj`-placeholderen. Wizarden henter nå ekte ordrelinjer
+// fra /api/admin/orders/:id når `record.orderId` er satt, og viser ellers
+// "Velg ordre først".
 
-const detaljerByRefusjon: Record<string, RefusjonDetalj> = {
-  "RET-1042": {
-    linjer: [
-      { id: "l1", navn: "SPF50 Mineral",         maxAnt: 1, antall: "1", belop: "kr 489", valgt: true  },
-      { id: "l2", navn: "Self-Tan Mousse Light", maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
-      { id: "l3", navn: "Tan Eraser Mitt",       maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
-    ],
-    refusjonSum: "kr 489",
-    arsakValgt: "Defekt produkt",
-    metodeValgt: "vipps",
-    steg: 2,
-    kommentar: "Vi beklager — pumpen var skadet ved levering. Full refusjon utbetales i dag.",
-  },
-  "RET-1041": {
-    linjer: [
-      { id: "l1", navn: "Self-Tan Mousse Light", maxAnt: 1, antall: "1", belop: "kr 690", valgt: true },
-      { id: "l2", navn: "Bronze Glow Drops",     maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
-    ],
-    refusjonSum: "kr 690",
-    arsakValgt: "Feil farge",
-    metodeValgt: "vipps",
-    steg: 2,
-    kommentar: "Du kan bytte til Bronze Glow Drops uten frakt — gi beskjed innen fredag.",
-  },
-  "RET-1040": {
-    linjer: [
-      { id: "l1", navn: "Bronze Glow Drops", maxAnt: 1, antall: "1", belop: "kr 990", valgt: true },
-    ],
-    refusjonSum: "kr 990",
-    arsakValgt: "Ombestemt",
-    metodeValgt: "kreditt",
-    steg: 3,
-    kommentar: "Kreditnota lagt til konto — gjelder neste ordre.",
-  },
-  "RET-1039": {
-    linjer: [
-      { id: "l1", navn: "After-Sun Balm", maxAnt: 1, antall: "1", belop: "kr 489", valgt: true },
-    ],
-    refusjonSum: "kr 489",
-    arsakValgt: "Allergi",
-    metodeValgt: "vipps",
-    steg: 2,
-    kommentar: "Vi beklager hud-reaksjonen — full refusjon utbetales og produktet kasseres.",
-  },
-  "RET-1038": {
-    linjer: [
-      { id: "l1", navn: "Tinted Moisturizer", maxAnt: 1, antall: "1", belop: "kr 590", valgt: true },
-    ],
-    refusjonSum: "kr 590",
-    arsakValgt: "Feil farge",
-    metodeValgt: "vipps",
-    steg: 3,
-    kommentar: "Refundert til Vipps 23 apr.",
-  },
-  "RET-1037": {
-    linjer: [
-      { id: "l1", navn: "SPF50 Mineral", maxAnt: 1, antall: "1", belop: "kr 489", valgt: true },
-    ],
-    refusjonSum: "kr 489",
-    arsakValgt: "Defekt produkt",
-    metodeValgt: "vipps",
-    steg: 3,
-    kommentar: "Refundert — produktet kassert pga. brudd i emballasje.",
-  },
-  "RET-1036": {
-    linjer: [
-      { id: "l1", navn: "Spray Tan Original", maxAnt: 1, antall: "1", belop: "kr 790", valgt: true },
-    ],
-    refusjonSum: "kr 790",
-    arsakValgt: "Ombestemt",
-    metodeValgt: "vipps",
-    steg: 3,
-    kommentar: "Angrerett innenfor 14 dager — full refusjon.",
-  },
-  "RET-1035": {
-    linjer: [
-      { id: "l1", navn: "Tan Eraser Mitt", maxAnt: 1, antall: "1", belop: "kr 290", valgt: true },
-    ],
-    refusjonSum: "kr 290",
-    arsakValgt: "Feil størrelse",
-    metodeValgt: "kreditt",
-    steg: 3,
-    kommentar: "Erstatningsprodukt sendt — kreditnota brukt.",
-  },
-  "RET-1034": {
-    linjer: [
-      { id: "l1", navn: "Solskin Oil Travel", maxAnt: 1, antall: "1", belop: "kr 380", valgt: true },
-    ],
-    refusjonSum: "kr 0",
-    arsakValgt: "Defekt produkt",
-    metodeValgt: "kort",
-    steg: 2,
-    kommentar: "Avvist — produkt ikke i originalemballasje. Kontakt kunde for avklaring.",
-  },
-  "RET-1033": {
-    linjer: [
-      { id: "l1", navn: "After-Sun Balm Refill", maxAnt: 1, antall: "1", belop: "kr 320", valgt: true },
-    ],
-    refusjonSum: "kr 320",
-    arsakValgt: "Ombestemt",
-    metodeValgt: "vipps",
-    steg: 3,
-    kommentar: "Refundert 22 apr.",
-  },
+// Shape returnert fra GET /api/admin/orders/:id (kun feltene vi bruker her).
+type OrdreDetaljLinjeApi = {
+  id: string;
+  navn: string;
+  antall: number;
+  unitPriceOre: number;
+  sum: string;
+  unitPrisFormatted: string;
 };
+type OrdreDetaljApi = { linjer: OrdreDetaljLinjeApi[] };
 
-function fallbackDetalj(r: RefusjonRecord): RefusjonDetalj {
-  const linje: Linje = {
-    id: "l1",
-    navn: r.produkt ?? "Produktlinje",
-    maxAnt: 1,
-    antall: "1",
-    belop: r.belop,
-    valgt: true,
-  };
-  return {
-    linjer: [linje],
-    refusjonSum: r.belop,
-    arsakValgt: r.arsak ?? "Velg årsak",
-    metodeValgt: "vipps",
-    // Ekte ordrer har ingen lagret wizard-state — start på «klar til å bekrefte»
-    // slik at admin kan trigge refusjonen direkte mot PSP-en.
-    steg: 3,
-    kommentar: "",
-  };
+async function fetchOrdreDetalj(orderId: string): Promise<OrdreDetaljApi> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 const METODE_IDS: MetodeId[] = ["vipps", "kort", "kreditt"];
@@ -248,20 +146,56 @@ type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; 
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   const { t } = useTranslation();
   useEscClose(onClose);
-  const r = record ?? standardRecord;
+  // Task #3098 — ingen `standardRecord`-demo-default lenger. Hvis wizarden
+  // åpnes uten record (preview-side, manuell knapp), behandles det som
+  // "Velg ordre først".
+  const r: RefusjonRecord = record ?? {
+    id: "Ny",
+    ordre: "—",
+    kunde: "—",
+    belop: "—",
+  };
   const metodeMeta: Record<MetodeId, { navn: string; sub: string }> = {
     vipps:   { navn: t("refunds.wizard.methodMeta.vipps.name"),   sub: t("refunds.wizard.methodMeta.vipps.sub") },
     kort:    { navn: t("refunds.wizard.methodMeta.kort.name"),    sub: t("refunds.wizard.methodMeta.kort.sub") },
     kreditt: { navn: t("refunds.wizard.methodMeta.kreditt.name"), sub: t("refunds.wizard.methodMeta.kreditt.sub") },
   };
-  // Initial-data hentes fra prop-en som åpner wizarden (RefusjonRecord) og
-  // suppleres av en lokal seed-tabell for legacy demo-IDer. Selve refusjonen
-  // utføres mot ekte PSP via POST /api/admin/orders/:id/refund (se
-  // refundMutation under).
-  const detalj: RefusjonDetalj =
-    detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
+
+  // Task #3098 — ekte ordrelinjer hentes fra /api/admin/orders/:id når
+  // record.orderId er satt. Ingen placeholder-linjer lenger.
+  const erEkteOrdre = !!r.orderId;
+  const ordreQ = useQuery<OrdreDetaljApi>({
+    queryKey: [`/api/admin/orders/${r.orderId ?? ""}`],
+    queryFn: () => fetchOrdreDetalj(r.orderId!),
+    enabled: erEkteOrdre,
+  });
+
+  const apiLinjer: Linje[] = useMemo(() => {
+    const items = ordreQ.data?.linjer ?? [];
+    return items.map((it) => ({
+      id: it.id,
+      navn: it.navn,
+      maxAnt: it.antall,
+      antall: String(it.antall),
+      belop: it.sum,
+      valgt: true,
+    }));
+  }, [ordreQ.data]);
+
+  // Vist beløp = refusjons-recordens egen sum (it.refund.amountOre /
+  // formatert som r.belop). Vi summerer bevisst IKKE order-linjene,
+  // siden checkbox/antall ikke er kontrollert input — å avlede beløpet
+  // fra ordren ville risikert å over-refundere.
+
+  const detalj: RefusjonDetalj = {
+    linjer: apiLinjer,
+    refusjonSum: r.belop,
+    arsakValgt: r.arsak ?? "Velg årsak",
+    metodeValgt: "vipps",
+    steg: 3,
+    kommentar: "",
+  };
   const stegTekst = t("refunds.wizard.stepLabel", { step: detalj.steg });
-  const erEkteOrdre = r.id !== "Ny" && !r.id.startsWith("RET-");
 
   // Persistert per refusjon-id på serveren: aktivt utkast + lagret historikk.
   // Andre brukere som åpner samme refusjon ser samme utkast og kommentarer.
@@ -280,7 +214,13 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   const queryClient = useQueryClient();
   const refundMutation = useMutation({
     mutationFn: async (body: { amount?: number; reason?: RefundReasonCode }) => {
-      return postRefund(r.id, body);
+      // Task #3098 — endepunktet er /api/admin/orders/:id/refund og
+      // forventer ORDER-id, ikke refusjons-id. Knappen er disabled når
+      // !erEkteOrdre (se under), så orderId er garantert satt her.
+      if (!r.orderId) {
+        throw new Error("Mangler ordre-ID — kan ikke sende refusjon.");
+      }
+      return postRefund(r.orderId, body);
     },
     onSuccess: () => {
       // Invalider relevante react-query-cacher slik at admin-UIet viser
@@ -381,7 +321,15 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   const sendTilApi = async () => {
     setBekreftet(null);
     const body: { amount?: number; reason?: RefundReasonCode } = {};
-    const amount = parseBelopTilOre(detalj.refusjonSum);
+    // Bruk eksakt refusjons-beløp fra refusjons-recorden når mulig
+    // (it.refund.amountOre). Faller tilbake til parser-strengen ved
+    // legacy-record uten amountOre. Vi summerer IKKE hele ordren —
+    // linje-checkbox/antall er enda ikke kontrollert input, så det
+    // ville risikert å over-refundere mot operatørens intensjon.
+    const amount =
+      typeof r.amountOre === "number" && r.amountOre > 0
+        ? r.amountOre
+        : parseBelopTilOre(r.belop);
     if (amount && amount > 0) body.amount = amount;
     const reason = mapArsakTilReason(detalj.arsakValgt);
     if (reason) body.reason = reason;
@@ -457,26 +405,59 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
           <div className="px-6 py-5 space-y-5">
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("refunds.wizard.lines")}</div>
-              <ul className={`border rounded-md divide-y divide-slate-100 ${apiLinjerFeil ? "border-rose-300" : "border-slate-200"}`}>
-                {detalj.linjer.map((l) => (
-                  <li key={l.id} className="flex items-center gap-3 px-3 py-2.5" data-testid={`row-linje-${l.id}`}>
-                    <input type="checkbox" defaultChecked={l.valgt} className="w-4 h-4 rounded border-slate-300" data-testid={`checkbox-${l.id}`} />
-                    <div className="flex-1">
-                      <div className="text-sm text-slate-800">{l.navn}</div>
-                      <div className="text-[11px] text-slate-500">{t("refunds.wizard.maxQty", { count: l.maxAnt })}</div>
-                    </div>
-                    <input type="text" defaultValue={l.antall} className="w-12 text-center text-sm border border-slate-200 rounded px-1 py-0.5 tabular-nums" data-testid={`input-antall-${l.id}`} />
-                    <div className="w-20 text-right text-sm font-semibold tabular-nums">{l.belop}</div>
-                  </li>
-                ))}
-              </ul>
-              {apiLinjerFeil && (
-                <div className="mt-1 text-[12px] text-rose-700" data-testid="text-linjer-feil">{apiLinjerFeil}</div>
+              {!erEkteOrdre ? (
+                <div
+                  className="border border-amber-200 bg-amber-50 rounded-md px-3 py-4 text-[13px] text-amber-900"
+                  data-testid="text-velg-ordre-forst"
+                >
+                  <div className="font-semibold mb-1">{t("refunds.wizard.chooseOrderFirst")}</div>
+                  <div className="text-[12px] text-amber-800">{t("refunds.wizard.chooseOrderHint")}</div>
+                </div>
+              ) : ordreQ.isLoading ? (
+                <div
+                  className="border border-slate-200 rounded-md px-3 py-4 text-[12px] text-slate-500 text-center"
+                  data-testid="text-linjer-laster"
+                >
+                  {t("refunds.wizard.loadingLines")}
+                </div>
+              ) : ordreQ.isError ? (
+                <div
+                  className="border border-rose-200 bg-rose-50 rounded-md px-3 py-3 text-[12px] text-rose-700"
+                  data-testid="text-linjer-feil"
+                >
+                  {t("refunds.wizard.linesLoadError")}
+                </div>
+              ) : detalj.linjer.length === 0 ? (
+                <div
+                  className="border border-slate-200 rounded-md px-3 py-4 text-[12px] text-slate-500 text-center"
+                  data-testid="text-linjer-tom"
+                >
+                  {t("refunds.wizard.noLines")}
+                </div>
+              ) : (
+                <>
+                  <ul className={`border rounded-md divide-y divide-slate-100 ${apiLinjerFeil ? "border-rose-300" : "border-slate-200"}`}>
+                    {detalj.linjer.map((l) => (
+                      <li key={l.id} className="flex items-center gap-3 px-3 py-2.5" data-testid={`row-linje-${l.id}`}>
+                        <input type="checkbox" defaultChecked={l.valgt} className="w-4 h-4 rounded border-slate-300" data-testid={`checkbox-${l.id}`} />
+                        <div className="flex-1">
+                          <div className="text-sm text-slate-800">{l.navn}</div>
+                          <div className="text-[11px] text-slate-500">{t("refunds.wizard.maxQty", { count: l.maxAnt })}</div>
+                        </div>
+                        <input type="text" defaultValue={l.antall} className="w-12 text-center text-sm border border-slate-200 rounded px-1 py-0.5 tabular-nums" data-testid={`input-antall-${l.id}`} />
+                        <div className="w-20 text-right text-sm font-semibold tabular-nums">{l.belop}</div>
+                      </li>
+                    ))}
+                  </ul>
+                  {apiLinjerFeil && (
+                    <div className="mt-1 text-[12px] text-rose-700" data-testid="text-linjer-feil">{apiLinjerFeil}</div>
+                  )}
+                  <div className="flex items-center justify-between mt-3 px-3 py-2 rounded-md bg-slate-50 border border-slate-200">
+                    <span className="text-sm text-slate-700">{t("refunds.wizard.calculatedRefund")}</span>
+                    <span className="text-base font-semibold text-slate-900 tabular-nums" data-testid="text-refusjon-sum">{detalj.refusjonSum}</span>
+                  </div>
+                </>
               )}
-              <div className="flex items-center justify-between mt-3 px-3 py-2 rounded-md bg-slate-50 border border-slate-200">
-                <span className="text-sm text-slate-700">{t("refunds.wizard.calculatedRefund")}</span>
-                <span className="text-base font-semibold text-slate-900 tabular-nums" data-testid="text-refusjon-sum">{detalj.refusjonSum}</span>
-              </div>
             </section>
 
             <section>

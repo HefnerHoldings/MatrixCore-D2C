@@ -352,11 +352,25 @@ export default function SeoRadar() {
   const kwQ = useTrackedKeywords();
   const aiQ = useAiVisibility();
   const gscPagesQ = useGscTopPages(7);
+  const qc = useQueryClient();
   const clustersListQ = useQuery<TopicClusterListItem[]>({
     queryKey: ["/api/admin/topic-clusters"],
     queryFn: () => apiRequest<TopicClusterListItem[]>("/api/admin/topic-clusters"),
   });
   const [activeTab, setActiveTab] = useState<SeoTab>("oversikt");
+
+  // Task #3102 — global "Oppdater nå": treffer scheduler-jobben for
+  // AI-synlighet og invaliderer alle SEO-radar-kort så vi ikke viser
+  // stale tall etter manuell refresh.
+  const refreshMut = useMutation({
+    mutationFn: () => apiRequest<{ success?: boolean }>("/api/admin/ai-visibility/run", { method: "POST" }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-visibility"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/keywords/tracked"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/topic-clusters"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/seo/gsc/top-pages"] });
+    },
+  });
 
   const allKw = useMemo(() => kwQ.data ?? [], [kwQ.data]);
 
@@ -470,6 +484,15 @@ export default function SeoRadar() {
             data-testid="link-til-trafikk-konvertering"
           >
             ◉ Hvilke keywords konverterer? →
+          </button>
+          <button
+            onClick={() => refreshMut.mutate()}
+            disabled={refreshMut.isPending}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-refresh-seo"
+            title="Trigger AI-synlighets-jobben på nytt og hent ferske tall"
+          >
+            {refreshMut.isPending ? "↻ Oppdaterer…" : "↻ Oppdater nå"}
           </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-seo">↧ Eksporter rapport</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-keyword-research">⌕ Søkeords-analyse</button>

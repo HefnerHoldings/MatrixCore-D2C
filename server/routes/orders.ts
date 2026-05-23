@@ -1384,7 +1384,15 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
             const bypassed = await hasValidBypass(parsed.data.phone);
             if (!bypassed) {
               const tok = typeof verificationToken === "string" ? verificationToken : "";
-              const consumed = tok ? await consumeConfirmationToken(tok, parsed.data.phone) : { ok: false };
+              // Task #3100 — send med marketCode så lokale SE/DK/FI-numre
+              // matcher samme E.164 som ble lagret ved sms/request.
+              const orderMarketCode =
+                typeof (parsed.data as { marketCode?: unknown }).marketCode === "string"
+                  ? (parsed.data as { marketCode: string }).marketCode
+                  : null;
+              const consumed = tok
+                ? await consumeConfirmationToken(tok, parsed.data.phone, orderMarketCode)
+                : { ok: false };
               if (!consumed.ok) {
                 logger.warn("Order", "Invoice-checkout avvist: SMS-verifisering mangler/ugyldig", {
                   frontId: checkoutFrontId,

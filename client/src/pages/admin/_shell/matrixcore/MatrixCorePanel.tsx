@@ -123,7 +123,7 @@ export default function MatrixCorePanel() {
   const orderTrend = orderStats30.data?.totalRevenue ?? 0;
   const orderTrendSpark = (() => {
     const sources = orderStats30.data?.ordersBySource ?? [];
-    if (sources.length === 0) return [0, 0];
+    if (sources.length === 0) return [];
     return sources.slice(-12).map((s) => s.revenue);
   })();
 
@@ -154,7 +154,7 @@ export default function MatrixCorePanel() {
           tone: orderStats.data && orderStats.data.failedOrders > 0 ? "down" : "neutral",
         },
       ],
-      spark: orderTrendSpark.length > 0 ? orderTrendSpark : [0, 0, 0, 0],
+      spark: orderTrendSpark,
       breadcrumb: orderStats30.data
         ? `30 d: ${orderStats30.data.totalOrders} ordre · ${formatCurrency(orderTrend)}`
         : "—",
@@ -202,7 +202,7 @@ export default function MatrixCorePanel() {
           tone: "neutral",
         },
       ],
-      spark: channelSpark.length > 0 ? channelSpark : [0, 0, 0, 0],
+      spark: channelSpark,
       breadcrumb: channelSplit.data
         ? `${channelSplit.data.channels.length} kanaler · ${channelSplit.data.totalOrders} ordre 7d`
         : "—",
@@ -412,7 +412,16 @@ export default function MatrixCorePanel() {
                 </div>
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
                   <div className="text-[10px] text-slate-400 font-mono truncate">{h.breadcrumb}</div>
-                  {h.spark.length > 0 && <Sparkline data={h.spark} color={meta.color} height={20} />}
+                  {h.spark.length > 0 ? (
+                    <Sparkline data={h.spark} color={meta.color} height={20} />
+                  ) : (
+                    <span
+                      className="text-[10px] text-slate-400 italic"
+                      data-testid={`text-ingen-data-${h.id}`}
+                    >
+                      Ingen data ennå
+                    </span>
+                  )}
                 </div>
                 {/* Direkte-lenker til typiske underviser (Task #1: åpne hele ordre-listen i ett klikk).
                     e.preventDefault/stopPropagation så vi ikke utløser tile-button. */}

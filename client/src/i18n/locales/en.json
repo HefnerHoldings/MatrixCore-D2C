@@ -7134,7 +7134,12 @@
       "sending": "Sending…",
       "confirmRefund": "Confirm refund",
       "next": "Next →",
-      "manualRequiresOrder": "Manual refund requires an existing order"
+      "manualRequiresOrder": "Manual refund requires an existing order",
+      "chooseOrderFirst": "Select an order first",
+      "chooseOrderHint": "Open an existing order from the order list to start a refund. Real order lines are shown here — no placeholders.",
+      "loadingLines": "Loading order lines…",
+      "linesLoadError": "Could not fetch order lines.",
+      "noLines": "This order has no lines to refund."
     }
   },
   "returns": {

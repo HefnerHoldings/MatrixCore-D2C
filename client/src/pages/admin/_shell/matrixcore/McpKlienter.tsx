@@ -115,6 +115,21 @@ function McpKlienterPanel() {
   return (
     <>
       <div className="px-6 py-5 space-y-5" data-testid="panel-mcp-klienter">
+        {/* Task #3098 — MCP-klient-flaten er fortsatt eksperimentell og bør
+            ikke brukes mot produksjons-data uten manuell oppfølging. */}
+        <div
+          className="border border-rose-300 bg-rose-50 text-rose-900 rounded-md px-4 py-3 text-[13px] flex items-start gap-3"
+          data-testid="banner-mcp-eksperimentell"
+        >
+          <span className="font-mono text-[11px] tracking-wider px-2 py-0.5 rounded bg-rose-200 text-rose-900">
+            EKSPERIMENTELL
+          </span>
+          <span>
+            MCP-klient-integrasjonen er under utvikling og er <strong>ikke for produksjon</strong>.
+            Bruk kun mot testfront og vær forsiktig med tilganger.
+          </span>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <KpiCard label={"Aktive AI-klienter"} value={String(totals.active)} accent={accent} testId="kpi-mcp-aktive" />
           <KpiCard label="Inaktive" value={String(totals.inactive)} accent={accent} testId="kpi-mcp-inaktive" />

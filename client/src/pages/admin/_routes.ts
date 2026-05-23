@@ -83,6 +83,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "skatt-konfig": "TaxKonfig",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Task #3097 — Lansering-klar sjekkliste: sentral oversikt over
+      // prod-krav (env-vars, webhook-secrets, RLS, CORS, push, admin-
+      // passord) med grønn/gul/rød status + Markdown-eksport for
+      // go-live-møte.
+      "lansering-sjekk": "LanseringSjekk",
       // Task #3064 — Drift-innboks: alle drift-/system-varsler i admin med
       // per-bruker varsel-preferanser og superadmin cross-tenant-view.
       "drift-innboks": "DriftInnboks",

@@ -194,12 +194,15 @@ export function registerCheckoutRoutes(app: Express): void {
   app.post(
     "/api/checkout/sms/request",
     asyncHandler(async (req: Request, res: Response) => {
-      const { phone, orderDraftId } = req.body ?? {};
+      const { phone, orderDraftId, marketCode } = req.body ?? {};
       const result = await requestVerificationCode({
         phone: String(phone ?? ""),
         orderDraftId: orderDraftId ?? null,
         ipAddress: getClientIp(req),
         userAgent: req.headers["user-agent"] ?? null,
+        // Task #3100 — marked-default for E.164-konvertering når kunden
+        // skriver lokalt format (SE/DK/FI/…). Default forblir NO.
+        marketCode: typeof marketCode === "string" ? marketCode : null,
       });
       if (!result.ok) {
         res.status(429).json({ ok: false, code: result.code, message: result.reason });

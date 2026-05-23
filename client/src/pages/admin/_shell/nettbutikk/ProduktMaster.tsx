@@ -93,6 +93,7 @@ export default function ProduktMaster() {
       nav={nav}
       accent={accent}
     >
+      <MissingCostPriceSection toast={toast} qc={qc} />
       <div className="col-span-12 grid grid-cols-12 gap-4" data-testid="container-produkt-master">
         <Card className="col-span-4">
           <div className="text-xs uppercase tracking-wider text-stone-500 mb-3">Produkter</div>
@@ -826,6 +827,334 @@ function ChannelTab({ productId, toast }: { productId: string; toast: ReturnType
           <button className="px-3 py-1.5 text-sm rounded bg-amber-600 text-white hover:bg-amber-700" onClick={() => overrideM.mutate()} disabled={!overrideField || !overrideValue || overrideM.isPending} data-testid="button-save-override">Lagre override</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ----- Mangler innkjøpspris-seksjon -----------------------------------------
+// Task #3114 — Samlet liste over alle SKU-er som lønnsomhets-rapporten
+// flagger med manglende kost (`cost_price_ore IS NULL OR <= 0`). Kilden er
+// `/api/admin/profit-engine/report/products` slik at telleren matcher
+// `missingCostPriceCount` eksakt. Inline-redigering bruker eksisterende
+// PATCH `/api/admin/products/:id/price` (kost lagres i øre).
+
+interface ProfitProductRow {
+  product_id: string;
+  name: string;
+  slug: string | null;
+  units_sold: number | null;
+  revenue: string | number | null;
+  margin: string | number | null;
+  missing_cost_price: boolean;
+  current_cost_price_ore: string | number | null;
+  has_sales?: boolean;
+}
+
+interface ProfitProductsResponse {
+  products: ProfitProductRow[];
+  missingCostPriceCount: number;
+}
+
+function MissingCostPriceSection({ toast, qc }: {
+  toast: ReturnType<typeof useToast>["toast"];
+  qc: ReturnType<typeof useQueryClient>;
+}) {
+  const [open, setOpen] = useState(true);
+  const reportQ = useQuery<ProfitProductsResponse>({
+    queryKey: ["/api/admin/profit-engine/report/products?days=30&includeAllMissingCost=true"],
+  });
+  const missing = (reportQ.data?.products ?? []).filter((p) => p.missing_cost_price === true && p.product_id);
+  const missingWithSales = missing.filter((p) => p.has_sales !== false);
+  const missingWithoutSales = missing.filter((p) => p.has_sales === false);
+  const count = reportQ.data?.missingCostPriceCount ?? 0;
+
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  const saveM = useMutation({
+    mutationFn: async (vars: { productId: string; costKr: string }) => {
+      const normalized = vars.costKr.replace(/\s/g, "").replace(",", ".");
+      const kr = parseFloat(normalized);
+      if (!isFinite(kr) || kr <= 0) throw new Error("Ugyldig pris");
+      const costPriceOre = Math.round(kr * 100);
+      const r = await apiRequest("PATCH", `/api/admin/products/${vars.productId}/price`, {
+        costPriceOre,
+        costBasisSource: "manual",
+        reason: "pim-missing-cost-batch",
+      });
+      return r.json();
+    },
+    onMutate: (vars) => { setSavingId(vars.productId); },
+    onSuccess: (_d, vars) => {
+      toast({ title: "Innkjøpspris lagret", description: `${vars.costKr} kr` });
+      setDrafts((prev) => { const n = { ...prev }; delete n[vars.productId]; return n; });
+      qc.invalidateQueries({ queryKey: ["/api/admin/profit-engine/report/products?days=30"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products?limit=100"] });
+    },
+    onError: (e: Error) => toast({ title: "Lagring feilet", description: e.message, variant: "destructive" }),
+    onSettled: () => { setSavingId(null); },
+  });
+
+  // Task #3121 — CSV/TSV-paste for å fylle ut innkjøpspris i bulk fra
+  // regneark. Hver linje er "slug,kostpris" (tab/semikolon/komma godtas).
+  // Mapping skjer mot produkt-id via slug (fallback: product_id direkte).
+  // "Lagre alle" trigger sekvensiell PATCH med progress-toast.
+  const [pasteText, setPasteText] = useState("");
+  const [pasteSummary, setPasteSummary] = useState<string | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
+
+  const applyPaste = (raw: string) => {
+    const text = raw.replace(/\r\n?/g, "\n").trim();
+    if (!text) return;
+    const lines = text.split("\n").filter((l) => l.trim().length > 0);
+    if (lines.length === 0) return;
+    const sep = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : ",";
+    let startIdx = 0;
+    const firstCol = lines[0].split(sep)[0]?.trim().toLowerCase() ?? "";
+    if (firstCol === "slug" || firstCol === "product_id" || firstCol === "id") startIdx = 1;
+    const bySlug = new Map<string, string>();
+    const byId = new Set<string>();
+    for (const p of missing) {
+      if (p.slug) bySlug.set(p.slug.trim().toLowerCase(), p.product_id);
+      byId.add(p.product_id);
+    }
+    const nextDrafts: Record<string, string> = { ...drafts };
+    let applied = 0;
+    let unmatched = 0;
+    let invalid = 0;
+    for (let i = startIdx; i < lines.length; i++) {
+      const cells = lines[i].split(sep).map((c) => c.trim());
+      const [key, priceRaw] = cells;
+      if (!key || !priceRaw) { invalid++; continue; }
+      const lookup = key.toLowerCase();
+      const productId = bySlug.get(lookup) ?? (byId.has(key) ? key : undefined);
+      if (!productId) { unmatched++; continue; }
+      const normalized = priceRaw.replace(/\s/g, "").replace(",", ".");
+      const kr = parseFloat(normalized);
+      if (!isFinite(kr) || kr <= 0) { invalid++; continue; }
+      nextDrafts[productId] = normalized;
+      applied++;
+    }
+    setDrafts(nextDrafts);
+    const parts = [`${applied} rad(er) klar til lagring`];
+    if (unmatched > 0) parts.push(`${unmatched} uten match på slug`);
+    if (invalid > 0) parts.push(`${invalid} ugyldig pris`);
+    setPasteSummary(`Bulk-paste: ${parts.join(", ")}.`);
+    setPasteText("");
+  };
+
+  const saveAllDrafts = async () => {
+    const entries = Object.entries(drafts).filter(([, v]) => v.trim().length > 0);
+    if (entries.length === 0) return;
+    setBulkProgress({ done: 0, total: entries.length, failed: 0 });
+    let done = 0;
+    let failed = 0;
+    const failures: Array<{ productId: string; message: string }> = [];
+    const toastId = toast({
+      title: "Lagrer innkjøpspriser…",
+      description: `0 / ${entries.length}`,
+    });
+    for (const [productId, costKr] of entries) {
+      try {
+        await saveM.mutateAsync({ productId, costKr });
+        done++;
+      } catch (e) {
+        failed++;
+        failures.push({ productId, message: e instanceof Error ? e.message : String(e) });
+      }
+      setBulkProgress({ done: done + failed, total: entries.length, failed });
+      toastId.update({
+        id: toastId.id,
+        title: "Lagrer innkjøpspriser…",
+        description: `${done + failed} / ${entries.length}${failed > 0 ? ` (${failed} feilet)` : ""}`,
+      });
+    }
+    toastId.update({
+      id: toastId.id,
+      title: failed === 0 ? "Bulk-lagring ferdig" : `Bulk-lagring ferdig med ${failed} feil`,
+      description: `${done} oppdatert${failed > 0 ? `, ${failed} feilet` : ""}`,
+      variant: failed === 0 ? undefined : "destructive",
+    });
+    if (failures.length > 0) {
+      setPasteSummary(`Feil ved ${failures.length} rad(er): ${failures.slice(0, 3).map((f) => f.productId).join(", ")}${failures.length > 3 ? "…" : ""}`);
+    }
+    setBulkProgress(null);
+  };
+
+  const draftCount = Object.values(drafts).filter((v) => v.trim().length > 0).length;
+
+  return (
+    <Card className="col-span-12" data-testid="card-missing-cost-price">
+      <button
+        className="w-full flex items-center justify-between"
+        onClick={() => setOpen((o) => !o)}
+        data-testid="button-toggle-missing-cost"
+      >
+        <div className="text-left">
+          <div className="text-xs uppercase tracking-wider text-stone-500">Mangler innkjøpspris</div>
+          <div className="text-base font-semibold flex items-center gap-2">
+            <span data-testid="text-missing-cost-count">{count}</span>
+            <span className="text-sm font-normal text-stone-600">
+              SKU(er) flagget — {missingWithSales.length} med salg siste 30 dager, {missingWithoutSales.length} uten salg
+            </span>
+            {count > 0 && <StatusPill tone="warn">Trenger oppfølging</StatusPill>}
+            {count === 0 && !reportQ.isLoading && <StatusPill tone="ok">Alt fylt ut</StatusPill>}
+          </div>
+        </div>
+        <span className="text-xs text-stone-500">{open ? "Skjul" : "Vis"}</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-4">
+          {reportQ.isLoading && <div className="text-sm text-stone-500">Laster…</div>}
+          {!reportQ.isLoading && missing.length === 0 && (
+            <div className="text-sm text-stone-500" data-testid="text-missing-cost-empty">
+              Ingen produkter mangler innkjøpspris.
+            </div>
+          )}
+          {missing.length > 0 && (
+            <details className="border border-stone-200 rounded bg-stone-50/50" data-testid="details-missing-cost-paste">
+              <summary className="cursor-pointer text-xs px-2 py-1.5 text-stone-600 hover:text-stone-900 select-none">
+                Lim inn fra Excel/CSV (slug, innkjøpspris — én rad pr. produkt)
+              </summary>
+              <div className="p-2 space-y-2">
+                <textarea
+                  className="w-full border border-stone-300 rounded px-2 py-1 text-xs font-mono"
+                  rows={4}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder={"slug\tinnkjopspris\nroyal-tan-mousse\t89,00\nvita-pura-c-serum\t142,50"}
+                  data-testid="textarea-missing-cost-paste"
+                />
+                <div className="flex gap-2 items-center flex-wrap">
+                  <button
+                    className="px-2 py-1 text-xs rounded bg-stone-200 hover:bg-stone-300 disabled:opacity-50"
+                    disabled={!pasteText.trim() || bulkProgress !== null}
+                    onClick={() => applyPaste(pasteText)}
+                    data-testid="button-apply-missing-cost-paste"
+                  >Bruk paste</button>
+                  <button
+                    className="px-3 py-1 text-xs rounded bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+                    disabled={draftCount === 0 || bulkProgress !== null}
+                    onClick={() => { void saveAllDrafts(); }}
+                    data-testid="button-save-all-missing-cost"
+                  >
+                    {bulkProgress
+                      ? `Lagrer… ${bulkProgress.done}/${bulkProgress.total}`
+                      : `Lagre alle (${draftCount})`}
+                  </button>
+                  {pasteSummary && <span className="text-xs text-stone-600" data-testid="text-missing-cost-paste-summary">{pasteSummary}</span>}
+                </div>
+                <p className="text-[10px] text-stone-500">
+                  Aksepterer tab-, semikolon- eller komma-separator. Komma og punktum godtas som desimal.
+                  Slug matches mot produkter i begge listene under (header-rad "slug,…" hoppes over). "Lagre alle" kjører én PATCH pr. rad.
+                </p>
+              </div>
+            </details>
+          )}
+          {missing.length > 0 && (
+            <MissingCostTable
+              title={`Med salg siste 30 dager (${missingWithSales.length})`}
+              emptyText="Ingen produkter med salg mangler innkjøpspris."
+              rows={missingWithSales}
+              showSales
+              drafts={drafts}
+              setDrafts={setDrafts}
+              saveM={saveM}
+              savingId={savingId}
+              testIdSuffix="with-sales"
+            />
+          )}
+          {missing.length > 0 && (
+            <MissingCostTable
+              title={`Uten salg (${missingWithoutSales.length})`}
+              emptyText="Ingen produkter uten salg mangler innkjøpspris."
+              rows={missingWithoutSales}
+              showSales={false}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              saveM={saveM}
+              savingId={savingId}
+              testIdSuffix="without-sales"
+            />
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function MissingCostTable({
+  title, emptyText, rows, showSales, drafts, setDrafts, saveM, savingId, testIdSuffix,
+}: {
+  title: string;
+  emptyText: string;
+  rows: ProfitProductRow[];
+  showSales: boolean;
+  drafts: Record<string, string>;
+  setDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  saveM: { mutate: (vars: { productId: string; costKr: string }) => void; isPending: boolean };
+  savingId: string | null;
+  testIdSuffix: string;
+}) {
+  return (
+    <div data-testid={`section-missing-cost-${testIdSuffix}`}>
+      <div className="text-xs uppercase tracking-wider text-stone-500 mb-1">{title}</div>
+      {rows.length === 0 && (
+        <div className="text-sm text-stone-500" data-testid={`text-missing-cost-empty-${testIdSuffix}`}>{emptyText}</div>
+      )}
+      {rows.length > 0 && (
+        <div className="max-h-[40vh] overflow-y-auto border border-stone-200 rounded">
+          <table className="w-full text-xs">
+            <thead className="text-stone-500 bg-stone-50 sticky top-0">
+              <tr>
+                <th className="text-left py-1 px-2">Produkt</th>
+                {showSales && <th className="text-right px-2">Solgt</th>}
+                {showSales && <th className="text-right px-2">Omsetning (kr)</th>}
+                <th className="text-right px-2">Innkjøpspris (kr)</th>
+                <th className="px-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => {
+                const draft = drafts[p.product_id] ?? "";
+                const revenueOre = Number(p.revenue ?? 0);
+                const isSaving = savingId === p.product_id && saveM.isPending;
+                const canSave = draft.trim().length > 0 && !isSaving;
+                return (
+                  <tr key={p.product_id} className="border-t border-stone-100" data-testid={`row-missing-cost-${p.product_id}`}>
+                    <td className="py-1.5 px-2">
+                      <div className="font-medium truncate max-w-xs" data-testid={`text-missing-cost-name-${p.product_id}`}>{p.name}</div>
+                      {p.slug && <div className="text-stone-500 truncate max-w-xs">{p.slug}</div>}
+                    </td>
+                    {showSales && <td className="text-right px-2">{p.units_sold ?? 0}</td>}
+                    {showSales && <td className="text-right px-2">{(revenueOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}</td>}
+                    <td className="text-right px-2">
+                      <input
+                        className="border border-stone-300 rounded px-1 py-0.5 text-xs w-24 text-right"
+                        placeholder="0,00"
+                        value={draft}
+                        onChange={(e) => setDrafts((prev) => ({ ...prev, [p.product_id]: e.target.value }))}
+                        onKeyDown={(e) => { if (e.key === "Enter" && canSave) saveM.mutate({ productId: p.product_id, costKr: draft }); }}
+                        data-testid={`input-cost-price-${p.product_id}`}
+                      />
+                    </td>
+                    <td className="px-2 text-right">
+                      <button
+                        className="px-2 py-1 text-xs rounded bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-40"
+                        disabled={!canSave}
+                        onClick={() => saveM.mutate({ productId: p.product_id, costKr: draft })}
+                        data-testid={`button-save-cost-${p.product_id}`}
+                      >
+                        {isSaving ? "Lagrer…" : "Lagre"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

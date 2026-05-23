@@ -7151,7 +7151,12 @@
       "sending": "Sender…",
       "confirmRefund": "Bekreft refusjon",
       "next": "Neste →",
-      "manualRequiresOrder": "Manuell refusjon krever en eksisterende ordre"
+      "manualRequiresOrder": "Manuell refusjon krever en eksisterende ordre",
+      "chooseOrderFirst": "Velg ordre først",
+      "chooseOrderHint": "Åpne en eksisterende ordre fra ordre-listen for å starte en refusjon. Vi viser ekte ordrelinjer her — ingen placeholder.",
+      "loadingLines": "Laster ordrelinjer…",
+      "linesLoadError": "Kunne ikke hente ordrelinjer fra ordren.",
+      "noLines": "Ordren har ingen linjer å refundere."
     }
   },
   "returns": {

@@ -127,13 +127,22 @@ export function registerAdminPmAgentRoutes(app: Express): void {
     const ctx = ctxFor(req);
     if (!ctx) return bad(res, 400, "missing_tenant_context");
     try {
-      const caps = await db
+      const capsRaw = await db
         .select()
         .from(agentCapabilities)
         .where(or(isNull(agentCapabilities.tenantId), eq(agentCapabilities.tenantId, ctx.tenantId)))
         .orderBy(agentCapabilities.category, agentCapabilities.slug);
+      // Task #3102 — dedup på slug: tenant-spesifikk override skygger
+      // for global mal (enabled=false skal faktisk pause for tenanten).
+      const capsBySlug = new Map<string, typeof capsRaw[number]>();
+      for (const c of capsRaw) {
+        const existing = capsBySlug.get(c.slug);
+        if (!existing || (c.tenantId && !existing.tenantId)) capsBySlug.set(c.slug, c);
+      }
+      const caps = Array.from(capsBySlug.values());
 
-      // Aggregat-stats pr capability — siste 30d.
+      // Aggregat-stats pr capability — siste 30d. Task #3102: ta også
+      // med siste-run-tidspunkt slik at admin-UI kan vise helse-prikk.
       const stats = (
         await db.execute(sql`
           SELECT capability_slug,
@@ -141,7 +150,8 @@ export function registerAdminPmAgentRoutes(app: Express): void {
                  AVG(cost_ore)::int AS avg_cost_ore,
                  AVG(duration_ms)::int AS avg_duration_ms,
                  COUNT(*) FILTER (WHERE status = 'success')::int AS success_count,
-                 COUNT(*) FILTER (WHERE status = 'failure')::int AS failure_count
+                 COUNT(*) FILTER (WHERE status = 'failure')::int AS failure_count,
+                 MAX(r.created_at) AS last_run_at
           FROM task_agent_runs r
           JOIN tasks t ON t.id = r.task_id
           WHERE t.tenant_id = ${ctx.tenantId}
@@ -155,6 +165,7 @@ export function registerAdminPmAgentRoutes(app: Express): void {
         avg_duration_ms: number | null;
         success_count: number;
         failure_count: number;
+        last_run_at: string | Date | null;
       }>;
       const statsBySlug = new Map(stats.map((s) => [s.capability_slug, s]));
 
@@ -187,6 +198,96 @@ export function registerAdminPmAgentRoutes(app: Express): void {
     } catch (err) {
       logger.error("pm-agent/agents", "" + (err as Error).message);
       return bad(res, 500, "agents_failed");
+    }
+  });
+
+  // Task #3102 — pause/aktiver agent (admin-handling).
+  // For å unngå at en tenant-admin kan mutere globale (tenant_id NULL)
+  // capability-rader på tvers av tenants, oppretter vi/oppdaterer en
+  // tenant-spesifikk override-rad. Planner/agent-registry-respons
+  // foretrekker tenant-raden hvis den finnes (jf. tenant-shadow-logikk
+  // i planner.ts og GET /agents under).
+  const toggleSchema = z.object({ enabled: z.boolean() });
+  app.patch("/api/admin/pm-agent/agents/:slug", requireAdmin, async (req, res) => {
+    const ctx = ctxFor(req);
+    if (!ctx) return bad(res, 400, "missing_tenant_context");
+    const parsed = toggleSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return bad(res, 400, "invalid_body", parsed.error.flatten());
+    try {
+      // Eksisterende tenant-rad?
+      const [existingTenantRow] = await db
+        .select()
+        .from(agentCapabilities)
+        .where(
+          and(
+            eq(agentCapabilities.slug, req.params.slug),
+            eq(agentCapabilities.tenantId, ctx.tenantId),
+          ),
+        )
+        .limit(1);
+      if (existingTenantRow) {
+        const [updated] = await db
+          .update(agentCapabilities)
+          .set({ enabled: parsed.data.enabled })
+          .where(eq(agentCapabilities.id, existingTenantRow.id))
+          .returning();
+        return res.json({ agent: updated });
+      }
+      // Ingen tenant-rad — finn global mal for å speile metadata.
+      const [globalRow] = await db
+        .select()
+        .from(agentCapabilities)
+        .where(
+          and(
+            eq(agentCapabilities.slug, req.params.slug),
+            isNull(agentCapabilities.tenantId),
+          ),
+        )
+        .limit(1);
+      if (!globalRow) return bad(res, 404, "not_found");
+      const [created] = await db
+        .insert(agentCapabilities)
+        .values({
+          tenantId: ctx.tenantId,
+          slug: globalRow.slug,
+          name: globalRow.name,
+          description: globalRow.description,
+          category: globalRow.category,
+          inputSchema: globalRow.inputSchema,
+          outputSchema: globalRow.outputSchema,
+          enabled: parsed.data.enabled,
+        })
+        .returning();
+      return res.json({ agent: created });
+    } catch (err) {
+      logger.error("pm-agent/agent-toggle", "" + (err as Error).message);
+      return bad(res, 500, "toggle_failed");
+    }
+  });
+
+  // Task #3102 — siste 50 events for én capability (agent-logg).
+  app.get("/api/admin/pm-agent/agents/:slug/runs", requireAdmin, async (req, res) => {
+    const ctx = ctxFor(req);
+    if (!ctx) return bad(res, 400, "missing_tenant_context");
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? "50"), 10) || 50, 1), 200);
+    try {
+      const rows = (
+        await db.execute(sql`
+          SELECT r.id, r.task_id, r.capability_slug, r.status, r.cost_ore,
+                 r.duration_ms, r.error_message, r.created_at,
+                 r.started_at, r.finished_at, t.title
+          FROM task_agent_runs r
+          JOIN tasks t ON t.id = r.task_id
+          WHERE t.tenant_id = ${ctx.tenantId}
+            AND r.capability_slug = ${req.params.slug}
+          ORDER BY r.created_at DESC
+          LIMIT ${limit}
+        `)
+      ).rows;
+      return res.json({ runs: rows });
+    } catch (err) {
+      logger.error("pm-agent/agent-runs", "" + (err as Error).message);
+      return bad(res, 500, "runs_failed");
     }
   });
 

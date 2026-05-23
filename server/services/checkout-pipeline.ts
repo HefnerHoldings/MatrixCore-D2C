@@ -34,7 +34,7 @@ import { hasValidBypass, consumeConfirmationToken } from "./sms-verification";
 import { gateStatusForScore } from "./tracking-dispatcher";
 import { getFraudThresholds } from "./fraud-policy";
 import { resolveCheckoutPolicy } from "../checkout/policy";
-import { normalizePhone, normalizeEmail } from "../checkout/normalize";
+import { normalizePhone, normalizeEmail, isValidE164 } from "../checkout/normalize";
 import { logger } from "../logger";
 import { storage } from "../storage";
 import { DiscountPerCustomerLimitError } from "../storage/system";
@@ -194,7 +194,7 @@ async function runBotChecks(input: CheckoutSubmitInput, ctx: CheckoutContext): P
     `)).rows[0] as { c: number } | undefined;
     if ((ipCount?.c ?? 0) >= RATE_LIMIT_IP_PER_MIN) return { ok: false, reason: "ip_rate_limit" };
   }
-  const phoneN = normalizePhone(input.phone);
+  const phoneN = normalizePhone(input.phone, input.marketCode);
   if (phoneN) {
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
     const phoneCount = (await db.execute(sql`
@@ -212,7 +212,7 @@ async function logAttempt(input: CheckoutSubmitInput, ctx: CheckoutContext, outc
     await db.insert(checkoutAttempts).values({
       attemptKind: "submit",
       ipAddress: ctx.ipAddress,
-      phone: normalizePhone(input.phone) || null,
+      phone: normalizePhone(input.phone, input.marketCode) || null,
       outcome,
       reason: reason ?? null,
       metadata: { paymentMethod: input.paymentMethod, marketCode: input.marketCode, bnplMethod: input.bnplMethod ?? null } as Record<string, unknown>,
@@ -287,14 +287,25 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     return { ok: false, httpStatus: 429, code: "rate_limited", message: "For mange forsøk. Vent litt og prøv igjen." };
   }
 
-  // 3) Normalisering
-  const phoneN = normalizePhone(input.phone);
+  // 3) Normalisering — Task #3100: alle telefon-numre lagres som E.164
+  // (`+47…`, `+46…`). Ugyldig format avvises eksplisitt i stedet for å
+  // få lagret i blandet format (som tidligere brøt SMS-verifisering).
+  const phoneN = normalizePhone(input.phone, input.marketCode);
+  if (!isValidE164(phoneN)) {
+    await logAttempt(input, ctx, "validation_failed", "phone_not_e164");
+    return {
+      ok: false,
+      httpStatus: 422,
+      code: "phone_invalid",
+      message: "Ugyldig telefonnummer. Skriv inn et gyldig nummer (f.eks. +47 99 88 77 66).",
+    };
+  }
   const emailN = normalizeEmail(input.email);
 
   // 4) Policy-resolve. Vi sender med ordrebeløp/linjer + et minimalt
   // server-utledet segment-sett (Task #822), slik at policy.bnplMethods
   // gjenspeiler ekte kvalifisering for denne ordren — ikke en åpen liste.
-  const phoneNForSeg = normalizePhone(input.phone) || null;
+  const phoneNForSeg = phoneN || null;
   const segs: string[] = [];
   if (phoneNForSeg) {
     try {
@@ -427,7 +438,9 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         message: "SMS-bekreftelse kreves før ordren kan opprettes.",
       };
     }
-    const tok = await consumeConfirmationToken(input.verificationToken, input.phone);
+    // Task #3100 — bruk allerede-normalisert E.164 (`phoneN`) + marked,
+    // så SE/DK/FI-lokalt format matcher det som ble lagret ved request.
+    const tok = await consumeConfirmationToken(input.verificationToken, phoneN, input.marketCode);
     if (!tok.ok) {
       return { ok: false, httpStatus: 422, code: "verification_invalid", message: "Verifiserings-token er ugyldig eller utløpt." };
     }
@@ -752,7 +765,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         // kjenner ikke ordren-id-en enda, så audit-raden skrives like
         // etter ordre-inserten med samme tx (ON CONFLICT DO NOTHING).
         const emailNorm = normalizeEmail(input.email) || null;
-        const phoneNorm = normalizePhone(input.phone) || null;
+        const phoneNorm = normalizePhone(input.phone, input.marketCode) || null;
         let incremented: Awaited<ReturnType<typeof storage.incrementDiscountCodeUsesAtomic>>;
         try {
           incremented = await storage.incrementDiscountCodeUsesAtomic(dc.id, tx, {
@@ -841,7 +854,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
               const incremented = await storage.incrementDiscountCodeUsesAtomic(promo.id, tx, {
                 customerId: existingCustomerId ?? null,
                 customerEmailNorm: normalizeEmail(input.email) || null,
-                customerPhoneNorm: normalizePhone(input.phone) || null,
+                customerPhoneNorm: normalizePhone(input.phone, input.marketCode) || null,
                 frontId: input.frontId ?? null,
                 amountOre: promoAmount,
                 enforceMaxUsesPerCustomer: true,
@@ -902,7 +915,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             ${orderId},
             ${existingCustomerId ?? null},
             ${normalizeEmail(input.email) || null},
-            ${normalizePhone(input.phone) || null},
+            ${normalizePhone(input.phone, input.marketCode) || null},
             ${input.frontId ?? null},
             ${discountSnapshot.amount},
             'active'
@@ -922,7 +935,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             ${orderId},
             ${existingCustomerId ?? null},
             ${normalizeEmail(input.email) || null},
-            ${normalizePhone(input.phone) || null},
+            ${normalizePhone(input.phone, input.marketCode) || null},
             ${input.frontId ?? null},
             ${ap.amount},
             'active'

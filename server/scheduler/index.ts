@@ -266,6 +266,12 @@ async function runQuickTasks(): Promise<void> {
     // orb_notifications.dedupKey; snooze pr. destinasjon via
     // system_settings.cdp_activation_alert_snoozes.
     const { processCdpDestinationDriftAlerts } = await import("./cdp-destination-drift-alert");
+    // Task #3118 — Watcher for plutselig økning av push-leveringsfeil
+    // pr. (tenant, provider). Leser push_delivery_log (siste 30 min) og
+    // varsler drift-konsollen + support-e-post når feil-rate eller
+    // absolutt feil-antall overstiger terskel. Dedup pr. (tenant,
+    // provider) i 60 min via orb_notifications.dedupKey.
+    const { processPushProviderFailureAlerts } = await import("./push-provider-failure-alert");
     // Task #2969 — Resume-state for tunge jobber. `withHeavyJobClaim`
     // claimer en `automation_runs`-rad per tikk og slipper den når
     // jobben er ferdig. En annen tikk eller en krasj-restart innenfor
@@ -330,9 +336,10 @@ async function runQuickTasks(): Promise<void> {
       processHelpdeskEscalations(),
       processFulfillmentSplitRetry(),
       processCdpDestinationDriftAlerts(),
+      processPushProviderFailureAlerts(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift", "PushProviderFailureAlert"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -776,6 +783,11 @@ async function runDailyTasks(): Promise<void> {
     // docs/architecture/23-telemetry-retention.md.
     const { processSystemEventsPrune } = await import("./system-events-prune");
     const { processReferralTrackingEventsPrune } = await import("./referral-tracking-events-prune");
+    // Task #3120 — nattlig prune av `push_delivery_log` (Task #3107). Default
+    // 30 d, batchet 10k rader/iter. Konfig: system_settings
+    // (`push_delivery_log_retention`) eller env
+    // `PUSH_DELIVERY_LOG_RETENTION_DAYS` (range 7–365).
+    const { processPushDeliveryLogPrune } = await import("./push-delivery-log-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -932,6 +944,7 @@ async function runDailyTasks(): Promise<void> {
       processActivityLogPrune(),
       processSystemEventsPrune(),
       processReferralTrackingEventsPrune(),
+      processPushDeliveryLogPrune(),
       processVideoReviewUploadsCleanup(),
       processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),
@@ -990,6 +1003,27 @@ async function runDailyTasks(): Promise<void> {
       (async () => {
         const { evaluateProfitAlertRules } = await import("../services/profit-engine/profit-alert-rules");
         return evaluateProfitAlertRules();
+      })(),
+      // Task #3116 — Daglig pg_dump av prod-DB til en trygt-lagret
+      // snapshot som RLS-dry-run-jobben (#3111) restorer inn i shadow-
+      // DB-en. Default OFF (PROD_SNAPSHOT_ENABLED). Idempotent pr.
+      // UTC-døgn så processRlsNightlyDryRun trygt kan kalle den inline
+      // for å garantere ordering. Dispatcher prod_snapshot_failed-
+      // alarm når pg_dump har feilet to dager på rad.
+      (async () => {
+        const { processProdSnapshotRefresh } = await import("./prod-snapshot-refresh");
+        return processProdSnapshotRefresh();
+      })(),
+      // Task #3111 — Nattlig automatisert RLS-dry-run mot shadow-DB.
+      // Default OFF (gated på RLS_NIGHTLY_DRY_RUN_ENABLED + krever
+      // RLS_NIGHTLY_DRY_RUN_DB_URL). Når på: refresh-er shadow-DB-en
+      // (valgfri RLS_NIGHTLY_DRY_RUN_REFRESH_CMD), kjører
+      // scripts/rls-dry-run.sh, og dispatcher driftsko-alert
+      // (kind=rls_dry_run_failed, dedup pr. døgn) ved exit != 0.
+      // Rapportfiler eldre enn 7 dager pruning-es i .local/rls-dry-run/.
+      (async () => {
+        const { processRlsNightlyDryRun } = await import("./rls-nightly-dry-run");
+        return processRlsNightlyDryRun();
       })(),
     ]);
 
@@ -1061,6 +1095,8 @@ async function runDailyTasks(): Promise<void> {
       "ProfitFactsSnapshot",
       "ProfitInsightsAi",
       "ProfitAlertRules",
+      "ProdSnapshotRefresh",
+      "RlsNightlyDryRun",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

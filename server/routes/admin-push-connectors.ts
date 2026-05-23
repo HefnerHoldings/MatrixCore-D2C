@@ -21,6 +21,7 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { and, eq, sql } from "drizzle-orm";
+import { createECDH, createPrivateKey, KeyObject } from "node:crypto";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
@@ -149,6 +150,93 @@ function validateApnsKey(pem: string): { ok: true } | { ok: false; reason: strin
   if (!normalized.includes("BEGIN") || !normalized.includes("PRIVATE KEY")) {
     return { ok: false, reason: "Mangler BEGIN/END PRIVATE KEY-blokk." };
   }
+  let key: KeyObject;
+  try {
+    key = createPrivateKey({ key: normalized, format: "pem" });
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "Klarte ikke å tolke PEM som privat nøkkel: " + String((err as Error).message ?? err).slice(0, 120),
+    };
+  }
+  // APNS krever ECDSA P-256 (prime256v1 / secp256r1).
+  if (key.asymmetricKeyType !== "ec") {
+    return {
+      ok: false,
+      reason: "APNS krever en EC-nøkkel (P-256). Fikk type: " + String(key.asymmetricKeyType),
+    };
+  }
+  const curve = (key.asymmetricKeyDetails as { namedCurve?: string } | undefined)?.namedCurve;
+  if (curve && curve !== "prime256v1" && curve !== "P-256" && curve !== "secp256r1") {
+    return {
+      ok: false,
+      reason: "APNS krever P-256 (prime256v1). Fikk kurve: " + curve,
+    };
+  }
+  return { ok: true };
+}
+
+function isBase64Url(s: string): boolean {
+  return /^[A-Za-z0-9_-]+$/.test(s);
+}
+
+function base64UrlDecodeLen(s: string): number | null {
+  if (!isBase64Url(s)) return null;
+  try {
+    return Buffer.from(s, "base64url").length;
+  } catch {
+    return null;
+  }
+}
+
+function validateVapid(publicKey: string, privateKey: string): { ok: true } | { ok: false; reason: string } {
+  const pub = publicKey.trim();
+  const priv = privateKey.trim();
+  const pubLen = base64UrlDecodeLen(pub);
+  if (pubLen === null) {
+    return { ok: false, reason: "VAPID public key er ikke gyldig base64url." };
+  }
+  if (pubLen !== 65) {
+    return {
+      ok: false,
+      reason: `VAPID public key må være 65 byte (ukomprimert P-256-punkt). Fikk ${pubLen} byte.`,
+    };
+  }
+  const pubBuf = Buffer.from(pub, "base64url");
+  if (pubBuf[0] !== 0x04) {
+    return { ok: false, reason: "VAPID public key må starte med 0x04 (ukomprimert P-256-punkt)." };
+  }
+  const privLen = base64UrlDecodeLen(priv);
+  if (privLen === null) {
+    return { ok: false, reason: "VAPID private key er ikke gyldig base64url." };
+  }
+  if (privLen !== 32) {
+    return {
+      ok: false,
+      reason: `VAPID private key må være 32 byte. Fikk ${privLen} byte.`,
+    };
+  }
+
+  // Bruk ECDH til å derivere public-key fra private og sammenlign med
+  // oppgitt public-key — eneste måten å bevise at de hører sammen.
+  let derivedPub: Buffer;
+  try {
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(Buffer.from(priv, "base64url"));
+    derivedPub = ecdh.getPublicKey();
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "Klarte ikke å tolke VAPID-private-key som P-256-skalar: "
+        + String((err as Error).message ?? err).slice(0, 120),
+    };
+  }
+  if (!derivedPub.equals(pubBuf)) {
+    return {
+      ok: false,
+      reason: "VAPID public key matcher ikke private key (ikke et gyldig nøkkelpar).",
+    };
+  }
   return { ok: true };
 }
 
@@ -236,9 +324,11 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
       } else {
         const parsed = webPushBodySchema.safeParse(req.body);
         if (!parsed.success) return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+        const v = validateVapid(parsed.data.publicKey, parsed.data.privateKey);
+        if (!v.ok) return res.status(422).json({ error: "invalid_credentials", reason: v.reason });
         secretsToWrite = {
-          public_key: parsed.data.publicKey,
-          private_key: parsed.data.privateKey,
+          public_key: parsed.data.publicKey.trim(),
+          private_key: parsed.data.privateKey.trim(),
         };
         config = { subject: parsed.data.subject || "mailto:noreply@matrixcore.app" };
         displayName = "Web Push (VAPID)";
@@ -419,6 +509,191 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
       res.status(500).json({ error: "test_failed", message: String(err).slice(0, 200) });
     }
   });
+
+  // ---------- Siste leveringer (Task #3107 + #3119) ----------
+  // Returnerer push-leveringer for (tenant, provider) med filtrering på
+  // device_id, user_id, status, error_code og since-timestamp. Default
+  // limit=20 (PushVarslerCard sin innebygde tabell), maks 200. Returnerer
+  // også `failed24h` så provider-statuskortet alltid har telleren klar
+  // uansett filter.
+  //
+  // Task #3119 — `format=csv` returnerer hele resultatet (opp til 10 000
+  // rader) som CSV for revisjon. Filtrene over gjelder også for CSV.
+  app.get(
+    "/api/admin/connectors/push/:provider/deliveries",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const provider = req.params.provider;
+        if (!isPushProvider(provider)) {
+          return res.status(400).json({ error: "unknown_provider" });
+        }
+        const tenantId = tenantIdOf(req);
+        if (!tenantId) return res.status(400).json({ error: "missing_tenant" });
+
+        const querySchema = z.object({
+          deviceId: z.string().trim().min(1).max(200).optional(),
+          userId: z.string().trim().min(1).max(200).optional(),
+          status: z.enum(["ok", "failed", "skipped"]).optional(),
+          errorCode: z.string().trim().min(1).max(120).optional(),
+          since: z
+            .string()
+            .trim()
+            .min(1)
+            .optional()
+            .refine((v) => !v || !Number.isNaN(Date.parse(v)), {
+              message: "since must be an ISO timestamp",
+            }),
+          limit: z.coerce.number().int().min(1).max(200).optional(),
+          offset: z.coerce.number().int().min(0).max(100_000).optional(),
+          format: z.enum(["json", "csv"]).optional(),
+          q: z.string().trim().min(1).max(200).optional(),
+        });
+        const parsed = querySchema.safeParse(req.query);
+        if (!parsed.success) {
+          return res
+            .status(422)
+            .json({ error: "validation_error", issues: parsed.error.issues });
+        }
+        const f = parsed.data;
+        const isCsv = f.format === "csv";
+        const limit = isCsv ? 10_000 : f.limit ?? 20;
+        const offset = isCsv ? 0 : f.offset ?? 0;
+
+        const conds = [
+          sql`tenant_id = ${tenantId}`,
+          sql`provider = ${provider}`,
+        ];
+        if (f.deviceId) conds.push(sql`device_id = ${f.deviceId}`);
+        if (f.userId) conds.push(sql`user_id = ${f.userId}`);
+        if (f.status) conds.push(sql`status = ${f.status}`);
+        if (f.errorCode) conds.push(sql`error_code = ${f.errorCode}`);
+        if (f.since) {
+          conds.push(sql`created_at >= ${new Date(f.since).toISOString()}`);
+        }
+        if (f.q) {
+          const like = `%${f.q}%`;
+          conds.push(sql`(
+            device_id ILIKE ${like}
+            OR user_id ILIKE ${like}
+            OR error_code ILIKE ${like}
+            OR error_message ILIKE ${like}
+          )`);
+        }
+        const whereSql = sql.join(conds, sql` AND `);
+
+        const rowsRes = await db.execute(sql`
+          SELECT id, status, device_id, user_id, error_code, error_message, created_at
+          FROM push_delivery_log
+          WHERE ${whereSql}
+          ORDER BY created_at DESC
+          LIMIT ${limit} OFFSET ${offset}
+        `);
+
+        type Row = {
+          id: string;
+          status: string;
+          device_id: string | null;
+          user_id: string | null;
+          error_code: string | null;
+          error_message: string | null;
+          created_at: string | Date;
+        };
+        const rows = (rowsRes.rows ?? []) as Row[];
+
+        if (isCsv) {
+          const esc = (v: unknown): string => {
+            if (v == null) return "";
+            const s = v instanceof Date ? v.toISOString() : String(v);
+            if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+            return s;
+          };
+          const header = [
+            "id",
+            "created_at",
+            "provider",
+            "status",
+            "device_id",
+            "user_id",
+            "error_code",
+            "error_message",
+          ].join(",");
+          const body = rows
+            .map((r) =>
+              [
+                r.id,
+                r.created_at instanceof Date
+                  ? r.created_at.toISOString()
+                  : r.created_at,
+                provider,
+                r.status,
+                r.device_id ?? "",
+                r.user_id ?? "",
+                r.error_code ?? "",
+                r.error_message ?? "",
+              ]
+                .map(esc)
+                .join(","),
+            )
+            .join("\n");
+          const ts = new Date().toISOString().replace(/[:.]/g, "-");
+          res.setHeader("Content-Type", "text/csv; charset=utf-8");
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="push-deliveries-${provider}-${ts}.csv"`,
+          );
+          return res.send(`${header}\n${body}\n`);
+        }
+
+        const [countRes, failedRes] = await Promise.all([
+          db.execute(sql`
+            SELECT COUNT(*)::int AS total
+            FROM push_delivery_log
+            WHERE ${whereSql}
+          `),
+          db.execute(sql`
+            SELECT COUNT(*)::int AS failed_24h
+            FROM push_delivery_log
+            WHERE tenant_id = ${tenantId}
+              AND provider = ${provider}
+              AND status = 'failed'
+              AND created_at >= NOW() - INTERVAL '24 hours'
+          `),
+        ]);
+
+        const deliveries = rows.map((row) => ({
+          id: row.id,
+          status: row.status,
+          deviceId: row.device_id,
+          userId: row.user_id,
+          errorCode: row.error_code,
+          errorMessage: row.error_message,
+          createdAt:
+            row.created_at instanceof Date
+              ? row.created_at.toISOString()
+              : String(row.created_at),
+        }));
+        const total =
+          ((countRes.rows ?? [])[0] as { total?: number } | undefined)?.total ?? 0;
+        const failed24h =
+          ((failedRes.rows ?? [])[0] as { failed_24h?: number } | undefined)
+            ?.failed_24h ?? 0;
+
+        res.json({
+          provider,
+          failed24h,
+          deliveries,
+          total,
+          limit,
+          offset,
+          hasMore: offset + deliveries.length < total,
+        });
+      } catch (err) {
+        logger.error(TAG, "GET /push/deliveries feilet", { error: String(err) });
+        res.status(500).json({ error: "load_failed" });
+      }
+    },
+  );
 
   // Unused import-stiller: deleteSecret er beholdt for fremtidig per-felt-
   // sletting via UI — referer det her slik at linteren ikke fjerner det.

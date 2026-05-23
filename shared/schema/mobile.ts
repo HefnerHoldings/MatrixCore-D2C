@@ -52,6 +52,11 @@ export const mobileDevices = pgTable("mobile_devices", {
   // Settes når enheten avregistreres (DELETE) eller pushen avvises som
   // "unregistered" av FCM/APNS. Vi soft-deleter for audit/historikk.
   unregisteredAt: timestamp("unregistered_at"),
+  // Task #3107 — siste feilmelding fra push-transport (FCM/APNS/web-push).
+  // Settes til NULL ved neste vellykkede levering, ellers oppdateres
+  // til siste avviste-årsak (`fcm_404`, `apns_410`, ...). Brukes av
+  // mobil-drift-UI og av Push-varsler-kortet for å fremheve "døde" tokens.
+  lastPushError: text("last_push_error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
@@ -340,3 +345,45 @@ export const mobileSessions = pgTable("mobile_sessions", {
 ]);
 
 export type MobileSession = typeof mobileSessions.$inferSelect;
+
+// =====================================================================
+// push_delivery_log — Task #3107. Rullerende historikk over push-leveringer
+// per tenant og provider, slik at admin kan se fortløpende leveringsfeil
+// (FCM 404 → token avregistrert, APNS BadDeviceToken, web-push 410 Gone)
+// uten å åpne mobil-drift-loggen.
+// =====================================================================
+// Hver `sendPush()`-iterasjon legger inn én rad pr. forsøkt device, med
+// status='ok' | 'failed' | 'skipped' + maskinlesbar feilkode (f.eks.
+// `fcm_404`, `apns_410`, `webpush_410`, `web_invalid_subscription`,
+// `no_credentials`). UI viser siste 20 rader pr. provider og teller
+// hvor mange som har feilet siste 24t. Pruning gjøres av telemetri-
+// pruner (samme retention som andre push-event-tabeller).
+export const pushDeliveryLog = pgTable("push_delivery_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  // 'fcm' | 'apns' | 'web_push' — speiler `connectors_installed.provider`.
+  provider: text("provider").notNull(),
+  // 'ok' | 'failed' | 'skipped'.
+  status: text("status").notNull(),
+  // App-generert device-id (mobile_devices.device_id). Holdes som tekst
+  // (ikke FK) så raden består selv om enheten slettes.
+  deviceId: varchar("device_id"),
+  // Innlogget bruker når device var koblet — hjelper admin å forstå
+  // hvem som ble berørt.
+  userId: varchar("user_id"),
+  // Kort maskin-kode for feiltype (`fcm_404`, `apns_410`, ...). NULL
+  // for status='ok'.
+  errorCode: text("error_code"),
+  // Full feilmelding inkl. evt. respons-snippet (begrenset til 500 tegn
+  // i serveren før insert).
+  errorMessage: text("error_message"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("push_delivery_log_tenant_provider_idx").on(t.tenantId, t.provider, t.createdAt),
+  index("push_delivery_log_tenant_status_idx").on(t.tenantId, t.status, t.createdAt),
+]);
+
+export type PushDeliveryLog = typeof pushDeliveryLog.$inferSelect;
+
+export const PUSH_DELIVERY_STATUSES = ["ok", "failed", "skipped"] as const;
+export type PushDeliveryStatus = typeof PUSH_DELIVERY_STATUSES[number];
