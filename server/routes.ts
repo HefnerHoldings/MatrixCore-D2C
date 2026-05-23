@@ -1452,6 +1452,11 @@ export async function registerRoutes(
     const { registerAdminMobileDriftRoutes } = await import("./routes/admin-mobile-drift");
     registerAdminMobileDriftRoutes(app);
   }
+  // Task #3101 — Push-sertifikat-onboarding per tenant.
+  {
+    const { registerAdminPushConnectorRoutes } = await import("./routes/admin-push-connectors");
+    registerAdminPushConnectorRoutes(app);
+  }
   registerWellKnownAppLinksRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);

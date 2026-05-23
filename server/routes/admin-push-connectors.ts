@@ -1,0 +1,428 @@
+// Task #3101 — Push-sertifikat-onboarding per tenant.
+//
+// Endepunkter for tenant-admin under MatrixCore → Innstillinger → Push-varsler:
+//
+//   GET    /api/admin/connectors/push                 — status pr provider (fcm/apns/web_push)
+//   PUT    /api/admin/connectors/push/:provider       — lagre / oppdater credentials
+//   DELETE /api/admin/connectors/push/:provider       — fjern tenant-override (faller tilbake til env)
+//   POST   /api/admin/connectors/push/:provider/test  — send test-push til admin sine egne devices
+//
+// Datamodell:
+//   connectors_installed (kind='notification', provider IN ('fcm','apns','web_push'),
+//     front_id = tenantens default-front), config = ikke-sensitive felt
+//     (default_bundle_id, host, subject).
+//   connector_secrets    = krypterte felt (service_account_json, auth_key,
+//     key_id, team_id, public_key, private_key).
+//
+// `server/services/push/index.ts::resolveTenantOverrides` leser disse radene
+// allerede; etter en lagring må vi tømme push-credential-cachen så neste
+// `sendPush()` ser de ferske verdiene.
+
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "../db";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import { connectorsInstalled, connectorSecrets } from "@shared/schema/connectors";
+import {
+  setSecret,
+  deleteSecret,
+  deleteAllSecretsFor,
+  listSecretsForConnector,
+} from "../services/connectors/secret-store";
+import { recordAudit } from "../services/connectors/audit";
+import { invalidatePushCredentialCache, sendPush } from "../services/push";
+
+const TAG = "AdminPushConnectors";
+
+const PUSH_PROVIDERS = ["fcm", "apns", "web_push"] as const;
+type PushProvider = (typeof PUSH_PROVIDERS)[number];
+
+function isPushProvider(v: string): v is PushProvider {
+  return (PUSH_PROVIDERS as readonly string[]).includes(v);
+}
+
+function userIdOf(req: Request): string | null {
+  return req.session?.userId ?? null;
+}
+
+function tenantIdOf(req: Request): string | null {
+  return req.tenantContext?.tenantId ?? null;
+}
+
+/** Finn (eller intuitivt valgt) front-id som tenantens push-credentials
+ *  henges på. `connectors_installed.front_id` er det eneste scoping-feltet,
+ *  og `front_id IS NULL` betyr system-default (gjelder ALLE tenants) —
+ *  som vi IKKE vil bruke til tenant-overrides. Vi velger derfor den
+ *  default-fronten i tenantens organisasjon(er), eller første aktive
+ *  front hvis ingen er markert default. */
+async function resolveAnchorFront(tenantId: string): Promise<string | null> {
+  const r = await db.execute(sql`
+    SELECT f.id
+    FROM fronts f
+    JOIN organizations o ON o.id = f.organization_id
+    WHERE o.tenant_id = ${tenantId}
+      AND f.is_active IS NOT FALSE
+    ORDER BY f.is_default DESC NULLS LAST, f.created_at ASC NULLS LAST
+    LIMIT 1
+  `);
+  const row = (r.rows ?? [])[0] as { id?: string } | undefined;
+  return row?.id ?? null;
+}
+
+/** Hent installasjonsrad for (tenant, provider). Joiner over fronts→orgs
+ *  for å sikre vi bare ser tenantens egne rader. */
+async function loadInstall(tenantId: string, provider: PushProvider): Promise<{
+  id: string;
+  status: string;
+  config: Record<string, unknown> | null;
+  display_name: string | null;
+  last_test_at: string | null;
+  last_test_ok: boolean | null;
+  last_test_message: string | null;
+} | null> {
+  const r = await db.execute(sql`
+    SELECT ci.id, ci.status, ci.config, ci.display_name,
+           ci.last_test_at, ci.last_test_ok, ci.last_test_message
+    FROM connectors_installed ci
+    JOIN fronts f ON f.id = ci.front_id
+    JOIN organizations o ON o.id = f.organization_id
+    WHERE ci.kind = 'notification'
+      AND ci.provider = ${provider}
+      AND o.tenant_id = ${tenantId}
+    ORDER BY ci.created_at ASC
+    LIMIT 1
+  `);
+  return ((r.rows ?? [])[0] as never) ?? null;
+}
+
+function envHasSystemDefault(provider: PushProvider): boolean {
+  if (provider === "fcm") return !!process.env.FCM_SERVICE_ACCOUNT_JSON;
+  if (provider === "apns") {
+    return !!(process.env.APNS_AUTH_KEY && process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID);
+  }
+  return !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
+}
+
+const fcmBodySchema = z.object({
+  serviceAccountJson: z.string().min(20),
+});
+const apnsBodySchema = z.object({
+  authKey: z.string().min(20),
+  keyId: z.string().min(3).max(64),
+  teamId: z.string().min(3).max(64),
+  defaultBundleId: z.string().max(128).optional().nullable(),
+  host: z.string().url().optional().nullable(),
+});
+const webPushBodySchema = z.object({
+  publicKey: z.string().min(20),
+  privateKey: z.string().min(20),
+  subject: z.string().max(200).optional().nullable(),
+});
+
+function validateFcm(json: string): { ok: true } | { ok: false; reason: string } {
+  try {
+    const parsed = JSON.parse(json) as {
+      project_id?: string;
+      client_email?: string;
+      private_key?: string;
+      type?: string;
+    };
+    if (parsed.type && parsed.type !== "service_account") {
+      return { ok: false, reason: "Ikke en service-account-JSON (type=" + parsed.type + ")." };
+    }
+    if (!parsed.project_id) return { ok: false, reason: "Mangler project_id." };
+    if (!parsed.client_email) return { ok: false, reason: "Mangler client_email." };
+    if (!parsed.private_key) return { ok: false, reason: "Mangler private_key." };
+    if (!parsed.private_key.includes("BEGIN") || !parsed.private_key.includes("PRIVATE KEY")) {
+      return { ok: false, reason: "private_key ser ikke ut som en PEM-nøkkel." };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "Kunne ikke tolke som JSON." };
+  }
+}
+
+function validateApnsKey(pem: string): { ok: true } | { ok: false; reason: string } {
+  const normalized = pem.replace(/\\n/g, "\n").trim();
+  if (!normalized.includes("BEGIN") || !normalized.includes("PRIVATE KEY")) {
+    return { ok: false, reason: "Mangler BEGIN/END PRIVATE KEY-blokk." };
+  }
+  return { ok: true };
+}
+
+export function registerAdminPushConnectorRoutes(app: Express): void {
+  // ---------- Status pr provider ----------
+  app.get("/api/admin/connectors/push", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const tenantId = tenantIdOf(req);
+      if (!tenantId) return res.status(400).json({ error: "missing_tenant" });
+
+      const items: Array<Record<string, unknown>> = [];
+      for (const provider of PUSH_PROVIDERS) {
+        const install = await loadInstall(tenantId, provider);
+        let secretsPresent: string[] = [];
+        if (install) {
+          const summaries = await listSecretsForConnector(install.id);
+          secretsPresent = summaries.map((s) => s.key);
+        }
+        // En provider regnes som «konfigurert» når alle påkrevde
+        // secret-nøkler finnes i SecretStore.
+        const required = provider === "fcm"
+          ? ["service_account_json"]
+          : provider === "apns"
+            ? ["auth_key", "key_id", "team_id"]
+            : ["public_key", "private_key"];
+        const configured = install != null && required.every((k) => secretsPresent.includes(k));
+
+        items.push({
+          provider,
+          configured,
+          envFallback: envHasSystemDefault(provider),
+          status: install?.status ?? "inactive",
+          config: install?.config ?? {},
+          lastTestAt: install?.last_test_at ?? null,
+          lastTestOk: install?.last_test_ok ?? null,
+          lastTestMessage: install?.last_test_message ?? null,
+          secretsPresent,
+        });
+      }
+      res.json({ providers: items });
+    } catch (err) {
+      logger.error(TAG, "GET /push feilet", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  // ---------- Lagre / oppdater credentials ----------
+  app.put("/api/admin/connectors/push/:provider", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const provider = req.params.provider;
+      if (!isPushProvider(provider)) {
+        return res.status(400).json({ error: "unknown_provider" });
+      }
+      const tenantId = tenantIdOf(req);
+      if (!tenantId) return res.status(400).json({ error: "missing_tenant" });
+      const actor = userIdOf(req);
+
+      // Provider-spesifikk validering før vi rører DB.
+      let secretsToWrite: Record<string, string> = {};
+      let config: Record<string, unknown> = {};
+      let displayName: string;
+
+      if (provider === "fcm") {
+        const parsed = fcmBodySchema.safeParse(req.body);
+        if (!parsed.success) return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+        const v = validateFcm(parsed.data.serviceAccountJson);
+        if (!v.ok) return res.status(422).json({ error: "invalid_credentials", reason: v.reason });
+        secretsToWrite = { service_account_json: parsed.data.serviceAccountJson };
+        displayName = "Firebase Cloud Messaging";
+      } else if (provider === "apns") {
+        const parsed = apnsBodySchema.safeParse(req.body);
+        if (!parsed.success) return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+        const v = validateApnsKey(parsed.data.authKey);
+        if (!v.ok) return res.status(422).json({ error: "invalid_credentials", reason: v.reason });
+        secretsToWrite = {
+          auth_key: parsed.data.authKey,
+          key_id: parsed.data.keyId,
+          team_id: parsed.data.teamId,
+        };
+        config = {
+          default_bundle_id: parsed.data.defaultBundleId || null,
+          host: parsed.data.host || "https://api.push.apple.com",
+        };
+        displayName = "Apple Push Notification service";
+      } else {
+        const parsed = webPushBodySchema.safeParse(req.body);
+        if (!parsed.success) return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+        secretsToWrite = {
+          public_key: parsed.data.publicKey,
+          private_key: parsed.data.privateKey,
+        };
+        config = { subject: parsed.data.subject || "mailto:noreply@matrixcore.app" };
+        displayName = "Web Push (VAPID)";
+      }
+
+      // Finn / opprett installasjons-rad.
+      let install = await loadInstall(tenantId, provider);
+      if (!install) {
+        const frontId = await resolveAnchorFront(tenantId);
+        if (!frontId) {
+          return res.status(409).json({
+            error: "no_front",
+            message: "Tenanten må ha minst én aktiv front for å lagre push-credentials.",
+          });
+        }
+        await db.insert(connectorsInstalled).values({
+          frontId,
+          kind: "notification",
+          provider,
+          displayName,
+          status: "active",
+          config,
+          createdBy: actor,
+        });
+        install = await loadInstall(tenantId, provider);
+        if (!install) return res.status(500).json({ error: "create_failed" });
+        await recordAudit({
+          connectorId: install.id,
+          action: "installed",
+          actorUserId: actor,
+          details: { kind: "notification", provider },
+        });
+      } else {
+        await db
+          .update(connectorsInstalled)
+          .set({
+            config,
+            displayName,
+            status: "active",
+            updatedAt: new Date(),
+          })
+          .where(eq(connectorsInstalled.id, install.id));
+        await recordAudit({
+          connectorId: install.id,
+          action: "updated",
+          actorUserId: actor,
+          details: { provider },
+        });
+      }
+
+      for (const [k, v] of Object.entries(secretsToWrite)) {
+        await setSecret(install.id, k, v);
+        await recordAudit({
+          connectorId: install.id,
+          action: "secret_rotated",
+          actorUserId: actor,
+          details: { key: k },
+        });
+      }
+
+      invalidatePushCredentialCache(tenantId);
+      res.json({ ok: true, connectorId: install.id });
+    } catch (err) {
+      logger.error(TAG, "PUT /push feilet", { error: String(err) });
+      res.status(500).json({ error: "save_failed", message: String(err).slice(0, 200) });
+    }
+  });
+
+  // ---------- Fjern override ----------
+  app.delete("/api/admin/connectors/push/:provider", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const provider = req.params.provider;
+      if (!isPushProvider(provider)) return res.status(400).json({ error: "unknown_provider" });
+      const tenantId = tenantIdOf(req);
+      if (!tenantId) return res.status(400).json({ error: "missing_tenant" });
+      const install = await loadInstall(tenantId, provider);
+      if (!install) return res.json({ ok: true, removed: false });
+      await deleteAllSecretsFor(install.id);
+      await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, install.id));
+      await recordAudit({
+        connectorId: install.id,
+        action: "uninstalled",
+        actorUserId: userIdOf(req),
+        details: { provider },
+      });
+      invalidatePushCredentialCache(tenantId);
+      res.json({ ok: true, removed: true });
+    } catch (err) {
+      logger.error(TAG, "DELETE /push feilet", { error: String(err) });
+      res.status(500).json({ error: "delete_failed" });
+    }
+  });
+
+  // ---------- Test-push ----------
+  app.post("/api/admin/connectors/push/:provider/test", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const provider = req.params.provider;
+      if (!isPushProvider(provider)) return res.status(400).json({ error: "unknown_provider" });
+      const tenantId = tenantIdOf(req);
+      const userId = userIdOf(req);
+      if (!tenantId || !userId) return res.status(400).json({ error: "missing_tenant_or_user" });
+
+      const osForProvider = provider === "fcm" ? "android" : provider === "apns" ? "ios" : "web";
+
+      const devicesRes = await db.execute(sql`
+        SELECT device_id, os
+        FROM mobile_devices
+        WHERE tenant_id = ${tenantId}
+          AND user_id = ${userId}
+          AND os = ${osForProvider}
+          AND unregistered_at IS NULL
+          AND push_token IS NOT NULL
+        ORDER BY last_seen_at DESC
+      `);
+      const devices = (devicesRes.rows ?? []) as Array<{ device_id: string; os: string }>;
+      if (devices.length === 0) {
+        return res.status(409).json({
+          error: "no_devices",
+          message: `Ingen registrerte ${osForProvider}-enheter for din bruker. Par appen først under Mobil-app.`,
+        });
+      }
+
+      // Tøm cache så vi alltid leser ferskeste credentials.
+      invalidatePushCredentialCache(tenantId);
+
+      const results: Array<{ deviceId: string; sent: number; failed: number; skipped: number; error?: string }> = [];
+      let totalSent = 0;
+      let totalFailed = 0;
+      for (const d of devices) {
+        const r = await sendPush(tenantId, { kind: "device", deviceId: d.device_id }, {
+          title: "MatrixCORE — test-varsel",
+          body: `Test fra Push-varsler-innstillinger (${provider}).`,
+          data: { source: "push-onboarding-test" },
+        });
+        totalSent += r.sent;
+        totalFailed += r.failed;
+        results.push({
+          deviceId: d.device_id,
+          sent: r.sent,
+          failed: r.failed,
+          skipped: r.skipped,
+          error: r.errors[0]?.reason,
+        });
+      }
+
+      // Persistér siste test-resultat for status-raden i UI.
+      const install = await loadInstall(tenantId, provider);
+      if (install) {
+        const ok = totalSent > 0 && totalFailed === 0;
+        const msg = ok
+          ? `Levert til ${totalSent} enhet(er).`
+          : results.find((r) => r.error)?.error ?? "Ingen leveringer (sjekk credentials).";
+        await db
+          .update(connectorsInstalled)
+          .set({
+            lastTestAt: new Date(),
+            lastTestOk: ok,
+            lastTestMessage: msg.slice(0, 500),
+            updatedAt: new Date(),
+          })
+          .where(eq(connectorsInstalled.id, install.id));
+        await recordAudit({
+          connectorId: install.id,
+          action: "tested",
+          actorUserId: userId,
+          details: { provider, sent: totalSent, failed: totalFailed },
+        });
+      }
+
+      res.json({
+        ok: totalSent > 0 && totalFailed === 0,
+        sent: totalSent,
+        failed: totalFailed,
+        deviceResults: results,
+      });
+    } catch (err) {
+      logger.error(TAG, "POST /push/test feilet", { error: String(err) });
+      res.status(500).json({ error: "test_failed", message: String(err).slice(0, 200) });
+    }
+  });
+
+  // Unused import-stiller: deleteSecret er beholdt for fremtidig per-felt-
+  // sletting via UI — referer det her slik at linteren ikke fjerner det.
+  void deleteSecret;
+  void and;
+  void connectorSecrets;
+}
