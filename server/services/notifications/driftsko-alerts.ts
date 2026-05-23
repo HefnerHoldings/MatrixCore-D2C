@@ -753,7 +753,13 @@ export type AlertKind =
   // på at en rute glemte å pakke queryen i `withTenantScope`, eller at
   // INSERT/UPDATE satte feil tenant_id (WITH CHECK). Én alarm pr. rute-
   // tenant-kombinasjon i dedup-vinduet (default 30 min).
-  | "rls_policy_violation";
+  | "rls_policy_violation"
+  // Task #3111 — Nattlig dry-run mot shadow-DB (kjører hele test-suiten
+  // under `RLS_ENFORCED=true`) feilet. Indikerer at en ny rute som ble
+  // mergt i løpet av siste døgn glemmer `withTenantScope`, eller at en
+  // INSERT/UPDATE setter feil tenant_id. Dedup pr. døgn for å unngå at
+  // samme regresjon fyrer hver natt før den er fikset.
+  | "rls_dry_run_failed";
 
 // Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
 // kinds. Hold synkronisert med AlertKind-unionen over.
@@ -776,6 +782,7 @@ export const ALERT_KINDS = [
   "fulfillment_split_backlog",
   "helpdesk_agent_cost_per_ticket_high",
   "rls_policy_violation",
+  "rls_dry_run_failed",
 ] as const satisfies readonly AlertKind[];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -797,6 +804,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   fulfillment_split_backlog: "Vendor-split hoper seg opp",
   helpdesk_agent_cost_per_ticket_high: "Helpdesk-agent over budsjett",
   rls_policy_violation: "RLS-policy avviste query",
+  rls_dry_run_failed: "Nattlig RLS-dry-run feilet",
 };
 
 // Task #3066 — Mapping fra AlertKind til drift-innboks-kategori. Brukes
@@ -815,6 +823,7 @@ export function categoryForAlertKind(kind: AlertKind): NotificationCategory {
       return "betaling";
     case "consent_log_duplicate_current":
     case "rls_policy_violation":
+    case "rls_dry_run_failed":
       return "sikkerhet";
     case "helpdesk_agent_cost_per_ticket_high":
       return "kundeservice";

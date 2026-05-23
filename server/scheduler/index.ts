@@ -991,6 +991,17 @@ async function runDailyTasks(): Promise<void> {
         const { evaluateProfitAlertRules } = await import("../services/profit-engine/profit-alert-rules");
         return evaluateProfitAlertRules();
       })(),
+      // Task #3111 — Nattlig automatisert RLS-dry-run mot shadow-DB.
+      // Default OFF (gated på RLS_NIGHTLY_DRY_RUN_ENABLED + krever
+      // RLS_NIGHTLY_DRY_RUN_DB_URL). Når på: refresh-er shadow-DB-en
+      // (valgfri RLS_NIGHTLY_DRY_RUN_REFRESH_CMD), kjører
+      // scripts/rls-dry-run.sh, og dispatcher driftsko-alert
+      // (kind=rls_dry_run_failed, dedup pr. døgn) ved exit != 0.
+      // Rapportfiler eldre enn 7 dager pruning-es i .local/rls-dry-run/.
+      (async () => {
+        const { processRlsNightlyDryRun } = await import("./rls-nightly-dry-run");
+        return processRlsNightlyDryRun();
+      })(),
     ]);
 
     const tasks = [
@@ -1061,6 +1072,7 @@ async function runDailyTasks(): Promise<void> {
       "ProfitFactsSnapshot",
       "ProfitInsightsAi",
       "ProfitAlertRules",
+      "RlsNightlyDryRun",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
