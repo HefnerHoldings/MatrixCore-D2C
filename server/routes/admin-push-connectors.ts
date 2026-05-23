@@ -420,6 +420,71 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
     }
   });
 
+  // ---------- Siste leveringer (Task #3107) ----------
+  // Returnerer siste 20 push-leveringer for (tenant, provider) + teller
+  // hvor mange som har feilet siste 24 timer. Brukes av PushVarslerCard
+  // for å vise fortløpende leveringsfeil pr provider-fane.
+  app.get(
+    "/api/admin/connectors/push/:provider/deliveries",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const provider = req.params.provider;
+        if (!isPushProvider(provider)) {
+          return res.status(400).json({ error: "unknown_provider" });
+        }
+        const tenantId = tenantIdOf(req);
+        if (!tenantId) return res.status(400).json({ error: "missing_tenant" });
+
+        const [recentRes, countRes] = await Promise.all([
+          db.execute(sql`
+            SELECT id, status, device_id, user_id, error_code, error_message, created_at
+            FROM push_delivery_log
+            WHERE tenant_id = ${tenantId} AND provider = ${provider}
+            ORDER BY created_at DESC
+            LIMIT 20
+          `),
+          db.execute(sql`
+            SELECT COUNT(*)::int AS failed_24h
+            FROM push_delivery_log
+            WHERE tenant_id = ${tenantId}
+              AND provider = ${provider}
+              AND status = 'failed'
+              AND created_at >= NOW() - INTERVAL '24 hours'
+          `),
+        ]);
+
+        const deliveries = ((recentRes.rows ?? []) as Array<{
+          id: string;
+          status: string;
+          device_id: string | null;
+          user_id: string | null;
+          error_code: string | null;
+          error_message: string | null;
+          created_at: string | Date;
+        }>).map((row) => ({
+          id: row.id,
+          status: row.status,
+          deviceId: row.device_id,
+          userId: row.user_id,
+          errorCode: row.error_code,
+          errorMessage: row.error_message,
+          createdAt:
+            row.created_at instanceof Date
+              ? row.created_at.toISOString()
+              : String(row.created_at),
+        }));
+        const failed24h = ((countRes.rows ?? [])[0] as { failed_24h?: number } | undefined)
+          ?.failed_24h ?? 0;
+
+        res.json({ provider, failed24h, deliveries });
+      } catch (err) {
+        logger.error(TAG, "GET /push/deliveries feilet", { error: String(err) });
+        res.status(500).json({ error: "load_failed" });
+      }
+    },
+  );
+
   // Unused import-stiller: deleteSecret er beholdt for fremtidig per-felt-
   // sletting via UI — referer det her slik at linteren ikke fjerner det.
   void deleteSecret;

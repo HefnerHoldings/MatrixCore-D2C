@@ -909,6 +909,32 @@ function PushVarslerCard() {
     { key: "web_push", label: "Web Push" },
   ];
 
+  // Task #3107 — Siste leveringer pr provider. Polles hvert 30s slik at
+  // admin ser nye feil dukke opp uten å måtte reloade siden.
+  const deliveriesQ = useQuery<{
+    provider: string;
+    failed24h: number;
+    deliveries: Array<{
+      id: string;
+      status: "ok" | "failed" | "skipped";
+      deviceId: string | null;
+      userId: string | null;
+      errorCode: string | null;
+      errorMessage: string | null;
+      createdAt: string;
+    }>;
+  }>({
+    queryKey: [`/api/admin/connectors/push/${tab}/deliveries`],
+    refetchInterval: 30_000,
+  });
+  const failed24h = deliveriesQ.data?.failed24h ?? 0;
+  const deliveries = deliveriesQ.data?.deliveries ?? [];
+  const deliveryStatusTone = (s: string): "ok" | "warn" | "neutral" => {
+    if (s === "ok") return "ok";
+    if (s === "failed") return "warn";
+    return "neutral";
+  };
+
   const statusTone = (p?: PushProviderStatus): "ok" | "warn" | "neutral" => {
     if (!p) return "neutral";
     if (p.configured) return "ok";
@@ -966,6 +992,14 @@ function PushVarslerCard() {
                 {p.lastTestMessage && !p.lastTestOk && (
                   <div className="text-[11px] text-red-600 mt-1 truncate" title={p.lastTestMessage}>
                     {p.lastTestMessage}
+                  </div>
+                )}
+                {p.provider === tab && failed24h > 0 && (
+                  <div
+                    className="text-[11px] text-red-600 mt-1 font-medium"
+                    data-testid={`text-push-failed-24h-${p.provider}`}
+                  >
+                    {failed24h} feilet siste 24t
                   </div>
                 )}
               </div>
@@ -1149,6 +1183,84 @@ function PushVarslerCard() {
                   ? "Faller tilbake til system-default (env-vars)"
                   : "Ingen credentials registrert"}
             </div>
+          </div>
+
+          {/* Task #3107 — Siste leveringer pr provider. */}
+          <div className="mt-5 pt-4 border-t border-slate-100" data-testid={`section-push-deliveries-${tab}`}>
+            <div className="flex items-center justify-between mb-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-800">Siste leveringer</div>
+                <div className="text-[11px] text-slate-500">
+                  Siste 20 push-forsøk for {tab === "fcm" ? "FCM" : tab === "apns" ? "APNS" : "Web Push"}. Oppdateres hvert 30. sekund.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void deliveriesQ.refetch()}
+                disabled={deliveriesQ.isFetching}
+                className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 disabled:opacity-60"
+                data-testid={`btn-refresh-deliveries-${tab}`}
+              >
+                {deliveriesQ.isFetching ? "Henter …" : "Oppdater"}
+              </button>
+            </div>
+            {deliveriesQ.isLoading ? (
+              <div className="text-[12px] text-slate-500">Henter leveringer …</div>
+            ) : deliveriesQ.error ? (
+              <div className="text-[12px] text-red-600" data-testid={`text-deliveries-error-${tab}`}>
+                Kunne ikke hente leveringer: {describeError(deliveriesQ.error)}
+              </div>
+            ) : deliveries.length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid={`text-deliveries-empty-${tab}`}>
+                Ingen registrerte leveringer ennå.
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                <table className="w-full text-[12px]" data-testid={`table-deliveries-${tab}`}>
+                  <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="text-left px-3 py-1.5 font-medium">Tid</th>
+                      <th className="text-left px-3 py-1.5 font-medium">Mottaker</th>
+                      <th className="text-left px-3 py-1.5 font-medium">Status</th>
+                      <th className="text-left px-3 py-1.5 font-medium">Feilkode</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deliveries.map((d) => (
+                      <tr
+                        key={d.id}
+                        className="border-t border-slate-100"
+                        data-testid={`row-delivery-${d.id}`}
+                      >
+                        <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap" title={d.createdAt}>
+                          {formatRelative(d.createdAt)}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-700 font-mono truncate max-w-[200px]" title={d.deviceId ?? ""}>
+                          {d.deviceId ? d.deviceId.slice(0, 12) + "…" : "—"}
+                        </td>
+                        <td className="px-3 py-1.5">
+                          <StatusPill tone={deliveryStatusTone(d.status)}>
+                            {d.status === "ok" ? "Levert" : d.status === "failed" ? "Feilet" : "Hoppet over"}
+                          </StatusPill>
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-600 font-mono">
+                          {d.errorCode ? (
+                            <span
+                              className={d.status === "failed" ? "text-red-600" : "text-slate-500"}
+                              title={d.errorMessage ?? d.errorCode}
+                            >
+                              {d.errorCode}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </>
       )}

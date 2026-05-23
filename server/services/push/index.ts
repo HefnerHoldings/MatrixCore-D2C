@@ -510,6 +510,41 @@ async function sendViaWebPush(
   }
 }
 
+// Task #3107 — Logg leverings-utfall per device i `push_delivery_log` så
+// tenant-admin kan se siste 20 forsøk + 24t-feil-teller i UI-et. Vi
+// bruker `ON CONFLICT DO NOTHING`-style swallow via .catch så en feil
+// her aldri stopper selve push-leveringen.
+async function logPushDelivery(
+  tenantId: string,
+  provider: "fcm" | "apns" | "web_push" | "unknown",
+  status: "ok" | "failed" | "skipped",
+  device: DeviceRow,
+  errorCode: string | null,
+  errorMessage: string | null,
+): Promise<void> {
+  // Vi logger ikke for ukjent OS — sjelden, gir kun støy.
+  if (provider === "unknown") return;
+  await db.execute(sql`
+    INSERT INTO push_delivery_log
+      (tenant_id, provider, status, device_id, user_id, error_code, error_message)
+    VALUES (
+      ${tenantId},
+      ${provider},
+      ${status},
+      ${device.device_id},
+      ${(device as DeviceRow & { user_id?: string | null }).user_id ?? null},
+      ${errorCode},
+      ${errorMessage ? errorMessage.slice(0, 500) : null}
+    )
+  `).catch((err) => {
+    logger.warn("push", "push_delivery_log insert failed", {
+      tenantId,
+      provider,
+      error: String(err).slice(0, 200),
+    });
+  });
+}
+
 export async function sendPush(
   tenantId: string,
   target: PushTarget,
@@ -529,13 +564,18 @@ export async function sendPush(
 
   for (const device of devices) {
     let adapterResult: AdapterResult;
+    let provider: "fcm" | "apns" | "web_push" | "unknown";
     if (device.os === "ios") {
+      provider = "apns";
       adapterResult = await sendViaApns(device, payload, creds.apns);
     } else if (device.os === "android") {
+      provider = "fcm";
       adapterResult = await sendViaFcm(device, payload, creds.fcm);
     } else if (device.os === "web") {
+      provider = "web_push";
       adapterResult = await sendViaWebPush(device, payload, creds.vapid);
     } else {
+      provider = "unknown";
       adapterResult = { ok: false, reason: `unknown_os:${device.os}` };
     }
 
@@ -543,20 +583,34 @@ export async function sendPush(
       result.sent += 1;
       // Oppdater last_seen for vellykket levering så vi vet token er aktiv.
       await db.execute(sql`
-        UPDATE mobile_devices SET last_seen_at = NOW()
+        UPDATE mobile_devices SET last_seen_at = NOW(), last_push_error = NULL
         WHERE id = ${device.id}
       `).catch(() => {});
+      await logPushDelivery(tenantId, provider, "ok", device, null, null);
       continue;
     }
-    if (adapterResult.reason === "no_credentials") {
+    const reason = adapterResult.reason ?? "unknown";
+    const isSkipped = reason === "no_credentials";
+    if (isSkipped) {
       result.skipped += 1;
     } else {
       result.failed += 1;
-      result.errors.push({ deviceId: device.device_id, reason: adapterResult.reason ?? "unknown" });
+      result.errors.push({ deviceId: device.device_id, reason });
     }
 
+    // Hent kort feil-kode (foran første `:`) for fane-statistikken,
+    // og full melding for hover/tooltip.
+    const errorCode = reason.split(":", 1)[0] || reason;
+    await logPushDelivery(
+      tenantId,
+      provider,
+      isSkipped ? "skipped" : "failed",
+      device,
+      errorCode,
+      reason,
+    );
+
     // Auto-unregister hvis FCM/APNS/web-push sier tokenet er ugyldig.
-    const reason = adapterResult.reason ?? "";
     if (
       reason.startsWith("fcm_404") || reason.startsWith("fcm_410") ||
       reason.startsWith("apns_410") ||
@@ -565,7 +619,12 @@ export async function sendPush(
     ) {
       await db.execute(sql`
         UPDATE mobile_devices
-        SET unregistered_at = NOW(), push_token = NULL
+        SET unregistered_at = NOW(), push_token = NULL, last_push_error = ${reason.slice(0, 500)}
+        WHERE id = ${device.id}
+      `).catch(() => {});
+    } else if (!isSkipped) {
+      await db.execute(sql`
+        UPDATE mobile_devices SET last_push_error = ${reason.slice(0, 500)}
         WHERE id = ${device.id}
       `).catch(() => {});
     }
