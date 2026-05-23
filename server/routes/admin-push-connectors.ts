@@ -510,10 +510,15 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
     }
   });
 
-  // ---------- Siste leveringer (Task #3107) ----------
-  // Returnerer siste 20 push-leveringer for (tenant, provider) + teller
-  // hvor mange som har feilet siste 24 timer. Brukes av PushVarslerCard
-  // for å vise fortløpende leveringsfeil pr provider-fane.
+  // ---------- Siste leveringer (Task #3107 + #3119) ----------
+  // Returnerer push-leveringer for (tenant, provider) med filtrering på
+  // device_id, user_id, status, error_code og since-timestamp. Default
+  // limit=20 (PushVarslerCard sin innebygde tabell), maks 200. Returnerer
+  // også `failed24h` så provider-statuskortet alltid har telleren klar
+  // uansett filter.
+  //
+  // Task #3119 — `format=csv` returnerer hele resultatet (opp til 10 000
+  // rader) som CSV for revisjon. Filtrene over gjelder også for CSV.
   app.get(
     "/api/admin/connectors/push/:provider/deliveries",
     requireAdmin,
@@ -526,13 +531,125 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
         const tenantId = tenantIdOf(req);
         if (!tenantId) return res.status(400).json({ error: "missing_tenant" });
 
-        const [recentRes, countRes] = await Promise.all([
+        const querySchema = z.object({
+          deviceId: z.string().trim().min(1).max(200).optional(),
+          userId: z.string().trim().min(1).max(200).optional(),
+          status: z.enum(["ok", "failed", "skipped"]).optional(),
+          errorCode: z.string().trim().min(1).max(120).optional(),
+          since: z
+            .string()
+            .trim()
+            .min(1)
+            .optional()
+            .refine((v) => !v || !Number.isNaN(Date.parse(v)), {
+              message: "since must be an ISO timestamp",
+            }),
+          limit: z.coerce.number().int().min(1).max(200).optional(),
+          offset: z.coerce.number().int().min(0).max(100_000).optional(),
+          format: z.enum(["json", "csv"]).optional(),
+          q: z.string().trim().min(1).max(200).optional(),
+        });
+        const parsed = querySchema.safeParse(req.query);
+        if (!parsed.success) {
+          return res
+            .status(422)
+            .json({ error: "validation_error", issues: parsed.error.issues });
+        }
+        const f = parsed.data;
+        const isCsv = f.format === "csv";
+        const limit = isCsv ? 10_000 : f.limit ?? 20;
+        const offset = isCsv ? 0 : f.offset ?? 0;
+
+        const conds = [
+          sql`tenant_id = ${tenantId}`,
+          sql`provider = ${provider}`,
+        ];
+        if (f.deviceId) conds.push(sql`device_id = ${f.deviceId}`);
+        if (f.userId) conds.push(sql`user_id = ${f.userId}`);
+        if (f.status) conds.push(sql`status = ${f.status}`);
+        if (f.errorCode) conds.push(sql`error_code = ${f.errorCode}`);
+        if (f.since) {
+          conds.push(sql`created_at >= ${new Date(f.since).toISOString()}`);
+        }
+        if (f.q) {
+          const like = `%${f.q}%`;
+          conds.push(sql`(
+            device_id ILIKE ${like}
+            OR user_id ILIKE ${like}
+            OR error_code ILIKE ${like}
+            OR error_message ILIKE ${like}
+          )`);
+        }
+        const whereSql = sql.join(conds, sql` AND `);
+
+        const rowsRes = await db.execute(sql`
+          SELECT id, status, device_id, user_id, error_code, error_message, created_at
+          FROM push_delivery_log
+          WHERE ${whereSql}
+          ORDER BY created_at DESC
+          LIMIT ${limit} OFFSET ${offset}
+        `);
+
+        type Row = {
+          id: string;
+          status: string;
+          device_id: string | null;
+          user_id: string | null;
+          error_code: string | null;
+          error_message: string | null;
+          created_at: string | Date;
+        };
+        const rows = (rowsRes.rows ?? []) as Row[];
+
+        if (isCsv) {
+          const esc = (v: unknown): string => {
+            if (v == null) return "";
+            const s = v instanceof Date ? v.toISOString() : String(v);
+            if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+            return s;
+          };
+          const header = [
+            "id",
+            "created_at",
+            "provider",
+            "status",
+            "device_id",
+            "user_id",
+            "error_code",
+            "error_message",
+          ].join(",");
+          const body = rows
+            .map((r) =>
+              [
+                r.id,
+                r.created_at instanceof Date
+                  ? r.created_at.toISOString()
+                  : r.created_at,
+                provider,
+                r.status,
+                r.device_id ?? "",
+                r.user_id ?? "",
+                r.error_code ?? "",
+                r.error_message ?? "",
+              ]
+                .map(esc)
+                .join(","),
+            )
+            .join("\n");
+          const ts = new Date().toISOString().replace(/[:.]/g, "-");
+          res.setHeader("Content-Type", "text/csv; charset=utf-8");
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="push-deliveries-${provider}-${ts}.csv"`,
+          );
+          return res.send(`${header}\n${body}\n`);
+        }
+
+        const [countRes, failedRes] = await Promise.all([
           db.execute(sql`
-            SELECT id, status, device_id, user_id, error_code, error_message, created_at
+            SELECT COUNT(*)::int AS total
             FROM push_delivery_log
-            WHERE tenant_id = ${tenantId} AND provider = ${provider}
-            ORDER BY created_at DESC
-            LIMIT 20
+            WHERE ${whereSql}
           `),
           db.execute(sql`
             SELECT COUNT(*)::int AS failed_24h
@@ -544,15 +661,7 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
           `),
         ]);
 
-        const deliveries = ((recentRes.rows ?? []) as Array<{
-          id: string;
-          status: string;
-          device_id: string | null;
-          user_id: string | null;
-          error_code: string | null;
-          error_message: string | null;
-          created_at: string | Date;
-        }>).map((row) => ({
+        const deliveries = rows.map((row) => ({
           id: row.id,
           status: row.status,
           deviceId: row.device_id,
@@ -564,10 +673,21 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
               ? row.created_at.toISOString()
               : String(row.created_at),
         }));
-        const failed24h = ((countRes.rows ?? [])[0] as { failed_24h?: number } | undefined)
-          ?.failed_24h ?? 0;
+        const total =
+          ((countRes.rows ?? [])[0] as { total?: number } | undefined)?.total ?? 0;
+        const failed24h =
+          ((failedRes.rows ?? [])[0] as { failed_24h?: number } | undefined)
+            ?.failed_24h ?? 0;
 
-        res.json({ provider, failed24h, deliveries });
+        res.json({
+          provider,
+          failed24h,
+          deliveries,
+          total,
+          limit,
+          offset,
+          hasMore: offset + deliveries.length < total,
+        });
       } catch (err) {
         logger.error(TAG, "GET /push/deliveries feilet", { error: String(err) });
         res.status(500).json({ error: "load_failed" });
