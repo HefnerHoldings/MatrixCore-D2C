@@ -60,6 +60,7 @@ async function getProductsReport(req: Request, res: Response) {
   try {
     const s = buildScope(req);
     const since = new Date(Date.now() - days(req) * 24 * 60 * 60 * 1000);
+    const includeAllMissingCost = String(req.query.includeAllMissingCost ?? "") === "true";
     // Task #3100 — flagg per-rad når produktet mangler innkjøpspris.
     // Da blir cogs_ore = 0 og marginen ser kunstig høy ut (ofte ~100%).
     // UI skal vise en eksplisitt advarsel og lenke til PIM i stedet for
@@ -93,11 +94,65 @@ async function getProductsReport(req: Request, res: Response) {
       LIMIT 500
     `);
     const all = rows.rows as Array<Record<string, unknown>>;
+
+    // Task #3122 — Inkluder også produkter som mangler innkjøpspris men ikke
+    // har salg i rapport-perioden, slik at PIM-listen får komplett katalog-
+    // oversikt. Strict tenant-scope (samme regler som buildScope) og
+    // valgfritt brand-filter; front-filter gjelder ikke siden products ikke
+    // har front_id (produktet kan selges via flere fronts).
+    if (includeAllMissingCost) {
+      const ctx = req.tenantContext;
+      const pTenantClause = ctx?.hasImplicitCrossOrg
+        ? sql`TRUE`
+        : ctx?.tenantId
+          ? sql`p.tenant_id = ${ctx.tenantId}`
+          : sql`FALSE`;
+      const pBrandClause = req.query.brandId ? sql`p.brand_id = ${String(req.query.brandId)}` : sql`TRUE`;
+      const existingIds = new Set(all.map((r) => String(r.product_id)).filter(Boolean));
+      const missingExtra = await db.execute(sql`
+        SELECT
+          p.id AS product_id,
+          COALESCE(p.name, '(ukjent)') AS name,
+          p.slug,
+          0::int AS units_sold,
+          0::int AS order_count,
+          0::bigint AS revenue,
+          0::bigint AS cost,
+          0::bigint AS margin,
+          NULL::numeric(10,2) AS avg_margin_pct,
+          0::bigint AS return_cost,
+          0::bigint AS estimated_margin,
+          0::bigint AS diff_vs_estimate,
+          TRUE AS missing_cost_price,
+          COALESCE(p.cost_price_ore, 0)::bigint AS current_cost_price_ore,
+          FALSE AS has_sales
+        FROM products p
+        WHERE ${pTenantClause}
+          AND ${pBrandClause}
+          AND (p.cost_price_ore IS NULL OR p.cost_price_ore <= 0)
+          AND COALESCE(p.master_status, '') <> 'archived'
+          AND COALESCE(p.status, '') <> 'archived'
+        ORDER BY p.name ASC
+        LIMIT 1000
+      `);
+      for (const row of missingExtra.rows as Array<Record<string, unknown>>) {
+        const pid = String(row.product_id ?? "");
+        if (pid && !existingIds.has(pid)) {
+          all.push(row);
+          existingIds.add(pid);
+        }
+      }
+      // Marker eksisterende rader med has_sales=true så UI kan skille.
+      for (const row of all) {
+        if (row.has_sales === undefined) row.has_sales = Number(row.units_sold ?? 0) > 0;
+      }
+    }
+
     const missingCount = all.filter((r) => r.missing_cost_price === true && r.product_id != null).length;
     res.json({
       products: all,
-      top10: all.slice(0, 10),
-      bottom10: [...all].sort((a, b) => Number(a.margin ?? 0) - Number(b.margin ?? 0)).slice(0, 10),
+      top10: all.filter((r) => r.has_sales !== false).slice(0, 10),
+      bottom10: [...all].filter((r) => r.has_sales !== false).sort((a, b) => Number(a.margin ?? 0) - Number(b.margin ?? 0)).slice(0, 10),
       missingCostPriceCount: missingCount,
     });
   } catch (err) {

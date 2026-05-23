@@ -847,6 +847,7 @@ interface ProfitProductRow {
   margin: string | number | null;
   missing_cost_price: boolean;
   current_cost_price_ore: string | number | null;
+  has_sales?: boolean;
 }
 
 interface ProfitProductsResponse {
@@ -860,9 +861,11 @@ function MissingCostPriceSection({ toast, qc }: {
 }) {
   const [open, setOpen] = useState(true);
   const reportQ = useQuery<ProfitProductsResponse>({
-    queryKey: ["/api/admin/profit-engine/report/products?days=30"],
+    queryKey: ["/api/admin/profit-engine/report/products?days=30&includeAllMissingCost=true"],
   });
   const missing = (reportQ.data?.products ?? []).filter((p) => p.missing_cost_price === true && p.product_id);
+  const missingWithSales = missing.filter((p) => p.has_sales !== false);
+  const missingWithoutSales = missing.filter((p) => p.has_sales === false);
   const count = reportQ.data?.missingCostPriceCount ?? 0;
 
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -903,7 +906,9 @@ function MissingCostPriceSection({ toast, qc }: {
           <div className="text-xs uppercase tracking-wider text-stone-500">Mangler innkjøpspris</div>
           <div className="text-base font-semibold flex items-center gap-2">
             <span data-testid="text-missing-cost-count">{count}</span>
-            <span className="text-sm font-normal text-stone-600">SKU(er) flagget av lønnsomhets-rapporten (siste 30 dager)</span>
+            <span className="text-sm font-normal text-stone-600">
+              SKU(er) flagget — {missingWithSales.length} med salg siste 30 dager, {missingWithoutSales.length} uten salg
+            </span>
             {count > 0 && <StatusPill tone="warn">Trenger oppfølging</StatusPill>}
             {count === 0 && !reportQ.isLoading && <StatusPill tone="ok">Alt fylt ut</StatusPill>}
           </div>
@@ -911,68 +916,117 @@ function MissingCostPriceSection({ toast, qc }: {
         <span className="text-xs text-stone-500">{open ? "Skjul" : "Vis"}</span>
       </button>
       {open && (
-        <div className="mt-3">
+        <div className="mt-3 space-y-4">
           {reportQ.isLoading && <div className="text-sm text-stone-500">Laster…</div>}
           {!reportQ.isLoading && missing.length === 0 && (
             <div className="text-sm text-stone-500" data-testid="text-missing-cost-empty">
-              Ingen produkter mangler innkjøpspris i siste rapport-periode.
+              Ingen produkter mangler innkjøpspris.
             </div>
           )}
           {missing.length > 0 && (
-            <div className="max-h-[40vh] overflow-y-auto border border-stone-200 rounded">
-              <table className="w-full text-xs">
-                <thead className="text-stone-500 bg-stone-50 sticky top-0">
-                  <tr>
-                    <th className="text-left py-1 px-2">Produkt</th>
-                    <th className="text-right px-2">Solgt</th>
-                    <th className="text-right px-2">Omsetning (kr)</th>
-                    <th className="text-right px-2">Innkjøpspris (kr)</th>
-                    <th className="px-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {missing.map((p) => {
-                    const draft = drafts[p.product_id] ?? "";
-                    const revenueOre = Number(p.revenue ?? 0);
-                    const isSaving = savingId === p.product_id && saveM.isPending;
-                    const canSave = draft.trim().length > 0 && !isSaving;
-                    return (
-                      <tr key={p.product_id} className="border-t border-stone-100" data-testid={`row-missing-cost-${p.product_id}`}>
-                        <td className="py-1.5 px-2">
-                          <div className="font-medium truncate max-w-xs" data-testid={`text-missing-cost-name-${p.product_id}`}>{p.name}</div>
-                          {p.slug && <div className="text-stone-500 truncate max-w-xs">{p.slug}</div>}
-                        </td>
-                        <td className="text-right px-2">{p.units_sold ?? 0}</td>
-                        <td className="text-right px-2">{(revenueOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}</td>
-                        <td className="text-right px-2">
-                          <input
-                            className="border border-stone-300 rounded px-1 py-0.5 text-xs w-24 text-right"
-                            placeholder="0,00"
-                            value={draft}
-                            onChange={(e) => setDrafts((prev) => ({ ...prev, [p.product_id]: e.target.value }))}
-                            onKeyDown={(e) => { if (e.key === "Enter" && canSave) saveM.mutate({ productId: p.product_id, costKr: draft }); }}
-                            data-testid={`input-cost-price-${p.product_id}`}
-                          />
-                        </td>
-                        <td className="px-2 text-right">
-                          <button
-                            className="px-2 py-1 text-xs rounded bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-40"
-                            disabled={!canSave}
-                            onClick={() => saveM.mutate({ productId: p.product_id, costKr: draft })}
-                            data-testid={`button-save-cost-${p.product_id}`}
-                          >
-                            {isSaving ? "Lagrer…" : "Lagre"}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <MissingCostTable
+              title={`Med salg siste 30 dager (${missingWithSales.length})`}
+              emptyText="Ingen produkter med salg mangler innkjøpspris."
+              rows={missingWithSales}
+              showSales
+              drafts={drafts}
+              setDrafts={setDrafts}
+              saveM={saveM}
+              savingId={savingId}
+              testIdSuffix="with-sales"
+            />
+          )}
+          {missing.length > 0 && (
+            <MissingCostTable
+              title={`Uten salg (${missingWithoutSales.length})`}
+              emptyText="Ingen produkter uten salg mangler innkjøpspris."
+              rows={missingWithoutSales}
+              showSales={false}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              saveM={saveM}
+              savingId={savingId}
+              testIdSuffix="without-sales"
+            />
           )}
         </div>
       )}
     </Card>
+  );
+}
+
+function MissingCostTable({
+  title, emptyText, rows, showSales, drafts, setDrafts, saveM, savingId, testIdSuffix,
+}: {
+  title: string;
+  emptyText: string;
+  rows: ProfitProductRow[];
+  showSales: boolean;
+  drafts: Record<string, string>;
+  setDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  saveM: { mutate: (vars: { productId: string; costKr: string }) => void; isPending: boolean };
+  savingId: string | null;
+  testIdSuffix: string;
+}) {
+  return (
+    <div data-testid={`section-missing-cost-${testIdSuffix}`}>
+      <div className="text-xs uppercase tracking-wider text-stone-500 mb-1">{title}</div>
+      {rows.length === 0 && (
+        <div className="text-sm text-stone-500" data-testid={`text-missing-cost-empty-${testIdSuffix}`}>{emptyText}</div>
+      )}
+      {rows.length > 0 && (
+        <div className="max-h-[40vh] overflow-y-auto border border-stone-200 rounded">
+          <table className="w-full text-xs">
+            <thead className="text-stone-500 bg-stone-50 sticky top-0">
+              <tr>
+                <th className="text-left py-1 px-2">Produkt</th>
+                {showSales && <th className="text-right px-2">Solgt</th>}
+                {showSales && <th className="text-right px-2">Omsetning (kr)</th>}
+                <th className="text-right px-2">Innkjøpspris (kr)</th>
+                <th className="px-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => {
+                const draft = drafts[p.product_id] ?? "";
+                const revenueOre = Number(p.revenue ?? 0);
+                const isSaving = savingId === p.product_id && saveM.isPending;
+                const canSave = draft.trim().length > 0 && !isSaving;
+                return (
+                  <tr key={p.product_id} className="border-t border-stone-100" data-testid={`row-missing-cost-${p.product_id}`}>
+                    <td className="py-1.5 px-2">
+                      <div className="font-medium truncate max-w-xs" data-testid={`text-missing-cost-name-${p.product_id}`}>{p.name}</div>
+                      {p.slug && <div className="text-stone-500 truncate max-w-xs">{p.slug}</div>}
+                    </td>
+                    {showSales && <td className="text-right px-2">{p.units_sold ?? 0}</td>}
+                    {showSales && <td className="text-right px-2">{(revenueOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}</td>}
+                    <td className="text-right px-2">
+                      <input
+                        className="border border-stone-300 rounded px-1 py-0.5 text-xs w-24 text-right"
+                        placeholder="0,00"
+                        value={draft}
+                        onChange={(e) => setDrafts((prev) => ({ ...prev, [p.product_id]: e.target.value }))}
+                        onKeyDown={(e) => { if (e.key === "Enter" && canSave) saveM.mutate({ productId: p.product_id, costKr: draft }); }}
+                        data-testid={`input-cost-price-${p.product_id}`}
+                      />
+                    </td>
+                    <td className="px-2 text-right">
+                      <button
+                        className="px-2 py-1 text-xs rounded bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-40"
+                        disabled={!canSave}
+                        onClick={() => saveM.mutate({ productId: p.product_id, costKr: draft })}
+                        data-testid={`button-save-cost-${p.product_id}`}
+                      >
+                        {isSaving ? "Lagrer…" : "Lagre"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
