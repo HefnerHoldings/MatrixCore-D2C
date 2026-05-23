@@ -723,7 +723,21 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "driftsko",  label: "nav.items.opsQueue",       icon: <span>◫</span>, active: isActive("driftsko") },
         // Task #3064 — Drift-innboks: alle drift-varsler in-app
         // (default e-post AV; kritiske går fortsatt på e-post).
-        { id: "drift-innboks", label: "Drift-innboks", icon: <span>✉</span>, active: isActive("drift-innboks") },
+        // Task #3090 — Egen under-rad for varsel-preferanser slik at admin
+        // kan hoppe rett til siden uten å åpne innboksen først.
+        {
+          id: "drift-innboks",
+          label: "Drift-innboks",
+          icon: <span>✉</span>,
+          active: isActive("drift-innboks") || isActive("varsel-preferanser"),
+          children: [
+            {
+              id: "varsel-preferanser",
+              label: "Varsel-preferanser",
+              active: isActive("varsel-preferanser"),
+            },
+          ],
+        },
       ],
     },
     {

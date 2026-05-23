@@ -1,10 +1,12 @@
 // Task #3064 — Drift-innboks: alle system-/drift-varsler i admin
 // med filter (kategori/alvorsgrad/status/tenant), handlinger
 // (markér lest, håndtert, utsett) og per-bruker varsel-preferanser.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { apiRequest } from "@/lib/queryClient";
+import { NotificationPreferencesPanel } from "./NotificationPreferencesPanel";
 
 type Severity = "info" | "warning" | "critical";
 type Status = "all" | "unread" | "snoozed" | "resolved";
@@ -42,18 +44,6 @@ const CATEGORIES: Array<{ value: string; label: string }> = [
   { value: "innhold", label: "Innhold" },
   { value: "marked", label: "Marked" },
 ];
-
-const CHANNELS = ["inbox", "email", "push"] as const;
-const PREF_CATEGORIES = CATEGORIES.filter((c) => c.value !== "");
-
-interface PrefRow {
-  category: string;
-  channel: (typeof CHANNELS)[number];
-  enabled: boolean;
-  quietHoursStart: string | null;
-  quietHoursEnd: string | null;
-  quietOverrideCritical: boolean | null;
-}
 
 function fmtTimestamp(iso: string | null): string {
   if (!iso) return "";
@@ -137,8 +127,15 @@ export default function DriftInnboks() {
             className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
             data-testid="button-toggle-preferences"
           >
-            {showPrefs ? "Skjul preferanser" : "Varsel-preferanser"}
+            {showPrefs ? "Skjul preferanser" : "Hurtig-preferanser"}
           </button>
+          <Link
+            href="/admin/matrixcore/varsel-preferanser"
+            className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
+            data-testid="link-varsel-preferanser"
+          >
+            Varsel-preferanser
+          </Link>
           <button
             type="button"
             onClick={() => setShowMobilePair(true)}
@@ -203,7 +200,7 @@ export default function DriftInnboks() {
         </label>
       </section>
 
-      {showPrefs && <PreferencesPanel />}
+      {showPrefs && <NotificationPreferencesPanel compact />}
 
       <section data-testid="region-drift-inbox-list">
         <div className="text-xs text-slate-500 mb-2" data-testid="text-total-count">
@@ -445,149 +442,5 @@ function MobilePairModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PreferencesPanel() {
-  const qc = useQueryClient();
-  const prefsQuery = useQuery<{ preferences: PrefRow[]; categories: string[]; channels: string[] }>({
-    queryKey: ["drift-inbox-prefs"],
-    queryFn: async () => {
-      const res = await apiRequest("GET", "/api/admin/drift-inbox/preferences");
-      return (await res.json()) as { preferences: PrefRow[]; categories: string[]; channels: string[] };
-    },
-  });
-
-  // Bygg en map for rask oppslag, faller tilbake til defaults.
-  const prefMap = useMemo(() => {
-    const m = new Map<string, PrefRow>();
-    for (const p of prefsQuery.data?.preferences ?? []) {
-      m.set(`${p.category}:${p.channel}`, p);
-    }
-    return m;
-  }, [prefsQuery.data]);
-
-  const [draft, setDraft] = useState<Map<string, PrefRow>>(new Map());
-
-  const save = useMutation({
-    mutationFn: async (rows: PrefRow[]) =>
-      apiRequest("PUT", "/api/admin/drift-inbox/preferences", { preferences: rows }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["drift-inbox-prefs"] });
-      setDraft(new Map());
-    },
-  });
-
-  const getEffective = (cat: string, channel: (typeof CHANNELS)[number]): PrefRow => {
-    const key = `${cat}:${channel}`;
-    return (
-      draft.get(key)
-      ?? prefMap.get(key)
-      ?? {
-        category: cat,
-        channel,
-        enabled: channel === "email" ? false : true,
-        quietHoursStart: null,
-        quietHoursEnd: null,
-        quietOverrideCritical: true,
-      }
-    );
-  };
-
-  const update = (cat: string, channel: (typeof CHANNELS)[number], patch: Partial<PrefRow>) => {
-    const key = `${cat}:${channel}`;
-    setDraft((d) => {
-      const next = new Map(d);
-      next.set(key, { ...getEffective(cat, channel), ...patch });
-      return next;
-    });
-  };
-
-  return (
-    <section
-      className="border border-slate-200 rounded-md p-4 bg-slate-50/60"
-      data-testid="region-preferences"
-    >
-      <h2 className="text-sm font-semibold text-slate-900 mb-3">Mine varsel-preferanser</h2>
-      <p className="text-xs text-slate-500 mb-3">
-        E-post er som standard av for ikke-kritiske varsler. Stille tid stopper push,
-        men kritiske varsler kan overstyre stille tid.
-      </p>
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs border-collapse">
-          <thead>
-            <tr className="text-left text-slate-500">
-              <th className="py-1 pr-3">Kategori</th>
-              {CHANNELS.map((ch) => (
-                <th key={ch} className="py-1 pr-3 capitalize">{ch}</th>
-              ))}
-              <th className="py-1 pr-3">Stille tid (push)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {PREF_CATEGORIES.map((cat) => {
-              const pushPref = getEffective(cat.value, "push");
-              return (
-                <tr key={cat.value} className="border-t border-slate-200">
-                  <td className="py-1 pr-3 font-medium text-slate-700">{cat.label}</td>
-                  {CHANNELS.map((ch) => {
-                    const pref = getEffective(cat.value, ch);
-                    return (
-                      <td key={ch} className="py-1 pr-3">
-                        <input
-                          type="checkbox"
-                          checked={pref.enabled}
-                          onChange={(e) => update(cat.value, ch, { enabled: e.target.checked })}
-                          data-testid={`checkbox-pref-${cat.value}-${ch}`}
-                        />
-                      </td>
-                    );
-                  })}
-                  <td className="py-1 pr-3">
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="time"
-                        value={pushPref.quietHoursStart ?? ""}
-                        onChange={(e) => update(cat.value, "push", { quietHoursStart: e.target.value || null })}
-                        className="border border-slate-300 rounded px-1 py-0.5"
-                        data-testid={`input-quiet-start-${cat.value}`}
-                      />
-                      <span>–</span>
-                      <input
-                        type="time"
-                        value={pushPref.quietHoursEnd ?? ""}
-                        onChange={(e) => update(cat.value, "push", { quietHoursEnd: e.target.value || null })}
-                        className="border border-slate-300 rounded px-1 py-0.5"
-                        data-testid={`input-quiet-end-${cat.value}`}
-                      />
-                      <label className="flex items-center gap-1 ml-2">
-                        <input
-                          type="checkbox"
-                          checked={pushPref.quietOverrideCritical ?? true}
-                          onChange={(e) => update(cat.value, "push", { quietOverrideCritical: e.target.checked })}
-                          data-testid={`checkbox-quiet-override-${cat.value}`}
-                        />
-                        <span>kritisk overstyrer</span>
-                      </label>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div className="mt-3 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => save.mutate(Array.from(draft.values()))}
-          disabled={draft.size === 0 || save.isPending}
-          className="px-3 py-1.5 text-xs bg-slate-900 text-white rounded-md disabled:opacity-50"
-          data-testid="button-save-preferences"
-        >
-          Lagre endringer ({draft.size})
-        </button>
-        {save.isSuccess && (
-          <span className="text-xs text-emerald-700" data-testid="text-prefs-saved">Lagret.</span>
-        )}
-      </div>
-    </section>
-  );
-}
+// Lokal PreferencesPanel er flyttet til NotificationPreferencesPanel.tsx
+// og deles med den dedikerte /admin/matrixcore/varsel-preferanser-siden.
