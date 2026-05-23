@@ -106,13 +106,19 @@ mot en kopi av prod-DB-en. Da fanger vi opp glemte
    `PROD_SNAPSHOT_MASK_SQL` peke på en SQL-fil som refresh-skriptet
    kjører etter `pg_restore`.
 
-   **Slå på PII-maskeringen (Task #3132).** En ferdig SQL-fil ligger
-   sjekket inn som `scripts/prod-snapshot-mask.sql`. Den maskerer
+   **Slå på PII-maskeringen (Task #3132 + #3135).** En ferdig SQL-fil
+   ligger sjekket inn som `scripts/prod-snapshot-mask.sql`. Den maskerer
    `customers` (email, phone, navn, firmanavn, org.nr),
    `orders` (email, phone, navn, adresse, zip, by, ip, user-agent,
-   org.nr) og `customer_addresses` (adresse, zip, by, phone,
-   normalisert adresse) med deterministiske placeholder-verdier avledet
-   fra rad-id. Slå på ved å sette env-en før restore-skriptet kjører
+   org.nr), `customer_addresses` (adresse, zip, by, phone,
+   normalisert adresse), `communication_logs` (mottaker- og avsender-
+   adresse, navn, subject, html/tekst-innhold, feilmelding, metadata-
+   jsonb), `invoices` (org.nr på mottaker + fritekst-notater) inkl.
+   `invoice_extra` (free_text_note, void_reason), `sales_offers`
+   (kontakt-info-snapshot og notater på B2B-tilbud) og `dsar_requests`
+   (snapshot av kunde-email/phone, admin-notater og audit_payload-jsonb)
+   med deterministiske placeholder-verdier avledet fra rad-id. Slå på
+   ved å sette env-en før restore-skriptet kjører
    (f.eks. i samme `RLS_NIGHTLY_DRY_RUN_REFRESH_CMD`):
    ```bash
    PROD_SNAPSHOT_MASK_SQL=scripts/prod-snapshot-mask.sql \
