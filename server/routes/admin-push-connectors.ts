@@ -21,6 +21,7 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { and, eq, sql } from "drizzle-orm";
+import { createECDH, createPrivateKey, KeyObject } from "node:crypto";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
@@ -149,6 +150,93 @@ function validateApnsKey(pem: string): { ok: true } | { ok: false; reason: strin
   if (!normalized.includes("BEGIN") || !normalized.includes("PRIVATE KEY")) {
     return { ok: false, reason: "Mangler BEGIN/END PRIVATE KEY-blokk." };
   }
+  let key: KeyObject;
+  try {
+    key = createPrivateKey({ key: normalized, format: "pem" });
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "Klarte ikke å tolke PEM som privat nøkkel: " + String((err as Error).message ?? err).slice(0, 120),
+    };
+  }
+  // APNS krever ECDSA P-256 (prime256v1 / secp256r1).
+  if (key.asymmetricKeyType !== "ec") {
+    return {
+      ok: false,
+      reason: "APNS krever en EC-nøkkel (P-256). Fikk type: " + String(key.asymmetricKeyType),
+    };
+  }
+  const curve = (key.asymmetricKeyDetails as { namedCurve?: string } | undefined)?.namedCurve;
+  if (curve && curve !== "prime256v1" && curve !== "P-256" && curve !== "secp256r1") {
+    return {
+      ok: false,
+      reason: "APNS krever P-256 (prime256v1). Fikk kurve: " + curve,
+    };
+  }
+  return { ok: true };
+}
+
+function isBase64Url(s: string): boolean {
+  return /^[A-Za-z0-9_-]+$/.test(s);
+}
+
+function base64UrlDecodeLen(s: string): number | null {
+  if (!isBase64Url(s)) return null;
+  try {
+    return Buffer.from(s, "base64url").length;
+  } catch {
+    return null;
+  }
+}
+
+function validateVapid(publicKey: string, privateKey: string): { ok: true } | { ok: false; reason: string } {
+  const pub = publicKey.trim();
+  const priv = privateKey.trim();
+  const pubLen = base64UrlDecodeLen(pub);
+  if (pubLen === null) {
+    return { ok: false, reason: "VAPID public key er ikke gyldig base64url." };
+  }
+  if (pubLen !== 65) {
+    return {
+      ok: false,
+      reason: `VAPID public key må være 65 byte (ukomprimert P-256-punkt). Fikk ${pubLen} byte.`,
+    };
+  }
+  const pubBuf = Buffer.from(pub, "base64url");
+  if (pubBuf[0] !== 0x04) {
+    return { ok: false, reason: "VAPID public key må starte med 0x04 (ukomprimert P-256-punkt)." };
+  }
+  const privLen = base64UrlDecodeLen(priv);
+  if (privLen === null) {
+    return { ok: false, reason: "VAPID private key er ikke gyldig base64url." };
+  }
+  if (privLen !== 32) {
+    return {
+      ok: false,
+      reason: `VAPID private key må være 32 byte. Fikk ${privLen} byte.`,
+    };
+  }
+
+  // Bruk ECDH til å derivere public-key fra private og sammenlign med
+  // oppgitt public-key — eneste måten å bevise at de hører sammen.
+  let derivedPub: Buffer;
+  try {
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(Buffer.from(priv, "base64url"));
+    derivedPub = ecdh.getPublicKey();
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "Klarte ikke å tolke VAPID-private-key som P-256-skalar: "
+        + String((err as Error).message ?? err).slice(0, 120),
+    };
+  }
+  if (!derivedPub.equals(pubBuf)) {
+    return {
+      ok: false,
+      reason: "VAPID public key matcher ikke private key (ikke et gyldig nøkkelpar).",
+    };
+  }
   return { ok: true };
 }
 
@@ -236,9 +324,11 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
       } else {
         const parsed = webPushBodySchema.safeParse(req.body);
         if (!parsed.success) return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+        const v = validateVapid(parsed.data.publicKey, parsed.data.privateKey);
+        if (!v.ok) return res.status(422).json({ error: "invalid_credentials", reason: v.reason });
         secretsToWrite = {
-          public_key: parsed.data.publicKey,
-          private_key: parsed.data.privateKey,
+          public_key: parsed.data.publicKey.trim(),
+          private_key: parsed.data.privateKey.trim(),
         };
         config = { subject: parsed.data.subject || "mailto:noreply@matrixcore.app" };
         displayName = "Web Push (VAPID)";
