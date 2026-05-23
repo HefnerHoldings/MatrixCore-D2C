@@ -114,15 +114,19 @@ export async function runPlanner(input: RunPlannerInput): Promise<PlannerOutput>
     .limit(50);
 
   // 2) Hent capabilities (system-globale + tenant-spesifikke).
-  const caps = await db
+  // Task #3102 — tenant-spesifikk rad skygger global mal (også når den
+  // er pauset, dvs. enabled=false). Vi filtrerer derfor på enabled
+  // etter dedup, slik at admin-pause faktisk stopper agenten.
+  const allCaps = await db
     .select()
     .from(agentCapabilities)
-    .where(
-      and(
-        eq(agentCapabilities.enabled, true),
-        or(isNull(agentCapabilities.tenantId), eq(agentCapabilities.tenantId, input.tenantId)),
-      ),
-    );
+    .where(or(isNull(agentCapabilities.tenantId), eq(agentCapabilities.tenantId, input.tenantId)));
+  const capsBySlug = new Map<string, typeof allCaps[number]>();
+  for (const c of allCaps) {
+    const existing = capsBySlug.get(c.slug);
+    if (!existing || (c.tenantId && !existing.tenantId)) capsBySlug.set(c.slug, c);
+  }
+  const caps = Array.from(capsBySlug.values()).filter((c) => c.enabled);
 
   // 3) Budsjett-vakt på prosjekt-nivå (hvis scope=project).
   let budgetRemaining: number | null = null;
