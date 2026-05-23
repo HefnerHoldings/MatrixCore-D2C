@@ -55,9 +55,29 @@ function fmtTimestamp(iso: string | null): string {
 }
 
 function sevPillClass(s: Severity): string {
-  if (s === "critical") return "bg-red-100 text-red-800 border-red-300";
-  if (s === "warning") return "bg-amber-100 text-amber-800 border-amber-300";
-  return "bg-slate-100 text-slate-700 border-slate-300";
+  if (s === "critical")
+    return "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/60";
+  if (s === "warning")
+    return "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/60";
+  return "bg-zinc-50 text-zinc-600 border-zinc-200 dark:bg-zinc-900/40 dark:text-zinc-400 dark:border-zinc-800/60";
+}
+
+function sevAccentClass(s: Severity): string {
+  if (s === "critical") return "bg-red-400/80 dark:bg-red-500/70";
+  if (s === "warning") return "bg-amber-400/80 dark:bg-amber-500/70";
+  return "bg-zinc-300 dark:bg-zinc-700";
+}
+
+function sevLabel(s: Severity): string {
+  if (s === "critical") return "Kritisk";
+  if (s === "warning") return "Advarsel";
+  return "Info";
+}
+
+function categoryLabel(value: string | null): string {
+  if (!value) return "";
+  const found = CATEGORIES.find((c) => c.value === value);
+  return found ? found.label : value;
 }
 
 export default function DriftInnboks() {
@@ -110,28 +130,44 @@ export default function DriftInnboks() {
   const total = listQuery.data?.total ?? 0;
   const isSuperadmin = listQuery.data?.isSuperadminView === true || tenant === "all";
 
+  const statusOptions: { value: Status; label: string }[] = [
+    { value: "unread", label: "Ulest" },
+    { value: "all", label: "Alle" },
+    { value: "snoozed", label: "Utsatt" },
+    { value: "resolved", label: "Håndtert" },
+  ];
+
   return (
-    <div className="p-6 space-y-6">
-      <header className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900" data-testid="text-page-title">Drift-innboks</h1>
-          <p className="text-sm text-slate-500 mt-1 max-w-xl">
-            Alle system- og drift-varsler samles her. E-post sendes som default kun
-            ved kritiske hendelser. Endre dine varsel-preferanser under.
+    <div className="px-6 py-5 space-y-5 max-w-[1400px] mx-auto">
+      {/* Header — rolig label-stripe, ingen tung kort-ramme. */}
+      <header className="flex items-start justify-between gap-4 flex-wrap pb-4 border-b border-zinc-200/60 dark:border-zinc-800/50">
+        <div className="min-w-0">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-zinc-500 font-mono mb-1">
+            MatrixCore · Drift
+          </div>
+          <h1
+            className="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
+            data-testid="text-page-title"
+          >
+            Drift-innboks
+          </h1>
+          <p className="text-[12px] text-zinc-500 dark:text-zinc-400 mt-1 max-w-xl">
+            Alle system- og drift-varsler samles her. E-post sendes som default
+            kun ved kritiske hendelser.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={() => setShowPrefs((v) => !v)}
-            className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
+            className="h-7 px-2.5 text-[11px] rounded-md border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-zinc-900/40"
             data-testid="button-toggle-preferences"
           >
             {showPrefs ? "Skjul preferanser" : "Hurtig-preferanser"}
           </button>
           <Link
             href="/admin/matrixcore/varsel-preferanser"
-            className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
+            className="h-7 px-2.5 text-[11px] rounded-md border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-zinc-900/40 inline-flex items-center"
             data-testid="link-varsel-preferanser"
           >
             Varsel-preferanser
@@ -139,7 +175,7 @@ export default function DriftInnboks() {
           <button
             type="button"
             onClick={() => setShowMobilePair(true)}
-            className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50"
+            className="h-7 px-2.5 text-[11px] rounded-md border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-zinc-900/40"
             data-testid="button-mobile-pair"
           >
             Koble mobil-app
@@ -148,7 +184,7 @@ export default function DriftInnboks() {
             type="button"
             onClick={() => readAll.mutate()}
             disabled={readAll.isPending || items.length === 0}
-            className="px-3 py-1.5 text-xs bg-slate-900 text-white rounded-md disabled:opacity-50"
+            className="h-7 px-2.5 text-[11px] rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-white disabled:opacity-40"
             data-testid="button-read-all"
           >
             Markér alle som lest
@@ -156,21 +192,72 @@ export default function DriftInnboks() {
         </div>
       </header>
 
-      <section className="flex flex-wrap gap-2 items-center">
+      {/* Filter-rad — segmentert status + select-pills, samme stil som Moduler. */}
+      <section
+        aria-label="Filtrer drift-varsler"
+        className="flex flex-wrap gap-2 items-center border-b border-zinc-200/60 dark:border-zinc-800/50 pb-4"
+      >
+        <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono hidden md:inline">
+          Status
+        </span>
+        {/* Skjult select bevarer eldre data-testid="select-status" for tester/automatisering. */}
+        <select
+          value={status}
+          onChange={(e) => setStatus(e.target.value as Status)}
+          className="sr-only"
+          aria-hidden="true"
+          tabIndex={-1}
+          data-testid="select-status"
+        >
+          {statusOptions.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <div
+          className="inline-flex rounded-md border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden bg-white/40 dark:bg-zinc-900/30"
+          role="group"
+          aria-label="Status-filter"
+        >
+          {statusOptions.map((opt, i) => (
+            <button
+              key={opt.value}
+              type="button"
+              data-testid={`filter-status-${opt.value}`}
+              aria-pressed={status === opt.value}
+              onClick={() => setStatus(opt.value)}
+              className={`px-2.5 py-1 text-[11px] transition-colors ${
+                i > 0 ? "border-l border-zinc-200/70 dark:border-zinc-800/60" : ""
+              } ${
+                status === opt.value
+                  ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                  : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-800" aria-hidden />
+
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="text-sm border border-slate-300 rounded-md px-2 py-1.5"
+          className="h-7 text-[11px] rounded-md border border-zinc-200/70 dark:border-zinc-800/60 bg-white/40 dark:bg-zinc-900/30 text-zinc-700 dark:text-zinc-300 px-2"
           data-testid="select-category"
         >
           {CATEGORIES.map((c) => (
-            <option key={c.value || "all"} value={c.value}>{c.label}</option>
+            <option key={c.value || "all"} value={c.value}>
+              {c.label}
+            </option>
           ))}
         </select>
         <select
           value={severity}
           onChange={(e) => setSeverity(e.target.value as "" | Severity)}
-          className="text-sm border border-slate-300 rounded-md px-2 py-1.5"
+          className="h-7 text-[11px] rounded-md border border-zinc-200/70 dark:border-zinc-800/60 bg-white/40 dark:bg-zinc-900/30 text-zinc-700 dark:text-zinc-300 px-2"
           data-testid="select-severity"
         >
           <option value="">Alle alvorsgrader</option>
@@ -178,101 +265,133 @@ export default function DriftInnboks() {
           <option value="warning">Advarsel</option>
           <option value="critical">Kritisk</option>
         </select>
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value as Status)}
-          className="text-sm border border-slate-300 rounded-md px-2 py-1.5"
-          data-testid="select-status"
-        >
-          <option value="unread">Ulest</option>
-          <option value="all">Alle</option>
-          <option value="snoozed">Utsatt</option>
-          <option value="resolved">Håndtert</option>
-        </select>
-        <label className="text-sm flex items-center gap-2 ml-auto">
+
+        <label className="text-[11px] flex items-center gap-1.5 ml-auto text-zinc-500 dark:text-zinc-400">
           <input
             type="checkbox"
             checked={tenant === "all"}
             onChange={(e) => setTenant(e.target.checked ? "all" : "mine")}
             data-testid="checkbox-superadmin-cross-tenant"
+            className="accent-zinc-700 dark:accent-zinc-300"
           />
-          <span>Vis på tvers av alle tenanter (kun superadmin)</span>
+          <span>Alle tenanter (superadmin)</span>
         </label>
       </section>
 
       {showPrefs && <NotificationPreferencesPanel compact />}
 
-      <section data-testid="region-drift-inbox-list">
-        <div className="text-xs text-slate-500 mb-2" data-testid="text-total-count">
-          {total} varsel{total === 1 ? "" : "er"}{isSuperadmin ? " (alle tenanter)" : ""}
+      <section data-testid="region-drift-inbox-list" className="space-y-2">
+        <div
+          className="text-[10px] uppercase tracking-wider text-zinc-500 font-mono"
+          data-testid="text-total-count"
+        >
+          {total} varsel{total === 1 ? "" : "er"}
+          {isSuperadmin ? " · alle tenanter" : ""}
         </div>
+
         {listQuery.isLoading ? (
-          <div className="text-sm text-slate-500" data-testid="text-loading">Laster…</div>
+          <div className="text-[12px] text-zinc-500 py-8 text-center" data-testid="text-loading">
+            Laster…
+          </div>
         ) : items.length === 0 ? (
-          <div className="text-sm text-slate-500 border border-dashed border-slate-200 rounded-md p-6 text-center" data-testid="text-empty">
-            Ingen varsler å vise.
+          <div
+            className="text-[12px] text-zinc-500 border border-dashed border-zinc-200 dark:border-zinc-800/60 rounded-md p-8 text-center"
+            data-testid="text-empty"
+          >
+            Ingen varsler å vise. Innboksen er ren.
           </div>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-zinc-200/60 dark:divide-zinc-800/50 border-y border-zinc-200/60 dark:border-zinc-800/50">
             {items.map((it) => (
               <li
                 key={it.id}
-                className={`border rounded-md p-3 ${it.read ? "border-slate-200 bg-white" : "border-slate-300 bg-slate-50"}`}
+                className={`group relative pl-3 py-3 pr-2 transition-colors ${
+                  it.read
+                    ? "hover:bg-zinc-50/60 dark:hover:bg-zinc-900/30"
+                    : "bg-zinc-50/40 dark:bg-zinc-900/20 hover:bg-zinc-50 dark:hover:bg-zinc-900/40"
+                }`}
                 data-testid={`row-drift-${it.id}`}
               >
-                <div className="flex items-start gap-3">
+                {/* Venstre alvorsgrad-stripe */}
+                <span
+                  className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-full ${sevAccentClass(it.severity)}`}
+                  aria-hidden
+                />
+                <div className="flex items-start gap-3 pl-2">
                   <span
-                    className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 border rounded ${sevPillClass(it.severity)}`}
+                    className={`text-[9px] uppercase tracking-wider px-1.5 py-0.5 border rounded font-mono mt-0.5 ${sevPillClass(it.severity)}`}
                     data-testid={`badge-severity-${it.id}`}
                   >
-                    {it.severity}
+                    {sevLabel(it.severity)}
                   </span>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline gap-2 flex-wrap">
-                      <h3 className="text-sm font-medium text-slate-900 truncate" data-testid={`text-title-${it.id}`}>
+                      {!it.read && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-blue-500 dark:bg-blue-400"
+                          title="Ulest"
+                          aria-hidden
+                        />
+                      )}
+                      <h3
+                        className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100 truncate"
+                        data-testid={`text-title-${it.id}`}
+                      >
                         {it.title}
                       </h3>
                       {it.groupCount > 1 && (
                         <span
-                          className="text-[10px] px-1.5 py-0.5 bg-slate-200 text-slate-700 rounded-full"
+                          className="text-[10px] px-1.5 py-0.5 bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-full font-mono"
                           title="Antall like varsler siste 24t"
                           data-testid={`badge-group-count-${it.id}`}
                         >
-                          × {it.groupCount}
+                          ×{it.groupCount}
                         </span>
                       )}
                       {it.category && (
-                        <span className="text-[10px] text-slate-500" data-testid={`text-category-${it.id}`}>
-                          {it.category}
+                        <span
+                          className="text-[10px] text-zinc-500 dark:text-zinc-500 uppercase tracking-wide font-mono"
+                          data-testid={`text-category-${it.id}`}
+                        >
+                          {categoryLabel(it.category)}
                         </span>
                       )}
-                      <span className="text-[10px] text-slate-400 ml-auto" data-testid={`text-created-${it.id}`}>
+                      <span
+                        className="text-[10px] text-zinc-400 dark:text-zinc-500 ml-auto font-mono shrink-0"
+                        data-testid={`text-created-${it.id}`}
+                      >
                         {fmtTimestamp(it.createdAt)}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1 whitespace-pre-wrap" data-testid={`text-body-${it.id}`}>
+                    <p
+                      className="text-[12px] text-zinc-600 dark:text-zinc-400 mt-1 whitespace-pre-wrap leading-relaxed"
+                      data-testid={`text-body-${it.id}`}
+                    >
                       {it.body}
                     </p>
                     {it.snoozedUntil && (
-                      <p className="text-[11px] text-amber-700 mt-1" data-testid={`text-snoozed-${it.id}`}>
-                        Utsatt til {fmtTimestamp(it.snoozedUntil)}
+                      <p
+                        className="text-[11px] text-amber-600 dark:text-amber-400 mt-1.5 flex items-center gap-1"
+                        data-testid={`text-snoozed-${it.id}`}
+                      >
+                        <span aria-hidden>›</span> Utsatt til {fmtTimestamp(it.snoozedUntil)}
                       </p>
                     )}
-                    <div className="flex items-center gap-2 mt-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 mt-2 flex-wrap opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                       {it.sourceUrl && (
                         <a
                           href={it.sourceUrl}
-                          className="text-xs text-blue-600 hover:underline"
+                          className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline mr-1"
                           data-testid={`link-source-${it.id}`}
                         >
-                          Åpne kilde
+                          Åpne kilde →
                         </a>
                       )}
                       {!it.read && (
                         <button
                           type="button"
                           onClick={() => markRead.mutate(it.id)}
-                          className="text-xs px-2 py-1 border border-slate-300 rounded hover:bg-slate-100"
+                          className="h-6 px-2 text-[11px] rounded border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800/60"
                           data-testid={`button-mark-read-${it.id}`}
                         >
                           Markér lest
@@ -282,40 +401,50 @@ export default function DriftInnboks() {
                         <button
                           type="button"
                           onClick={() => resolve.mutate(it.id)}
-                          className="text-xs px-2 py-1 border border-slate-300 rounded hover:bg-slate-100"
+                          className="h-6 px-2 text-[11px] rounded border border-zinc-200/70 dark:border-zinc-800/60 text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800/60"
                           data-testid={`button-resolve-${it.id}`}
                         >
                           Håndtert
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => snooze.mutate({ id: it.id, hours: 1 })}
-                        className="text-xs px-2 py-1 border border-slate-300 rounded hover:bg-slate-100"
-                        data-testid={`button-snooze-1h-${it.id}`}
+                      {/* Utsett — segmentert mikro-kontroll */}
+                      <div
+                        className="inline-flex rounded border border-zinc-200/70 dark:border-zinc-800/60 overflow-hidden"
+                        role="group"
+                        aria-label="Utsett varsel"
                       >
-                        Utsett 1t
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => snooze.mutate({ id: it.id, hours: 24 })}
-                        className="text-xs px-2 py-1 border border-slate-300 rounded hover:bg-slate-100"
-                        data-testid={`button-snooze-24h-${it.id}`}
-                      >
-                        Utsett 24t
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => snooze.mutate({ id: it.id, hours: 168 })}
-                        className="text-xs px-2 py-1 border border-slate-300 rounded hover:bg-slate-100"
-                        data-testid={`button-snooze-7d-${it.id}`}
-                      >
-                        Utsett 7d
-                      </button>
+                        <span className="px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono bg-zinc-50/50 dark:bg-zinc-900/30 border-r border-zinc-200/70 dark:border-zinc-800/60">
+                          Utsett
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => snooze.mutate({ id: it.id, hours: 1 })}
+                          className="px-2 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800/60 border-r border-zinc-200/70 dark:border-zinc-800/60"
+                          data-testid={`button-snooze-1h-${it.id}`}
+                        >
+                          1t
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => snooze.mutate({ id: it.id, hours: 24 })}
+                          className="px-2 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800/60 border-r border-zinc-200/70 dark:border-zinc-800/60"
+                          data-testid={`button-snooze-24h-${it.id}`}
+                        >
+                          24t
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => snooze.mutate({ id: it.id, hours: 168 })}
+                          className="px-2 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800/60"
+                          data-testid={`button-snooze-7d-${it.id}`}
+                        >
+                          7d
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => snooze.mutate({ id: it.id, permanent: true })}
-                        className="text-xs px-2 py-1 border border-slate-300 text-slate-500 rounded hover:bg-slate-100"
+                        className="h-6 px-2 text-[11px] text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
                         title="Skjul permanent (kan endres ved å vise utsatte)"
                         data-testid={`button-snooze-permanent-${it.id}`}
                       >
