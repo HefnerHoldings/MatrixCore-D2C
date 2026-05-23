@@ -477,6 +477,15 @@ function gracefulShutdown(signal: string) {
       } catch (err: any) {
         logger.info("Startup", `Tenant registry seed skipped: ${err.message}`);
       }
+      // Task #3097 — Lansering-klar sjekkliste: logg sammendrag med
+      // fargekoder ved oppstart. Fail-loud (ikke fail-fast): prosessen
+      // starter alltid, men kritiske mangler markeres tydelig i stderr.
+      try {
+        const { logLaunchChecklistOnBoot } = await import("./services/launch-checklist");
+        await logLaunchChecklistOnBoot();
+      } catch (err: any) {
+        logger.info("Startup", `Launch checklist boot-log skipped: ${err.message}`);
+      }
     },
   );
 })();

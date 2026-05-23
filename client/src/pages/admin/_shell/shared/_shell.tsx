@@ -721,6 +721,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "aktivitet", label: "nav.items.activityStream", icon: <span>≡</span>, active: isActive("aktivitet") },
         { id: "moduler",   label: "nav.items.modules",        icon: <span>◰</span>, active: isActive("moduler") },
         { id: "driftsko",  label: "nav.items.opsQueue",       icon: <span>◫</span>, active: isActive("driftsko") },
+        // Task #3097 — Lansering-klar sjekkliste i Drift-seksjonen.
+        { id: "lansering-sjekk", label: "Lansering-sjekk",     icon: <span>✓</span>, active: isActive("lansering-sjekk") },
         // Task #3064 — Drift-innboks: alle drift-varsler in-app
         // (default e-post AV; kritiske går fortsatt på e-post).
         // Task #3090 — Egen under-rad for varsel-preferanser slik at admin
