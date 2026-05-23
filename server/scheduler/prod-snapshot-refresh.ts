@@ -45,7 +45,7 @@
 
 import { spawn } from "node:child_process";
 import { promises as fsp } from "node:fs";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import path from "node:path";
 import { logger } from "../logger";
 import { dispatchAdHocAlert } from "../services/notifications/driftsko-alerts";
@@ -90,6 +90,25 @@ export interface ProdSnapshotResult {
   consecutiveFailures?: number;
   alertStatus?: string;
   prunedSnapshots?: number;
+  // Task #3131 — Når PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX er satt
+  // lastes dumpen i tillegg opp til en bucket og pointer-filen får
+  // en signed URL i stedet for lokal sti. Disse feltene rapporterer
+  // hva som faktisk ble laget så drift-loggen kan vise begge deler.
+  bucketObjectName?: string;
+  signedUrl?: string;
+  prunedBucketObjects?: number;
+}
+
+// Task #3131 — Abstraksjon over GCS-klient så vi kan injisere en stub
+// i tester uten å treffe sidecar / ekte bucket. Default-impl
+// (`defaultBucketUploader`) ligger lazy import-et lenger ned slik at
+// `node:test`-import-grafen ikke trekker inn `@google-cloud/storage`
+// med mindre opplasting faktisk er aktivert.
+export interface BucketUploaderLike {
+  upload(localPath: string, target: { bucketName: string; objectName: string }): Promise<void>;
+  signReadUrl(target: { bucketName: string; objectName: string; expiresAt: Date }): Promise<string>;
+  listObjects(target: { bucketName: string; prefix: string }): Promise<Array<{ name: string }>>;
+  deleteObject(target: { bucketName: string; objectName: string }): Promise<void>;
 }
 
 interface SpawnLike {
@@ -133,6 +152,53 @@ const defaultSpawn: SpawnLike = async (cmd, args, { env, cwd, timeoutMs }) => {
 
 const defaultClock: ClockLike = { now: () => new Date() };
 
+// Task #3131 — Default bucket-uploader bygges lazy ved første bruk slik
+// at vi ikke pulleer inn `@google-cloud/storage` (og dermed sidecar-
+// avhengighetene) når bucket-opplasting ikke er aktivert.
+let bucketUploaderImpl: BucketUploaderLike | null = null;
+async function getDefaultBucketUploader(): Promise<BucketUploaderLike> {
+  const { objectStorageClient } = await import(
+    "../replit_integrations/object_storage/objectStorage"
+  );
+  return {
+    async upload(localPath, { bucketName, objectName }) {
+      const bucket = objectStorageClient.bucket(bucketName);
+      const file = bucket.file(objectName);
+      await new Promise<void>((resolve, reject) => {
+        const writeStream = file.createWriteStream({
+          resumable: true,
+          contentType: "application/octet-stream",
+          metadata: { cacheControl: "private, max-age=0" },
+        });
+        createReadStream(localPath)
+          .on("error", reject)
+          .pipe(writeStream)
+          .on("error", reject)
+          .on("finish", () => resolve());
+      });
+    },
+    async signReadUrl({ bucketName, objectName, expiresAt }) {
+      const bucket = objectStorageClient.bucket(bucketName);
+      const file = bucket.file(objectName);
+      const [url] = await file.getSignedUrl({
+        action: "read",
+        expires: expiresAt.getTime(),
+        version: "v4",
+      });
+      return url;
+    },
+    async listObjects({ bucketName, prefix }) {
+      const bucket = objectStorageClient.bucket(bucketName);
+      const [files] = await bucket.getFiles({ prefix });
+      return files.map((f) => ({ name: f.name }));
+    },
+    async deleteObject({ bucketName, objectName }) {
+      const bucket = objectStorageClient.bucket(bucketName);
+      await bucket.file(objectName).delete({ ignoreNotFound: true });
+    },
+  };
+}
+
 let spawnImpl: SpawnLike = defaultSpawn;
 let dispatcher: typeof dispatchAdHocAlert = dispatchAdHocAlert;
 let clock: ClockLike = defaultClock;
@@ -152,10 +218,16 @@ export function __setClockForTesting(next: ClockLike): ClockLike {
   clock = next;
   return prev;
 }
+export function __setBucketUploaderForTesting(next: BucketUploaderLike | null): BucketUploaderLike | null {
+  const prev = bucketUploaderImpl;
+  bucketUploaderImpl = next;
+  return prev;
+}
 export function __resetForTesting(): void {
   spawnImpl = defaultSpawn;
   dispatcher = dispatchAdHocAlert;
   clock = defaultClock;
+  bucketUploaderImpl = null;
 }
 
 function extractDbName(url: string): string | null {
@@ -242,6 +314,80 @@ async function pruneOldSnapshots(destDir: string, keep: number): Promise<number>
   return pruned;
 }
 
+// Task #3131 — Parser `PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX`. Forventer
+// formen `/<bucket>/<prefix>` (samme stil som PRIVATE_OBJECT_DIR). Vi
+// nekter med vilje åpne formater (f.eks. bare "prefix") — drift må
+// eksplisitt velge bucketen, ellers er det for lett å rote bort
+// snapshot-er i feil bucket. Trailing-slash strippes så objekt-navnet
+// alltid har nøyaktig ett `/`-tegn mellom prefix og filnavn.
+interface BucketPrefix {
+  bucketName: string;
+  prefix: string;
+}
+
+function parseBucketPrefix(raw: string | undefined): BucketPrefix | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!trimmed.startsWith("/")) {
+    logger.warn(TAG, "PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX må starte med '/' — ignorerer", { raw });
+    return null;
+  }
+  const stripped = trimmed.replace(/\/+$/, "").slice(1);
+  const slash = stripped.indexOf("/");
+  if (slash <= 0 || slash === stripped.length - 1) {
+    logger.warn(TAG, "PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX må være '/<bucket>/<prefix>'", { raw });
+    return null;
+  }
+  return { bucketName: stripped.slice(0, slash), prefix: stripped.slice(slash + 1) };
+}
+
+async function getBucketUploader(): Promise<BucketUploaderLike> {
+  if (bucketUploaderImpl) return bucketUploaderImpl;
+  return await getDefaultBucketUploader();
+}
+
+// Prune bucket-objekter: behold `keep` nyeste objekter som matcher
+// `<prefix>/snapshot-*.dump`. Vi lex-sorterer på objekt-navn — det
+// virker fordi `snapshotTimestamp(...)` produserer YYYYMMDDTHHMMSSZ
+// som er monotont stigende.
+async function pruneBucketSnapshots(
+  uploader: BucketUploaderLike,
+  bucketName: string,
+  prefix: string,
+  keep: number,
+): Promise<number> {
+  const objects = await uploader.listObjects({ bucketName, prefix: `${prefix}/${SNAPSHOT_PREFIX}` });
+  const snapshots = objects
+    .map((o) => o.name)
+    .filter((n) => n.endsWith(SNAPSHOT_SUFFIX))
+    .sort();
+  if (snapshots.length <= keep) return 0;
+  const toDelete = snapshots.slice(0, snapshots.length - keep);
+  let pruned = 0;
+  for (const name of toDelete) {
+    try {
+      await uploader.deleteObject({ bucketName, objectName: name });
+      pruned += 1;
+    } catch (err) {
+      logger.warn(TAG, "Klarte ikke slette gammelt bucket-snapshot", { name, error: String(err) });
+    }
+  }
+  return pruned;
+}
+
+// Signed-URL-TTL. GCS V4 tillater maks 7 dager — vi velger 7 så en
+// CI-runner som kjører dagen etter snapshot-en fortsatt får hentet
+// dumpen uten å re-signere. Konfigurerbart via
+// `PROD_SNAPSHOT_SIGNED_URL_TTL_HOURS` (default 168 = 7 dager).
+const SIGNED_URL_TTL_HOURS_DEFAULT = 24 * 7;
+
+function signedUrlTtlMs(): number {
+  const raw = Number(process.env.PROD_SNAPSHOT_SIGNED_URL_TTL_HOURS ?? SIGNED_URL_TTL_HOURS_DEFAULT);
+  const hours = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 24 * 7) : SIGNED_URL_TTL_HOURS_DEFAULT;
+  return hours * 60 * 60 * 1000;
+}
+
 function parseExcludedTables(raw: string | undefined): string[] {
   if (raw === undefined) return DEFAULT_EXCLUDED_TABLES;
   const trimmed = raw.trim();
@@ -292,7 +438,14 @@ export async function processProdSnapshotRefresh(): Promise<ProdSnapshotResult> 
   // Idempotency: hvis siste suksess var i samme UTC-døgn, ikke re-dump.
   if (state.lastSuccessAt) {
     const last = new Date(state.lastSuccessAt);
-    if (!isNaN(last.getTime()) && isSameUtcDay(last, now) && state.lastSuccessPath && existsSync(state.lastSuccessPath)) {
+    // Task #3131 — `lastSuccessPath` kan nå være en signed URL (bucket-
+    // mode). I så fall kan vi ikke `existsSync`-sjekke den lokalt — vi
+    // stoler på state-en og hopper over re-dump uansett. For lokal-fil-
+    // mode beholder vi existsSync-sjekken så en slettet snapshot trigger
+    // re-dump samme dag.
+    const lastIsUrl = !!state.lastSuccessPath && /^https?:\/\//i.test(state.lastSuccessPath);
+    const lastExists = !!state.lastSuccessPath && (lastIsUrl || existsSync(state.lastSuccessPath));
+    if (!isNaN(last.getTime()) && isSameUtcDay(last, now) && lastExists) {
       logger.info(TAG, "Snapshot allerede tatt i dag — hopper over", {
         lastSuccessAt: state.lastSuccessAt,
         snapshotPath: state.lastSuccessPath,
@@ -353,50 +506,12 @@ export async function processProdSnapshotRefresh(): Promise<ProdSnapshotResult> 
     if (existsSync(snapshotPath)) {
       await fsp.unlink(snapshotPath).catch(() => undefined);
     }
-    const consecutive = state.consecutiveFailures + 1;
     const failureMessage = `pg_dump exit ${dumpCode}: ${dumpErr.slice(-500)}`;
-    const newState: SnapshotState = {
-      ...state,
-      lastFailureAt: now.toISOString(),
-      lastFailureMessage: failureMessage,
-      consecutiveFailures: consecutive,
-    };
-    await writeState(destDir, newState);
     logger.error(TAG, "pg_dump feilet", {
       exitCode: dumpCode,
-      consecutiveFailures: consecutive,
       stderrTail: dumpErr.slice(-1000),
     });
-
-    let alertStatus = "skipped";
-    if (consecutive >= FAILURE_ALERT_THRESHOLD) {
-      const dayKey = todayKey(now);
-      try {
-        const alert = await dispatcher({
-          kind: "prod_snapshot_failed",
-          entityKey: `prod-snapshot|${dayKey}`,
-          title: `Prod-snapshot feilet ${consecutive} dager på rad`,
-          message:
-            `Den nattlige pg_dump-en av prod-DB-en '${dbName}' har feilet ${consecutive} dager på rad ` +
-            `(siste feil ${now.toISOString()}). Det betyr at RLS-dry-run-en (#3111) jobber mot en ` +
-            `stadig mer utdatert shadow-state, og glemt-scope-regresjoner på nye tabeller blir ikke ` +
-            `oppdaget. Sjekk pg_dump-tilgang, disk i ${destDir}, og at PROD_SNAPSHOT_SOURCE_DB_URL ` +
-            `fortsatt er gyldig.\n\nSiste feilmelding:\n${failureMessage}`,
-          link: "/admin/_shell/driftsko",
-        });
-        alertStatus = alert.status;
-      } catch (err) {
-        logger.error(TAG, "Klarte ikke dispatche prod_snapshot_failed", { error: String(err) });
-        alertStatus = "failed";
-      }
-    }
-
-    return {
-      status: "failed",
-      reason: failureMessage,
-      consecutiveFailures: consecutive,
-      alertStatus,
-    };
+    return await recordFailure({ destDir, state, now, dbName, failureMessage });
   }
 
   let bytes = 0;
@@ -407,7 +522,64 @@ export async function processProdSnapshotRefresh(): Promise<ProdSnapshotResult> 
     logger.warn(TAG, "Klarte ikke stat-e snapshot-fil", { snapshotPath, error: String(err) });
   }
 
-  await writeLatestPointer(destDir, snapshotPath);
+  // Task #3131 — Hvis bucket-prefix er konfigurert, laster vi opp dumpen
+  // til object storage og lar pointer-filen peke på en signed URL i
+  // stedet for lokal sti. Da overlever snapshoten container-restart og
+  // kan deles med en ekstern dry-run-runner. Upload-feil markerer hele
+  // jobben som failed (samme alarm-bane som pg_dump-feil) — det er hele
+  // poenget å vite at den durable kopien mangler.
+  const bucketPrefix = parseBucketPrefix(process.env.PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX);
+  let bucketObjectName: string | undefined;
+  let signedUrl: string | undefined;
+  let prunedBucketObjects = 0;
+  if (bucketPrefix) {
+    const objectName = `${bucketPrefix.prefix}/${path.basename(snapshotPath)}`;
+    try {
+      const uploader = await getBucketUploader();
+      logger.info(TAG, "Laster opp snapshot til bucket", {
+        bucketName: bucketPrefix.bucketName,
+        objectName,
+        bytes,
+      });
+      await uploader.upload(snapshotPath, { bucketName: bucketPrefix.bucketName, objectName });
+      const expiresAt = new Date(now.getTime() + signedUrlTtlMs());
+      signedUrl = await uploader.signReadUrl({
+        bucketName: bucketPrefix.bucketName,
+        objectName,
+        expiresAt,
+      });
+      bucketObjectName = objectName;
+      prunedBucketObjects = await pruneBucketSnapshots(
+        uploader,
+        bucketPrefix.bucketName,
+        bucketPrefix.prefix,
+        retentionCount,
+      ).catch((err) => {
+        logger.warn(TAG, "Bucket-pruning feilet", { error: String(err) });
+        return 0;
+      });
+    } catch (err) {
+      const message = String(err);
+      logger.error(TAG, "Bucket-opplasting feilet", {
+        bucketName: bucketPrefix.bucketName,
+        objectName,
+        error: message,
+      });
+      return await recordFailure({
+        destDir,
+        state,
+        now,
+        dbName,
+        failureMessage: `bucket_upload_failed: ${message.slice(-500)}`,
+      });
+    }
+  }
+
+  // Pointer-filen peker på signed URL hvis bucket-opplastingen var
+  // konfigurert (og dermed gjennomført), ellers fortsatt lokal sti.
+  // `latest.path` skal være EN av delene jf. task #3131.
+  const pointerValue = signedUrl ?? snapshotPath;
+  await writeLatestPointer(destDir, pointerValue);
 
   const prunedSnapshots = await pruneOldSnapshots(destDir, retentionCount).catch((err) => {
     logger.warn(TAG, "Pruning feilet", { error: String(err) });
@@ -416,7 +588,7 @@ export async function processProdSnapshotRefresh(): Promise<ProdSnapshotResult> 
 
   const newState: SnapshotState = {
     lastSuccessAt: now.toISOString(),
-    lastSuccessPath: snapshotPath,
+    lastSuccessPath: pointerValue,
     lastSuccessBytes: bytes,
     lastFailureAt: state.lastFailureAt,
     lastFailureMessage: state.lastFailureMessage,
@@ -424,12 +596,71 @@ export async function processProdSnapshotRefresh(): Promise<ProdSnapshotResult> 
   };
   await writeState(destDir, newState);
 
-  logger.info(TAG, "Snapshot ferdig", { snapshotPath, bytes, prunedSnapshots });
+  logger.info(TAG, "Snapshot ferdig", {
+    snapshotPath,
+    bytes,
+    prunedSnapshots,
+    bucketObjectName,
+    prunedBucketObjects,
+  });
   return {
     status: "ok",
     snapshotPath,
     bytes,
     consecutiveFailures: 0,
     prunedSnapshots,
+    bucketObjectName,
+    signedUrl,
+    prunedBucketObjects,
+  };
+}
+
+// Task #3131 — Felles failure-bane (state-skrive + alarm-dispatch +
+// resultat-objekt). Brukes både av pg_dump-feil og bucket-upload-feil.
+async function recordFailure(args: {
+  destDir: string;
+  state: SnapshotState;
+  now: Date;
+  dbName: string;
+  failureMessage: string;
+}): Promise<ProdSnapshotResult> {
+  const { destDir, state, now, dbName, failureMessage } = args;
+  const consecutive = state.consecutiveFailures + 1;
+  const newState: SnapshotState = {
+    ...state,
+    lastFailureAt: now.toISOString(),
+    lastFailureMessage: failureMessage,
+    consecutiveFailures: consecutive,
+  };
+  await writeState(destDir, newState);
+
+  let alertStatus = "skipped";
+  if (consecutive >= FAILURE_ALERT_THRESHOLD) {
+    const dayKey = todayKey(now);
+    try {
+      const alert = await dispatcher({
+        kind: "prod_snapshot_failed",
+        entityKey: `prod-snapshot|${dayKey}`,
+        title: `Prod-snapshot feilet ${consecutive} dager på rad`,
+        message:
+          `Den nattlige prod-snapshot-jobben mot DB-en '${dbName}' har feilet ${consecutive} dager på rad ` +
+          `(siste feil ${now.toISOString()}). Det betyr at RLS-dry-run-en (#3111) jobber mot en ` +
+          `stadig mer utdatert shadow-state, og glemt-scope-regresjoner på nye tabeller blir ikke ` +
+          `oppdaget. Sjekk pg_dump-tilgang, bucket-tilgang, disk i ${destDir}, og at ` +
+          `PROD_SNAPSHOT_SOURCE_DB_URL fortsatt er gyldig.\n\nSiste feilmelding:\n${failureMessage}`,
+        link: "/admin/_shell/driftsko",
+      });
+      alertStatus = alert.status;
+    } catch (err) {
+      logger.error(TAG, "Klarte ikke dispatche prod_snapshot_failed", { error: String(err) });
+      alertStatus = "failed";
+    }
+  }
+
+  return {
+    status: "failed",
+    reason: failureMessage,
+    consecutiveFailures: consecutive,
+    alertStatus,
   };
 }

@@ -81,6 +81,20 @@ mot en kopi av prod-DB-en. Da fanger vi opp glemte
    rad (dedup pr. døgn). `RLS_NIGHTLY_DRY_RUN_REFRESH_CMD` settes
    typisk til `bash scripts/refresh-shadow-from-snapshot.sh`.
 
+   **Task #3131 — bucket-opplasting (valgfri).** Setter du
+   `PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX=/<bucket>/<prefix>` laster
+   jobben i tillegg opp dumpen til object storage etter `pg_dump` og
+   skriver en signed URL (TTL 7 dager, konfigurerbar via
+   `PROD_SNAPSHOT_SIGNED_URL_TTL_HOURS`) i `latest.path` i stedet for
+   lokal sti. Bucket-objekter prunes til samme
+   `PROD_SNAPSHOT_RETENTION_COUNT` som disk-snapshot-ene.
+   `scripts/refresh-shadow-from-snapshot.sh` ser hvis pointer-verdien
+   starter med `http(s)://` og laster ned dumpen med `curl` til en
+   tmp-fil før `pg_restore`. Brukes når dry-run-runneren er en
+   separat node/CI-jobb som ikke deler disk med scheduleren.
+   Opplastings-feil markerer hele jobben som `failed` (samme alarm-
+   bane som pg_dump-feil) — durabilitet er hele poenget.
+
    **PII-/hemmelighets-maskering.** Snapshot-jobben kjører pg_dump med
    `--exclude-table-data=<tabell>` for en konfigurerbar liste
    (`PROD_SNAPSHOT_EXCLUDE_TABLE_DATA`, default dekker

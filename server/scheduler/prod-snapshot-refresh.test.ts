@@ -21,7 +21,9 @@ import {
   __setSpawnForTesting,
   __setDispatcherForTesting,
   __setClockForTesting,
+  __setBucketUploaderForTesting,
   __resetForTesting,
+  type BucketUploaderLike,
 } from "./prod-snapshot-refresh";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +63,14 @@ nodeTest("refresh-shadow-from-snapshot.sh finnes og er kjørbar", () => {
   assert.match(content, /pg_restore/);
   // Må peke på pointer-filen snapshot-jobben skriver.
   assert.match(content, /latest\.path/);
+});
+
+nodeTest("Task #3131 — refresh-shadow-skriptet håndterer signed URL i pointer-fila", () => {
+  const scriptPath = path.join(ROOT, "scripts/refresh-shadow-from-snapshot.sh");
+  const content = readFileSync(scriptPath, "utf8");
+  // URL-case må trigge curl-nedlasting før pg_restore.
+  assert.match(content, /http:\/\/\*\|https:\/\/\*/);
+  assert.match(content, /curl[^a-zA-Z]/);
 });
 
 // --- Atferds-tester --------------------------------------------------------
@@ -271,6 +281,275 @@ nodeTest("dispatcher prod_snapshot_failed når feiler to dager på rad", async (
     assert.equal(alert.kind, "prod_snapshot_failed");
     assert.match(String(alert.entityKey), /^prod-snapshot\|\d{4}-\d{2}-\d{2}$/);
     assert.match(String(alert.message), /2 dager på rad/);
+  } finally {
+    __resetForTesting();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// --- Task #3131: bucket-opplasting ----------------------------------------
+
+interface FakeBucket {
+  uploader: BucketUploaderLike;
+  uploads: Array<{ localPath: string; bucketName: string; objectName: string }>;
+  signed: Array<{ bucketName: string; objectName: string; expiresAt: Date }>;
+  deletes: Array<{ bucketName: string; objectName: string }>;
+  existingObjects: string[];
+  signFailures: number;
+  uploadFailures: number;
+}
+
+function makeFakeBucketUploader(): FakeBucket {
+  const fake = {
+    uploads: [] as Array<{ localPath: string; bucketName: string; objectName: string }>,
+    signed: [] as Array<{ bucketName: string; objectName: string; expiresAt: Date }>,
+    deletes: [] as Array<{ bucketName: string; objectName: string }>,
+    existingObjects: [] as string[],
+    signFailures: 0,
+    uploadFailures: 0,
+  } as FakeBucket;
+  fake.uploader = {
+    async upload(localPath, t) {
+      if (fake.uploadFailures > 0) {
+        fake.uploadFailures -= 1;
+        throw new Error("simulert opplastings-feil");
+      }
+      fake.uploads.push({ localPath, bucketName: t.bucketName, objectName: t.objectName });
+      fake.existingObjects.push(t.objectName);
+    },
+    async signReadUrl(t) {
+      if (fake.signFailures > 0) {
+        fake.signFailures -= 1;
+        throw new Error("simulert sign-feil");
+      }
+      fake.signed.push({ bucketName: t.bucketName, objectName: t.objectName, expiresAt: t.expiresAt });
+      return `https://storage.googleapis.com/${t.bucketName}/${t.objectName}?X-Goog-Signature=fake`;
+    },
+    async listObjects({ prefix }) {
+      return fake.existingObjects
+        .filter((n) => n.startsWith(prefix))
+        .map((n) => ({ name: n }));
+    },
+    async deleteObject(t) {
+      fake.deletes.push(t);
+      fake.existingObjects = fake.existingObjects.filter((n) => n !== t.objectName);
+    },
+  };
+  return fake;
+}
+
+nodeTest("Task #3131 — laster opp til bucket og skriver signed URL i latest.path", async () => {
+  __resetForTesting();
+  const tmpDir = freshTmpDir("prod-snap-bucket-ok");
+
+  __setSpawnForTesting(async (_cmd, args) => {
+    const fileArg = args.find((a) => a.startsWith("--file="));
+    if (fileArg) writeFileSync(fileArg.slice("--file=".length), "PGDMP");
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  __setDispatcherForTesting(async () => ({ status: "sent", channels: [], errors: [] }));
+  __setClockForTesting({ now: () => new Date("2026-05-23T03:00:00Z") });
+
+  const fake = makeFakeBucketUploader();
+  __setBucketUploaderForTesting(fake.uploader);
+
+  try {
+    const result = await withEnv(
+      {
+        PROD_SNAPSHOT_ENABLED: "true",
+        PROD_SNAPSHOT_SOURCE_DB_URL: "postgresql://prod-host/matrixcore_prod",
+        PROD_SNAPSHOT_DEST_DIR: tmpDir,
+        PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX: "/my-bucket/prod-snapshots",
+      },
+      () => processProdSnapshotRefresh(),
+    );
+    assert.equal(result.status, "ok");
+    assert.equal(fake.uploads.length, 1);
+    assert.equal(fake.uploads[0]!.bucketName, "my-bucket");
+    assert.match(fake.uploads[0]!.objectName, /^prod-snapshots\/snapshot-.*\.dump$/);
+    assert.equal(fake.signed.length, 1);
+    assert.equal(result.bucketObjectName, fake.uploads[0]!.objectName);
+    assert.ok(result.signedUrl?.startsWith("https://"));
+    // latest.path skal nå inneholde signed URL — ikke lokal sti.
+    const pointer = readFileSync(path.join(tmpDir, "latest.path"), "utf8").trim();
+    assert.equal(pointer, result.signedUrl);
+    assert.ok(pointer.startsWith("https://"));
+    // state.json reflekterer signed URL.
+    const state = JSON.parse(readFileSync(path.join(tmpDir, "state.json"), "utf8"));
+    assert.equal(state.lastSuccessPath, pointer);
+    assert.equal(state.consecutiveFailures, 0);
+  } finally {
+    __resetForTesting();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+nodeTest("Task #3131 — pruner gamle bucket-objekter til retention-count", async () => {
+  __resetForTesting();
+  const tmpDir = freshTmpDir("prod-snap-bucket-prune");
+
+  __setSpawnForTesting(async (_cmd, args) => {
+    const fileArg = args.find((a) => a.startsWith("--file="));
+    if (fileArg) writeFileSync(fileArg.slice("--file=".length), "PGDMP");
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  __setDispatcherForTesting(async () => ({ status: "sent", channels: [], errors: [] }));
+  __setClockForTesting({ now: () => new Date("2026-05-23T03:00:00Z") });
+
+  const fake = makeFakeBucketUploader();
+  // Pre-seed bucket med 5 eksisterende objekter (lex-sorterbare).
+  fake.existingObjects.push(
+    "prod-snapshots/snapshot-20260518T000000Z.dump",
+    "prod-snapshots/snapshot-20260519T000000Z.dump",
+    "prod-snapshots/snapshot-20260520T000000Z.dump",
+    "prod-snapshots/snapshot-20260521T000000Z.dump",
+    "prod-snapshots/snapshot-20260522T000000Z.dump",
+  );
+  __setBucketUploaderForTesting(fake.uploader);
+
+  try {
+    const result = await withEnv(
+      {
+        PROD_SNAPSHOT_ENABLED: "true",
+        PROD_SNAPSHOT_SOURCE_DB_URL: "postgresql://prod-host/matrixcore_prod",
+        PROD_SNAPSHOT_DEST_DIR: tmpDir,
+        PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX: "/my-bucket/prod-snapshots",
+        PROD_SNAPSHOT_RETENTION_COUNT: "3",
+      },
+      () => processProdSnapshotRefresh(),
+    );
+    assert.equal(result.status, "ok");
+    // 5 gamle + 1 ny = 6. Beholde 3 nyeste = slett 3.
+    assert.equal(result.prunedBucketObjects, 3);
+    assert.equal(fake.deletes.length, 3);
+    // De tre eldste skal være slettet.
+    const deletedNames = fake.deletes.map((d) => d.objectName).sort();
+    assert.deepEqual(deletedNames, [
+      "prod-snapshots/snapshot-20260518T000000Z.dump",
+      "prod-snapshots/snapshot-20260519T000000Z.dump",
+      "prod-snapshots/snapshot-20260520T000000Z.dump",
+    ]);
+  } finally {
+    __resetForTesting();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+nodeTest("Task #3131 — bucket-opplastings-feil markerer jobben som failed og teller consecutive", async () => {
+  __resetForTesting();
+  const tmpDir = freshTmpDir("prod-snap-bucket-fail");
+
+  __setSpawnForTesting(async (_cmd, args) => {
+    const fileArg = args.find((a) => a.startsWith("--file="));
+    if (fileArg) writeFileSync(fileArg.slice("--file=".length), "PGDMP");
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  __setDispatcherForTesting(async () => ({ status: "sent", channels: [], errors: [] }));
+  __setClockForTesting({ now: () => new Date("2026-05-23T03:00:00Z") });
+
+  const fake = makeFakeBucketUploader();
+  fake.uploadFailures = 1;
+  __setBucketUploaderForTesting(fake.uploader);
+
+  try {
+    const result = await withEnv(
+      {
+        PROD_SNAPSHOT_ENABLED: "true",
+        PROD_SNAPSHOT_SOURCE_DB_URL: "postgresql://prod-host/matrixcore_prod",
+        PROD_SNAPSHOT_DEST_DIR: tmpDir,
+        PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX: "/my-bucket/prod-snapshots",
+      },
+      () => processProdSnapshotRefresh(),
+    );
+    assert.equal(result.status, "failed");
+    assert.match(result.reason ?? "", /bucket_upload_failed/);
+    assert.equal(result.consecutiveFailures, 1);
+    const state = JSON.parse(readFileSync(path.join(tmpDir, "state.json"), "utf8"));
+    assert.equal(state.consecutiveFailures, 1);
+    assert.match(state.lastFailureMessage, /bucket_upload_failed/);
+  } finally {
+    __resetForTesting();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+nodeTest("Task #3131 — ugyldig prefix faller tilbake til lokal-fil-modus", async () => {
+  __resetForTesting();
+  const tmpDir = freshTmpDir("prod-snap-bucket-badpref");
+
+  __setSpawnForTesting(async (_cmd, args) => {
+    const fileArg = args.find((a) => a.startsWith("--file="));
+    if (fileArg) writeFileSync(fileArg.slice("--file=".length), "PGDMP");
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  __setDispatcherForTesting(async () => ({ status: "sent", channels: [], errors: [] }));
+  __setClockForTesting({ now: () => new Date("2026-05-23T03:00:00Z") });
+
+  // Sett uploader for å fange opp utilsiktet bruk.
+  const fake = makeFakeBucketUploader();
+  __setBucketUploaderForTesting(fake.uploader);
+
+  try {
+    const result = await withEnv(
+      {
+        PROD_SNAPSHOT_ENABLED: "true",
+        PROD_SNAPSHOT_SOURCE_DB_URL: "postgresql://prod-host/matrixcore_prod",
+        PROD_SNAPSHOT_DEST_DIR: tmpDir,
+        // Mangler ledende '/', skal bli ignorert med warning.
+        PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX: "my-bucket/prod-snapshots",
+      },
+      () => processProdSnapshotRefresh(),
+    );
+    assert.equal(result.status, "ok");
+    assert.equal(fake.uploads.length, 0, "ingen opplasting når prefix er ugyldig");
+    assert.equal(result.signedUrl, undefined);
+    // latest.path skal være lokal sti.
+    const pointer = readFileSync(path.join(tmpDir, "latest.path"), "utf8").trim();
+    assert.ok(pointer.includes("snapshot-"));
+    assert.equal(existsSync(pointer), true);
+  } finally {
+    __resetForTesting();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+nodeTest("Task #3131 — idempotent same-day re-run når lastSuccessPath er signed URL", async () => {
+  __resetForTesting();
+  const tmpDir = freshTmpDir("prod-snap-bucket-idem");
+
+  // Seed state med en signed URL fra "tidligere i dag".
+  writeFileSync(
+    path.join(tmpDir, "state.json"),
+    JSON.stringify({
+      lastSuccessAt: "2026-05-23T01:00:00Z",
+      lastSuccessPath: "https://storage.googleapis.com/my-bucket/prod-snapshots/snapshot-20260523T010000Z.dump?sig=x",
+      lastSuccessBytes: 1234,
+      lastFailureAt: null,
+      lastFailureMessage: null,
+      consecutiveFailures: 0,
+    }),
+  );
+
+  let spawnCount = 0;
+  __setSpawnForTesting(async () => {
+    spawnCount += 1;
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  __setDispatcherForTesting(async () => ({ status: "sent", channels: [], errors: [] }));
+  __setClockForTesting({ now: () => new Date("2026-05-23T05:00:00Z") });
+
+  try {
+    const result = await withEnv(
+      {
+        PROD_SNAPSHOT_ENABLED: "true",
+        PROD_SNAPSHOT_SOURCE_DB_URL: "postgresql://prod-host/matrixcore_prod",
+        PROD_SNAPSHOT_DEST_DIR: tmpDir,
+        PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX: "/my-bucket/prod-snapshots",
+      },
+      () => processProdSnapshotRefresh(),
+    );
+    assert.equal(result.status, "already_done");
+    assert.equal(spawnCount, 0, "skal ikke re-dumpe når URL-pointer fra samme dag finnes");
   } finally {
     __resetForTesting();
     rmSync(tmpDir, { recursive: true, force: true });

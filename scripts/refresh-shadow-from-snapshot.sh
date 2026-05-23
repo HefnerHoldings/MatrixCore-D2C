@@ -38,11 +38,51 @@ if [ ! -f "$POINTER_FILE" ]; then
   exit 0
 fi
 
-SNAPSHOT_PATH="$(head -n1 "$POINTER_FILE" | tr -d '[:space:]')"
-if [ -z "$SNAPSHOT_PATH" ] || [ ! -f "$SNAPSHOT_PATH" ]; then
-  echo "::: refresh-shadow: pointer peker på '$SNAPSHOT_PATH' som ikke finnes. Hopper over."
+POINTER_VALUE="$(head -n1 "$POINTER_FILE" | tr -d '[:space:]')"
+if [ -z "$POINTER_VALUE" ]; then
+  echo "::: refresh-shadow: pointer-filen er tom. Hopper over."
   exit 0
 fi
+
+# Task #3131 — Pointer-verdien kan nå være enten en lokal sti eller en
+# signed URL (når PROD_SNAPSHOT_OBJECT_STORAGE_PREFIX er satt i snapshot-
+# jobben). For URL-tilfellet laster vi ned dumpen til en tmp-fil før vi
+# pg_restore-er den. Tmp-filen ryddes opp i `trap` så vi ikke fyller
+# disken om restore feiler midt i.
+CLEANUP_PATH=""
+cleanup() {
+  if [ -n "$CLEANUP_PATH" ] && [ -f "$CLEANUP_PATH" ]; then
+    rm -f "$CLEANUP_PATH"
+  fi
+}
+trap cleanup EXIT
+
+case "$POINTER_VALUE" in
+  http://*|https://*)
+    CURL_BIN="${PROD_SNAPSHOT_CURL_BIN:-curl}"
+    TMP_DIR="${TMPDIR:-/tmp}"
+    CLEANUP_PATH="$TMP_DIR/prod-snapshot-$$.dump"
+    echo "::: refresh-shadow: laster ned snapshot fra signed URL -> $CLEANUP_PATH"
+    if ! "$CURL_BIN" --fail --silent --show-error --location \
+        --max-time "${PROD_SNAPSHOT_DOWNLOAD_MAX_SECONDS:-1800}" \
+        --output "$CLEANUP_PATH" "$POINTER_VALUE"; then
+      echo "::: refresh-shadow: nedlasting fra signed URL feilet" >&2
+      exit 1
+    fi
+    if [ ! -s "$CLEANUP_PATH" ]; then
+      echo "::: refresh-shadow: nedlastet snapshot er tom" >&2
+      exit 1
+    fi
+    SNAPSHOT_PATH="$CLEANUP_PATH"
+    ;;
+  *)
+    SNAPSHOT_PATH="$POINTER_VALUE"
+    if [ ! -f "$SNAPSHOT_PATH" ]; then
+      echo "::: refresh-shadow: pointer peker på '$SNAPSHOT_PATH' som ikke finnes. Hopper over."
+      exit 0
+    fi
+    ;;
+esac
 
 # Safety-guard: bekreft at target-en faktisk er shadow/test (samme mønster
 # som scripts/rls-dry-run.sh). Vi vil ALDRI restore en prod-dump inn i
