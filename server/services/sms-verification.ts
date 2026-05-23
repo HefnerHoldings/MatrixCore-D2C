@@ -42,6 +42,10 @@ export interface RequestInput {
   orderDraftId: string | null;
   ipAddress: string | null;
   userAgent: string | null;
+  // Task #3100 — ISO-3166 alpha-2 marked-kode brukes som default-land
+  // når input-telefonen er på lokalt format uten +/00-prefiks, slik at
+  // SE/DK/FI-kunder også får et E.164-nummer.
+  marketCode?: string | null;
 }
 
 export type RequestResult =
@@ -110,7 +114,7 @@ async function checkRateLimits(phone: string, ip: string | null): Promise<{ ok: 
 }
 
 export async function requestVerificationCode(input: RequestInput): Promise<RequestResult> {
-  const phone = normalizePhone(input.phone);
+  const phone = normalizePhone(input.phone, input.marketCode);
   if (!phone) {
     await logAttempt("sms_request", input.ipAddress, null, "rate_limited", "invalid_phone");
     return { ok: false, code: "rate_limited", reason: "Ugyldig telefonnummer" };
@@ -289,9 +293,16 @@ export async function confirmVerificationCode(input: ConfirmInput): Promise<Conf
  * Brukes av CheckoutPipeline for å verifisere at et token er gyldig
  * og knyttet til den faktiske telefonen som ordren bruker.
  */
-export async function consumeConfirmationToken(token: string, expectedPhone: string): Promise<{ ok: boolean }> {
+export async function consumeConfirmationToken(
+  token: string,
+  expectedPhone: string,
+  marketCode?: string | null,
+): Promise<{ ok: boolean }> {
   if (!token) return { ok: false };
-  const phone = normalizePhone(expectedPhone);
+  // Task #3100 — bruk samme marked-default som checkout-pipelinen, slik
+  // at lokale SE/DK/FI-numre matcher den E.164-versjonen vi lagret ved
+  // request-tidspunktet.
+  const phone = normalizePhone(expectedPhone, marketCode);
   const rows = await db
     .select()
     .from(checkoutVerifications)

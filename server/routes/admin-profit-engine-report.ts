@@ -60,6 +60,12 @@ async function getProductsReport(req: Request, res: Response) {
   try {
     const s = buildScope(req);
     const since = new Date(Date.now() - days(req) * 24 * 60 * 60 * 1000);
+    // Task #3100 — flagg per-rad når produktet mangler innkjøpspris.
+    // Da blir cogs_ore = 0 og marginen ser kunstig høy ut (ofte ~100%).
+    // UI skal vise en eksplisitt advarsel og lenke til PIM i stedet for
+    // å late som om tallet er korrekt. Vi sjekker products.cost_price_ore
+    // (nåværende verdi) slik at advarselen forsvinner så snart redaktør
+    // har fylt inn.
     const rows = await db.execute(sql`
       SELECT
         e.product_id,
@@ -73,22 +79,26 @@ async function getProductsReport(req: Request, res: Response) {
         AVG(e.contribution_margin_pct)::numeric(10,2) AS avg_margin_pct,
         SUM(e.return_cost_ore)::bigint AS return_cost,
         SUM(e.estimated_margin_ore)::bigint AS estimated_margin,
-        (SUM(e.contribution_margin_ore) - COALESCE(SUM(e.estimated_margin_ore),0))::bigint AS diff_vs_estimate
+        (SUM(e.contribution_margin_ore) - COALESCE(SUM(e.estimated_margin_ore),0))::bigint AS diff_vs_estimate,
+        (p.cost_price_ore IS NULL OR p.cost_price_ore <= 0) AS missing_cost_price,
+        COALESCE(p.cost_price_ore, 0)::bigint AS current_cost_price_ore
       FROM orders_actual_economics e
       LEFT JOIN products p ON p.id = e.product_id
       WHERE ${s.tenantClause}
         AND ${s.frontClause} AND ${s.brandClause}
         AND ${s.channelClause} AND ${s.fulfillmentClause} AND ${s.cycleClause}
         AND e.computed_at >= ${since}
-      GROUP BY e.product_id, p.name, p.slug
+      GROUP BY e.product_id, p.name, p.slug, p.cost_price_ore
       ORDER BY margin DESC NULLS LAST
       LIMIT 500
     `);
     const all = rows.rows as Array<Record<string, unknown>>;
+    const missingCount = all.filter((r) => r.missing_cost_price === true && r.product_id != null).length;
     res.json({
       products: all,
       top10: all.slice(0, 10),
       bottom10: [...all].sort((a, b) => Number(a.margin ?? 0) - Number(b.margin ?? 0)).slice(0, 10),
+      missingCostPriceCount: missingCount,
     });
   } catch (err) {
     logger.error("ProfitReport", "products failed", { error: String(err) });
