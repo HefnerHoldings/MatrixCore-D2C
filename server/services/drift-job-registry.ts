@@ -229,6 +229,22 @@ register({
 });
 
 register({
+  key: "push.provider-failure-alert",
+  label: "Push-varsler: provider-feilrate-watcher",
+  description: "Skanner push_delivery_log (siste 30 min) per (tenant, provider) og varsler drift + support-e-post når feil-rate > 25 % eller ≥ 10 absolutte feil. Dedup pr. (tenant, provider) i 60 min via orb_notifications.dedup_key.",
+  schedule: "Hver 5. min (auto via scheduler, 60-min dedup)",
+  category: "drift",
+  async run() {
+    const { processPushProviderFailureAlerts } = await import("../scheduler/push-provider-failure-alert");
+    const r = await processPushProviderFailureAlerts();
+    return {
+      summary: `${r.scanned} (tenant, provider) skannet — ${r.breached} brudd, ${r.dispatched} varslet, ${r.skipped} hoppet over`,
+      detail: r as unknown as Record<string, unknown>,
+    };
+  },
+});
+
+register({
   key: "inbox.sla-monitor",
   label: "Innboks: SLA-overvåkning",
   description: "Skanner åpne innboks-saker mot konfigurerte SLA-er. Saker som har brutt første-svar eller løsningsfrist (og som har escalateOnBreach=true) får et drift-varsel slik at vakthavende kan plukke dem opp.",
