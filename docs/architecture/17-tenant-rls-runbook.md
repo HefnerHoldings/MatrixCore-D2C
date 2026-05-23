@@ -55,6 +55,46 @@ så uskopede queries ikke blokkeres før vi er ferdig migrert.
 3. Inserts MÅ sette `tenant_id` — policy-ens `WITH CHECK` blokkerer
    insert uten match når enforcing slås på.
 
+### Fase 2.5 — Dry-run (Task #3099)
+
+Før vi vrir på flagget i staging/prod kjører vi en **isolert dry-run**
+mot en kopi av prod-DB-en. Da fanger vi opp glemte
+`withTenantScope`-wrappinger uten å risikere ekte trafikk.
+
+1. **Provisjon en shadow-DB** — kopi av siste prod-snapshot:
+   ```bash
+   createdb matrixcore_rls_shadow
+   pg_restore -d matrixcore_rls_shadow prod-snapshot.dump
+   ```
+   DB-navnet MÅ inneholde `shadow`, `dryrun`, eller `test` — `rls-dry-run.sh`
+   nekter å kjøre mot andre navn (sikkerhets-guard).
+
+2. **Kjør dry-run-skriptet**:
+   ```bash
+   DATABASE_URL=postgresql://.../matrixcore_rls_shadow \
+     bash scripts/rls-dry-run.sh
+   ```
+   Skriptet:
+   - aktiverer `FORCE ROW LEVEL SECURITY` på de fem RLS-tabellene,
+   - kjører hele test-suiten (`scripts/run-tests.sh`) med
+     `RLS_ENFORCED=true`,
+   - ruller deretter tilbake til `NO FORCE` på shadow-DB-en,
+   - kaller `scripts/rls-dry-run-parse.mjs` som leter etter
+     `row-level security` / `permission denied for row` /
+     `new row violates row-level security` i test-loggen og rapporterer
+     hver feil som "rute X mangler scope" (basert på stack-trace).
+
+3. **Fiks funn batch for batch**. For hver glemt rute:
+   - Pakk DB-kallet i `withTenantScope(req.tenantContext.tenantId, tx => …)`
+     fra `server/db-scope.ts`.
+   - INSERT/UPDATE: sett `tenant_id` til samme verdi som GUC-en
+     (`WITH CHECK` krever match).
+   - Re-kjør dry-run til rapporten er ren (`exit 0`, ingen RLS-treff).
+
+Rapport + test-logg legges i `.local/rls-dry-run/` (override med
+`RLS_DRY_RUN_REPORT_DIR=…`). Filene er per-kjøring så vi kan diffe
+mellom batcher.
+
 ### Fase 3 — Enforcing
 
 - Sett `RLS_ENFORCED=true` i staging først.
@@ -65,9 +105,40 @@ så uskopede queries ikke blokkeres før vi er ferdig migrert.
 
 ### Rollback
 
-- Sett `RLS_ENFORCED=false` (eller fjern env) → restart → `NO FORCE`
-  gjeninnføres. Policy-ene blir stående men håndheves ikke. Ingen
-  data tapt, ingen DDL endret.
+Hvis en RLS-blokkering oppdages i prod (typisk: ny rute deployet uten
+scope, eller en gammel skedulert jobb begynner å bomme):
+
+1. **Umiddelbar rollback** — sett `RLS_ENFORCED=false` (eller fjern
+   env-en) → restart admin → `ensureTenantRlsPolicies` switcher til
+   `NO FORCE` på alle fem tabellene. Policy-ene blir stående men
+   håndheves ikke. Ingen data tapt, ingen DDL endret. Forventet nedetid:
+   sekundene det tar å restarte admin-prosessen.
+2. **Diagnostiser** — let i drift-innboksen etter
+   `rls_policy_violation`-varsel (Task #3099). Hvert varsel inneholder
+   rute-navn, tenant_id og Postgres-feilmelding.
+3. **Fiks** — wrap den glemte ruten i `withTenantScope`, re-kjør
+   dry-run, deploy fiks.
+4. **Re-aktiver** — sett `RLS_ENFORCED=true` igjen og overvåk i 24t.
+
+## Telemetri — `rls_policy_violation` (Task #3099)
+
+`server/services/notifications/rls-violation-alerts.ts` eksporterer
+`reportRlsViolation(err, ctx)`. Den matcher Postgres-feilmønstrene over
+og dispatcher et drift-varsel via
+`dispatchAdHocAlert({ kind: "rls_policy_violation" })`. Dedup på
+`route|tenantId` i alert-tabellens standard-vindu (30 min) hindrer
+varsel-spam når en glemt rute treffes mange ganger pr. minutt.
+
+Helperen kalles fra `withTenantScope` sitt catch-ledd, så enhver query
+som faktisk kjøres innenfor scope og blir avvist av Postgres fanges
+automatisk. For queries som faller helt utenfor scope (det er nettopp
+dem vi vil oppdage) ser vi varselet første gang en `INSERT`/`UPDATE`
+kommer i konflikt med policy-ens `WITH CHECK`. `SELECT`-er utenfor
+scope returnerer 0 rader uten å kaste — derfor er Fase 2.5 (dry-run)
+fortsatt påkrevet for å fange lese-bare ruter.
+
+Varselet havner i drift-innboks-kategorien `sikkerhet` (severity
+`warning`).
 
 ## Audit-trail for cross-tenant-grants
 

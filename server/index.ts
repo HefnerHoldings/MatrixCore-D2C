@@ -367,6 +367,30 @@ function gracefulShutdown(signal: string) {
       logger.warn("Express", `${status} ${err.message || String(err)}`);
     }
 
+    // Task #3099 — Fang RLS-policy-brudd som kommer ut av request-pipen
+    // (typisk: en rute som glemte å bruke `withTenantScope`). Vi sjekker
+    // her i tillegg til catch-leddet i `withTenantScope` selv, fordi
+    // glemte ruter per definisjon IKKE går via scope-wrapperen og
+    // ellers ville sluppet under radaren. Fail-safe: helperen sluker
+    // egne feil og blokkerer ikke response-en.
+    try {
+      const { isRlsViolationError, reportRlsViolation } = await import(
+        "./services/notifications/rls-violation-alerts"
+      );
+      if (isRlsViolationError(err)) {
+        const tenantId =
+          (req as any).tenantContext?.tenantId ??
+          (req as any).tenantContext?.tenantSlug ??
+          null;
+        void reportRlsViolation(err, {
+          route: `${req.method} ${req.route?.path ?? req.originalUrl ?? req.url}`,
+          tenantId,
+        });
+      }
+    } catch {
+      /* aldri blokker error-handleren pga. telemetri */
+    }
+
     // Task #2489 — fanger 5xx i `tenant_errors`. Task #2969 — vi venter
     // (med 2s timeout) og har stderr-fallback hvis DB-skriv feiler,
     // slik at incident-loggen aldri tapes.

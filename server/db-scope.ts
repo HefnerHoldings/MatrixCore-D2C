@@ -19,6 +19,11 @@ import { sql } from "drizzle-orm";
 import { db } from "./db";
 import type { PgTransaction } from "drizzle-orm/pg-core";
 import { logger } from "./logger";
+// Task #3099 — Telemetri-alarm når Postgres avviser en query pga.
+// RLS-policy. Statisk import er trygt fordi rls-violation-alerts kun
+// avhenger av driftsko-alerts (dispatchAdHocAlert) og logger — ingen
+// av dem importerer db-scope tilbake.
+import { reportRlsViolation } from "./services/notifications/rls-violation-alerts";
 
 export const RLS_ENFORCED = process.env.RLS_ENFORCED === "true";
 
@@ -41,13 +46,21 @@ export async function withTenantScope<T>(
   fn: (tx: Tx) => Promise<T>,
 ): Promise<T> {
   if (!tenantId) throw new Error("withTenantScope: tenantId kreves");
-  return db.transaction(async (tx) => {
-    // SET LOCAL gjelder kun denne transaksjonen og rulles tilbake
-    // automatisk når den committes/rulles tilbake. Ingen lekkasje
-    // mellom pool-klienter.
-    await tx.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
-    return fn(tx);
-  });
+  try {
+    return await db.transaction(async (tx) => {
+      // SET LOCAL gjelder kun denne transaksjonen og rulles tilbake
+      // automatisk når den committes/rulles tilbake. Ingen lekkasje
+      // mellom pool-klienter.
+      await tx.execute(sql`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`);
+      return fn(tx);
+    });
+  } catch (err) {
+    // Task #3099 — Hvis Postgres avviste med "row-level security"-feil
+    // dispatcher vi en drift-alarm før vi kaster videre. Fail-safe:
+    // reportRlsViolation sluker egne feil.
+    void reportRlsViolation(err, { tenantId });
+    throw err;
+  }
 }
 
 /**

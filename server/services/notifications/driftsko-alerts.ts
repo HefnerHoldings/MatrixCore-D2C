@@ -747,7 +747,13 @@ export type AlertKind =
   // Task #3024 — Kost-per-ticket fra AI-helpdesk-agenten har overgått
   // tenant-budsjettet over rullerende vindu (default 7d). Skanneren leser
   // `helpdesk_agent_budgets` og emitter én alarm pr. tenant pr. døgn.
-  | "helpdesk_agent_cost_per_ticket_high";
+  | "helpdesk_agent_cost_per_ticket_high"
+  // Task #3099 — Postgres avviste en query på en RLS-beskyttet tabell
+  // (orders/customers/communication_logs/audit_logs/dsar_requests). Tyder
+  // på at en rute glemte å pakke queryen i `withTenantScope`, eller at
+  // INSERT/UPDATE satte feil tenant_id (WITH CHECK). Én alarm pr. rute-
+  // tenant-kombinasjon i dedup-vinduet (default 30 min).
+  | "rls_policy_violation";
 
 // Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
 // kinds. Hold synkronisert med AlertKind-unionen over.
@@ -769,6 +775,7 @@ export const ALERT_KINDS = [
   "product_margin_negative",
   "fulfillment_split_backlog",
   "helpdesk_agent_cost_per_ticket_high",
+  "rls_policy_violation",
 ] as const satisfies readonly AlertKind[];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -789,6 +796,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   product_margin_negative: "Produkt taper penger",
   fulfillment_split_backlog: "Vendor-split hoper seg opp",
   helpdesk_agent_cost_per_ticket_high: "Helpdesk-agent over budsjett",
+  rls_policy_violation: "RLS-policy avviste query",
 };
 
 // Task #3066 — Mapping fra AlertKind til drift-innboks-kategori. Brukes
@@ -806,6 +814,7 @@ export function categoryForAlertKind(kind: AlertKind): NotificationCategory {
     case "fulfillment_split_backlog":
       return "betaling";
     case "consent_log_duplicate_current":
+    case "rls_policy_violation":
       return "sikkerhet";
     case "helpdesk_agent_cost_per_ticket_high":
       return "kundeservice";
