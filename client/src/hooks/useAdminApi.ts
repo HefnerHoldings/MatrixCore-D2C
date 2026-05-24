@@ -11493,3 +11493,56 @@ export function useDeleteUnifiedAssignment() {
     onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
   });
 }
+
+// ---------------------------------------------------------------
+// Task #3142 — MRR-dashboard hooks
+// ---------------------------------------------------------------
+export interface MrrSeriesRow {
+  month: string;
+  existingMrrOre: number;
+  activationMrrOre: number;
+  expansionMrrOre: number;
+  contractionMrrOre: number;
+  churnMrrOre: number;
+  activeCount: number;
+  netMrrOre: number;
+}
+
+export interface MrrPlanRow {
+  planId: string;
+  planName: string;
+  activeCount: number;
+  mrrOre: number;
+  activationMrrOre: number;
+  expansionMrrOre: number;
+  contractionMrrOre: number;
+  churnMrrOre: number;
+  date: string;
+}
+
+export interface MrrKpis {
+  totalMrrOre: number;
+  arrOre: number;
+  growthRatePct: number;
+  activeSubscribers: number;
+  churnRatePct: number;
+  avgMrrPerCustomerOre: number;
+  estimatedLtvOre: number;
+}
+
+export interface MrrDashboardData {
+  months: number;
+  series: MrrSeriesRow[];
+  plans: MrrPlanRow[];
+  kpis: MrrKpis;
+}
+
+export function useMrrDashboard(months = 12, planId?: string) {
+  const params = new URLSearchParams({ months: String(months) });
+  if (planId) params.set("planId", planId);
+  return useQuery<MrrDashboardData>({
+    queryKey: ["/api/admin/analytics/mrr", months, planId ?? ""],
+    queryFn: () => fetchJson(`/api/admin/analytics/mrr?${params.toString()}`),
+    staleTime: 5 * 60_000,
+  });
+}

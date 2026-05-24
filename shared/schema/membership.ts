@@ -706,3 +706,44 @@ export type PaywallDecision = {
   requiredTierName: string | null;
   reason: string;
 };
+
+// =====================================================================
+// subscription_mrr_snapshots — Task #3142 daglig MRR-bevegelse-snapshot.
+// =====================================================================
+// Én rad pr (tenant_id, date, plan_id). Daglig snapshot-jobb
+// sammenligner aktive abonnementer mot gårsdagens snapshot og fordeler
+// MRR-endringer i fire buckets:
+//   existing      = uendret MRR fra forrige periode
+//   activation    = ny MRR fra abonnementer som ikke eksisterte i går
+//   expansion     = økt MRR fra abonnementer som eksisterte i går
+//   contraction   = redusert MRR fra abonnementer som eksisterte i går
+//   churn         = tapt MRR fra abonnementer som ikke lenger er aktive
+//
+// Alle beløp er i ØRE. NULL plan_id = aggregat på tvers av alle planer.
+export const subscriptionMrrSnapshots = pgTable("subscription_mrr_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
+  // ISO-dato for snapshotet (YYYY-MM-DD).
+  date: text("date").notNull(),
+  // NULL = aggregert på tvers av alle planer; satt = kun denne planen.
+  planId: varchar("plan_id"),
+  planName: text("plan_name"),
+  // Alle beløp i ØRE.
+  existingMrrOre: integer("existing_mrr_ore").notNull().default(0),
+  activationMrrOre: integer("activation_mrr_ore").notNull().default(0),
+  expansionMrrOre: integer("expansion_mrr_ore").notNull().default(0),
+  contractionMrrOre: integer("contraction_mrr_ore").notNull().default(0),
+  churnMrrOre: integer("churn_mrr_ore").notNull().default(0),
+  // Totalt antall aktive abonnementer på snapshot-dagen (for denne planen).
+  activeCount: integer("active_count").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("subscription_mrr_snapshots_tenant_date_idx").on(t.tenantId, t.date),
+  index("subscription_mrr_snapshots_date_plan_idx").on(t.date, t.planId),
+]);
+
+export const insertSubscriptionMrrSnapshotSchema = createInsertSchema(subscriptionMrrSnapshots).omit({
+  id: true, createdAt: true,
+});
+export type InsertSubscriptionMrrSnapshot = z.infer<typeof insertSubscriptionMrrSnapshotSchema>;
+export type SubscriptionMrrSnapshot = typeof subscriptionMrrSnapshots.$inferSelect;

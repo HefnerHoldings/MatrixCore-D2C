@@ -65,6 +65,8 @@ export const RABATT_HUB_TABS: HubTab[] = [
 
 export const ABO_HUB_TABS: HubTab[] = [
   { id: "abo", label: "Kunder", href: "/admin/nettbutikk/abo" },
+  // Task #3142 — MRR-dashboard med Activation/Expansion/Contraction.
+  { id: "abo-mrr", label: "MRR-dashboard", href: "/admin/nettbutikk/abo-mrr" },
   { id: "abo-kampanjer", label: "Abo-kampanjer", href: "/admin/nettbutikk/abo-kampanjer" },
   { id: "abo-planer", label: "Abo-planer", href: "/admin/nettbutikk/abo-planer" },
   // Task #M-3 — delte plan-maler + multi-abo-rabatt-regler

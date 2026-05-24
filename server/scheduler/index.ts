@@ -1025,6 +1025,12 @@ async function runDailyTasks(): Promise<void> {
         const { processRlsNightlyDryRun } = await import("./rls-nightly-dry-run");
         return processRlsNightlyDryRun();
       })(),
+      // Task #3142 — daglig MRR-bevegelse-snapshot for abonnements-dashboard.
+      // Idempotent (slett+skriv for today), trygt å kjøre daglig.
+      (async () => {
+        const { processSubscriptionMrrSnapshot } = await import("./subscription-mrr-snapshot");
+        return processSubscriptionMrrSnapshot();
+      })(),
     ]);
 
     const tasks = [
@@ -1097,6 +1103,7 @@ async function runDailyTasks(): Promise<void> {
       "ProfitAlertRules",
       "ProdSnapshotRefresh",
       "RlsNightlyDryRun",
+      "SubscriptionMrrSnapshot",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

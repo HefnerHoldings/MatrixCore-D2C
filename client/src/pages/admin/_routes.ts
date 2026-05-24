@@ -235,6 +235,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // lenger en død lenke; den åpner SegmentBygger-overlay-en.
       seg: "SegmentBygger",
       abo: "AbonnementsMotoren",
+      // Task #3142 — MRR-dashboard med Activation/Expansion/Contraction.
+      "abo-mrr": "MrrDashboard",
       "abo-kampanjer": "Abokampanjer",
       // Task #386 — plan-editor for abonnementer
       "abo-planer": "Abonnementsplaner",

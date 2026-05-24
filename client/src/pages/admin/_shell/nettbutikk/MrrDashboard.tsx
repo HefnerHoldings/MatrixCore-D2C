@@ -1,0 +1,499 @@
+// Task #3142 — MRR-dashboard med Activation/Expansion/Contraction.
+//
+// Standardisert SaaS MRR-view med fire buckets:
+//   Existing   — uendret MRR fra forrige periode
+//   Activation — nye abonnement
+//   Expansion  — oppgraderinger / pris-økning
+//   Contraction— nedgraderinger / pauser
+//   Churn      — tap fra avsluttede abonnementer
+//
+// KPI-cards: Total MRR, Vekstrate, ARR, Aktive, Churn Rate, Snitt MRR/kunde, Estimert LTV.
+// Stablet søylediagram (Recharts) + drilldown-tabell per plan med CSV-eksport.
+
+import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  NerveShell,
+  nettbutikkNav,
+  KpiCard,
+  Card,
+  ACCENTS,
+} from "../shared/_shell";
+import { HubTabs, ABO_HUB_TABS } from "../shared/HubTabs";
+import {
+  useMrrDashboard,
+  formatOreAsKr,
+  type MrrSeriesRow,
+  type MrrPlanRow,
+} from "@/hooks/useAdminApi";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
+
+const accent = ACCENTS.blue;
+const nav = nettbutikkNav("abo");
+
+const MRR_COLORS = {
+  existing:    "#6366F1", // indigo
+  activation:  "#10B981", // emerald
+  expansion:   "#3B82F6", // blue
+  contraction: "#F59E0B", // amber
+  churn:       "#EF4444", // red
+} as const;
+
+// ---------------------------------------------------------------
+// Time-selector (3/6/12 måneder)
+// ---------------------------------------------------------------
+const TIME_OPTIONS = [
+  { label: "3 mnd", value: 3 },
+  { label: "6 mnd", value: 6 },
+  { label: "12 mnd", value: 12 },
+];
+
+function TimeSelector({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  return (
+    <div className="flex rounded-md border border-slate-200 overflow-hidden" data-testid="time-selector-mrr">
+      {TIME_OPTIONS.map((o) => (
+        <button
+          key={o.value}
+          onClick={() => onChange(o.value)}
+          data-testid={`btn-time-${o.value}`}
+          className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+            value === o.value
+              ? "bg-blue-600 text-white"
+              : "bg-white text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// Formatter-hjelp
+// ---------------------------------------------------------------
+function fmtKr(ore: number): string {
+  const kr = Math.round(ore / 100);
+  if (Math.abs(kr) >= 1_000_000) return `${(kr / 1_000_000).toFixed(1)} MNOK`;
+  if (Math.abs(kr) >= 1_000) return `${(kr / 1_000).toFixed(1)}k`;
+  return formatOreAsKr(ore);
+}
+
+function fmtPct(pct: number): string {
+  return `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+}
+
+// ---------------------------------------------------------------
+// Stablet søylediagram
+// ---------------------------------------------------------------
+function MrrStackedChart({ series }: { series: MrrSeriesRow[] }) {
+  const { t } = useTranslation();
+
+  const data = series.map((r) => ({
+    month: r.month,
+    [t("mrr.existing", "Eksisterende")]: Math.round(r.existingMrrOre / 100),
+    [t("mrr.activation", "Aktivering")]: Math.round(r.activationMrrOre / 100),
+    [t("mrr.expansion", "Ekspansjon")]: Math.round(r.expansionMrrOre / 100),
+    [t("mrr.contraction", "Kontraksjon")]: -Math.round(r.contractionMrrOre / 100),
+    [t("mrr.churn", "Churn")]: -Math.round(r.churnMrrOre / 100),
+  }));
+
+  const existingKey = t("mrr.existing", "Eksisterende");
+  const activationKey = t("mrr.activation", "Aktivering");
+  const expansionKey = t("mrr.expansion", "Ekspansjon");
+  const contractionKey = t("mrr.contraction", "Kontraksjon");
+  const churnKey = t("mrr.churn", "Churn");
+
+  return (
+    <div data-testid="chart-mrr-stacked" className="w-full">
+      <ResponsiveContainer width="100%" height={260}>
+        <BarChart data={data} stackOffset="sign" margin={{ top: 4, right: 8, left: 8, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+          <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} />
+          <YAxis
+            tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+            tick={{ fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+          />
+          <Tooltip
+            formatter={(value: number, name: string) => [`${Math.abs(value).toLocaleString("nb-NO")} kr`, name]}
+            contentStyle={{ fontSize: 12, border: "1px solid #e2e8f0", borderRadius: 6 }}
+          />
+          <Legend iconSize={10} wrapperStyle={{ fontSize: 12 }} />
+          <Bar dataKey={existingKey} stackId="a" fill={MRR_COLORS.existing} radius={[0, 0, 0, 0]} />
+          <Bar dataKey={activationKey} stackId="a" fill={MRR_COLORS.activation} />
+          <Bar dataKey={expansionKey} stackId="a" fill={MRR_COLORS.expansion} />
+          <Bar dataKey={contractionKey} stackId="a" fill={MRR_COLORS.contraction} />
+          <Bar dataKey={churnKey} stackId="a" fill={MRR_COLORS.churn} radius={[0, 0, 0, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// CSV-eksport
+// ---------------------------------------------------------------
+function csvEscape(v: unknown): string {
+  const s = String(v ?? "");
+  if (s.includes(",") || s.includes('"') || s.includes("\n")) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function exportPlansCsv(plans: MrrPlanRow[], months: number) {
+  const headers = ["Plan", "Aktive abo", "MRR (kr)", "Aktivering (kr)", "Ekspansjon (kr)", "Kontraksjon (kr)", "Churn (kr)", "Dato"];
+  const rows = plans.map((p) => [
+    p.planName,
+    p.activeCount,
+    Math.round(p.mrrOre / 100),
+    Math.round(p.activationMrrOre / 100),
+    Math.round(p.expansionMrrOre / 100),
+    Math.round(p.contractionMrrOre / 100),
+    Math.round(p.churnMrrOre / 100),
+    p.date,
+  ].map(csvEscape).join(","));
+  const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `mrr-per-plan-${months}mnd-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportSeriesCsv(series: MrrSeriesRow[]) {
+  const headers = ["Måned", "Eksisterende (kr)", "Aktivering (kr)", "Ekspansjon (kr)", "Kontraksjon (kr)", "Churn (kr)", "Netto (kr)", "Aktive abo"];
+  const rows = series.map((r) => [
+    r.month,
+    Math.round(r.existingMrrOre / 100),
+    Math.round(r.activationMrrOre / 100),
+    Math.round(r.expansionMrrOre / 100),
+    Math.round(r.contractionMrrOre / 100),
+    Math.round(r.churnMrrOre / 100),
+    Math.round(r.netMrrOre / 100),
+    r.activeCount,
+  ].map(csvEscape).join(","));
+  const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `mrr-series-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---------------------------------------------------------------
+// Empty-state komponent
+// ---------------------------------------------------------------
+function EmptyState() {
+  return (
+    <div className="flex flex-col items-center justify-center py-16 text-center" data-testid="mrr-empty-state">
+      <div className="text-4xl mb-3">📊</div>
+      <div className="text-slate-700 font-medium mb-1">Ingen MRR-data ennå</div>
+      <div className="text-slate-500 text-sm max-w-sm">
+        Daglig snapshot-jobben kjører automatisk og samler MRR-bevegelse fra aktive abonnementer.
+        Data vil vises etter første kjøring.
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// Drilldown-tabell per plan
+// ---------------------------------------------------------------
+function PlanTable({ plans, months }: { plans: MrrPlanRow[]; months: number }) {
+  const { t } = useTranslation();
+
+  if (plans.length === 0) {
+    return (
+      <div className="text-sm text-slate-400 py-6 text-center" data-testid="mrr-plan-table-empty">
+        Ingen per-plan-data tilgjengelig. Snapshot-jobben trenger aktive abonnenter fordelt på planer.
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm" data-testid="mrr-plan-table">
+        <thead>
+          <tr className="border-b border-slate-100 text-slate-500 text-xs">
+            <th className="text-left py-2 font-medium">{t("mrr.plan", "Plan")}</th>
+            <th className="text-right py-2 font-medium">{t("mrr.activeAbo", "Aktive")}</th>
+            <th className="text-right py-2 font-medium">MRR</th>
+            <th className="text-right py-2 font-medium text-emerald-600">{t("mrr.activation", "Aktivering")}</th>
+            <th className="text-right py-2 font-medium text-blue-600">{t("mrr.expansion", "Ekspansjon")}</th>
+            <th className="text-right py-2 font-medium text-amber-600">{t("mrr.contraction", "Kontraksjon")}</th>
+            <th className="text-right py-2 font-medium text-red-600">{t("mrr.churn", "Churn")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plans.map((p) => (
+            <tr key={p.planId} className="border-b border-slate-50 hover:bg-slate-50 transition-colors" data-testid={`row-plan-${p.planId}`}>
+              <td className="py-2.5 font-medium text-slate-800" data-testid={`text-plan-name-${p.planId}`}>{p.planName}</td>
+              <td className="text-right py-2.5 tabular-nums text-slate-600" data-testid={`text-plan-active-${p.planId}`}>{p.activeCount}</td>
+              <td className="text-right py-2.5 tabular-nums font-semibold text-slate-800" data-testid={`text-plan-mrr-${p.planId}`}>{fmtKr(p.mrrOre)}</td>
+              <td className="text-right py-2.5 tabular-nums text-emerald-700" data-testid={`text-plan-activation-${p.planId}`}>{p.activationMrrOre > 0 ? `+${fmtKr(p.activationMrrOre)}` : "—"}</td>
+              <td className="text-right py-2.5 tabular-nums text-blue-700" data-testid={`text-plan-expansion-${p.planId}`}>{p.expansionMrrOre > 0 ? `+${fmtKr(p.expansionMrrOre)}` : "—"}</td>
+              <td className="text-right py-2.5 tabular-nums text-amber-700" data-testid={`text-plan-contraction-${p.planId}`}>{p.contractionMrrOre > 0 ? `−${fmtKr(p.contractionMrrOre)}` : "—"}</td>
+              <td className="text-right py-2.5 tabular-nums text-red-700" data-testid={`text-plan-churn-${p.planId}`}>{p.churnMrrOre > 0 ? `−${fmtKr(p.churnMrrOre)}` : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="flex justify-end pt-3">
+        <button
+          onClick={() => exportPlansCsv(plans, months)}
+          data-testid="btn-export-plans-csv"
+          className="text-xs text-blue-600 hover:text-blue-700 underline-offset-2 hover:underline"
+        >
+          Last ned per plan (CSV)
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// Månedlig serie-tabell (kompakt)
+// ---------------------------------------------------------------
+function SeriesTable({ series }: { series: MrrSeriesRow[] }) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm" data-testid="mrr-series-table">
+        <thead>
+          <tr className="border-b border-slate-100 text-slate-500 text-xs">
+            <th className="text-left py-2 font-medium">{t("mrr.month", "Måned")}</th>
+            <th className="text-right py-2 font-medium text-indigo-600">{t("mrr.existing", "Eksisterende")}</th>
+            <th className="text-right py-2 font-medium text-emerald-600">{t("mrr.activation", "Aktivering")}</th>
+            <th className="text-right py-2 font-medium text-blue-600">{t("mrr.expansion", "Ekspansjon")}</th>
+            <th className="text-right py-2 font-medium text-amber-600">{t("mrr.contraction", "Kontraksjon")}</th>
+            <th className="text-right py-2 font-medium text-red-600">{t("mrr.churn", "Churn")}</th>
+            <th className="text-right py-2 font-medium">{t("mrr.net", "Netto")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {series.map((r) => (
+            <tr key={r.month} className="border-b border-slate-50 hover:bg-slate-50 transition-colors" data-testid={`row-series-${r.month}`}>
+              <td className="py-2 font-medium text-slate-700">{r.month}</td>
+              <td className="text-right py-2 tabular-nums text-indigo-700">{r.existingMrrOre > 0 ? fmtKr(r.existingMrrOre) : "—"}</td>
+              <td className="text-right py-2 tabular-nums text-emerald-700">{r.activationMrrOre > 0 ? `+${fmtKr(r.activationMrrOre)}` : "—"}</td>
+              <td className="text-right py-2 tabular-nums text-blue-700">{r.expansionMrrOre > 0 ? `+${fmtKr(r.expansionMrrOre)}` : "—"}</td>
+              <td className="text-right py-2 tabular-nums text-amber-700">{r.contractionMrrOre > 0 ? `−${fmtKr(r.contractionMrrOre)}` : "—"}</td>
+              <td className="text-right py-2 tabular-nums text-red-700">{r.churnMrrOre > 0 ? `−${fmtKr(r.churnMrrOre)}` : "—"}</td>
+              <td className={`text-right py-2 tabular-nums font-semibold ${r.netMrrOre >= 0 ? "text-emerald-700" : "text-red-700"}`} data-testid={`text-net-mrr-${r.month}`}>
+                {r.netMrrOre >= 0 ? "+" : "−"}{fmtKr(Math.abs(r.netMrrOre))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// Hoved-komponent
+// ---------------------------------------------------------------
+export default function MrrDashboard() {
+  const { t } = useTranslation();
+  const [months, setMonths] = useState(12);
+
+  const { data, isLoading, isError, error } = useMrrDashboard(months);
+
+  const handleExportSeries = useCallback(() => {
+    if (data?.series) exportSeriesCsv(data.series);
+  }, [data]);
+
+  const kpis = data?.kpis;
+  const series = data?.series ?? [];
+  const plans = data?.plans ?? [];
+  const hasData = series.length > 0;
+
+  return (
+    <NerveShell
+      brand="MatrixCORE"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "Abonnementer", "MRR-dashboard"]}
+      pageTitle="MRR-dashboard"
+      pageSubtitle="Activation / Expansion / Contraction / Churn per måned"
+      nav={nav}
+      accent={accent}
+      activeHub="nettbutikk"
+      headerActions={
+        <div className="flex items-center gap-3">
+          <TimeSelector value={months} onChange={setMonths} />
+          {hasData && (
+            <button
+              onClick={handleExportSeries}
+              data-testid="btn-export-series-csv"
+              className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
+            >
+              Eksporter CSV
+            </button>
+          )}
+        </div>
+      }
+    >
+      <HubTabs activeId="abo-mrr" tabs={ABO_HUB_TABS} />
+
+      {/* KPI-cards */}
+      <div className="grid grid-cols-4 gap-4" data-testid="mrr-kpi-grid">
+        <KpiCard
+          accent={accent}
+          label="Total MRR"
+          value={kpis ? fmtKr(kpis.totalMrrOre) : "—"}
+          sub={t("mrr.kpiMrrSub", "NOK månedlig (aktive)")}
+          delta={kpis ? fmtPct(kpis.growthRatePct) + " vekst" : "henter…"}
+          deltaTone={kpis && kpis.growthRatePct >= 0 ? "up" : "down"}
+          icon="$"
+          testId="kpi-total-mrr"
+        />
+        <KpiCard
+          accent={accent}
+          label="ARR"
+          value={kpis ? fmtKr(kpis.arrOre) : "—"}
+          sub={t("mrr.kpiArrSub", "Annualisert (MRR × 12)")}
+          delta={kpis ? `${kpis.activeSubscribers} aktive abo` : "henter…"}
+          deltaTone="up"
+          icon="∑"
+          testId="kpi-arr"
+        />
+        <KpiCard
+          accent={accent}
+          label={t("mrr.kpiChurnRate", "Churn Rate")}
+          value={kpis ? `${kpis.churnRatePct.toFixed(1)}%` : "—"}
+          sub={t("mrr.kpiChurnSub", "MRR-churn (siste periode)")}
+          delta={kpis ? `${kpis.activeSubscribers} abonnenter` : "henter…"}
+          deltaTone={kpis && kpis.churnRatePct > 5 ? "down" : "flat"}
+          icon="↘"
+          testId="kpi-churn-rate"
+        />
+        <KpiCard
+          accent={accent}
+          label={t("mrr.kpiLtv", "Estimert LTV")}
+          value={kpis && kpis.estimatedLtvOre > 0 ? fmtKr(kpis.estimatedLtvOre) : "—"}
+          sub={t("mrr.kpiLtvSub", "Snitt MRR / Churn Rate")}
+          delta={kpis ? `Snitt ${fmtKr(kpis.avgMrrPerCustomerOre)} / kunde` : "henter…"}
+          deltaTone="flat"
+          icon="⟳"
+          testId="kpi-ltv"
+        />
+      </div>
+
+      {/* Ekstra KPIs rad 2 */}
+      <div className="grid grid-cols-3 gap-4">
+        <KpiCard
+          accent={ACCENTS.emerald}
+          label={t("mrr.kpiActive", "Aktive abonnenter")}
+          value={kpis ? String(kpis.activeSubscribers) : "—"}
+          sub={t("mrr.kpiActiveSub", "Betalende pr. i dag")}
+          delta=""
+          deltaTone="up"
+          icon="◉"
+          testId="kpi-active-subscribers"
+        />
+        <KpiCard
+          accent={ACCENTS.blue}
+          label={t("mrr.kpiAvgMrr", "Snitt MRR/kunde")}
+          value={kpis ? fmtKr(kpis.avgMrrPerCustomerOre) : "—"}
+          sub={t("mrr.kpiAvgMrrSub", "Gjennomsnittlig månedlig inntekt")}
+          delta=""
+          deltaTone="flat"
+          icon="≈"
+          testId="kpi-avg-mrr"
+        />
+        <KpiCard
+          accent={ACCENTS.blue}
+          label={t("mrr.kpiGrowth", "MRR Vekstrate")}
+          value={kpis ? fmtPct(kpis.growthRatePct) : "—"}
+          sub={t("mrr.kpiGrowthSub", "Endring fra forrige snapshot")}
+          delta=""
+          deltaTone={kpis && kpis.growthRatePct >= 0 ? "up" : "down"}
+          icon="↑"
+          testId="kpi-growth-rate"
+        />
+      </div>
+
+      {/* Stablet søylediagram */}
+      <Card
+        title={t("mrr.chartTitle", "MRR-bevegelse per måned")}
+        subtitle={t("mrr.chartSub", "Stablet: Eksisterende / Aktivering / Ekspansjon / Kontraksjon / Churn")}
+        action={
+          <div className="flex gap-3 text-[11px] flex-wrap">
+            {Object.entries(MRR_COLORS).map(([key, color]) => (
+              <span key={key} className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: color }} />
+                <span className="text-slate-500 capitalize">
+                  {key === "existing" ? "Eksisterende"
+                    : key === "activation" ? "Aktivering"
+                    : key === "expansion" ? "Ekspansjon"
+                    : key === "contraction" ? "Kontraksjon"
+                    : "Churn"}
+                </span>
+              </span>
+            ))}
+          </div>
+        }
+      >
+        {isLoading && (
+          <div className="py-10 text-center text-slate-400 text-sm" data-testid="mrr-chart-loading">
+            Henter MRR-data…
+          </div>
+        )}
+        {isError && (
+          <div className="py-8 text-center text-red-500 text-sm" data-testid="mrr-chart-error">
+            Feil: {(error as Error).message}
+          </div>
+        )}
+        {!isLoading && !isError && !hasData && <EmptyState />}
+        {!isLoading && !isError && hasData && <MrrStackedChart series={series} />}
+      </Card>
+
+      {/* Månedlig tabell */}
+      {hasData && (
+        <Card
+          title={t("mrr.seriesTableTitle", "Månedlig MRR-bevegelse")}
+          subtitle={t("mrr.seriesTableSub", "Alle beløp i NOK")}
+          action={
+            <button
+              onClick={handleExportSeries}
+              data-testid="btn-export-series-csv-2"
+              className="text-xs text-blue-600 hover:underline"
+            >
+              Last ned CSV
+            </button>
+          }
+        >
+          <SeriesTable series={series} />
+        </Card>
+      )}
+
+      {/* Drilldown per plan */}
+      <Card
+        title={t("mrr.plansTitle", "MRR per abo-plan")}
+        subtitle={t("mrr.plansSub", "Siste snapshot-dato i valgt periode")}
+      >
+        {isLoading && (
+          <div className="py-6 text-center text-slate-400 text-sm" data-testid="mrr-plans-loading">
+            Henter plan-data…
+          </div>
+        )}
+        {!isLoading && <PlanTable plans={plans} months={months} />}
+      </Card>
+    </NerveShell>
+  );
+}
