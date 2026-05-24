@@ -218,14 +218,44 @@ function tierLabel(tier: LoyaltyTierLite | null, t: TFunction): string {
 
 // ===== Modaler =====
 
+function computeCycleUntil(unit: string | null | undefined, value: number | null | undefined, cycles: number): Date {
+  const now = new Date();
+  const v = Math.max(1, (value ?? 1) | 0) * cycles;
+  switch (unit ?? "month") {
+    case "day": now.setUTCDate(now.getUTCDate() + v); break;
+    case "week": now.setUTCDate(now.getUTCDate() + v * 7); break;
+    case "year": now.setUTCFullYear(now.getUTCFullYear() + v); break;
+    default: now.setUTCMonth(now.getUTCMonth() + v); break;
+  }
+  return now;
+}
+
 function PauseModal({
-  open, onClose, onConfirm, busy,
-}: { open: boolean; onClose: () => void; onConfirm: (until: string | null) => void; busy: boolean }) {
-  const [mode, setMode] = useState<"indefinite" | "until">("indefinite");
+  open, onClose, onConfirm, busy, cycleFrequencyUnit, cycleFrequencyValue,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: (until: string | null) => void;
+  busy: boolean;
+  cycleFrequencyUnit?: string | null;
+  cycleFrequencyValue?: number | null;
+}) {
+  const [mode, setMode] = useState<"indefinite" | "cycles" | "until">("indefinite");
   const [date, setDate] = useState<string>("");
+  const [cycles, setCycles] = useState<number>(1);
 
   const { t } = useTranslation();
-  useEffect(() => { if (open) { setMode("indefinite"); setDate(""); } }, [open]);
+  useEffect(() => { if (open) { setMode("indefinite"); setDate(""); setCycles(1); } }, [open]);
+
+  function resolveUntil(): string | null {
+    if (mode === "until") return date ? new Date(`${date}T00:00:00.000Z`).toISOString() : null;
+    if (mode === "cycles") return computeCycleUntil(cycleFrequencyUnit, cycleFrequencyValue, cycles).toISOString();
+    return null;
+  }
+
+  const isDisabled = busy
+    || (mode === "until" && !date)
+    || (mode === "cycles" && (cycles < 1 || cycles > 10));
 
   if (!open) return null;
   return (
@@ -234,7 +264,7 @@ function PauseModal({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("abonnement.modals.pause.title", "Pause abonnement")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("abonnement.modals.pause.description", "Velg om abonnementet skal pauses ubestemt eller frem til en bestemt dato. Renewal-jobben vil hoppe over kunden i denne perioden.")}
+            {t("abonnement.modals.pause.description", "Velg om abonnementet skal pauses ubestemt, et antall sykler (1–10) eller frem til en bestemt dato. Renewal-jobben vil hoppe over kunden i denne perioden.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-3">
@@ -242,6 +272,29 @@ function PauseModal({
             <input type="radio" checked={mode === "indefinite"} onChange={() => setMode("indefinite")} data-testid="radio-pause-indefinite" />
             {t("abonnement.modals.pause.optionIndefinite", "Ubestemt — manuell gjenopptaking kreves")}
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="radio" checked={mode === "cycles"} onChange={() => setMode("cycles")} data-testid="radio-pause-cycles" />
+            {t("abonnement.modals.pause.optionCycles", "Antall fakturasykler (1–10)")}
+          </label>
+          {mode === "cycles" && (
+            <div className="flex items-center gap-2 pl-6">
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={cycles}
+                onChange={(e) => setCycles(Math.min(10, Math.max(1, Number(e.target.value) | 0)))}
+                className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-24"
+                data-testid="input-pause-cycles"
+              />
+              <span className="text-sm text-slate-500">
+                {t("abonnement.modals.pause.cyclesLabel", "sykler")}
+                {cycleFrequencyUnit && cycleFrequencyValue != null && cycles >= 1 && cycles <= 10
+                  ? ` — frem til ${formatDate(computeCycleUntil(cycleFrequencyUnit, cycleFrequencyValue, cycles).toISOString())}`
+                  : ""}
+              </span>
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm">
             <input type="radio" checked={mode === "until"} onChange={() => setMode("until")} data-testid="radio-pause-until" />
             {t("abonnement.modals.pause.optionUntil", "Frem til dato")}
@@ -259,8 +312,8 @@ function PauseModal({
         <AlertDialogFooter>
           <AlertDialogCancel data-testid="btn-cancel-pause">{t("common.cancel", "Avbryt")}</AlertDialogCancel>
           <AlertDialogAction
-            disabled={busy || (mode === "until" && !date)}
-            onClick={() => onConfirm(mode === "until" ? new Date(`${date}T00:00:00.000Z`).toISOString() : null)}
+            disabled={isDisabled}
+            onClick={() => onConfirm(resolveUntil())}
             data-testid="btn-confirm-pause"
           >
             {busy ? t("common.saving", "Lagrer…") : t("abonnement.modals.pause.confirm", "Pause abonnement")}
@@ -1048,6 +1101,8 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
             open={pauseOpen}
             onClose={() => setPauseOpen(false)}
             busy={pauseM.isPending}
+            cycleFrequencyUnit={sub.cycleFrequencyUnit}
+            cycleFrequencyValue={sub.cycleFrequencyValue}
             onConfirm={async (until) => {
               await runMutation(
                 until ? `Pauset frem til ${formatDate(until)}` : "Abonnement pauset",

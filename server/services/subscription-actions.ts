@@ -145,6 +145,20 @@ async function publishSubscriptionEvent(args: {
   }
 }
 
+async function recordPauseAuditEvent(subscriptionId: string, stage: "subscription.paused" | "subscription.resumed"): Promise<void> {
+  try {
+    const { db } = await import("../db");
+    const { subscriptionDunningNotifications } = await import("@shared/schema/subscription-dunning");
+    const attempt = Math.floor(Date.now() / 1000);
+    await db
+      .insert(subscriptionDunningNotifications)
+      .values({ subscriptionId, stage, attempt })
+      .onConflictDoNothing();
+  } catch (err) {
+    logger.warn("SubscriptionActions", `Pause audit event failed (soft): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 export async function pauseSubscription(id: string, opts: { until?: Date | null; actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
@@ -157,7 +171,10 @@ export async function pauseSubscription(id: string, opts: { until?: Date | null;
     payload: withAuditContext({ until: opts.until ? opts.until.toISOString() : null }, sub, updates, opts.actor),
     actor: actorLabel(opts.actor),
   });
-  if (updated) await publishSubscriptionEvent({ sub: updated, kind: "paused", extraPayload: { until: opts.until?.toISOString() ?? null } });
+  if (updated) {
+    await publishSubscriptionEvent({ sub: updated, kind: "paused", extraPayload: { until: opts.until?.toISOString() ?? null } });
+    await recordPauseAuditEvent(id, "subscription.paused");
+  }
   return { ok: true, subscription: updated };
 }
 
@@ -173,7 +190,10 @@ export async function resumeSubscription(id: string, opts: { actor?: ActionActor
     payload: withAuditContext({}, sub, updates, opts.actor),
     actor: actorLabel(opts.actor),
   });
-  if (updated) await publishSubscriptionEvent({ sub: updated, kind: "resumed" });
+  if (updated) {
+    await publishSubscriptionEvent({ sub: updated, kind: "resumed" });
+    await recordPauseAuditEvent(id, "subscription.resumed");
+  }
   return { ok: true, subscription: updated };
 }
 

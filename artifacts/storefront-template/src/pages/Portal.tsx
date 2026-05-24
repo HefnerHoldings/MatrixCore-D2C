@@ -669,12 +669,14 @@ function PortalAuthForm({ portalCustomMessage, portalCustomDescription }: { port
 // kunde-vendte UI-flyten. Lister abonnement via
 // GET /api/customer-portal/subscriptions; viser tom-state når listen er
 // tom eller endepunktet ikke er tilgjengelig (HTTP 404/501).
-type FlowState = "idle" | "choosing" | "pausing" | "paused" | "cancelling" | "cancelled" | "error";
+type FlowState = "idle" | "choosing" | "pausing" | "paused" | "resuming" | "resumed" | "cancelling" | "cancelled" | "error";
 type PortalSubscription = {
   id: string;
   name: string;
   nextBilling: string | null;
   price: string | null;
+  status: string | null;
+  pausedUntil: string | null;
 };
 function SubscriptionPanel() {
   const [state, setState] = useState<FlowState>("idle");
@@ -747,18 +749,36 @@ function SubscriptionPanel() {
       return false;
     }
   }
+  const isAlreadyPaused = sub.status === "paused" && state === "idle";
+
   async function pause() {
     setState("pausing");
     setErrMsg(null);
-    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sub.id}/pause`);
+    const ok = await callPortalAction(`/api/customer-portal/subscription/${sub.id}/pause`);
     setState(ok ? "paused" : "error");
+  }
+  async function resume() {
+    setState("resuming");
+    setErrMsg(null);
+    const ok = await callPortalAction(`/api/customer-portal/subscription/${sub.id}/resume`);
+    setState(ok ? "resumed" : "error");
   }
   async function cancel() {
     setState("cancelling");
     setErrMsg(null);
-    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sub.id}/cancel`);
+    const ok = await callPortalAction(`/api/customer-portal/subscription/${sub.id}/cancel`);
     setState(ok ? "cancelled" : "error");
   }
+
+  function formatPausedUntil(iso: string | null): string | null {
+    if (!iso) return null;
+    try {
+      return new Date(iso).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" });
+    } catch {
+      return null;
+    }
+  }
+
   return (
     <div
       data-testid="panel-subscription"
@@ -772,27 +792,70 @@ function SubscriptionPanel() {
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
-          <div style={{ fontWeight: 600 }} data-testid="text-sub-name">{sub.name}</div>
+          <div style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }} data-testid="text-sub-name">
+            {sub.name}
+            {isAlreadyPaused && (
+              <span
+                data-testid="badge-sub-paused"
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  background: "#fef3c7",
+                  color: "#92400e",
+                  border: "1px solid #fde68a",
+                  borderRadius: 4,
+                  padding: "1px 7px",
+                }}
+              >
+                {sub.pausedUntil
+                  ? `Pauset til ${formatPausedUntil(sub.pausedUntil)}`
+                  : "Pauset"}
+              </span>
+            )}
+          </div>
           <div style={{ fontSize: 12, color: "#666" }} data-testid="text-sub-meta">
             {sub.price} · neste fornying {sub.nextBilling}
           </div>
         </div>
         {state === "idle" && (
-          <button
-            type="button"
-            onClick={() => setState("choosing")}
-            data-testid="button-sub-cancel"
-            style={{
-              border: "1px solid #c7c2bb",
-              background: "white",
-              padding: "6px 12px",
-              borderRadius: 6,
-              fontSize: 13,
-              cursor: "pointer",
-            }}
-          >
-            Si opp
-          </button>
+          <div style={{ display: "flex", gap: 6 }}>
+            {isAlreadyPaused && (
+              <button
+                type="button"
+                onClick={resume}
+                data-testid="button-sub-resume"
+                style={{
+                  border: 0,
+                  background: "#1c4f3a",
+                  color: "white",
+                  padding: "6px 12px",
+                  borderRadius: 6,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Gjenoppta
+              </button>
+            )}
+            {!isAlreadyPaused && (
+              <button
+                type="button"
+                onClick={() => setState("choosing")}
+                data-testid="button-sub-cancel"
+                style={{
+                  border: "1px solid #c7c2bb",
+                  background: "white",
+                  padding: "6px 12px",
+                  borderRadius: 6,
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
+              >
+                Si opp
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -864,6 +927,15 @@ function SubscriptionPanel() {
         >
           Abonnementet er satt på pause. Vi tar ikke betalt før du selv starter
           opp igjen — alt er fortsatt på plass.
+        </div>
+      )}
+
+      {state === "resumed" && (
+        <div
+          data-testid="state-sub-resumed"
+          style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e5e5e5", fontSize: 13, color: "#1c4f3a" }}
+        >
+          Abonnementet er gjenopptatt. Neste fornyelse kjøres til planlagt dato.
         </div>
       )}
 
