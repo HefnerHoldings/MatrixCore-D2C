@@ -1145,14 +1145,17 @@ async function runWeeklyTasks(): Promise<void> {
     // Task #2492 — Marketplace MVP-1: ukentlig payout-aggregering + Stripe
     // Connect-trigger pr aktiv vendor pr tenant.
     const { runWeeklyMarketplacePayouts } = await import("./marketplace-payouts");
+    // Task #3141 — ukentlig Claude-oppsummering av kansellerings-survey fritekst-svar.
+    const { runCancellationSurveySummary } = await import("./cancellation-survey-summary");
     const results = await Promise.allSettled([
       processModelRetraining(),
       processHypothesisLoopClosing(),
       runWeeklyAbcXyzClassification(),
       runWeeklyMarketplacePayouts(),
+      runCancellationSurveySummary(),
     ]);
 
-    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification", "MarketplacePayouts"];
+    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification", "MarketplacePayouts", "CancellationSurveySummary"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

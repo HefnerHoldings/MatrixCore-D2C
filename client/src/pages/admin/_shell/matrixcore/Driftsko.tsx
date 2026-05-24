@@ -53,6 +53,7 @@ import {
   useScheduleRunsRecent,
   useSourceHealthSummary,
   useWooSyncStatus,
+  useCancellationAiSummary,
   adminModulesApi,
   fetchJson,
   type RenderJobRow,
@@ -858,6 +859,10 @@ export default function Driftsko() {
             N dager uten å skru av varselet helt. */}
         <DriftsAlertInboxPanel />
 
+        {/* Task #3141 — Kansellerings-AI-innsikt på Driftskø-siden.
+            Viser siste ukentlige Claude-oppsummering av hvorfor kunder sier opp. */}
+        <ChurnAiInsightWidget />
+
         {/* TABS */}
         <div className="flex items-end justify-between border-b border-stone-200">
           <div className="flex">
@@ -1404,6 +1409,33 @@ interface ConsentDuplicateGuardStatusDto {
   forced: boolean;
   intervalMs: number;
   nextDueAt: string | null;
+}
+
+// Task #3141 — kompakt AI-churn-innsikt-widget på Driftskø-siden.
+function ChurnAiInsightWidget() {
+  const q = useCancellationAiSummary();
+  const summary = q.data?.summary;
+  if (q.isLoading) return null;
+  if (!summary) return null;
+  return (
+    <div className="bg-white border border-stone-200 p-4" data-testid="widget-churn-ai-summary">
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <div className="text-[11px] font-semibold text-stone-700 uppercase tracking-wider">AI-innsikt: churn-årsaker</div>
+          <div className="text-[10px] text-stone-400">Ukentlig Claude-analyse · {summary.basedOn} svar · {new Date(summary.generatedAt).toLocaleDateString("nb-NO")}</div>
+        </div>
+        <Sparkles className="w-4 h-4" style={{ color: GOLD }} />
+      </div>
+      <ul className="space-y-1.5" data-testid="churn-ai-suggestions">
+        {summary.suggestions.slice(0, 3).map((s, i) => (
+          <li key={i} className="flex gap-2 text-[12px] text-stone-700">
+            <span className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold grid place-items-center">{i + 1}</span>
+            <span>{s}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function ConsentDuplicateGuardWidget() {

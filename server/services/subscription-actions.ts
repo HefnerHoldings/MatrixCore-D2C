@@ -57,7 +57,15 @@ function withAuditContext<T extends Record<string, unknown>>(
 // 'cancel at period end'-abonnement flippes til cancelled av period-end-
 // jobben. Holder enqueue-logikken ett sted så vi ikke får divergerende
 // tidsplaner.
-export async function enqueueWinbackFlow(subscriptionId: string, customerId: string): Promise<void> {
+// Task #3141 — mappe cancellationReason til riktig win-back mal.
+// 'price' → rabatt-fokusert mal, 'missing_feature' → feature-roadmap-mal.
+function winbackTemplateForReason(reason: string | null | undefined): string {
+  if (reason === "price") return "winback_price";
+  if (reason === "missing_feature") return "winback_feature";
+  return "winback_step1";
+}
+
+export async function enqueueWinbackFlow(subscriptionId: string, customerId: string, cancellationReason?: string | null): Promise<void> {
   if (!subscriptionId || !customerId) return;
   try {
     const { db } = await import("../db");
@@ -71,8 +79,9 @@ export async function enqueueWinbackFlow(subscriptionId: string, customerId: str
     if (existing.length > 0) return;
     const now = Date.now();
     const day = 24 * 60 * 60 * 1000;
+    const step1Template = winbackTemplateForReason(cancellationReason);
     await db.insert(winbackQueue).values([
-      { subscriptionId, customerId, step: 1, fireAt: new Date(now + 7 * day), status: "pending", templateType: "winback_step1" },
+      { subscriptionId, customerId, step: 1, fireAt: new Date(now + 7 * day), status: "pending", templateType: step1Template },
       { subscriptionId, customerId, step: 2, fireAt: new Date(now + 21 * day), status: "pending", templateType: "winback_step2" },
       { subscriptionId, customerId, step: 3, fireAt: new Date(now + 45 * day), status: "pending", templateType: "winback_step3" },
     ]);

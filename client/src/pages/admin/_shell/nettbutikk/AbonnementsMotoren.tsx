@@ -35,6 +35,8 @@ import {
   useCohortRetention,
   useClvTrend,
   usePrefetchInternalSubscription,
+  useCancellationSurveyReport,
+  useCancellationAiSummary,
   formatNok,
   type AtRiskSubscriptionRow,
   type InternalSubscriptionNextWindow,
@@ -526,6 +528,116 @@ function ClvTrendCard() {
               {formatNok(series[series.length - 1] || 0)} kr
             </span>
             <span className="text-slate-400 ml-1">· N = {rows[rows.length - 1].cohortSize}</span>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// Task #3141 — kansellerings-survey-rapport.
+const REASON_LABEL_MAP: Record<string, string> = {
+  price: "Pris",
+  not_a_fit: "Passer ikke",
+  not_using: "Bruker det ikke",
+  missing_feature: "Mangler funksjon",
+  support_experience: "Støtte",
+  found_alternative: "Fant alternativ",
+};
+
+function CancellationSurveyCard() {
+  const q = useCancellationSurveyReport(90);
+  const data = q.data;
+  const reasons = data?.reasonDistribution ?? [];
+  const totalResponses = reasons.reduce((s, r) => s + r.count, 0);
+  const savedBy = data?.savedByDistribution ?? [];
+  const savedCount = savedBy.filter((s) => s.savedBy !== "none").reduce((sum, s) => sum + s.count, 0);
+  const saveRate = totalResponses > 0 ? Math.round((savedCount / totalResponses) * 100) : 0;
+  const [showFreeText, setShowFreeText] = useState(false);
+  const freeTextItems = data?.freeTextResponses ?? [];
+
+  return (
+    <Card
+      title="Kansellerings-survey"
+      subtitle={`Siste 90 dager · ${totalResponses} svar`}
+    >
+      {q.isLoading && <StateNote testId="state-cancellation-survey-loading">Henter…</StateNote>}
+      {q.isError && <StateNote testId="state-cancellation-survey-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && totalResponses === 0 && (
+        <StateNote testId="state-cancellation-survey-empty">Ingen survey-svar registrert ennå. Svar vises her etter første kansellering via Min side.</StateNote>
+      )}
+      {totalResponses > 0 && (
+        <>
+          <div className="flex items-center justify-between text-[12px] text-slate-500 mb-3">
+            <span>Årsaks-fordeling</span>
+            <span className="font-medium text-emerald-700">Save rate: {saveRate}%</span>
+          </div>
+          <div className="space-y-2" data-testid="cancellation-reason-bars">
+            {reasons.map((r) => {
+              const pct = Math.round((r.count / totalResponses) * 100);
+              return (
+                <div key={r.reason}>
+                  <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                    <span>{REASON_LABEL_MAP[r.reason] ?? r.reason}</span>
+                    <span className="tabular-nums">{r.count} ({pct}%)</span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-blue-500 rounded-full" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="text-[11px] text-blue-600 mt-3"
+            onClick={() => setShowFreeText(!showFreeText)}
+            data-testid="btn-toggle-freetext"
+          >
+            {showFreeText ? "Skjul fritekst" : `Vis fritekst-svar (${freeTextItems.length})`}
+          </button>
+          {showFreeText && freeTextItems.length > 0 && (
+            <div className="mt-2 max-h-48 overflow-y-auto space-y-2" data-testid="freetext-list">
+              {freeTextItems.slice(0, 50).map((item) => (
+                <div key={item.id} className="text-[11px] border border-slate-100 rounded p-2">
+                  <span className="text-[10px] uppercase tracking-wide text-slate-400 mr-2">{REASON_LABEL_MAP[item.reason] ?? item.reason}</span>
+                  <span className="text-slate-700">{item.freeText}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+function CancellationAiSummaryCard() {
+  const q = useCancellationAiSummary();
+  const summary = q.data?.summary;
+  return (
+    <Card
+      title="AI-innsikt: churn-årsaker"
+      subtitle={summary ? `Basert på ${summary.basedOn} svar` : "Ukentlig Claude-analyse"}
+    >
+      {q.isLoading && <StateNote testId="state-ai-summary-loading">Henter…</StateNote>}
+      {!summary && q.isSuccess && (
+        <StateNote testId="state-ai-summary-empty">
+          Ingen AI-oppsummering ennå. Kjøres automatisk ukentlig når det finnes fritekst-svar.
+        </StateNote>
+      )}
+      {summary && (
+        <>
+          <div className="space-y-3 mt-1" data-testid="ai-summary-suggestions">
+            {summary.suggestions.map((s, i) => (
+              <div key={i} className="flex gap-2.5 text-[12px] text-slate-700">
+                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-semibold grid place-items-center">{i + 1}</span>
+                <span>{s}</span>
+              </div>
+            ))}
+          </div>
+          <div className="text-[10px] text-slate-400 mt-3">
+            Generert {new Date(summary.generatedAt).toLocaleDateString("nb-NO")}
           </div>
         </>
       )}
@@ -1887,6 +1999,12 @@ export default function AbonnementsMotoren() {
       <div className="grid grid-cols-3 gap-4">
         <div className="col-span-2"><CohortRetentionCard /></div>
         <div className="col-span-1"><ClvTrendCard /></div>
+      </div>
+
+      {/* Task #3141 — Kansellerings-survey-rapport + Claude AI-oppsummering */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="col-span-2"><CancellationSurveyCard /></div>
+        <div className="col-span-1"><CancellationAiSummaryCard /></div>
       </div>
 
       <AlleAbonnementerSeksjon onOpenAbo={onOpenAbo} />

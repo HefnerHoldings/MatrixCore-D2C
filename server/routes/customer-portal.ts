@@ -177,6 +177,12 @@ const cancelSchema = z.object({
   reason: z.string().max(500).optional(),
 });
 
+const cancellationSurveySchema = z.object({
+  reason: z.enum(["price", "not_a_fit", "not_using", "missing_feature", "support_experience", "found_alternative"]),
+  freeText: z.string().max(2000).optional(),
+  savedBy: z.enum(["pause", "downgrade", "none"]).default("none"),
+});
+
 const updateAddressSchema = z.object({
   firstName: z.string().min(1).max(120),
   lastName: z.string().min(1).max(120),
@@ -1346,6 +1352,48 @@ export function registerCustomerPortalRoutes(app: Express) {
         endingLine,
       });
       return res.json({ ok: true, subscription: result.subscription });
+    },
+  );
+
+  // ---------- Kansellerings-survey (Task #3141) ----------
+  // POST etter at kansellering allerede er gjennomført. Lagrer strukturert
+  // årsak + fritekst i subscription_cancellation_responses. Idempotent —
+  // kunden kan bare sende inn én survey per kansellering (vi oppdaterer
+  // heller enn å inserere en duplikat).
+  app.post(
+    "/api/customer-portal/subscription/:id/cancellation-survey",
+    requireCustomerSession,
+    async (req, res) => {
+      const parsed = cancellationSurveySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel" });
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      try {
+        const { subscriptionCancellationResponses } = await import("@shared/schema");
+        // Task #3141 — upsert: én rad per kansellering. Dersom kunden sender
+        // inn survey to ganger (f.eks. gjentatt klikk) oppdaterer vi heller
+        // enn å inserere en duplikat. Bruker `onConflictDoUpdate` mot den
+        // unike nøkkelen `sub_cancellation_unique_sub` (subscription_id).
+        await db.insert(subscriptionCancellationResponses).values({
+          subscriptionId: owned.sub.id,
+          customerId: owned.customer.id,
+          tenantId: owned.customer.tenantId ?? "matrixcore",
+          reason: parsed.data.reason,
+          freeText: parsed.data.freeText?.trim() || null,
+          savedBy: parsed.data.savedBy,
+        }).onConflictDoUpdate({
+          target: subscriptionCancellationResponses.subscriptionId,
+          set: {
+            reason: parsed.data.reason,
+            freeText: parsed.data.freeText?.trim() || null,
+            savedBy: parsed.data.savedBy,
+          },
+        });
+        return res.json({ ok: true });
+      } catch (err) {
+        logger.error("CustomerPortal", "Failed to save cancellation survey", { error: String(err) });
+        return res.status(500).json({ error: "Klarte ikke lagre svar" });
+      }
     },
   );
 

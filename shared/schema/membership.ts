@@ -694,6 +694,48 @@ export type CustomerEntitlements = {
   currentPeriodEnd: string | null;
 };
 
+// =====================================================================
+// subscription_cancellation_responses — survey-svar ved kansellering.
+// =====================================================================
+// Task #3141 — Kansellerings-survey. Lagrer én rad per kansellering med
+// strukturert årsak (enum) + fritekst og eventuell save-aksjon.
+// `savedBy` viser om soft-save-tilbudet hjalp: 'pause'|'downgrade'|'none'.
+export const CANCELLATION_REASONS = [
+  "price",
+  "not_a_fit",
+  "not_using",
+  "missing_feature",
+  "support_experience",
+  "found_alternative",
+] as const;
+export type CancellationReason = (typeof CANCELLATION_REASONS)[number];
+
+export const CANCELLATION_SAVE_OPTIONS = ["pause", "skip_next", "none"] as const;
+export type CancellationSaveOption = (typeof CANCELLATION_SAVE_OPTIONS)[number];
+
+export const subscriptionCancellationResponses = pgTable("subscription_cancellation_responses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
+  subscriptionId: varchar("subscription_id").notNull(),
+  customerId: varchar("customer_id"),
+  reason: text("reason").$type<CancellationReason>().notNull(),
+  freeText: text("free_text"),
+  savedBy: text("saved_by").$type<CancellationSaveOption>().notNull().default("none"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  // Én survey-rad per kansellering. onConflictDoUpdate bruker denne.
+  uniqueIndex("sub_cancellation_unique_sub").on(t.subscriptionId),
+  index("sub_cancellation_tenant_idx").on(t.tenantId),
+  index("sub_cancellation_customer_idx").on(t.customerId),
+  index("sub_cancellation_created_at_idx").on(t.createdAt),
+]);
+
+export const insertSubscriptionCancellationResponseSchema = createInsertSchema(subscriptionCancellationResponses).omit({
+  id: true, createdAt: true,
+});
+export type InsertSubscriptionCancellationResponse = z.infer<typeof insertSubscriptionCancellationResponseSchema>;
+export type SubscriptionCancellationResponse = typeof subscriptionCancellationResponses.$inferSelect;
+
 // Paywall-decision returnert til storefront SDK.
 export type PaywallDecision = {
   contentId: string;

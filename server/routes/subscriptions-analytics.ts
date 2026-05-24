@@ -489,4 +489,100 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
       },
     });
   }));
+
+  // GET /api/admin/subscriptions/cancellation-survey?days=90
+  //
+  // Task #3141 — aggregert rapport: reason-fordeling + frekstekst-liste.
+  // ---------------------------------------------------------------
+  app.get("/api/admin/subscriptions/cancellation-survey", requireAdmin, asyncHandler(async (req, res) => {
+    const days = clampDays(req.query.days, 90);
+    // Task #3141 — tenant-isolasjon: scope til adminens tenant hvis tilgjengelig.
+    const tenantId = (req as { tenantContext?: { tenantId: string } | null }).tenantContext?.tenantId ?? null;
+    const tenantFilter = tenantId ? sql`AND tenant_id = ${tenantId}` : sql``;
+
+    const reasonRows = await db.execute(sql`
+      SELECT reason, count(*)::int AS count
+      FROM subscription_cancellation_responses
+      WHERE created_at >= now() - (${days}::int * interval '1 day')
+        ${tenantFilter}
+      GROUP BY reason
+      ORDER BY count DESC
+    `);
+
+    const freeTextRows = await db.execute(sql`
+      SELECT id, subscription_id, customer_id, reason, free_text, saved_by, created_at
+      FROM subscription_cancellation_responses
+      WHERE free_text IS NOT NULL
+        AND free_text <> ''
+        AND created_at >= now() - (${days}::int * interval '1 day')
+        ${tenantFilter}
+      ORDER BY created_at DESC
+      LIMIT 200
+    `);
+
+    const savedByRows = await db.execute(sql`
+      SELECT saved_by, count(*)::int AS count
+      FROM subscription_cancellation_responses
+      WHERE created_at >= now() - (${days}::int * interval '1 day')
+        ${tenantFilter}
+      GROUP BY saved_by
+    `);
+
+    res.json({
+      days,
+      reasonDistribution: (reasonRows.rows as Array<Record<string, unknown>>).map((r) => ({
+        reason: String(r.reason),
+        count: Number(r.count ?? 0),
+      })),
+      freeTextResponses: (freeTextRows.rows as Array<Record<string, unknown>>).map((r) => ({
+        id: String(r.id),
+        subscriptionId: String(r.subscription_id),
+        customerId: r.customer_id ? String(r.customer_id) : null,
+        reason: String(r.reason),
+        freeText: String(r.free_text),
+        savedBy: String(r.saved_by),
+        createdAt: String(r.created_at),
+      })),
+      savedByDistribution: (savedByRows.rows as Array<Record<string, unknown>>).map((r) => ({
+        savedBy: String(r.saved_by),
+        count: Number(r.count ?? 0),
+      })),
+    });
+  }));
+
+  // ---------------------------------------------------------------
+  // GET /api/admin/subscriptions/cancellation-survey/customer/:customerId
+  //
+  // Task #3141 — vis kansellerings-svar for én spesifikk kunde.
+  // ---------------------------------------------------------------
+  app.get("/api/admin/subscriptions/cancellation-survey/customer/:customerId", requireAdmin, asyncHandler(async (req, res) => {
+    const { subscriptionCancellationResponses } = await import("@shared/schema");
+    const { eq, and } = await import("drizzle-orm");
+    const tenantId = (req as { tenantContext?: { tenantId: string } | null }).tenantContext?.tenantId ?? null;
+    const conditions = [eq(subscriptionCancellationResponses.customerId, req.params.customerId)];
+    if (tenantId) conditions.push(eq(subscriptionCancellationResponses.tenantId, tenantId));
+    const rows = await db
+      .select()
+      .from(subscriptionCancellationResponses)
+      .where(and(...conditions))
+      .orderBy(subscriptionCancellationResponses.createdAt);
+    res.json({ responses: rows });
+  }));
+
+  // ---------------------------------------------------------------
+  // GET /api/admin/subscriptions/cancellation-ai-summary?tenantId=...
+  //
+  // Task #3141 — returnerer siste ukentlige Claude-summary for tenant.
+  // ---------------------------------------------------------------
+  app.get("/api/admin/subscriptions/cancellation-ai-summary", requireAdmin, asyncHandler(async (req, res) => {
+    const { getSystemSetting } = await import("../storage/fronts");
+    // Task #3141 — tenant-isolasjon: bruk adminens eget tenantContext, ignorer query-parameteret.
+    // Superadmin (tenantContext=null) kan oppgi tenantId i query, men kun hvis den er en kjent
+    // verdi — ignorert hvis den er null/ukjent (fallback til matrixcore).
+    const contextTenantId = (req as { tenantContext?: { tenantId: string } | null }).tenantContext?.tenantId;
+    const tenantId = contextTenantId ?? "matrixcore";
+    const key = `cancellation_survey_ai_summary_${tenantId}`;
+    const summary = await getSystemSetting<{ suggestions: string[]; generatedAt: string; basedOn: number }>(key);
+    res.json({ summary: summary ?? null });
+  }));
 }

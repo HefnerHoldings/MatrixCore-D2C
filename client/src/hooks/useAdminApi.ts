@@ -4901,6 +4901,53 @@ export function useClvTrend(months = 12) {
   });
 }
 
+// Task #3141 — Kansellerings-survey admin-hooks.
+export interface CancellationReasonItem { reason: string; count: number }
+export interface CancellationFreeTextItem {
+  id: string;
+  subscriptionId: string;
+  customerId: string | null;
+  reason: string;
+  freeText: string;
+  savedBy: string;
+  createdAt: string;
+}
+export interface CancellationSavedByItem { savedBy: string; count: number }
+export interface CancellationSurveyReport {
+  days: number;
+  reasonDistribution: CancellationReasonItem[];
+  freeTextResponses: CancellationFreeTextItem[];
+  savedByDistribution: CancellationSavedByItem[];
+}
+export interface CancellationAiSummary {
+  suggestions: string[];
+  generatedAt: string;
+  basedOn: number;
+}
+
+export function useCancellationSurveyReport(days = 90) {
+  return useQuery<CancellationSurveyReport>({
+    queryKey: ["/api/admin/subscriptions/cancellation-survey", days],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/cancellation-survey?days=${days}`),
+  });
+}
+
+export function useCancellationAiSummary() {
+  return useQuery<{ summary: CancellationAiSummary | null }>({
+    queryKey: ["/api/admin/subscriptions/cancellation-ai-summary"],
+    queryFn: () => fetchJson("/api/admin/subscriptions/cancellation-ai-summary"),
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
+export function useCancellationResponsesForCustomer(customerId: string | null | undefined) {
+  return useQuery<{ responses: CancellationFreeTextItem[] }>({
+    queryKey: ["/api/admin/subscriptions/cancellation-survey/customer", customerId],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/cancellation-survey/customer/${customerId}`),
+    enabled: !!customerId,
+  });
+}
+
 // Lar ekstra-kort prefetche detalj-data når en rad hover-es i lista,
 // slik at drawer-åpningen oppleves momentan. Bruker queryClient direkte
 // så hooks-trærne ikke må endres for hver ny prefetch-trigger.

@@ -30,6 +30,7 @@ import {
   useChangeSubscriptionPlan,
   useSwapSubscriptionPlan,
   fetchSwapPlanPreview,
+  useCancellationResponsesForCustomer,
   type SwapPreviewResponse,
   type SwapTiming,
   useSetNextBilling,
@@ -41,6 +42,7 @@ import {
   type SubscriptionEventRow,
   type SubscriptionOrderRow,
   type SubscriptionDunningInfo,
+  type CancellationFreeTextItem,
 } from "@/hooks/useAdminApi";
 
 type AbonnementDetaljDrawerProps = {
@@ -1115,6 +1117,9 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
               </section>
 
               {/* Ordrer */}
+              {/* Task #3141 — kansellerings-survey-svar for denne kunden */}
+              <CancellationSurveySection customerId={sub?.customerId ?? null} />
+
               <section>
                 <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("abonnement.drawer.ordersSection", "Ordrer (siste 20)")}</div>
                 <div className="border border-slate-200 rounded-md overflow-hidden" data-testid="list-orders">
@@ -1247,6 +1252,42 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
         </>
       )}
     </div>
+  );
+}
+
+const REASON_LABEL: Record<string, string> = {
+  price: "Pris",
+  not_a_fit: "Passer ikke",
+  not_using: "Bruker det ikke",
+  missing_feature: "Mangler funksjon",
+  support_experience: "Støtte",
+  found_alternative: "Fant alternativ",
+};
+
+function CancellationSurveySection({ customerId }: { customerId: string | null }) {
+  const q = useCancellationResponsesForCustomer(customerId);
+  const responses: CancellationFreeTextItem[] = q.data?.responses ?? [];
+  if (!customerId) return null;
+  if (q.isLoading) return null;
+  if (responses.length === 0) return null;
+  return (
+    <section data-testid="section-cancellation-survey">
+      <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kansellerings-svar</div>
+      <div className="border border-slate-200 rounded-md divide-y divide-slate-100 overflow-hidden">
+        {responses.map((r) => (
+          <div key={r.id} className="px-3 py-2" data-testid={`row-cancel-survey-${r.id}`}>
+            <div className="flex items-center justify-between mb-0.5">
+              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">{REASON_LABEL[r.reason] ?? r.reason}</span>
+              <span className="text-[10px] text-slate-400">{new Date(r.createdAt).toLocaleDateString("nb-NO")}</span>
+            </div>
+            {r.freeText && <p className="text-[12px] text-slate-700">{r.freeText}</p>}
+            {r.savedBy && r.savedBy !== "none" && (
+              <span className="text-[10px] text-emerald-600 mt-0.5 block">Beholdt via: {r.savedBy}</span>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

@@ -479,7 +479,21 @@ export async function processSubscriptionRenewals(
         if (sub.cancelAtPeriodEnd && sub.customerId) {
           try {
             const { enqueueWinbackFlow } = await import("../services/subscription-actions");
-            await enqueueWinbackFlow(sub.id, sub.customerId);
+            // Task #3141 — hent kansellerings-årsak fra survey-tabellen for målrettet win-back-mal.
+            let cancellationReason: string | null = null;
+            try {
+              const { subscriptionCancellationResponses } = await import("@shared/schema");
+              const [surveyRow] = await db
+                .select({ reason: subscriptionCancellationResponses.reason })
+                .from(subscriptionCancellationResponses)
+                .where(eq(subscriptionCancellationResponses.subscriptionId, sub.id))
+                .orderBy(subscriptionCancellationResponses.createdAt)
+                .limit(1);
+              cancellationReason = surveyRow?.reason ?? null;
+            } catch {
+              // best-effort — fortsett uten årsak
+            }
+            await enqueueWinbackFlow(sub.id, sub.customerId, cancellationReason);
           } catch (err) {
             logger.warn("SubRenewals", `Winback enqueue failed for ${sub.id}: ${String(err)}`);
           }

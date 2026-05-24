@@ -1425,12 +1425,236 @@ interface CardSummary {
   expYear: number | null;
 }
 
+// ---------- Kansellerings-survey-modal (Task #3141) ----------
+type CancelStep = "survey" | "save_offer" | "confirm" | "saved" | "done";
+type CancelReason = "price" | "not_a_fit" | "not_using" | "missing_feature" | "support_experience" | "found_alternative";
+
+const CANCEL_REASON_LABELS: Record<CancelReason, string> = {
+  price: "Pris",
+  not_a_fit: "Produktet passer ikke",
+  not_using: "Bruker det ikke",
+  missing_feature: "Mangler funksjonalitet",
+  support_experience: "Støtteopplevelse",
+  found_alternative: "Fant alternativ",
+};
+
+const SAVE_OFFER_TEXT: Partial<Record<CancelReason, { heading: string; body: string; cta: string; action: "pause" | "skip_next" }>> = {
+  price: { heading: "Hopp over neste leveranse?", body: "Vi kan hoppe over neste leveranse slik at du slipper å betale til du er klar. Abonnementet forblir aktivt og fortsetter automatisk.", cta: "Hopp over neste leveranse", action: "skip_next" },
+  not_using: { heading: "Pause i stedet?", body: "Ikke klar for neste leveranse? Du kan pause abonnementet og gjenoppta når du er klar.", cta: "Pause abonnementet", action: "pause" },
+};
+
+function CancellationModal({ sub, onClose, onCancelled }: {
+  sub: PortalSubscription;
+  onClose: () => void;
+  onCancelled: () => Promise<void>;
+}) {
+  const [step, setStep] = useState<CancelStep>("survey");
+  const [reason, setReason] = useState<CancelReason | null>(null);
+  const [freeText, setFreeText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // Task #3141 — sporer om kunden aksepterte et save-tilbud (pause/skip_next) eller
+  // avviste det (none). Settes FØR confirm-steget slik at
+  // submitSurveyAndCancel vet hvilken verdi den skal sende til backend.
+  const [pendingSavedBy, setPendingSavedBy] = useState<"pause" | "skip_next" | "none">("none");
+  // Brukes i "saved"-steget for å vise riktig bekreftelsesmelding.
+  const [appliedSaveAction, setAppliedSaveAction] = useState<"pause" | "skip_next" | null>(null);
+
+  const saveOffer = reason ? SAVE_OFFER_TEXT[reason] : null;
+
+  async function submitSurveyAndCancel(savedBy: "pause" | "skip_next" | "none") {
+    if (!reason) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await portalFetch(`/api/customer-portal/subscription/${sub.id}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ atPeriodEnd: true }),
+      });
+      await portalFetch(`/api/customer-portal/subscription/${sub.id}/cancellation-survey`, {
+        method: "POST",
+        body: JSON.stringify({ reason, freeText: freeText.trim() || undefined, savedBy }),
+      }).catch(() => undefined);
+      setStep("done");
+      await onCancelled();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      data-testid={`dialog-cancel-${sub.id}`}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}
+      onClick={onClose}
+    >
+      <div
+        className="rt-card"
+        style={{ maxWidth: 480, width: "100%", background: "#fff", padding: 24 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {step === "survey" && (
+          <>
+            <h3 style={{ marginTop: 0 }}>Hva er grunnen til at du vil avslutte?</h3>
+            <p className="rt-muted" style={{ fontSize: "0.85rem" }}>Tilbakemeldingen din hjelper oss å bli bedre.</p>
+            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+              {(Object.keys(CANCEL_REASON_LABELS) as CancelReason[]).map((r) => (
+                <label key={r} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: `2px solid ${reason === r ? "#b08d57" : "#e8e4de"}`, borderRadius: 8, cursor: "pointer", fontSize: "0.9rem" }}>
+                  <input
+                    type="radio"
+                    name="cancel-reason"
+                    value={r}
+                    checked={reason === r}
+                    onChange={() => setReason(r)}
+                    data-testid={`radio-cancel-reason-${r}`}
+                  />
+                  {CANCEL_REASON_LABELS[r]}
+                </label>
+              ))}
+            </div>
+            <div style={{ marginTop: 14 }}>
+              <label style={{ fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: 1, color: "#666" }}>Utdyp gjerne (valgfritt)</label>
+              <textarea
+                value={freeText}
+                onChange={(e) => setFreeText(e.target.value)}
+                rows={3}
+                maxLength={2000}
+                placeholder="Hva kan vi gjøre bedre?"
+                data-testid={`textarea-cancel-freetext-${sub.id}`}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "8px 10px", border: "1px solid #ddd", borderRadius: 6, fontSize: "0.9rem", resize: "vertical", boxSizing: "border-box" }}
+              />
+            </div>
+            {err && <div className="rt-error" style={{ marginTop: 8 }} data-testid={`text-cancel-err-${sub.id}`}>{err}</div>}
+            <div style={{ marginTop: 16, display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button type="button" className="rt-btn rt-btn--ghost" onClick={onClose} data-testid={`btn-cancel-close-${sub.id}`}>Avbryt</button>
+              <button
+                type="button"
+                className="rt-btn"
+                disabled={!reason || busy}
+                onClick={() => saveOffer ? setStep("save_offer") : setStep("confirm")}
+                data-testid={`btn-cancel-next-${sub.id}`}
+                style={{ background: "#c0392b", borderColor: "#c0392b" }}
+              >
+                Fortsett
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === "save_offer" && saveOffer && (
+          <>
+            <h3 style={{ marginTop: 0 }}>{saveOffer.heading}</h3>
+            <p style={{ fontSize: "0.9rem", lineHeight: 1.5 }}>{saveOffer.body}</p>
+            {err && <div className="rt-error" style={{ marginTop: 8 }}>{err}</div>}
+            <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+              <button
+                type="button"
+                className="rt-btn"
+                disabled={busy}
+                onClick={() => {
+                  // Task #3141 — reelle save-aksjoner:
+                  // "pause"     → kaller /pause (stopper leveranser midlertidig)
+                  // "skip_next" → kaller /skip-next (hopper over neste leveranse)
+                  // Begge lagrer survey med korrekt savedBy og avslutter uten kansellering.
+                  const action = saveOffer.action;
+                  const endpoint = action === "pause"
+                    ? `/api/customer-portal/subscription/${sub.id}/pause`
+                    : `/api/customer-portal/subscription/${sub.id}/skip-next`;
+                  const body = action === "pause"
+                    ? JSON.stringify({ until: null })
+                    : JSON.stringify({});
+                  setBusy(true);
+                  setErr(null);
+                  portalFetch(endpoint, { method: "POST", body })
+                    .then(() => {
+                      portalFetch(`/api/customer-portal/subscription/${sub.id}/cancellation-survey`, {
+                        method: "POST",
+                        body: JSON.stringify({ reason, freeText: freeText.trim() || undefined, savedBy: action }),
+                      }).catch(() => undefined);
+                      setAppliedSaveAction(action);
+                      setStep("saved");
+                      return onCancelled();
+                    })
+                    .catch((e) => setErr(String(e)))
+                    .finally(() => setBusy(false));
+                }}
+                data-testid={`btn-save-offer-accept-${sub.id}`}
+              >
+                {busy ? "Behandler…" : saveOffer.cta}
+              </button>
+              <button
+                type="button"
+                className="rt-btn rt-btn--ghost"
+                disabled={busy}
+                onClick={() => { setPendingSavedBy("none"); setStep("confirm"); }}
+                data-testid={`btn-save-offer-decline-${sub.id}`}
+                style={{ color: "#c0392b" }}
+              >
+                Nei, jeg vil avslutte likevel
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === "confirm" && (
+          <>
+            <h3 style={{ marginTop: 0 }}>Er du sikker?</h3>
+            <p style={{ fontSize: "0.9rem", lineHeight: 1.5 }}>
+              Abonnementet vil bli avsluttet ved periodeslutt. Du kan gjenoppta når som helst.
+            </p>
+            {err && <div className="rt-error" style={{ marginTop: 8 }}>{err}</div>}
+            <div style={{ marginTop: 16, display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button type="button" className="rt-btn rt-btn--ghost" onClick={onClose} disabled={busy} data-testid={`btn-confirm-cancel-back-${sub.id}`}>Avbryt</button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => submitSurveyAndCancel(pendingSavedBy)}
+                data-testid={`btn-confirm-cancel-${sub.id}`}
+                style={{ padding: "8px 16px", background: "#c0392b", color: "#fff", border: "none", borderRadius: 6, cursor: busy ? "default" : "pointer", fontSize: "0.9rem" }}
+              >
+                {busy ? "Avslutter…" : "Bekreft avslutning"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === "saved" && (
+          <div style={{ textAlign: "center", padding: "16px 0" }} data-testid={`text-cancel-saved-${sub.id}`}>
+            <p style={{ fontSize: "1.1rem", fontWeight: 600 }}>
+              {appliedSaveAction === "pause" ? "Abonnementet er satt på pause." : "Neste leveranse hoppes over."}
+            </p>
+            <p className="rt-muted" style={{ fontSize: "0.9rem" }}>
+              {appliedSaveAction === "pause"
+                ? "Du kan gjenoppta abonnementet naar som helst fra Min side."
+                : "Abonnementet er aktivt og fortsetter automatisk etter neste planlagte leveranse."}
+            </p>
+            <button type="button" className="rt-btn rt-btn--ghost" onClick={onClose} style={{ marginTop: 12 }}>Lukk</button>
+          </div>
+        )}
+
+        {step === "done" && (
+          <div style={{ textAlign: "center", padding: "16px 0" }} data-testid={`text-cancel-done-${sub.id}`}>
+            <p style={{ fontSize: "1.1rem", fontWeight: 600 }}>Abonnementet er avsluttet.</p>
+            <p className="rt-muted" style={{ fontSize: "0.9rem" }}>Takk for tilbakemeldingen. Vi håper å se deg igjen!</p>
+            <button type="button" className="rt-btn rt-btn--ghost" onClick={onClose} style={{ marginTop: 12 }}>Lukk</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Customer-facing subscription card with skip + swap controls.
 function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChanged: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [paymentInit, setPaymentInit] = useState<SwapPaymentInit | null>(null);
   const [savedCard, setSavedCard] = useState<CardSummary | null>(null);
 
@@ -1486,6 +1710,16 @@ function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChang
             className="rt-btn rt-btn--ghost"
           >
             Bytt plan…
+          </button>
+          <button
+            type="button"
+            onClick={() => setCancelOpen(true)}
+            disabled={!!busy}
+            data-testid={`btn-cancel-sub-${sub.id}`}
+            className="rt-btn rt-btn--ghost"
+            style={{ color: "#c0392b" }}
+          >
+            Avslutt abonnement…
           </button>
           <button
             type="button"
@@ -1559,6 +1793,17 @@ function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChang
           onSuccess={async (nextDate, planName, timing) => {
             setSwapOpen(false);
             setMsg(`Plan byttet til ${planName}${timing === "immediate" ? " (umiddelbart)" : " fra neste fornying"}. Neste leveranse: ${formatNoDate(nextDate)}.`);
+            await onChanged();
+          }}
+        />
+      )}
+      {cancelOpen && (
+        <CancellationModal
+          sub={sub}
+          onClose={() => setCancelOpen(false)}
+          onCancelled={async () => {
+            setCancelOpen(false);
+            setMsg("Abonnementet er avsluttet ved periodeslutt. Takk for tilbakemeldingen.");
             await onChanged();
           }}
         />
