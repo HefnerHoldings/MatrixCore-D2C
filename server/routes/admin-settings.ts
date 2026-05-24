@@ -442,6 +442,106 @@ export function registerAdminSettingsRoutes(app: Express) {
     }
   });
 
+  // Task #3143 — PSP event ledger-endepunkter.
+  app.get("/api/admin/webhooks/events", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const { listPspWebhookEvents } = await import("../services/payments/psp-webhook-events");
+      const provider = req.query.provider as string | undefined;
+      const eventType = req.query.eventType as string | undefined;
+      const processedParam = req.query.processed as string | undefined;
+      const fromTime = req.query.from ? new Date(req.query.from as string) : undefined;
+      const toTime = req.query.to ? new Date(req.query.to as string) : undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
+      const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
+      const processed = processedParam === "true" ? true : processedParam === "false" ? false : undefined;
+      const result = await listPspWebhookEvents({ provider, eventType, processed, fromTime, toTime, limit, offset });
+      res.json(result);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente PSP-events", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente PSP-events" });
+    }
+  });
+
+  app.get("/api/admin/webhooks/events/:id", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const { getPspWebhookEvent } = await import("../services/payments/psp-webhook-events");
+      const event = await getPspWebhookEvent(req.params.id);
+      if (!event) return res.status(404).json({ error: "Event ikke funnet" });
+      res.json(event);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente PSP-event", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente PSP-event" });
+    }
+  });
+
+  app.post("/api/admin/webhooks/events/:id/replay", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const { getPspWebhookEvent, incrementPspEventRetry } = await import("../services/payments/psp-webhook-events");
+      const event = await getPspWebhookEvent(req.params.id);
+      if (!event) return res.status(404).json({ error: "Event ikke funnet" });
+
+      await incrementPspEventRetry(event.id);
+
+      // Re-dispatch via provider-spesifikk handler.
+      const raw = event.rawPayload as Record<string, unknown>;
+
+      // Helper: hvis replay lykkes, merk originalraden som prosessert slik at
+      // den ikke henger som "Ventende" i event-loggen.
+      const finalizeReplay = async (result: { ok: boolean }) => {
+        if (result.ok) {
+          await markPspEventProcessed(event.id);
+        }
+      };
+
+      if (event.provider === "stripe") {
+        const { handleStripeEvent } = await import("../services/payments/stripe-webhook-handler");
+        // Task #3143: replay-tag prefikser event-id slik at admin-replay aldri
+        // dedupes mot ekte events på payment_events.provider_event_id UNIQUE.
+        const result = await handleStripeEvent(raw as unknown as import("stripe").default.Event, event.frontId ?? null, { tag: `admin-replay-${event.id}` });
+        await finalizeReplay(result);
+        return res.json({ ok: result.ok, message: result.ok ? "Replay sendt" : (result as { error: string }).error });
+      } else if (event.provider === "vipps") {
+        const { handleVippsEvent } = await import("../services/payments/vipps-webhook-handler");
+        const result = await handleVippsEvent(raw, event.frontId ?? null, { tag: `admin-replay-${event.id}` });
+        await finalizeReplay(result);
+        return res.json({ ok: result.ok, message: result.ok ? "Replay sendt" : (result as { error: string }).error });
+      } else if (event.provider === "klarna") {
+        const { handleKlarnaEvent } = await import("../services/payments/klarna-webhook-handler");
+        const { resolveProvider } = await import("../services/payments/registry");
+        const { KlarnaAdapter } = await import("../services/payments/klarna-adapter");
+        // Task #3143: hent den faktisk konfigurerte KlarnaAdapter fra registry
+        // slik at replay bruker korrekte credentials — ikke en tom konstruktør
+        // som kaster ved konstruksjon.
+        let klarnaAdapter: InstanceType<typeof KlarnaAdapter>;
+        try {
+          const provider = await resolveProvider(event.frontId ?? null, "klarna");
+          if (!(provider instanceof KlarnaAdapter)) {
+            return res.status(422).json({ ok: false, error: "Klarna ikke konfigurert for dette frontet" });
+          }
+          klarnaAdapter = provider;
+        } catch {
+          return res.status(422).json({ ok: false, error: "Klarna ikke konfigurert for dette frontet" });
+        }
+        const syntheticEvent = {
+          eventId: `replay:admin-replay-${event.id}:${event.eventId}`,
+          eventType: event.eventType,
+          data: raw,
+        };
+        // Ingen mockKlarnaOrder: handleren fetcher live fra Klarna API (replay
+        // av ekte production-events). Dedupe-bypass skjer via event-id-prefiks
+        // `replay:<tag>:` som er satt i syntheticEvent.eventId over.
+        const result = await handleKlarnaEvent(syntheticEvent, event.frontId ?? null, klarnaAdapter, { tag: `admin-replay-${event.id}` });
+        await finalizeReplay(result);
+        return res.json({ ok: result.ok, message: result.ok ? "Replay sendt" : (result as { error: string }).error });
+      }
+
+      return res.status(400).json({ error: `Ukjent provider: ${event.provider}` });
+    } catch (error: unknown) {
+      logger.error("Admin", "Replay feilet", { error: String(error) });
+      res.status(500).json({ error: "Replay feilet" });
+    }
+  });
+
   app.get("/api/admin/sites", requireAdmin, requireSection("system"), async (req, res) => {
     try {
       const allSites = await storage.getSites();

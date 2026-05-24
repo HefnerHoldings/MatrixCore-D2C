@@ -19,6 +19,7 @@ import { paymentEventBus } from "./payment-event-bus";
 import { getVippsProviderOverride } from "./vipps-provider-override";
 import { processWebhookEventTx, type WebhookTx, type PostCommitTask } from "./webhook-idempotency";
 import { enqueueVippsExpressHydration } from "../../scheduler/vipps-express-hydration";
+import { logPspWebhookEvent, markPspEventProcessed } from "./psp-webhook-events";
 
 // Task #2968 — `paymentEventBus.publish` flyttes ut av handlerne og
 // fyrer FØRST etter at dedupe-raden i `payment_events` er skrevet.
@@ -193,6 +194,33 @@ export async function handleVippsEvent(
     ? { ...(event as unknown as Record<string, unknown>), _replay: true, _replayTag: replay.tag }
     : (event as unknown as Record<string, unknown>);
 
+  // Task #3143 — normalisert payload: felles struktur på tvers av PSP-er.
+  const vippsNormalized: Record<string, unknown> = {
+    provider: "vipps",
+    eventType,
+    objectId: (event as Record<string, unknown>).reference ?? (event as Record<string, unknown>).orderId ?? null,
+    customerId: null,
+    subscriptionId: event.agreementId ?? null,
+    amountOre: (event as Record<string, unknown>).amount ?? null,
+    currency: (event as Record<string, unknown>).currency ?? "NOK",
+    status: (event as Record<string, unknown>).transactionInfo
+      ? ((event as Record<string, unknown>).transactionInfo as Record<string, unknown>).status ?? null
+      : (event as Record<string, unknown>).status ?? null,
+    reference: pickReference(event),
+  };
+
+  // Task #3143 — logg i PSP event ledger FØR forretningslogikk.
+  const ledgerEntry = await logPspWebhookEvent({
+    provider: "vipps",
+    eventId,
+    eventType,
+    customerId: null,
+    subscriptionId: event.agreementId ?? null,
+    frontId,
+    rawPayload,
+    normalizedPayload: vippsNormalized,
+  });
+
   const pending: PendingPublish[] = [];
   const enqueue = (p: PendingPublish) => pending.push(p);
 
@@ -229,6 +257,12 @@ export async function handleVippsEvent(
   if (result.deduped) {
     return { ok: true, deduped: true, eventType };
   }
+
+  // Task #3143 — marker event som prosessert.
+  if (!ledgerEntry.alreadySeen) {
+    void markPspEventProcessed(ledgerEntry.id);
+  }
+
   // Dedupe-raden er skrevet — først NÅ varsler vi MCP-agenter.
   for (const p of pending) {
     try {

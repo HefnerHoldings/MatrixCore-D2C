@@ -31,6 +31,7 @@ import { mapKlarnaStatus, KlarnaAdapter } from "./klarna-adapter";
 import { mirrorPspRefund } from "./mirror-psp-refund";
 import { processWebhookEvent, processWebhookEventTx, type WebhookTx, type PostCommitTask } from "./webhook-idempotency";
 import { logger } from "../../logger";
+import { logPspWebhookEvent, markPspEventProcessed } from "./psp-webhook-events";
 
 const TAG = "KlarnaWebhookHandler";
 
@@ -132,6 +133,35 @@ export async function handleKlarnaEvent(
   const tagPayload = (p: Record<string, unknown>): Record<string, unknown> =>
     replay ? { ...p, _replay: true, _replayTag: replay.tag } : p;
 
+  // Task #3143 — normalisert payload: felles struktur på tvers av PSP-er.
+  const klarnaPayload = (event.data ?? {}) as Record<string, unknown>;
+  const klarnaOrderId = klarnaPayload.order_id ?? klarnaPayload._orderId ?? null;
+  const klarnaNormalized: Record<string, unknown> = {
+    provider: "klarna",
+    eventType,
+    objectId: klarnaOrderId,
+    customerId: klarnaPayload.billing_address
+      ? (klarnaPayload.billing_address as Record<string, unknown>).email ?? null
+      : null,
+    subscriptionId: null,
+    amountOre: klarnaPayload.order_amount ?? null,
+    currency: klarnaPayload.purchase_currency ?? null,
+    status: klarnaPayload.status ?? null,
+    reference: klarnaOrderId,
+  };
+
+  // Task #3143 — logg i PSP event ledger FØR forretningslogikk.
+  const ledgerEntry = await logPspWebhookEvent({
+    provider: "klarna",
+    eventId: tagId(event.eventId),
+    eventType: tagType(eventType),
+    customerId: null,
+    subscriptionId: null,
+    frontId,
+    rawPayload: tagPayload(klarnaPayload),
+    normalizedPayload: klarnaNormalized,
+  });
+
   // 1) Push uten order_id — kan ikke fetche/reconcile, audit-only.
   if (!orderId) {
     const { id } = pickKlarnaDedupeId(event.eventId, body, null, undefined);
@@ -221,6 +251,12 @@ export async function handleKlarnaEvent(
   if (result.deduped) {
     logger.info(TAG, `dedup ${dedupeId} (${eventType}, source=${source})`);
   }
+
+  // Task #3143 — marker event som prosessert.
+  if (!ledgerEntry.alreadySeen && !result.deduped) {
+    void markPspEventProcessed(ledgerEntry.id);
+  }
+
   return { ok: true, deduped: result.deduped, eventType };
 }
 

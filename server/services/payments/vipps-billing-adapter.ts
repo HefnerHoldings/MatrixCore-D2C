@@ -19,15 +19,31 @@ import { db } from "../../db";
 import { eq, and, desc } from "drizzle-orm";
 import type { Order } from "@shared/schema";
 import { payments } from "@shared/schema/payments";
-import type { BillingAdapter, BillingAdapterResult } from "../billing-adapter";
+import type {
+  BillingAdapter,
+  BillingAdapterResult,
+  BillingProviderAdapter,
+  SubscriptionSummary,
+  InvoiceSummary,
+  EntitlementSyncResult,
+} from "../billing-adapter";
+import { BillingProviderUnsupportedError } from "../billing-adapter";
 import { resolveProvider } from "./registry";
 import { PaymentProviderError } from "./payment-provider";
 import { VippsAdapter } from "./vipps-adapter";
 
 const TAG = "VippsBilling";
 
-export class VippsBillingAdapter implements BillingAdapter {
+export class VippsBillingAdapter implements BillingAdapter, BillingProviderAdapter {
   readonly name = "vipps";
+  // Task #3143 — frontId brukes av BillingProviderAdapter-metoder (getSubscription
+  // m.fl.) for å resolve riktig Vipps-konfig via registry. Valgfri for å beholde
+  // bakoverkompatibilitet med eksisterende `new VippsBillingAdapter()` uten args.
+  private readonly frontId: string | null;
+
+  constructor(opts?: { frontId?: string | null }) {
+    this.frontId = opts?.frontId ?? null;
+  }
 
   async chargeRenewal(order: Order): Promise<BillingAdapterResult> {
     const subscriptionId = order.subscriptionId;
@@ -93,6 +109,67 @@ export class VippsBillingAdapter implements BillingAdapter {
       logger.error(TAG, `Vipps recurring charge feilet for sub ${subscriptionId}`, { code, msg });
       return { ok: false, chargeMethod: "psp_charge", error: `${code}: ${msg}` };
     }
+  }
+
+  // =====================================================================
+  // Task #3143 — BillingProviderAdapter implementation (delvis)
+  // Vipps eCom v2 / Recurring v3 har begrenset subscription-management API.
+  // Metoder som ikke er støttet kaster BillingProviderUnsupportedError.
+  // =====================================================================
+
+  async getSubscription(providerSubscriptionId: string): Promise<SubscriptionSummary> {
+    const provider = await resolveProvider(this.frontId ?? null, "vipps");
+    if (!provider) throw new BillingProviderUnsupportedError("vipps", "getSubscription (ingen aktiv konfig)");
+    const vipps = provider as VippsAdapter;
+    const agreement = await vipps.getAgreement(providerSubscriptionId);
+    return {
+      providerSubscriptionId,
+      status: agreement.status ?? "unknown",
+      currentPeriodStart: null,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: agreement.status === "STOPPED",
+      metadata: agreement as unknown as Record<string, unknown>,
+    };
+  }
+
+  async listSubscriptions(_providerCustomerId: string): Promise<SubscriptionSummary[]> {
+    throw new BillingProviderUnsupportedError("vipps", "listSubscriptions");
+  }
+
+  async pauseSubscription(_providerSubscriptionId: string, _until?: Date): Promise<void> {
+    throw new BillingProviderUnsupportedError("vipps", "pauseSubscription");
+  }
+
+  async resumeSubscription(_providerSubscriptionId: string): Promise<void> {
+    throw new BillingProviderUnsupportedError("vipps", "resumeSubscription");
+  }
+
+  async applyDiscount(_providerSubscriptionId: string, _couponOrPromotionCode: string): Promise<void> {
+    throw new BillingProviderUnsupportedError("vipps", "applyDiscount");
+  }
+
+  async createPaymentUpdateLink(
+    _providerSubscriptionId: string,
+    _returnUrl: string,
+  ): Promise<{ url: string; expiresAt: Date | null }> {
+    throw new BillingProviderUnsupportedError("vipps", "createPaymentUpdateLink");
+  }
+
+  async listInvoices(_providerSubscriptionId: string, _limit?: number): Promise<InvoiceSummary[]> {
+    throw new BillingProviderUnsupportedError("vipps", "listInvoices");
+  }
+
+  async syncEntitlements(providerSubscriptionId: string): Promise<EntitlementSyncResult> {
+    const sub = await this.getSubscription(providerSubscriptionId);
+    return {
+      provider: "vipps",
+      subscriptionId: providerSubscriptionId,
+      entitlements: {
+        status: sub.status,
+        active: sub.status === "ACTIVE",
+      },
+      syncedAt: new Date(),
+    };
   }
 }
 

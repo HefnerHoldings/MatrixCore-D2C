@@ -234,3 +234,56 @@ export const insertProviderDisputeSchema = createInsertSchema(providerDisputes).
 });
 export type InsertProviderDispute = z.infer<typeof insertProviderDisputeSchema>;
 export type ProviderDispute = typeof providerDisputes.$inferSelect;
+
+// =====================================================================
+// psp_webhook_events — Task #3143 PSP event ledger.
+//
+// Sentralisert logg over alle innkommende PSP webhook-events på tvers
+// av Stripe, Vipps og Klarna. Skrives som første steg i hver webhook-
+// handler, FØR forretningslogikken kjøres, slik at vi har en komplett
+// revisjonsspor uavhengig av om prosesseringen lykkes.
+//
+// Skiller seg fra `payment_events` (som er dedupe-tabellen for
+// idempotent webhook-prosessering) ved at den inneholder rik metadata:
+// normalizedPayload, retryCount, linkedActionId — og er tilgjengelig
+// for replay via /api/admin/webhooks/events/:id/replay.
+//
+// Dedupe via UNIQUE på (provider, event_id) — duplikater avvises stille.
+// =====================================================================
+export const pspWebhookEvents = pgTable("psp_webhook_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  provider: text("provider").notNull(),              // 'stripe' | 'vipps' | 'klarna'
+  eventId: text("event_id").notNull(),               // PSP-side event-id
+  eventType: text("event_type").notNull(),           // f.eks. 'payment_intent.succeeded'
+  customerId: text("customer_id"),                   // PSP customer id (hvis tilgjengelig)
+  subscriptionId: text("subscription_id"),           // intern subscription id (hvis tilgjengelig)
+  tenantId: varchar("tenant_id"),                    // NULL = platform-event uten tenant-kontekst
+  frontId: varchar("front_id"),                      // NULL = system-default
+  rawPayload: jsonb("raw_payload").notNull().default(sql`'{}'::jsonb`),
+  normalizedPayload: jsonb("normalized_payload").default(sql`'{}'::jsonb`),
+  // processedAt settes til now() i handlingssteget etter at forretnings-
+  // logikken har kjørt. NULL betyr at eventet er logget men ikke prosessert
+  // (f.eks. ved feil i handlingssteget).
+  processedAt: timestamp("processed_at"),
+  // dedupKey er (provider + ':' + eventId) for rask oppslag uten JOIN.
+  dedupKey: text("dedup_key").notNull(),
+  retryCount: integer("retry_count").notNull().default(0),
+  // linkedActionId peker til den interne aksjonen som ble trigget
+  // av dette eventet (ordreId, invoiceId, subscription-fornyelse-id, o.l.).
+  linkedActionId: varchar("linked_action_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("psp_webhook_events_dedup_uq").on(table.provider, table.eventId),
+  index("psp_webhook_events_provider_idx").on(table.provider),
+  index("psp_webhook_events_event_type_idx").on(table.eventType),
+  index("psp_webhook_events_created_idx").on(table.createdAt),
+  index("psp_webhook_events_subscription_idx").on(table.subscriptionId),
+  index("psp_webhook_events_tenant_idx").on(table.tenantId),
+]);
+
+export const insertPspWebhookEventSchema = createInsertSchema(pspWebhookEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPspWebhookEvent = z.infer<typeof insertPspWebhookEventSchema>;
+export type PspWebhookEvent = typeof pspWebhookEvents.$inferSelect;

@@ -23,6 +23,13 @@ import {
   type PaymentStatus,
   PaymentProviderError,
 } from "./payment-provider";
+import type {
+  BillingProviderAdapter,
+  SubscriptionSummary,
+  InvoiceSummary,
+  EntitlementSyncResult,
+} from "../billing-adapter";
+import { BillingProviderUnsupportedError } from "../billing-adapter";
 
 interface StripeAdapterDeps {
   frontId: string | null;
@@ -46,7 +53,7 @@ function mapPaymentIntentStatus(status: Stripe.PaymentIntent.Status | string): P
   }
 }
 
-export class StripeAdapter implements PaymentProvider {
+export class StripeAdapter implements PaymentProvider, BillingProviderAdapter {
   readonly name = "stripe";
   readonly mode: PaymentProviderMode;
   private readonly client: Stripe;
@@ -402,6 +409,145 @@ export class StripeAdapter implements PaymentProvider {
       const msg = err instanceof Error ? err.message : String(err);
       throw new PaymentProviderError(`webhook signature failed: ${msg}`, "webhook_signature_invalid", 400, err);
     }
+  }
+
+  // =====================================================================
+  // Task #3143 — BillingProviderAdapter implementation
+  // =====================================================================
+
+  async getSubscription(providerSubscriptionId: string): Promise<SubscriptionSummary> {
+    try {
+      const sub = await this.client.subscriptions.retrieve(providerSubscriptionId);
+      return {
+        providerSubscriptionId: sub.id,
+        status: sub.status,
+        currentPeriodStart: sub.current_period_start ? new Date(sub.current_period_start * 1000) : null,
+        currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+        cancelAtPeriodEnd: sub.cancel_at_period_end,
+        metadata: (sub.metadata ?? {}) as Record<string, unknown>,
+      };
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
+  async listSubscriptions(providerCustomerId: string): Promise<SubscriptionSummary[]> {
+    try {
+      const list = await this.client.subscriptions.list({ customer: providerCustomerId, limit: 100 });
+      return list.data.map((sub) => ({
+        providerSubscriptionId: sub.id,
+        status: sub.status,
+        currentPeriodStart: sub.current_period_start ? new Date(sub.current_period_start * 1000) : null,
+        currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
+        cancelAtPeriodEnd: sub.cancel_at_period_end,
+        metadata: (sub.metadata ?? {}) as Record<string, unknown>,
+      }));
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
+  async pauseSubscription(providerSubscriptionId: string, until?: Date): Promise<void> {
+    try {
+      const params: Stripe.SubscriptionUpdateParams = {
+        pause_collection: { behavior: "void", resumes_at: until ? Math.floor(until.getTime() / 1000) : undefined },
+      };
+      await this.client.subscriptions.update(providerSubscriptionId, params);
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
+  async resumeSubscription(providerSubscriptionId: string): Promise<void> {
+    try {
+      await this.client.subscriptions.update(providerSubscriptionId, { pause_collection: "" as unknown as Stripe.Emptyable<Stripe.SubscriptionUpdateParams.PauseCollection> });
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
+  async applyDiscount(providerSubscriptionId: string, couponOrPromotionCode: string): Promise<void> {
+    try {
+      await this.client.subscriptions.update(providerSubscriptionId, { coupon: couponOrPromotionCode });
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
+  async createPaymentUpdateLink(
+    providerSubscriptionId: string,
+    returnUrl: string,
+  ): Promise<{ url: string; expiresAt: Date | null }> {
+    try {
+      const sub = await this.client.subscriptions.retrieve(providerSubscriptionId);
+      const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
+      if (!customerId) {
+        throw new PaymentProviderError("subscription har ingen customer", "stripe_no_customer", 400);
+      }
+      const session = await this.client.billingPortal.sessions.create({
+        customer: customerId,
+        return_url: returnUrl,
+      });
+      return { url: session.url, expiresAt: null };
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
+  async listInvoices(providerSubscriptionId: string, limit = 25): Promise<InvoiceSummary[]> {
+    try {
+      const list = await this.client.invoices.list({ subscription: providerSubscriptionId, limit: Math.min(limit, 100) });
+      return list.data.map((inv) => ({
+        providerInvoiceId: inv.id ?? "",
+        amount: inv.amount_paid ?? inv.amount_due ?? 0,
+        currency: (inv.currency ?? "nok").toUpperCase(),
+        status: inv.status ?? "unknown",
+        dueDate: inv.due_date ? new Date(inv.due_date * 1000) : null,
+        paidAt: inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : null,
+        hostedUrl: inv.hosted_invoice_url ?? null,
+      }));
+    } catch (err: unknown) {
+      if (err instanceof Stripe.errors.StripeError) {
+        throw new PaymentProviderError(err.message, `stripe_${err.code ?? err.type}`, 400, err);
+      }
+      throw err;
+    }
+  }
+
+  async syncEntitlements(providerSubscriptionId: string): Promise<EntitlementSyncResult> {
+    const sub = await this.getSubscription(providerSubscriptionId);
+    const entitlements: Record<string, boolean | string | number> = {
+      status: sub.status,
+      active: sub.status === "active" || sub.status === "trialing",
+      cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+    };
+    if (sub.currentPeriodEnd) {
+      entitlements.currentPeriodEnd = sub.currentPeriodEnd.toISOString();
+    }
+    return {
+      provider: "stripe",
+      subscriptionId: providerSubscriptionId,
+      entitlements,
+      syncedAt: new Date(),
+    };
   }
 }
 

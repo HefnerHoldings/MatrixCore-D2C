@@ -11558,3 +11558,87 @@ export function useMrrDashboard(months = 12, planId?: string) {
     staleTime: 5 * 60_000,
   });
 }
+
+// =====================================================================
+// Task #3143 — PSP event ledger
+// =====================================================================
+
+export interface PspEventListRow {
+  id: string;
+  provider: string;
+  eventId: string;
+  eventType: string;
+  customerId: string | null;
+  subscriptionId: string | null;
+  tenantId: string | null;
+  frontId: string | null;
+  processedAt: string | null;
+  retryCount: number;
+  linkedActionId: string | null;
+  createdAt: string;
+}
+
+export interface PspEventListResponse {
+  rows: PspEventListRow[];
+  total: number;
+}
+
+export interface PspEventFilters {
+  provider?: string;
+  eventType?: string;
+  processed?: boolean;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+function buildPspEventsUrl(filters: PspEventFilters): string {
+  const params = new URLSearchParams();
+  if (filters.provider) params.set("provider", filters.provider);
+  if (filters.eventType) params.set("eventType", filters.eventType);
+  if (filters.processed !== undefined) params.set("processed", String(filters.processed));
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (filters.limit !== undefined) params.set("limit", String(filters.limit));
+  if (filters.offset !== undefined) params.set("offset", String(filters.offset));
+  const qs = params.toString();
+  return `/api/admin/webhooks/events${qs ? `?${qs}` : ""}`;
+}
+
+export function usePspWebhookEvents(filters: PspEventFilters = {}) {
+  return useQuery<PspEventListResponse>({
+    queryKey: ["/api/admin/webhooks/events", filters],
+    queryFn: () => fetchJson<PspEventListResponse>(buildPspEventsUrl(filters)),
+    staleTime: 15_000,
+  });
+}
+
+export function useReplayPspEvent() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; message: string }, Error, string>({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", `/api/admin/webhooks/events/${id}/replay`);
+      return res.json();
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["/api/admin/webhooks/events"] });
+    },
+  });
+}
+
+// Task #3143 — fullt event-objekt inkl. rawPayload og normalizedPayload.
+export interface PspEventDetail extends PspEventListRow {
+  rawPayload: Record<string, unknown>;
+  normalizedPayload: Record<string, unknown>;
+  dedupKey: string | null;
+}
+
+export function usePspWebhookEventDetail(id: string | null) {
+  return useQuery<PspEventDetail>({
+    queryKey: ["/api/admin/webhooks/events", id],
+    queryFn: () => fetchJson<PspEventDetail>(`/api/admin/webhooks/events/${id}`),
+    enabled: !!id,
+    staleTime: 30_000,
+  });
+}

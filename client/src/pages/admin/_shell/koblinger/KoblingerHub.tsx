@@ -6,6 +6,7 @@ import { useKoblingerNav } from "./useKoblingerNav";
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
+import { PspHendelserPanel } from "./PspHendelser";
 import { WooConnectionPanel } from "@/components/admin/WooConnectionPanel";
 import { WooBackfillCard } from "./WooBackfillCard";
 import FrontProvisioningWizard from "../matrixcore/FrontProvisioningWizard";
@@ -51,9 +52,10 @@ type KoblingerSlug =
   | "webhooks"
   | "apinokler"
   | "synclog"
-  | "koblinger-helse-feil";
+  | "koblinger-helse-feil"
+  | "psp-hendelser";
 
-type KoblingerPane = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
+type KoblingerPane = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog" | "psp-hendelser";
 
 const SLUG_PANE: Record<KoblingerSlug, KoblingerPane> = {
   oversikt: "oversikt",
@@ -65,6 +67,7 @@ const SLUG_PANE: Record<KoblingerSlug, KoblingerPane> = {
   apinokler: "apinokler",
   synclog: "synclog",
   "koblinger-helse-feil": "oversikt",
+  "psp-hendelser": "psp-hendelser",
 };
 
 const SLUG_ORDER: readonly KoblingerSlug[] = [
@@ -74,6 +77,7 @@ const SLUG_ORDER: readonly KoblingerSlug[] = [
   "kanaler",
   "import",
   "webhooks",
+  "psp-hendelser",
   "apinokler",
   "synclog",
   "koblinger-helse-feil",
@@ -86,6 +90,7 @@ const SLUG_LABEL: Record<KoblingerSlug, string> = {
   kanaler: "Kanaler",
   import: "CSV-import",
   webhooks: "Webhooks",
+  "psp-hendelser": "PSP-hendelser",
   apinokler: "API-nøkler",
   synclog: "Sync-logg",
   "koblinger-helse-feil": "Helse-feil",
@@ -136,6 +141,11 @@ const SLUG_TITLES: Record<KoblingerSlug, { crumb: string; title: string; subtitl
     crumb: "Helse-feil",
     title: "Helse-feil",
     subtitle: "Kilder med kritisk helse-status — sjekk og rett opp",
+  },
+  "psp-hendelser": {
+    crumb: "PSP-hendelser",
+    title: "PSP-hendelser",
+    subtitle: "Innkommende webhook-events fra Stripe, Vipps og Klarna — med replay",
   },
 };
 
@@ -380,6 +390,7 @@ function KoblingerHubInner() {
         {pane === "webhooks" && <WebhooksPanel embedded />}
         {pane === "apinokler" && <ApiNoklerPanel embedded />}
         {pane === "synclog" && <SyncLoggPanel embedded />}
+        {pane === "psp-hendelser" && <PspHendelserPanel embedded />}
         <div data-testid="container-hub-koblinger" className="hidden" aria-hidden="true" />
       </NerveShell>
 

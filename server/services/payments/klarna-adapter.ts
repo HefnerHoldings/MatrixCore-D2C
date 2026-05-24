@@ -27,6 +27,13 @@ import {
   type PaymentStatus,
   PaymentProviderError,
 } from "./payment-provider";
+import type {
+  BillingProviderAdapter,
+  SubscriptionSummary,
+  InvoiceSummary,
+  EntitlementSyncResult,
+} from "../billing-adapter";
+import { BillingProviderUnsupportedError } from "../billing-adapter";
 
 export type KlarnaRegion = "eu" | "na" | "oc";
 export type KlarnaProductCode = "pay_now" | "pay_later" | "pay_over_time";
@@ -90,7 +97,7 @@ const PRODUCT_CATEGORY: Record<KlarnaProductCode, string> = {
   pay_over_time: "pay_over_time",
 };
 
-export class KlarnaAdapter implements PaymentProvider {
+export class KlarnaAdapter implements PaymentProvider, BillingProviderAdapter {
   readonly name = "klarna";
   readonly mode: PaymentProviderMode;
   private readonly frontId: string | null;
@@ -436,5 +443,46 @@ export class KlarnaAdapter implements PaymentProvider {
       case "AU": return "en-AU";
       default: return "en-GB";
     }
+  }
+
+  // =====================================================================
+  // Task #3143 — BillingProviderAdapter implementation (noop-stubs)
+  // Klarna har ingen recurring subscription-management API. Alle metoder
+  // kaster BillingProviderUnsupportedError.
+  // =====================================================================
+
+  async getSubscription(_providerSubscriptionId: string): Promise<SubscriptionSummary> {
+    throw new BillingProviderUnsupportedError("klarna", "getSubscription");
+  }
+
+  async listSubscriptions(_providerCustomerId: string): Promise<SubscriptionSummary[]> {
+    throw new BillingProviderUnsupportedError("klarna", "listSubscriptions");
+  }
+
+  async pauseSubscription(_providerSubscriptionId: string, _until?: Date): Promise<void> {
+    throw new BillingProviderUnsupportedError("klarna", "pauseSubscription");
+  }
+
+  async resumeSubscription(_providerSubscriptionId: string): Promise<void> {
+    throw new BillingProviderUnsupportedError("klarna", "resumeSubscription");
+  }
+
+  async applyDiscount(_providerSubscriptionId: string, _couponOrPromotionCode: string): Promise<void> {
+    throw new BillingProviderUnsupportedError("klarna", "applyDiscount");
+  }
+
+  async createPaymentUpdateLink(
+    _providerSubscriptionId: string,
+    _returnUrl: string,
+  ): Promise<{ url: string; expiresAt: Date | null }> {
+    throw new BillingProviderUnsupportedError("klarna", "createPaymentUpdateLink");
+  }
+
+  async listInvoices(_providerSubscriptionId: string, _limit?: number): Promise<InvoiceSummary[]> {
+    throw new BillingProviderUnsupportedError("klarna", "listInvoices");
+  }
+
+  async syncEntitlements(_providerSubscriptionId: string): Promise<EntitlementSyncResult> {
+    throw new BillingProviderUnsupportedError("klarna", "syncEntitlements");
   }
 }

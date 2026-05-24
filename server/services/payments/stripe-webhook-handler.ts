@@ -19,6 +19,7 @@ import { paymentEventBus } from "./payment-event-bus";
 import { mirrorPspRefund } from "./mirror-psp-refund";
 import { processWebhookEventTx, type WebhookTx, type PostCommitTask } from "./webhook-idempotency";
 import { logger } from "../../logger";
+import { logPspWebhookEvent, markPspEventProcessed } from "./psp-webhook-events";
 
 const TAG = "StripeWebhookHandler";
 
@@ -37,20 +38,62 @@ interface PendingPublish {
   provider: string;
 }
 
+// Task #3143 — replay-kontekst for admin-replay. Prefikser event-id slik
+// at admin-replay ALDRI kolliderer med ekte events på UNIQUE-constraint
+// på `payment_events.provider_event_id`. Uten prefiks vil allerede
+// prosesserte events bli deduped av `processWebhookEventTx` og returnere
+// `{ deduped: true }` uten å kjøre forretningslogikken på nytt.
+export interface StripeReplayContext {
+  tag: string;
+}
+
 export async function handleStripeEvent(
   event: Stripe.Event,
   frontId: string | null,
+  replay?: StripeReplayContext,
 ): Promise<HandleResult> {
+  // Task #3143 — replay-modus: prefiks event-id og type for å omgå dedupe.
+  const effectiveEventId = replay ? `replay:${replay.tag}:${event.id}` : event.id;
+  const effectiveEventType = replay ? `replay:${event.type}` : event.type;
+  const effectivePayload = replay
+    ? { ...(event as unknown as Record<string, unknown>), _replay: true, _replayTag: replay.tag }
+    : (event as unknown as Record<string, unknown>);
+
+  // Task #3143 — normalisert payload: felles struktur på tvers av PSP-er.
+  const stripeObj = (event.data?.object ?? {}) as Record<string, unknown>;
+  const normalizedPayload: Record<string, unknown> = {
+    provider: "stripe",
+    eventType: event.type,
+    objectId: stripeObj.id ?? null,
+    customerId: stripeObj.customer ?? null,
+    subscriptionId: stripeObj.subscription ?? null,
+    amountOre: (stripeObj.amount_paid ?? stripeObj.amount_received ?? stripeObj.amount ?? null),
+    currency: (stripeObj.currency as string | null) ?? null,
+    status: (stripeObj.status as string | null) ?? null,
+    reference: extractReference(event),
+  };
+
+  // Task #3143 — logg i PSP event ledger FØR forretningslogikk.
+  const ledgerEntry = await logPspWebhookEvent({
+    provider: "stripe",
+    eventId: effectiveEventId,
+    eventType: effectiveEventType,
+    customerId: stripeObj.customer as string | null ?? null,
+    frontId,
+    rawPayload: effectivePayload,
+    normalizedPayload,
+  });
+
   const pending: PendingPublish[] = [];
   const enqueue = (p: PendingPublish) => pending.push(p);
 
   const result = await processWebhookEventTx(
     {
-      providerEventId: event.id,
+      providerEventId: effectiveEventId,
       paymentMethodCode: "stripe",
-      eventType: event.type,
+      eventType: effectiveEventType,
       reference: extractReference(event),
-      rawPayload: event as unknown as Record<string, unknown>,
+      rawPayload: effectivePayload,
       frontId,
     },
     async (tx, postCommit) => {
@@ -107,6 +150,12 @@ export async function handleStripeEvent(
   if (result.deduped) {
     return { ok: true, deduped: true, eventType: event.type };
   }
+
+  // Task #3143 — marker event som prosessert.
+  if (!ledgerEntry.alreadySeen) {
+    void markPspEventProcessed(ledgerEntry.id);
+  }
+
   // Dedupe-raden er skrevet — først NÅ varsler vi MCP-agenter.
   for (const p of pending) {
     try {

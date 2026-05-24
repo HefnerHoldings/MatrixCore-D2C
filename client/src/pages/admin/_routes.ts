@@ -479,6 +479,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #393 — sidebar-snarvei "Helse-feil" landes på Koblinger-hub-en
       // (oversikt) der hver kilde-rad får en HealthDot + "Test kobling nå".
       "koblinger-helse-feil": "KoblingerHub",
+      "psp-hendelser": "KoblingerHub",
       kilde: "KildeDetalj",
       // Regnskaps-system-konnektorer (Task #228)
       regnskap: "RegnskapsKonnektor",
