@@ -30,6 +30,8 @@ export const subscriptionDunningState = pgTable(
     lastAttemptAt: timestamp("last_attempt_at"),
     lastFailureReason: text("last_failure_reason"),
     chargeMethod: text("charge_method"),
+    declineCode: text("decline_code"),
+    declineType: text("decline_type"),
     enteredAt: timestamp("entered_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -70,9 +72,13 @@ export const SUBSCRIPTION_DUNNING_DDL = sql`
     last_attempt_at timestamp,
     last_failure_reason text,
     charge_method text,
+    decline_code text,
+    decline_type text,
     entered_at timestamp NOT NULL DEFAULT NOW(),
     updated_at timestamp NOT NULL DEFAULT NOW()
   );
+  ALTER TABLE subscription_dunning_state ADD COLUMN IF NOT EXISTS decline_code text;
+  ALTER TABLE subscription_dunning_state ADD COLUMN IF NOT EXISTS decline_type text;
   CREATE INDEX IF NOT EXISTS subscription_dunning_state_stage_idx ON subscription_dunning_state(current_stage);
   CREATE INDEX IF NOT EXISTS subscription_dunning_state_next_attempt_idx ON subscription_dunning_state(next_attempt_at);
   CREATE TABLE IF NOT EXISTS subscription_dunning_notifications (

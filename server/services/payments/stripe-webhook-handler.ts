@@ -78,6 +78,9 @@ export async function handleStripeEvent(
         case "setup_intent.succeeded":
           await onSetupIntentSucceeded(event.data.object as Stripe.SetupIntent);
           break;
+        case "payment_method.automatically_updated":
+          await onPaymentMethodAutomaticallyUpdated(event.data.object as Stripe.PaymentMethod, frontId);
+          break;
         case "charge.dispute.created":
         case "charge.dispute.updated":
         case "charge.dispute.funds_withdrawn":
@@ -666,6 +669,90 @@ async function onSetupIntentSucceeded(intent: Stripe.SetupIntent): Promise<void>
       error: err instanceof Error ? err.message : String(err),
     });
     throw err;
+  }
+}
+
+/**
+ * Task #3139 — Stripe Account Updater.
+ *
+ * Brandes inn av Stripe 5 dager før neste rebill når kort-detaljer er
+ * endret (ny utløpsdato, nytt kortnummer fra card network). Vi oppdaterer
+ * `payments.metadata` med de nye kortdetaljene og legger en
+ * `card_updated_automatically`-rad i `subscription_dunning_notifications`
+ * som auditspor.
+ */
+async function onPaymentMethodAutomaticallyUpdated(
+  paymentMethod: Stripe.PaymentMethod,
+  _frontId: string | null,
+): Promise<void> {
+  const pmId = paymentMethod.id;
+  const card = paymentMethod.card;
+
+  // Finn siste aktive payments-rad for dette payment method (via customer).
+  const customerId =
+    typeof paymentMethod.customer === "string"
+      ? paymentMethod.customer
+      : paymentMethod.customer?.id ?? null;
+
+  if (!customerId) {
+    logger.info(TAG, `payment_method.automatically_updated uten customer (pm=${pmId})`);
+    return;
+  }
+
+  // Hent nyeste subscription-tilknyttede payment fra denne kunden.
+  const latestPayments = await db
+    .select({ id: payments.id, subscriptionId: payments.subscriptionId, metadata: payments.metadata })
+    .from(payments)
+    .where(and(eq(payments.provider, "stripe"), eq(payments.providerCustomerId, customerId)))
+    .orderBy(sql`${payments.createdAt} DESC`)
+    .limit(5);
+
+  const withSub = latestPayments.filter((p) => !!p.subscriptionId);
+  if (withSub.length === 0) {
+    logger.info(TAG, `payment_method.automatically_updated — ingen sub-rad for customer ${customerId}`);
+    return;
+  }
+
+  // Oppdater metadata med nye kortdetaljer på alle tilknyttede payments-rader.
+  const cardMeta: Record<string, unknown> = {};
+  if (card) {
+    if (card.exp_month) cardMeta.card_exp_month = card.exp_month;
+    if (card.exp_year) cardMeta.card_exp_year = card.exp_year;
+    if (card.last4) cardMeta.card_last4 = card.last4;
+    if (card.brand) cardMeta.card_brand = card.brand;
+  }
+
+  for (const p of withSub) {
+    const existingMeta = (p.metadata as Record<string, unknown> | null) ?? {};
+    await db.update(payments).set({
+      metadata: { ...existingMeta, ...cardMeta, card_updated_automatically: true, pm_id: pmId },
+      updatedAt: new Date(),
+    }).where(eq(payments.id, p.id));
+
+    // Auditspor i dunning_notifications-tabellen (idempotent).
+    if (p.subscriptionId) {
+      try {
+        const { subscriptionDunningNotifications, SUBSCRIPTION_DUNNING_DDL } = await import("@shared/schema/subscription-dunning");
+        await db.execute(SUBSCRIPTION_DUNNING_DDL);
+        // Bruk Unix-timestamp i sekunder — passer i int4 (max 2,147,483,647) til 2038.
+        // Date.now() i millisekunder (~1.7e12) overflower int4 og gir DB-feil.
+        const attemptKey = Math.floor(Date.now() / 1000);
+        await db
+          .insert(subscriptionDunningNotifications)
+          .values({
+            subscriptionId: p.subscriptionId,
+            stage: "card_updated_automatically",
+            attempt: attemptKey,
+          })
+          .onConflictDoNothing();
+      } catch (err) {
+        logger.warn(TAG, "card_updated_automatically auditspor feilet", {
+          subscriptionId: p.subscriptionId,
+          error: String(err),
+        });
+      }
+      logger.info(TAG, `Kort automatisk oppdatert for sub ${p.subscriptionId} (pm=${pmId})`);
+    }
   }
 }
 

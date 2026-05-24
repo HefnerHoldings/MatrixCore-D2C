@@ -366,10 +366,26 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   app.get("/api/admin/internal-subscriptions/:id", requireAdmin, asyncHandler(async (req, res) => {
     const sub = await loadInternalSubscription(req, res);
     if (!sub) return;
-    const [events, ordersList, plan] = await Promise.all([
+    const [events, ordersList, plan, dunningState] = await Promise.all([
       subStorage.listSubscriptionEvents(sub.id),
       subStorage.listSubscriptionOrders(sub.id),
       sub.planId ? subStorage.getSubscriptionPlan(sub.planId) : Promise.resolve(undefined),
+      (async () => {
+        try {
+          const { subscriptionDunningState, SUBSCRIPTION_DUNNING_DDL } = await import("@shared/schema/subscription-dunning");
+          const { db } = await import("../db");
+          const { eq } = await import("drizzle-orm");
+          await db.execute(SUBSCRIPTION_DUNNING_DDL);
+          const rows = await db
+            .select()
+            .from(subscriptionDunningState)
+            .where(eq(subscriptionDunningState.subscriptionId, sub.id))
+            .limit(1);
+          return rows[0] ?? null;
+        } catch {
+          return null;
+        }
+      })(),
     ]);
     let expandedPlan: unknown = null;
     if (plan) {
@@ -379,7 +395,17 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       ]);
       expandedPlan = { ...plan, phases, loyaltyTiers };
     }
-    res.json({ subscription: sub, plan: expandedPlan, events, orders: ordersList });
+    const dunning = dunningState ? {
+      currentStage: dunningState.currentStage,
+      attempts: dunningState.attempts,
+      nextAttemptAt: dunningState.nextAttemptAt?.toISOString() ?? null,
+      lastAttemptAt: dunningState.lastAttemptAt?.toISOString() ?? null,
+      lastFailureReason: dunningState.lastFailureReason ?? null,
+      declineCode: dunningState.declineCode ?? null,
+      declineType: dunningState.declineType ?? null,
+      enteredAt: dunningState.enteredAt.toISOString(),
+    } : null;
+    res.json({ subscription: sub, plan: expandedPlan, events, orders: ordersList, dunning });
   }));
 
   // ===== Actions =====

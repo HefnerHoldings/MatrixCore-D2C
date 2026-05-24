@@ -56,12 +56,41 @@ interface DunningStageConfig {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Task #3139 — Retry-cadence endret fra 1/3/7d til 1/3/5d (bransjestandard).
 const DEFAULT_PIPELINE: DunningStageConfig[] = [
   { stage: "attempt_1", delayMs: 1 * DAY_MS, notificationType: "subscription_payment_failed_1" },
   { stage: "attempt_2", delayMs: 3 * DAY_MS, notificationType: "subscription_payment_failed_2" },
-  { stage: "attempt_3", delayMs: 7 * DAY_MS, notificationType: "subscription_payment_failed_3" },
+  { stage: "attempt_3", delayMs: 5 * DAY_MS, notificationType: "subscription_payment_failed_3" },
   { stage: "hard_cancel", delayMs: 0, notificationType: "subscription_cancelled" },
 ];
+
+// Task #3139 — Hard decline-koder fra Stripe som betyr at retry er
+// meningsløst (kortet er stjålet/blokkert/ugyldig for always-on basis).
+// Soft declines (insufficient_funds, expired_card, o.l.) kjører vanlig
+// retry-cascade.
+export const HARD_DECLINE_CODES = new Set([
+  "do_not_honor",
+  "stolen_card",
+  "lost_card",
+  "pickup_card",
+  "restricted_card",
+  "security_violation",
+  "transaction_not_allowed",
+  "card_velocity_exceeded",
+  "card_not_supported",
+  "fraudulent",
+  "stop_payment_order",
+  "revocation_of_all_authorizations",
+  "revocation_of_authorization",
+  "new_account_information_available",
+]);
+
+export type DeclineType = "hard" | "soft" | null;
+
+export function classifyDecline(declineCode: string | null | undefined): DeclineType {
+  if (!declineCode) return null;
+  return HARD_DECLINE_CODES.has(declineCode) ? "hard" : "soft";
+}
 
 let ddlEnsured: Promise<void> | null = null;
 async function ensureTables(): Promise<void> {
@@ -106,11 +135,14 @@ async function recordNotificationOnce(
  * Trigger en ny dunning-flyt (eller no-op hvis allerede aktiv).
  * Kalles av subscription-renewals.ts når chargeRenewal returnerer ok=false
  * med chargeMethod="psp_charge".
+ *
+ * Task #3139: Hard decline → hopper direkte til hard_cancel uten retry.
  */
 export async function triggerDunning(args: {
   subscriptionId: string;
   failureReason: string;
   chargeMethod: BillingChargeMethod;
+  declineCode?: string;
   now?: Date;
 }): Promise<{ stage: DunningStageConfig["stage"]; created: boolean }> {
   if (args.chargeMethod !== "psp_charge") {
@@ -118,6 +150,57 @@ export async function triggerDunning(args: {
   }
   await ensureTables();
   const now = args.now ?? new Date();
+  const declineType = classifyDecline(args.declineCode);
+  const isHard = declineType === "hard";
+
+  if (isHard) {
+    // Hard decline: hopp direkte til hard_cancel uten retry.
+    const inserted = await db
+      .insert(subscriptionDunningState)
+      .values({
+        subscriptionId: args.subscriptionId,
+        currentStage: "hard_cancel",
+        attempts: 0,
+        nextAttemptAt: null,
+        lastAttemptAt: now,
+        lastFailureReason: args.failureReason.slice(0, 500),
+        chargeMethod: args.chargeMethod,
+        declineCode: args.declineCode ?? null,
+        declineType: "hard",
+      })
+      .onConflictDoNothing()
+      .returning();
+
+    if (inserted.length === 0) {
+      await db
+        .update(subscriptionDunningState)
+        .set({
+          lastFailureReason: args.failureReason.slice(0, 500),
+          lastAttemptAt: now,
+          declineCode: args.declineCode ?? null,
+          declineType: "hard",
+          updatedAt: now,
+        })
+        .where(eq(subscriptionDunningState.subscriptionId, args.subscriptionId));
+      return { stage: "hard_cancel", created: false };
+    }
+
+    try {
+      await subStorage.updateSubscription(args.subscriptionId, { status: "cancelled", cancelledDate: now });
+    } catch (err) {
+      logger.warn(TAG, "Hard decline: status update failed", { subscriptionId: args.subscriptionId, error: String(err) });
+    }
+    await sendStageNotification(
+      args.subscriptionId,
+      { stage: "hard_cancel", delayMs: 0, notificationType: "subscription_cancelled" },
+      0,
+      args.failureReason,
+      now,
+    );
+    logger.info(TAG, `Hard decline (${args.declineCode}) — hard_cancel direkte for ${args.subscriptionId}`);
+    return { stage: "hard_cancel", created: true };
+  }
+
   const first = DEFAULT_PIPELINE[0];
   const nextAttemptAt = new Date(now.getTime() + first.delayMs);
 
@@ -134,6 +217,8 @@ export async function triggerDunning(args: {
       lastAttemptAt: now,
       lastFailureReason: args.failureReason.slice(0, 500),
       chargeMethod: args.chargeMethod,
+      declineCode: args.declineCode ?? null,
+      declineType: declineType,
     })
     .onConflictDoNothing()
     .returning();
@@ -144,6 +229,8 @@ export async function triggerDunning(args: {
       .set({
         lastFailureReason: args.failureReason.slice(0, 500),
         lastAttemptAt: now,
+        declineCode: args.declineCode ?? null,
+        declineType: declineType,
         updatedAt: now,
       })
       .where(eq(subscriptionDunningState.subscriptionId, args.subscriptionId));
@@ -160,7 +247,7 @@ export async function triggerDunning(args: {
   // Send første-varsel idempotent.
   await sendStageNotification(args.subscriptionId, first, /*attempt*/ 0, args.failureReason, now);
 
-  logger.info(TAG, `Triggered dunning for ${args.subscriptionId} (reason: ${args.failureReason})`);
+  logger.info(TAG, `Triggered dunning for ${args.subscriptionId} (reason: ${args.failureReason}, declineType: ${declineType ?? "unknown"})`);
   return { stage: first.stage, created: true };
 }
 
@@ -301,8 +388,43 @@ export async function runDunningTick(now: Date = new Date()): Promise<{
         continue;
       }
 
-      const next = nextStageAfter(row.currentStage as DunningStageConfig["stage"]);
       const newAttempts = (row.attempts || 0) + 1;
+      const retryDeclineCode = result.declineCode ?? null;
+      const retryDeclineType = classifyDecline(retryDeclineCode);
+
+      // Task #3139 — Hard decline under retry: gå direkte til hard_cancel.
+      if (retryDeclineType === "hard") {
+        await db
+          .update(subscriptionDunningState)
+          .set({
+            currentStage: "hard_cancel",
+            attempts: newAttempts,
+            lastAttemptAt: now,
+            lastFailureReason: (result.error || "unknown").slice(0, 500),
+            declineCode: retryDeclineCode,
+            declineType: "hard",
+            nextAttemptAt: null,
+            updatedAt: now,
+          })
+          .where(eq(subscriptionDunningState.subscriptionId, row.subscriptionId));
+        try {
+          await subStorage.updateSubscription(row.subscriptionId, { status: "cancelled", cancelledDate: now });
+        } catch (err) {
+          logger.warn(TAG, "Hard decline retry: status update failed", { subscriptionId: row.subscriptionId, error: String(err) });
+        }
+        await sendStageNotification(
+          row.subscriptionId,
+          { stage: "hard_cancel", delayMs: 0, notificationType: "subscription_cancelled" },
+          newAttempts,
+          result.error || "unknown",
+          now,
+        );
+        logger.info(TAG, `Hard decline (${retryDeclineCode}) during retry — hard_cancel direkte for ${row.subscriptionId}`);
+        stats.hardCancelled += 1;
+        continue;
+      }
+
+      const next = nextStageAfter(row.currentStage as DunningStageConfig["stage"]);
 
       if (!next || next.stage === "hard_cancel") {
         // Allerede på attempt_3 — flytt til hard_cancel.
@@ -313,6 +435,8 @@ export async function runDunningTick(now: Date = new Date()): Promise<{
             attempts: newAttempts,
             lastAttemptAt: now,
             lastFailureReason: (result.error || "unknown").slice(0, 500),
+            declineCode: retryDeclineCode,
+            declineType: retryDeclineType,
             nextAttemptAt: null,
             updatedAt: now,
           })
@@ -342,6 +466,8 @@ export async function runDunningTick(now: Date = new Date()): Promise<{
           attempts: newAttempts,
           lastAttemptAt: now,
           lastFailureReason: (result.error || "unknown").slice(0, 500),
+          declineCode: retryDeclineCode,
+          declineType: retryDeclineType,
           nextAttemptAt,
           updatedAt: now,
         })

@@ -460,6 +460,7 @@ export async function processSubscriptionRenewals(
                 subscriptionId: sub.id,
                 failureReason: charge.error || "unknown_psp_failure",
                 chargeMethod: "psp_charge",
+                declineCode: charge.declineCode,
                 now,
               });
             } catch (err) {

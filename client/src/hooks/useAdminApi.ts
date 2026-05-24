@@ -5477,11 +5477,23 @@ export interface SubscriptionOrderRow {
   lastName: string | null;
 }
 
+export interface SubscriptionDunningInfo {
+  currentStage: string;
+  attempts: number;
+  nextAttemptAt: string | null;
+  lastAttemptAt: string | null;
+  lastFailureReason: string | null;
+  declineCode: string | null;
+  declineType: "soft" | "hard" | null;
+  enteredAt: string;
+}
+
 export interface InternalSubscriptionDetailResponse {
   subscription: InternalSubscriptionDetail;
   plan: SubscriptionPlanDetail | null;
   events: SubscriptionEventRow[];
   orders: SubscriptionOrderRow[];
+  dunning: SubscriptionDunningInfo | null;
 }
 
 export const internalSubscriptionDetailKey = (id: string) =>

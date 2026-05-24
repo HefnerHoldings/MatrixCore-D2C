@@ -40,6 +40,7 @@ import {
   type LoyaltyTierLite,
   type SubscriptionEventRow,
   type SubscriptionOrderRow,
+  type SubscriptionDunningInfo,
 } from "@/hooks/useAdminApi";
 
 type AbonnementDetaljDrawerProps = {
@@ -753,6 +754,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
   const plan = data?.plan ?? null;
   const events = data?.events ?? [];
   const orders = data?.orders ?? [];
+  const dunning: SubscriptionDunningInfo | null = data?.dunning ?? null;
 
   const activePhase = useMemo(
     () => (plan ? pickActivePhase(plan.phases, sub?.currentCycleNumber ?? 0) : null),
@@ -1017,6 +1019,69 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                   />
                 </div>
               </section>
+
+              {/* Dunning-status */}
+              {dunning && (
+                <section
+                  className={`rounded-md border p-4 ${dunning.currentStage === "hard_cancel" ? "border-rose-200 bg-rose-50/40" : "border-amber-200 bg-amber-50/40"}`}
+                  data-testid="section-dunning"
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <div className={`text-[11px] tracking-wider uppercase font-medium ${dunning.currentStage === "hard_cancel" ? "text-rose-700" : "text-amber-700"}`}>
+                      {t("abonnement.drawer.dunningSection", "Dunning / betalingssvikt")}
+                    </div>
+                    {dunning.declineType && (
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${dunning.declineType === "hard" ? "bg-rose-100 text-rose-700 border-rose-200" : "bg-amber-100 text-amber-700 border-amber-200"}`}
+                        data-testid="badge-decline-type"
+                      >
+                        {dunning.declineType === "hard" ? t("abonnement.drawer.dunning.hard", "Hard decline") : t("abonnement.drawer.dunning.soft", "Soft decline")}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-6">
+                    <StatRow
+                      label={t("abonnement.drawer.dunning.stage", "Stage")}
+                      value={
+                        <span className={`font-mono ${dunning.currentStage === "hard_cancel" ? "text-rose-700" : "text-amber-700"}`} data-testid="text-dunning-stage">
+                          {dunning.currentStage}
+                        </span>
+                      }
+                      testId="row-dunning-stage"
+                    />
+                    <StatRow
+                      label={t("abonnement.drawer.dunning.attempts", "Forsøk")}
+                      value={dunning.attempts}
+                      testId="text-dunning-attempts"
+                    />
+                    {dunning.declineCode && (
+                      <StatRow
+                        label={t("abonnement.drawer.dunning.declineCode", "Avvisningskode")}
+                        value={<span className="font-mono text-[12px]" data-testid="text-decline-code">{dunning.declineCode}</span>}
+                        testId="row-decline-code"
+                      />
+                    )}
+                    {dunning.nextAttemptAt && (
+                      <StatRow
+                        label={t("abonnement.drawer.dunning.nextAttempt", "Neste forsøk")}
+                        value={formatDateTime(dunning.nextAttemptAt)}
+                        testId="text-dunning-next-attempt"
+                      />
+                    )}
+                    {dunning.lastFailureReason && (
+                      <div className="col-span-2 mt-1">
+                        <div className="text-[11px] text-slate-500 mb-0.5">{t("abonnement.drawer.dunning.failureReason", "Siste feilmelding")}</div>
+                        <div className="text-[12px] text-slate-700 font-mono bg-white border border-slate-200 rounded px-2 py-1 break-all" data-testid="text-dunning-reason">
+                          {dunning.lastFailureReason}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-2" data-testid="text-dunning-entered">
+                    {t("abonnement.drawer.dunning.enteredAt", "Dunning startet")} {formatDateTime(dunning.enteredAt)}
+                  </div>
+                </section>
+              )}
 
               {/* Hendelseslogg */}
               <section>

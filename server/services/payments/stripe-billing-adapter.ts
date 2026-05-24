@@ -14,6 +14,7 @@
 // reference: "noop-fallback" }` slik at den eksisterende faktura-flyten
 // fortsatt tar over (samme adferd som NoopBillingAdapter).
 
+import Stripe from "stripe";
 import { logger } from "../../logger";
 import { db } from "../../db";
 import { eq, and, desc } from "drizzle-orm";
@@ -100,8 +101,21 @@ export class StripeBillingAdapter implements BillingAdapter {
     } catch (err: unknown) {
       const code = err instanceof PaymentProviderError ? err.code : "unknown";
       const msg = err instanceof Error ? err.message : String(err);
-      logger.error(TAG, `Off-session belasting feilet for sub ${subscriptionId}`, { code, msg });
-      return { ok: false, chargeMethod: "psp_charge", error: `${code}: ${msg}` };
+
+      // Task #3139 — Hent Stripe decline_code fra den opprinnelige Stripe-feilen
+      // (tilgjengelig som `cause` på PaymentProviderError).
+      let declineCode: string | undefined;
+      const rawCause = err instanceof PaymentProviderError ? err.cause : err;
+      if (rawCause instanceof Stripe.errors.StripeCardError) {
+        declineCode = (rawCause as Stripe.errors.StripeCardError & { decline_code?: string }).decline_code
+          ?? rawCause.code
+          ?? undefined;
+      } else if (rawCause instanceof Stripe.errors.StripeError) {
+        declineCode = rawCause.code ?? undefined;
+      }
+
+      logger.error(TAG, `Off-session belasting feilet for sub ${subscriptionId}`, { code, msg, declineCode: declineCode ?? null });
+      return { ok: false, chargeMethod: "psp_charge", error: `${code}: ${msg}`, declineCode };
     }
   }
 }

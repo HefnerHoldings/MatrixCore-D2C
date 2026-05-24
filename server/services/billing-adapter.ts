@@ -29,6 +29,11 @@ export interface BillingAdapterResult {
   chargeMethod: BillingChargeMethod;
   reference?: string;
   error?: string;
+  /**
+   * PSP-spesifikk avvisnings-kode (f.eks. Stripe `decline_code`).
+   * Brukes av dunning-motoren til å klassifisere soft vs hard decline.
+   */
+  declineCode?: string;
 }
 
 export interface BillingAdapter {
