@@ -154,6 +154,7 @@ export function registerRevenueActionRoutes(app: Express): void {
     status: z.enum(["open", "approved", "done", "dismissed"]).optional(),
     outcome: z.string().max(2000).optional(),
     assignedTo: z.string().max(200).nullable().optional(),
+    savedMrrOre: z.number().int().nonnegative().optional(),
   });
 
   app.patch("/api/admin/revenue/actions/:id", requireAdmin, asyncHandler(async (req, res) => {
@@ -163,7 +164,7 @@ export function registerRevenueActionRoutes(app: Express): void {
     if (!parsed.success) {
       return res.status(400).json({ error: "Ugyldig input", details: parsed.error.flatten() });
     }
-    const { status, outcome, assignedTo } = parsed.data;
+    const { status, outcome, assignedTo, savedMrrOre } = parsed.data;
 
     // Approval gating: actions that requiresApproval=true cannot transition
     // directly from open → done. They must go open → approved → done.
@@ -207,12 +208,15 @@ export function registerRevenueActionRoutes(app: Express): void {
     // Back-fill agent_runs når action lukkes: sett outcome + saved_mrr_ore
     if (status === "done" || status === "dismissed") {
       const agentRunOutcome = status === "done" ? "success" : "rejected";
-      const savedMrrOre = status === "done" ? estimatedMrrOre : 0;
+      // Use explicitly provided savedMrrOre if given, otherwise fall back to estimated
+      const actualSavedMrrOre = status === "done"
+        ? (savedMrrOre !== undefined ? savedMrrOre : estimatedMrrOre)
+        : 0;
       await db.execute(sql`
         UPDATE agent_runs
         SET
           outcome = ${agentRunOutcome},
-          saved_mrr_ore = ${savedMrrOre},
+          saved_mrr_ore = ${actualSavedMrrOre},
           outcome_note = ${outcome ?? null},
           updated_at = NOW()
         WHERE revenue_action_id = ${id}

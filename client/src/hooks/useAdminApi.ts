@@ -11816,16 +11816,19 @@ export function usePatchRevenueAction() {
       status,
       outcome,
       assignedTo,
+      savedMrrOre,
     }: {
       id: string;
       status?: string;
       outcome?: string;
       assignedTo?: string | null;
+      savedMrrOre?: number;
     }) => {
       const res = await apiRequest("PATCH", `/api/admin/revenue/actions/${id}`, {
         ...(status !== undefined ? { status } : {}),
         ...(outcome !== undefined ? { outcome } : {}),
         ...(assignedTo !== undefined ? { assignedTo } : {}),
+        ...(savedMrrOre !== undefined ? { savedMrrOre } : {}),
       });
       return res.json();
     },

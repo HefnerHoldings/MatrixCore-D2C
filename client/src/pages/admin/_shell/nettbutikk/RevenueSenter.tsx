@@ -80,11 +80,30 @@ function CustomerName({ action }: { action: RevenueAction | RevenueProfile }) {
 function OutcomeInput({
   onSubmit,
   onCancel,
+  showSavedMrr = false,
+  estimatedMrrOre = 0,
 }: {
-  onSubmit: (outcome: string) => void;
+  onSubmit: (outcome: string, savedMrrOre?: number) => void;
   onCancel: () => void;
+  showSavedMrr?: boolean;
+  estimatedMrrOre?: number;
 }) {
   const [val, setVal] = useState("");
+  const [mrrKr, setMrrKr] = useState(
+    estimatedMrrOre > 0 ? String((estimatedMrrOre / 100).toFixed(0)) : "",
+  );
+
+  const handleSubmit = () => {
+    let savedMrrOre: number | undefined;
+    if (showSavedMrr) {
+      const parsed = parseFloat(mrrKr.replace(",", "."));
+      if (!isNaN(parsed) && parsed >= 0) {
+        savedMrrOre = Math.round(parsed * 100);
+      }
+    }
+    onSubmit(val, savedMrrOre);
+  };
+
   return (
     <div className="mt-2 flex flex-col gap-1.5" data-testid="outcome-input-area">
       <textarea
@@ -94,10 +113,33 @@ function OutcomeInput({
         onChange={(e) => setVal(e.target.value)}
         data-testid="input-outcome"
       />
+      {showSavedMrr && (
+        <div className="flex items-center gap-2">
+          <label className="text-[10px] text-slate-500 whitespace-nowrap" htmlFor="input-saved-mrr">
+            Faktisk reddet MRR (kr):
+          </label>
+          <input
+            id="input-saved-mrr"
+            type="number"
+            min="0"
+            step="1"
+            className="w-28 text-xs border border-slate-300 rounded px-1.5 py-1 focus:outline-none focus:ring-1 focus:ring-blue-400"
+            placeholder={estimatedMrrOre > 0 ? String((estimatedMrrOre / 100).toFixed(0)) : "0"}
+            value={mrrKr}
+            onChange={(e) => setMrrKr(e.target.value)}
+            data-testid="input-saved-mrr"
+          />
+          {estimatedMrrOre > 0 && (
+            <span className="text-[10px] text-slate-400">
+              (estimert: {formatOreAsKr(estimatedMrrOre)} kr)
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex gap-1.5">
         <button
           className="px-2 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700"
-          onClick={() => onSubmit(val)}
+          onClick={handleSubmit}
           data-testid="btn-submit-outcome"
         >
           Bekreft
@@ -125,8 +167,8 @@ function ActionRow({ action }: { action: RevenueAction }) {
   const handleApprove = () => {
     patch.mutate({ id: action.id, status: "approved" });
   };
-  const handleClose = (status: "done" | "dismissed", outcome: string) => {
-    patch.mutate({ id: action.id, status, outcome });
+  const handleClose = (status: "done" | "dismissed", outcome: string, savedMrrOre?: number) => {
+    patch.mutate({ id: action.id, status, outcome, ...(savedMrrOre !== undefined ? { savedMrrOre } : {}) });
     setClosingWith(null);
     setExpanded(false);
   };
@@ -224,8 +266,10 @@ function ActionRow({ action }: { action: RevenueAction }) {
 
       {expanded && closingWith && (
         <OutcomeInput
-          onSubmit={(outcome) => handleClose(closingWith, outcome)}
+          onSubmit={(outcome, savedMrrOre) => handleClose(closingWith, outcome, savedMrrOre)}
           onCancel={() => { setExpanded(false); setClosingWith(null); }}
+          showSavedMrr={closingWith === "done"}
+          estimatedMrrOre={action.estimatedMrrAtRiskOre}
         />
       )}
     </div>
