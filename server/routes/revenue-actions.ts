@@ -1,0 +1,294 @@
+// Task #3144 — Revenue Action Queue API.
+//
+// Endepunkter:
+//   GET  /api/admin/revenue/actions          — handlingskø (filter: status, type, priority)
+//   PATCH /api/admin/revenue/actions/:id     — oppdater status (approve/done/dismissed + outcome)
+//   GET  /api/admin/revenue/profiles         — kundehelse-oversikt
+//   POST /api/admin/revenue/score            — manuell trigger av scoring-jobb
+//   GET  /api/admin/revenue/actions/:id      — enkelt action
+
+import type { Express } from "express";
+import { db } from "../db";
+import { sql } from "drizzle-orm";
+import { requireAdmin, requireSuperAdmin } from "../auth";
+import { asyncHandler } from "./shared";
+import { z } from "zod";
+import { REVENUE_ACTIONS_DDL } from "@shared/schema/revenue-actions";
+import { logAudit } from "../audit";
+
+let tablesEnsured: Promise<void> | null = null;
+async function ensureTables() {
+  if (!tablesEnsured) {
+    tablesEnsured = db.execute(REVENUE_ACTIONS_DDL).then(() => {}).catch((err) => {
+      tablesEnsured = null;
+      throw err;
+    });
+  }
+  return tablesEnsured;
+}
+
+export function registerRevenueActionRoutes(app: Express): void {
+  // -----------------------------------------------------------------------
+  // GET /api/admin/revenue/actions
+  //   ?status=open|approved|done|dismissed  (default: open)
+  //   ?type=dunning_follow_up|...
+  //   ?priority=high|medium|low
+  //   ?assignedTo=<text>
+  //   ?limit=50
+  // -----------------------------------------------------------------------
+  app.get("/api/admin/revenue/actions", requireAdmin, asyncHandler(async (req, res) => {
+    await ensureTables();
+
+    const status = typeof req.query.status === "string" && req.query.status ? req.query.status : "open";
+    const type = typeof req.query.type === "string" && req.query.type ? req.query.type : null;
+    const priority = typeof req.query.priority === "string" && req.query.priority ? req.query.priority : null;
+    const assignedTo = typeof req.query.assignedTo === "string" && req.query.assignedTo ? req.query.assignedTo : null;
+    const limitRaw = Number(req.query.limit ?? 50);
+    const limit = Math.min(200, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 50));
+
+    const rows = await db.execute(sql`
+      SELECT
+        ra.id,
+        ra.tenant_id,
+        ra.customer_id,
+        ra.subscription_id,
+        ra.action_type,
+        ra.priority,
+        ra.suggested_action,
+        ra.estimated_mrr_at_risk_ore,
+        ra.expected_effect,
+        ra.requires_approval,
+        ra.assigned_to,
+        ra.due_at,
+        ra.status,
+        ra.outcome,
+        ra.closed_at,
+        ra.created_at,
+        c.first_name,
+        c.last_name,
+        c.email,
+        c.phone,
+        crp.churn_probability,
+        crp.payment_health_score,
+        crp.total_mrr_ore AS customer_mrr_ore
+      FROM revenue_actions ra
+      LEFT JOIN customers c ON c.id = ra.customer_id
+      LEFT JOIN customer_revenue_profiles crp ON crp.customer_id = ra.customer_id
+      WHERE ra.status = ${status}
+        ${type ? sql`AND ra.action_type = ${type}` : sql``}
+        ${priority ? sql`AND ra.priority = ${priority}` : sql``}
+        ${assignedTo ? sql`AND ra.assigned_to = ${assignedTo}` : sql``}
+      ORDER BY
+        CASE ra.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC,
+        ra.estimated_mrr_at_risk_ore DESC,
+        ra.due_at ASC NULLS LAST,
+        ra.created_at DESC
+      LIMIT ${limit}
+    `);
+
+    const actions = (rows.rows as Array<Record<string, unknown>>).map((r) => ({
+      id: String(r.id ?? ""),
+      tenantId: String(r.tenant_id ?? ""),
+      customerId: String(r.customer_id ?? ""),
+      subscriptionId: r.subscription_id ? String(r.subscription_id) : null,
+      actionType: String(r.action_type ?? ""),
+      priority: String(r.priority ?? "medium"),
+      suggestedAction: r.suggested_action ? String(r.suggested_action) : null,
+      estimatedMrrAtRiskOre: Number(r.estimated_mrr_at_risk_ore ?? 0),
+      expectedEffect: r.expected_effect ? String(r.expected_effect) : null,
+      requiresApproval: Boolean(r.requires_approval),
+      assignedTo: r.assigned_to ? String(r.assigned_to) : null,
+      dueAt: r.due_at ? new Date(r.due_at as string).toISOString() : null,
+      status: String(r.status ?? "open"),
+      outcome: r.outcome ? String(r.outcome) : null,
+      closedAt: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
+      createdAt: new Date(r.created_at as string).toISOString(),
+      customer: {
+        firstName: r.first_name ? String(r.first_name) : null,
+        lastName: r.last_name ? String(r.last_name) : null,
+        email: r.email ? String(r.email) : null,
+        phone: r.phone ? String(r.phone) : null,
+      },
+      churnProbability: r.churn_probability !== null ? Number(r.churn_probability) : null,
+      paymentHealthScore: r.payment_health_score !== null ? Number(r.payment_health_score) : null,
+      customerMrrOre: Number(r.customer_mrr_ore ?? 0),
+    }));
+
+    res.json({ actions, total: actions.length, status, type, priority });
+  }));
+
+  // -----------------------------------------------------------------------
+  // GET /api/admin/revenue/actions/:id
+  // -----------------------------------------------------------------------
+  app.get("/api/admin/revenue/actions/:id", requireAdmin, asyncHandler(async (req, res) => {
+    await ensureTables();
+    const { id } = req.params;
+
+    const rows = await db.execute(sql`
+      SELECT ra.*, c.first_name, c.last_name, c.email, c.phone,
+             crp.churn_probability, crp.payment_health_score, crp.usage_health_score,
+             crp.total_mrr_ore AS customer_mrr_ore, crp.ltv_ore
+      FROM revenue_actions ra
+      LEFT JOIN customers c ON c.id = ra.customer_id
+      LEFT JOIN customer_revenue_profiles crp ON crp.customer_id = ra.customer_id
+      WHERE ra.id = ${id}
+      LIMIT 1
+    `);
+
+    if (rows.rows.length === 0) {
+      return res.status(404).json({ error: "Action ikke funnet" });
+    }
+
+    const r = rows.rows[0] as Record<string, unknown>;
+    res.json(r);
+  }));
+
+  // -----------------------------------------------------------------------
+  // PATCH /api/admin/revenue/actions/:id
+  //   Body: { status, outcome?, assignedTo? }
+  // -----------------------------------------------------------------------
+  // requiresApproval is intentionally omitted: it is set at action-creation time
+  // by server-side rules (determineActions) and must not be mutable by API clients.
+  // This prevents privilege-escalation via PATCH { requiresApproval: false } → done.
+  const patchSchema = z.object({
+    status: z.enum(["open", "approved", "done", "dismissed"]).optional(),
+    outcome: z.string().max(2000).optional(),
+    assignedTo: z.string().max(200).nullable().optional(),
+  });
+
+  app.patch("/api/admin/revenue/actions/:id", requireAdmin, asyncHandler(async (req, res) => {
+    await ensureTables();
+    const { id } = req.params;
+    const parsed = patchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Ugyldig input", details: parsed.error.flatten() });
+    }
+    const { status, outcome, assignedTo } = parsed.data;
+
+    // Approval gating: actions that requiresApproval=true cannot transition
+    // directly from open → done. They must go open → approved → done.
+    if (status === "done") {
+      const current = await db.execute(sql`
+        SELECT status, requires_approval FROM revenue_actions WHERE id = ${id} LIMIT 1
+      `);
+      if (current.rows.length === 0) {
+        return res.status(404).json({ error: "Action ikke funnet" });
+      }
+      const row = current.rows[0] as Record<string, unknown>;
+      if (Boolean(row.requires_approval) && String(row.status) !== "approved") {
+        return res.status(422).json({
+          error: "Godkjenning mangler",
+          message: "Denne handlingen krever godkjenning før den kan fullføres. Bruk «Godkjenn» først.",
+        });
+      }
+    }
+
+    const isClosed = status === "done" || status === "dismissed";
+    const closedAt = isClosed ? new Date() : null;
+
+    await db.execute(sql`
+      UPDATE revenue_actions SET
+        ${status !== undefined ? sql`status = ${status},` : sql``}
+        ${outcome !== undefined ? sql`outcome = ${outcome},` : sql``}
+        ${assignedTo !== undefined ? sql`assigned_to = ${assignedTo},` : sql``}
+        ${closedAt ? sql`closed_at = ${closedAt.toISOString()},` : sql``}
+        id = id
+      WHERE id = ${id}
+    `);
+
+    // Audit-logg for godkjennings- og avslutnings-overganger.
+    if (status === "approved" || status === "done" || status === "dismissed") {
+      await logAudit(req, `revenue_action.${status}`, "revenue_action", id, {
+        outcome: outcome ?? null,
+        assignedTo: assignedTo ?? null,
+      }).catch(() => { /* ikke-blokkerende */ });
+    }
+
+    const updated = await db.execute(sql`
+      SELECT * FROM revenue_actions WHERE id = ${id} LIMIT 1
+    `);
+    res.json(updated.rows[0] ?? { id });
+  }));
+
+  // -----------------------------------------------------------------------
+  // GET /api/admin/revenue/profiles
+  //   ?limit=100&sortBy=churn_probability|payment_health_score|total_mrr_ore
+  //   &sortDir=desc|asc
+  //   ?search=<name/email>
+  // -----------------------------------------------------------------------
+  app.get("/api/admin/revenue/profiles", requireAdmin, asyncHandler(async (req, res) => {
+    await ensureTables();
+
+    const limitRaw = Number(req.query.limit ?? 100);
+    const limit = Math.min(500, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 100));
+    const sortBy = typeof req.query.sortBy === "string" ? req.query.sortBy : "churn_probability";
+    const sortDir = req.query.sortDir === "asc" ? "ASC" : "DESC";
+    const search = typeof req.query.search === "string" && req.query.search ? req.query.search.trim() : null;
+
+    const SORT_COLS: Record<string, string> = {
+      churn_probability: "crp.churn_probability",
+      payment_health_score: "crp.payment_health_score",
+      total_mrr_ore: "crp.total_mrr_ore",
+      ltv_ore: "crp.ltv_ore",
+    };
+    const sortCol = SORT_COLS[sortBy] ?? "crp.churn_probability";
+
+    const rows = await db.execute(sql`
+      SELECT
+        crp.*,
+        c.first_name,
+        c.last_name,
+        c.email,
+        c.phone,
+        (SELECT COUNT(*)::int FROM revenue_actions ra
+         WHERE ra.customer_id = crp.customer_id AND ra.status = 'open') AS open_actions_count
+      FROM customer_revenue_profiles crp
+      LEFT JOIN customers c ON c.id = crp.customer_id
+      ${search
+        ? sql`WHERE (c.first_name ILIKE ${"%" + search + "%"}
+               OR c.last_name ILIKE ${"%" + search + "%"}
+               OR c.email ILIKE ${"%" + search + "%"})`
+        : sql``}
+      ORDER BY ${sql.raw(sortCol)} ${sql.raw(sortDir)} NULLS LAST
+      LIMIT ${limit}
+    `);
+
+    const profiles = (rows.rows as Array<Record<string, unknown>>).map((r) => ({
+      customerId: String(r.customer_id ?? ""),
+      tenantId: String(r.tenant_id ?? ""),
+      paymentHealthScore: Number(r.payment_health_score ?? 100),
+      usageHealthScore: Number(r.usage_health_score ?? 100),
+      churnProbability: Number(r.churn_probability ?? 0),
+      expansionPotential: Number(r.expansion_potential ?? 0),
+      totalMrrOre: Number(r.total_mrr_ore ?? 0),
+      ltvOre: Number(r.ltv_ore ?? 0),
+      lastPaymentStatus: r.last_payment_status ? String(r.last_payment_status) : null,
+      openDunningStage: r.open_dunning_stage ? String(r.open_dunning_stage) : null,
+      lastCalculatedAt: r.last_calculated_at ? new Date(r.last_calculated_at as string).toISOString() : null,
+      customer: {
+        firstName: r.first_name ? String(r.first_name) : null,
+        lastName: r.last_name ? String(r.last_name) : null,
+        email: r.email ? String(r.email) : null,
+        phone: r.phone ? String(r.phone) : null,
+      },
+      openActionsCount: Number(r.open_actions_count ?? 0),
+    }));
+
+    res.json({ profiles, total: profiles.length });
+  }));
+
+  // -----------------------------------------------------------------------
+  // POST /api/admin/revenue/score — manuell trigger (kun superadmin)
+  //   Kan utløse dyrt Claude-enrichment over hele kundebasen.
+  //   Krever superadmin-rolle; alle trigger-hendelser skrives til audit_logs.
+  // -----------------------------------------------------------------------
+  app.post("/api/admin/revenue/score", requireSuperAdmin, asyncHandler(async (req, res) => {
+    await logAudit(req, "revenue_health_scoring.manual_trigger", "revenue_scoring", null, {
+      triggeredBy: req.session?.userId ?? "unknown",
+    }).catch(() => { /* ikke-blokkerende */ });
+
+    const { processRevenueHealthScoring } = await import("../scheduler/revenue-health-scoring");
+    const stats = await processRevenueHealthScoring();
+    res.json({ ok: true, ...stats });
+  }));
+}

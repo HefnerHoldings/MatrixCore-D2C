@@ -111,6 +111,8 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // Abonnement-tilleggsider (Task #386 — plan-editor + kampanje-editor).
     "abo-kampanjer": { kind: "hubPage", hub: "nettbutikk", page: "abo-kampanjer" },
     "abo-planer": { kind: "hubPage", hub: "nettbutikk", page: "abo-planer" },
+    // Task #3144 — Revenue Action Queue
+    "revenue-senter": { kind: "hubPage", hub: "nettbutikk", page: "revenue-senter" },
     ref: { kind: "hubPage", hub: "nettbutikk", page: "ref" },
     svindel: { kind: "hubPage", hub: "nettbutikk", page: "svindel" },
     rabatt: { kind: "hubPage", hub: "nettbutikk", page: "rabatt" },

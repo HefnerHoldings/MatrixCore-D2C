@@ -1031,6 +1031,13 @@ async function runDailyTasks(): Promise<void> {
         const { processSubscriptionMrrSnapshot } = await import("./subscription-mrr-snapshot");
         return processSubscriptionMrrSnapshot();
       })(),
+      // Task #3144 — daglig revenue health scoring + action queue.
+      // Beregner health scores per kunde og oppretter revenue actions.
+      // Best-effort — feil her blokkerer ikke resten av daily tasks.
+      (async () => {
+        const { processRevenueHealthScoring } = await import("./revenue-health-scoring");
+        return processRevenueHealthScoring();
+      })(),
     ]);
 
     const tasks = [
@@ -1104,6 +1111,7 @@ async function runDailyTasks(): Promise<void> {
       "ProdSnapshotRefresh",
       "RlsNightlyDryRun",
       "SubscriptionMrrSnapshot",
+      "RevenueHealthScoring",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

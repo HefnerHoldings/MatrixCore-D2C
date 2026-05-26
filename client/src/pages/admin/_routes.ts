@@ -237,6 +237,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       abo: "AbonnementsMotoren",
       // Task #3142 — MRR-dashboard med Activation/Expansion/Contraction.
       "abo-mrr": "MrrDashboard",
+      // Task #3144 — Revenue Action Queue + Customer Health Overview.
+      "revenue-senter": "RevenueSenter",
       "abo-kampanjer": "Abokampanjer",
       // Task #386 — plan-editor for abonnementer
       "abo-planer": "Abonnementsplaner",

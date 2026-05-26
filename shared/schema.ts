@@ -71,3 +71,5 @@ export * from "./schema/edge-gate";
 
 export * from "./schema/restaurant-kitchen";
 
+// Task #3144 — Customer Revenue Profile + Revenue Action Queue
+export * from "./schema/revenue-actions";

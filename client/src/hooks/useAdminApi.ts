@@ -11690,6 +11690,7 @@ export function usePspWebhookEventDetail(id: string | null) {
   });
 }
 
+<<<<<<< HEAD
 // Task #3147 — Plan-detail drilldown: henter MRR-serie for én enkelt plan.
 export function useMrrPlanDetail(planId: string | null, months = 12) {
   const params = new URLSearchParams({ months: String(months) });
@@ -11699,5 +11700,139 @@ export function useMrrPlanDetail(planId: string | null, months = 12) {
     queryFn: () => fetchJson(`/api/admin/analytics/mrr?${params.toString()}`),
     enabled: planId !== null,
     staleTime: 5 * 60_000,
+=======
+// =====================================================================
+// Task #3144 — Revenue Action Queue + Customer Revenue Profiles
+// =====================================================================
+
+export interface RevenueActionCustomer {
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface RevenueAction {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  subscriptionId: string | null;
+  actionType: string;
+  priority: "high" | "medium" | "low";
+  suggestedAction: string | null;
+  estimatedMrrAtRiskOre: number;
+  expectedEffect: string | null;
+  requiresApproval: boolean;
+  assignedTo: string | null;
+  dueAt: string | null;
+  status: "open" | "approved" | "done" | "dismissed";
+  outcome: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  customer: RevenueActionCustomer;
+  churnProbability: number | null;
+  paymentHealthScore: number | null;
+  customerMrrOre: number;
+}
+
+export interface RevenueActionsResponse {
+  actions: RevenueAction[];
+  total: number;
+  status: string;
+  type: string | null;
+  priority: string | null;
+}
+
+export interface RevenueProfile {
+  customerId: string;
+  tenantId: string;
+  paymentHealthScore: number;
+  usageHealthScore: number;
+  churnProbability: number;
+  expansionPotential: number;
+  totalMrrOre: number;
+  ltvOre: number;
+  lastPaymentStatus: string | null;
+  openDunningStage: string | null;
+  lastCalculatedAt: string | null;
+  customer: RevenueActionCustomer;
+  openActionsCount: number;
+}
+
+export interface RevenueProfilesResponse {
+  profiles: RevenueProfile[];
+  total: number;
+}
+
+export function useRevenueActions(
+  status: string = "open",
+  type?: string,
+  priority?: string,
+  limit = 50,
+) {
+  const params = new URLSearchParams({ status, limit: String(limit) });
+  if (type) params.set("type", type);
+  if (priority) params.set("priority", priority);
+  return useQuery<RevenueActionsResponse>({
+    queryKey: ["/api/admin/revenue/actions", status, type ?? "", priority ?? "", limit],
+    queryFn: () => fetchJson<RevenueActionsResponse>(`/api/admin/revenue/actions?${params.toString()}`),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useRevenueProfiles(
+  sortBy: string = "churn_probability",
+  sortDir: "asc" | "desc" = "desc",
+  search?: string,
+  limit = 100,
+) {
+  const params = new URLSearchParams({ sortBy, sortDir, limit: String(limit) });
+  if (search) params.set("search", search);
+  return useQuery<RevenueProfilesResponse>({
+    queryKey: ["/api/admin/revenue/profiles", sortBy, sortDir, search ?? "", limit],
+    queryFn: () => fetchJson<RevenueProfilesResponse>(`/api/admin/revenue/profiles?${params.toString()}`),
+    staleTime: 60_000,
+  });
+}
+
+export function usePatchRevenueAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      status,
+      outcome,
+      assignedTo,
+    }: {
+      id: string;
+      status?: string;
+      outcome?: string;
+      assignedTo?: string | null;
+    }) => {
+      const res = await apiRequest("PATCH", `/api/admin/revenue/actions/${id}`, {
+        ...(status !== undefined ? { status } : {}),
+        ...(outcome !== undefined ? { outcome } : {}),
+        ...(assignedTo !== undefined ? { assignedTo } : {}),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue") });
+    },
+  });
+}
+
+export function useTriggerRevenueScoring() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/revenue/score", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue") });
+    },
+>>>>>>> de2e3d694 (Task #3144 — Customer Revenue Profile + Revenue Action Queue)
   });
 }
