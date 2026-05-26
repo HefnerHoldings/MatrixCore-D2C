@@ -37,6 +37,8 @@ import {
   usePrefetchInternalSubscription,
   useCancellationSurveyReport,
   useCancellationAiSummary,
+  useCancellationSurveyNotifyRecipients,
+  useUpdateCancellationSurveyNotifyRecipients,
   formatNok,
   type AtRiskSubscriptionRow,
   type InternalSubscriptionNextWindow,
@@ -640,6 +642,120 @@ function CancellationAiSummaryCard() {
             Generert {new Date(summary.generatedAt).toLocaleDateString("nb-NO")}
           </div>
         </>
+      )}
+    </Card>
+  );
+}
+
+// Task #3164 — Konfigurerbare e-postmottakere for kansellerings-survey-varsel.
+function SurveyVarselInnstillingerCard() {
+  const q = useCancellationSurveyNotifyRecipients();
+  const mutation = useUpdateCancellationSurveyNotifyRecipients();
+  const { toast } = useToast();
+
+  const [inputValue, setInputValue] = useState("");
+  const [localList, setLocalList] = useState<string[] | null>(null);
+
+  const recipients = localList ?? q.data?.recipients ?? [];
+  const fallbackActive = q.data?.fallbackActive ?? false;
+
+  const addEmail = () => {
+    const email = inputValue.trim();
+    if (!email) return;
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      toast({ title: "Ugyldig e-postadresse", variant: "destructive" });
+      return;
+    }
+    if (recipients.includes(email)) {
+      toast({ title: "Adressen er allerede lagt til" });
+      return;
+    }
+    setLocalList([...recipients, email]);
+    setInputValue("");
+  };
+
+  const removeEmail = (email: string) => {
+    setLocalList(recipients.filter((e) => e !== email));
+  };
+
+  const save = () => {
+    mutation.mutate(recipients, {
+      onSuccess: () => {
+        setLocalList(null);
+        toast({ title: "Mottakere lagret" });
+      },
+      onError: (err) => {
+        toast({ title: "Feil ved lagring", description: err.message, variant: "destructive" });
+      },
+    });
+  };
+
+  const isDirty = localList !== null;
+
+  return (
+    <Card
+      title="Varsel-mottakere"
+      subtitle="E-post ved nytt kansellerings-svar"
+    >
+      {q.isLoading && <StateNote testId="state-survey-notify-loading">Henter…</StateNote>}
+      {q.isError && <StateNote testId="state-survey-notify-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && (
+        <div className="space-y-3">
+          {fallbackActive && !isDirty && (
+            <StateNote testId="state-survey-notify-fallback">
+              Ingen adresser konfigurert — bruker <code className="text-[11px] bg-slate-100 px-1 rounded">SUPPORT_EMAIL</code> / <code className="text-[11px] bg-slate-100 px-1 rounded">ADMIN_EMAIL</code> som fallback.
+            </StateNote>
+          )}
+          {recipients.length > 0 && (
+            <ul className="space-y-1.5" data-testid="list-survey-notify-recipients">
+              {recipients.map((email) => (
+                <li key={email} className="flex items-center justify-between text-[12px] bg-slate-50 border border-slate-100 rounded px-2.5 py-1.5">
+                  <span className="text-slate-700 truncate" data-testid={`text-recipient-${email}`}>{email}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeEmail(email)}
+                    className="text-slate-400 hover:text-rose-500 ml-2 shrink-0"
+                    aria-label={`Fjern ${email}`}
+                    data-testid={`btn-remove-recipient-${email}`}
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex gap-2">
+            <input
+              type="email"
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addEmail(); } }}
+              placeholder="e-post@eksempel.no"
+              className="flex-1 text-[12px] border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
+              data-testid="input-survey-notify-email"
+            />
+            <button
+              type="button"
+              onClick={addEmail}
+              className="text-[12px] border border-slate-200 rounded px-3 py-1.5 hover:bg-slate-50"
+              data-testid="btn-add-survey-notify-email"
+            >
+              + Legg til
+            </button>
+          </div>
+          {isDirty && (
+            <button
+              type="button"
+              onClick={save}
+              disabled={mutation.isPending}
+              className="w-full text-[12px] bg-blue-600 text-white rounded px-3 py-1.5 hover:bg-blue-700 disabled:opacity-60"
+              data-testid="btn-save-survey-notify-recipients"
+            >
+              {mutation.isPending ? "Lagrer…" : "Lagre mottakere"}
+            </button>
+          )}
+        </div>
       )}
     </Card>
   );
@@ -2005,6 +2121,11 @@ export default function AbonnementsMotoren() {
       <div className="grid grid-cols-3 gap-4">
         <div className="col-span-2"><CancellationSurveyCard /></div>
         <div className="col-span-1"><CancellationAiSummaryCard /></div>
+      </div>
+
+      {/* Task #3164 — Varsel-mottakere for kansellerings-survey */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="col-span-1"><SurveyVarselInnstillingerCard /></div>
       </div>
 
       <AlleAbonnementerSeksjon onOpenAbo={onOpenAbo} />

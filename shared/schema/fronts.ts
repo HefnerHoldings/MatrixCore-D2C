@@ -296,6 +296,11 @@ export const SYSTEM_SETTING_KEYS = {
   // `shared/schema/cdp.ts` ({ initialDelayMs, maxDelayMs, timeoutMs }).
   // Lar drift heve timeout for store lister (50k+) uten ny deploy.
   CDP_MAILCHIMP_POLLING: "cdp_mailchimp_polling",
+  // Task #3164 — E-postadresser som skal motta varsel når en kunde leverer
+  // kansellerings-survey-svar. Lagres som JSONB-array med strenger.
+  // Fallback: SUPPORT_EMAIL → ADMIN_EMAIL env-var hvis listen er tom.
+  // Skjema: string[] (validert med Zod på PATCH-ruten).
+  CANCELLATION_SURVEY_NOTIFY_RECIPIENTS: "cancellation_survey_notify_recipients",
 } as const;
 
 // Task #2198 — Admin-overstyring av baseline for inntekts-estimat per søkeord.

@@ -16,6 +16,7 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
 import { requireAdmin, userCanAccessFront } from "../auth";
+import { asyncHandler } from "./shared";
 import {
   surveys as surveysTable,
   surveyVersions,
@@ -1648,4 +1649,27 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       res.status(500).json({ error: "internal_error" });
     }
   });
+
+  // Task #3164 — GET /api/admin/subscriptions/cancellation-survey-notify-recipients
+  // Returnerer nåværende mottakerliste fra system_settings.
+  // `fallbackActive: true` hvis listen er tom og env-var brukes som fallback.
+  app.get("/api/admin/subscriptions/cancellation-survey-notify-recipients", requireAdmin, asyncHandler(async (_req, res) => {
+    const { getSystemSetting } = await import("../storage/fronts");
+    const stored = await getSystemSetting<string[]>("cancellation_survey_notify_recipients");
+    const recipients = Array.isArray(stored) ? stored.map((e: string) => e.trim()).filter(Boolean) : [];
+    const fallbackActive = recipients.length === 0;
+    res.json({ recipients, fallbackActive });
+  }));
+
+  // Task #3164 — PUT /api/admin/subscriptions/cancellation-survey-notify-recipients
+  // Oppdaterer mottakerlisten i system_settings.
+  // Body: { recipients: string[] } — kan være tom for å tilbakestille til env-var-fallback.
+  app.put("/api/admin/subscriptions/cancellation-survey-notify-recipients", requireAdmin, asyncHandler(async (req, res) => {
+    const { setSystemSetting } = await import("../storage/fronts");
+    const rawList = Array.isArray(req.body?.recipients) ? req.body.recipients : [];
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const recipients: string[] = rawList.map((e: unknown) => String(e).trim()).filter((e: string) => emailRegex.test(e));
+    await setSystemSetting("cancellation_survey_notify_recipients", recipients);
+    res.json({ recipients });
+  }));
 }

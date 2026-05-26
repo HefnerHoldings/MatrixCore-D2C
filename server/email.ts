@@ -1275,9 +1275,23 @@ export async function sendCancellationSurveyNotification(params: {
     return false;
   }
 
-  const adminEmail = (process.env.SUPPORT_EMAIL || process.env.ADMIN_EMAIL || "").trim();
-  if (!adminEmail) {
-    console.warn("[Email] Ingen SUPPORT_EMAIL/ADMIN_EMAIL satt — kansellerings-survey-varsel ikke sendt");
+  // Task #3164 — Les mottakere fra system_settings, fall tilbake til env-var.
+  let recipients: string[] = [];
+  try {
+    const { storage: _storage } = await import('./storage');
+    const stored = await _storage.getSystemSetting<string[]>("cancellation_survey_notify_recipients");
+    if (Array.isArray(stored) && stored.length > 0) {
+      recipients = stored.map((e) => e.trim()).filter(Boolean);
+    }
+  } catch {
+    // Fallback til env-var nedenfor
+  }
+  if (recipients.length === 0) {
+    const envEmail = (process.env.SUPPORT_EMAIL || process.env.ADMIN_EMAIL || "").trim();
+    if (envEmail) recipients = [envEmail];
+  }
+  if (recipients.length === 0) {
+    console.warn("[Email] Ingen mottakere for kansellerings-survey-varsel (verken system_settings eller SUPPORT_EMAIL/ADMIN_EMAIL satt)");
     return false;
   }
 
@@ -1309,16 +1323,18 @@ ${freeTextLine}${savedByLine}
 <p style="color:#999;font-size:12px">Sendt automatisk fra MatrixCORE. Svar til kunden direkte på deres kontaktadresse.</p>
 </div>`;
 
-    await logAndSend(client, {
-      type: "cancellation_survey_notify",
-      to: adminEmail,
-      from,
-      subject: `[Kansellering] Nytt survey-svar — ${params.reason}`,
-      html,
-      relatedEntityType: "subscription",
-      relatedEntityId: params.subscriptionId,
-      metadata: { reason: params.reason },
-    });
+    for (const recipient of recipients) {
+      await logAndSend(client, {
+        type: "cancellation_survey_notify",
+        to: recipient,
+        from,
+        subject: `[Kansellering] Nytt survey-svar — ${params.reason}`,
+        html,
+        relatedEntityType: "subscription",
+        relatedEntityId: params.subscriptionId,
+        metadata: { reason: params.reason },
+      });
+    }
 
     _surveyNotifyThrottle.set(params.subscriptionId, now);
     return true;

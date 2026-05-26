@@ -12046,3 +12046,24 @@ export function useApproveAgentRun() {
     },
   });
 }
+
+// Task #3164 — Survey-varsel mottakere (system_settings).
+export function useCancellationSurveyNotifyRecipients() {
+  return useQuery<{ recipients: string[]; fallbackActive: boolean }>({
+    queryKey: ["/api/admin/subscriptions/cancellation-survey-notify-recipients"],
+    queryFn: () => fetchJson("/api/admin/subscriptions/cancellation-survey-notify-recipients"),
+  });
+}
+
+export function useUpdateCancellationSurveyNotifyRecipients() {
+  const qc = useQueryClient();
+  return useMutation<{ recipients: string[] }, Error, string[]>({
+    mutationFn: async (recipients) => {
+      const res = await apiRequest("PUT", "/api/admin/subscriptions/cancellation-survey-notify-recipients", { recipients });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscriptions/cancellation-survey-notify-recipients"] });
+    },
+  });
+}
