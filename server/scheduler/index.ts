@@ -1334,6 +1334,7 @@ let isPmAgentSignalsRunning = false;
 let isTrackingFlushRunning = false;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
+let mrrStartupBackfillRan = false;
 let isHourlyTasksRunning = false;
 
 export function startScheduler(intervalMinutes: number = 180): void {
@@ -1366,6 +1367,10 @@ export function startScheduler(intervalMinutes: number = 180): void {
   // Task #3177 — Kjør MRR-backfill automatisk ved server-oppstart hvis
   // snapshot-tabellen er tom. Fire-and-forget (non-blocking) slik at server
   // ikke blokkeres under oppstart. Dekker siste 12 måneder bakover.
+  // Task #3188 — In-process boolean-guard: selv ved rask restart-loop kan
+  // backfill kun starte én gang per prosess-levetid.
+  if (!mrrStartupBackfillRan) {
+    mrrStartupBackfillRan = true;
   (async () => {
     try {
       const { db } = await import("../db");
@@ -1397,6 +1402,7 @@ export function startScheduler(intervalMinutes: number = 180): void {
       logger.warn("MrrBackfill", "Oppstarts-backfill feilet", { error: String(e) });
     }
   })();
+  } // end if (!mrrStartupBackfillRan)
 
   runScheduler();
 
