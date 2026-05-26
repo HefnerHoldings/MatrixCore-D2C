@@ -1363,6 +1363,41 @@ export function startScheduler(intervalMinutes: number = 180): void {
     })
     .catch((e: unknown) => logger.warn("Scheduler", "Schedule run backfill failed", { error: String(e) }));
 
+  // Task #3177 — Kjør MRR-backfill automatisk ved server-oppstart hvis
+  // snapshot-tabellen er tom. Fire-and-forget (non-blocking) slik at server
+  // ikke blokkeres under oppstart. Dekker siste 12 måneder bakover.
+  (async () => {
+    try {
+      const { db } = await import("../db");
+      const { sql } = await import("drizzle-orm");
+      const [countRow] = (await db.execute<{ cnt: string }>(sql`
+        SELECT COUNT(*)::text AS cnt FROM subscription_mrr_snapshots LIMIT 1
+      `)).rows;
+      const isEmpty = !countRow || Number(countRow.cnt) === 0;
+      if (!isEmpty) return;
+
+      logger.info("MrrBackfill", "subscription_mrr_snapshots er tom — starter bakgrunns-backfill for siste 12 måneder");
+      const { processSubscriptionMrrSnapshot } = await import("./subscription-mrr-snapshot");
+      const today = new Date();
+      let ok = 0;
+      let fail = 0;
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+        try {
+          const result = await processSubscriptionMrrSnapshot(d);
+          logger.info("MrrBackfill", `Backfill ${result.date}: ${result.planCount} plan(er), activation=${result.totalActivation} churn=${result.totalChurn}`);
+          ok++;
+        } catch (e: unknown) {
+          logger.warn("MrrBackfill", `Backfill feilet for måned -${i}`, { error: String(e) });
+          fail++;
+        }
+      }
+      logger.info("MrrBackfill", `Ferdig — ${ok} måneder OK, ${fail} feilet`);
+    } catch (e: unknown) {
+      logger.warn("MrrBackfill", "Oppstarts-backfill feilet", { error: String(e) });
+    }
+  })();
+
   runScheduler();
 
   quickTasksInterval = setInterval(async () => {
