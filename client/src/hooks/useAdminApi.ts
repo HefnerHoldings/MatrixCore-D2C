@@ -11972,6 +11972,26 @@ export function useTriggerAgentEval() {
   });
 }
 
+// Task #3183 — Superadmin-knapp for MRR-utfall-backfill i Agent Control Tower
+export interface BackfillOutcomesResult {
+  ok: boolean;
+  doneCount: number;
+  dismissedCount: number;
+}
+
+export function useBackfillAgentOutcomes() {
+  const qc = useQueryClient();
+  return useMutation<BackfillOutcomesResult, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/revenue/agents/backfill-outcomes", {});
+      return res.json() as Promise<BackfillOutcomesResult>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue/agents") });
+    },
+  });
+}
+
 // =====================================================================
 // Task #3146 — MRR backfill
 // Task #3154 — Fremgangs-indikator under backfill (SSE-streaming)

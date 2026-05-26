@@ -22,6 +22,7 @@ import {
   useAgentRuns,
   usePatchAgentConfig,
   useTriggerAgentEval,
+  useBackfillAgentOutcomes,
   useApproveAgentRun,
   formatOreAsKr,
   type RevenueAction,
@@ -29,6 +30,8 @@ import {
   type AgentKpi,
   type AgentRun,
 } from "@/hooks/useAdminApi";
+import { useAdminRole } from "@/hooks/useAdminRole";
+import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("abo");
@@ -918,7 +921,12 @@ function AgentControlTowerTab() {
   const [agentFilter, setAgentFilter] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState("");
   const triggerEval = useTriggerAgentEval();
+  const backfill = useBackfillAgentOutcomes();
   const [evalSummary, setEvalSummary] = useState<string | null>(null);
+  const [backfillDone, setBackfillDone] = useState(false);
+  const { rolle } = useAdminRole();
+  const isSuperAdmin = rolle === "superadmin";
+  const { toast } = useToast();
 
   const { data: kpis, isLoading: kpisLoading, isError: kpisError } = useAgentKpis();
   const { data: runs, isLoading: runsLoading } = useAgentRuns({
@@ -935,6 +943,25 @@ function AgentControlTowerTab() {
     });
   };
 
+  const handleBackfill = () => {
+    backfill.mutate(undefined, {
+      onSuccess: (data) => {
+        setBackfillDone(true);
+        toast({
+          title: "Backfill fullført",
+          description: `${data.doneCount} kjøringer satt til vellykket, ${data.dismissedCount} satt til avvist.`,
+        });
+      },
+      onError: (err) => {
+        toast({
+          title: "Backfill feilet",
+          description: err.message || "Ukjent feil",
+          variant: "destructive",
+        });
+      },
+    });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
@@ -944,14 +971,27 @@ function AgentControlTowerTab() {
             Autonome agenter som driver dunning, churn-reduksjon og trial-konvertering.
           </p>
         </div>
-        <button
-          className="px-3 py-1.5 text-xs rounded bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors border border-slate-200"
-          onClick={handleEval}
-          disabled={triggerEval.isPending}
-          data-testid="btn-run-eval"
-        >
-          {triggerEval.isPending ? "Kjører eval…" : "Kjør eval-rapport"}
-        </button>
+        <div className="flex items-center gap-2">
+          {isSuperAdmin && (
+            <button
+              className="px-3 py-1.5 text-xs rounded bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors border border-amber-200 disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={handleBackfill}
+              disabled={backfill.isPending || backfillDone}
+              data-testid="btn-backfill-outcomes"
+              title="Oppdaterer agent_runs-rader med outcome='pending' basert på tilknyttede revenue_actions (done→success, dismissed→rejected)"
+            >
+              {backfill.isPending ? "Kjører backfill…" : backfillDone ? "Backfill kjørt" : "Back-fill historiske utfall"}
+            </button>
+          )}
+          <button
+            className="px-3 py-1.5 text-xs rounded bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors border border-slate-200"
+            onClick={handleEval}
+            disabled={triggerEval.isPending}
+            data-testid="btn-run-eval"
+          >
+            {triggerEval.isPending ? "Kjører eval…" : "Kjør eval-rapport"}
+          </button>
+        </div>
       </div>
 
       {evalSummary && (
