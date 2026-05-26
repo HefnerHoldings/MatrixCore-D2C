@@ -31,6 +31,7 @@ import {
   useSwapSubscriptionPlan,
   fetchSwapPlanPreview,
   useCancellationResponsesForCustomer,
+  useCancellationResponseForSubscription,
   type SwapPreviewResponse,
   type SwapTiming,
   useSetNextBilling,
@@ -1117,8 +1118,8 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
               </section>
 
               {/* Ordrer */}
-              {/* Task #3141 — kansellerings-survey-svar for denne kunden */}
-              <CancellationSurveySection customerId={sub?.customerId ?? null} />
+              {/* Task #3165 — kansellerings-survey-svar for dette abonnementet */}
+              <CancellationSurveySection subscriptionId={id} customerId={sub?.customerId ?? null} />
 
               <section>
                 <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("abonnement.drawer.ordersSection", "Ordrer (siste 20)")}</div>
@@ -1264,27 +1265,69 @@ const REASON_LABEL: Record<string, string> = {
   found_alternative: "Fant alternativ",
 };
 
-function CancellationSurveySection({ customerId }: { customerId: string | null }) {
-  const q = useCancellationResponsesForCustomer(customerId);
-  const responses: CancellationFreeTextItem[] = q.data?.responses ?? [];
-  if (!customerId) return null;
-  if (q.isLoading) return null;
+const SAVED_BY_LABEL: Record<string, string> = {
+  pause: "pauset abonnement",
+  skip_next: "hoppet over neste",
+  none: "",
+};
+
+function SurveyResponseCard({ r }: { r: CancellationFreeTextItem }) {
+  return (
+    <div className="px-3 py-3 space-y-1.5" data-testid={`row-cancel-survey-${r.id}`}>
+      <div className="flex items-center justify-between">
+        <span
+          className="inline-flex items-center text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-100"
+          data-testid="badge-cancel-reason"
+        >
+          {REASON_LABEL[r.reason] ?? r.reason}
+        </span>
+        <span className="text-[10px] text-slate-400" data-testid="text-cancel-survey-date">
+          {new Date(r.createdAt).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" })}
+        </span>
+      </div>
+      {r.freeText && (
+        <p className="text-[12px] text-slate-700 leading-relaxed" data-testid="text-cancel-freetext">
+          {r.freeText}
+        </p>
+      )}
+      {r.savedBy && r.savedBy !== "none" && (
+        <span className="text-[10px] text-emerald-600 block" data-testid="text-cancel-savedby">
+          Beholdt via: {SAVED_BY_LABEL[r.savedBy] ?? r.savedBy}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Task #3165 — bruker subscriptionId som primær oppslag (1:1 med kansellering).
+// Faller tilbake til customerId-oppslag for abonnementer uten direkte treff.
+function CancellationSurveySection({
+  subscriptionId,
+  customerId,
+}: {
+  subscriptionId: string;
+  customerId: string | null;
+}) {
+  const bySubQ = useCancellationResponseForSubscription(subscriptionId);
+  const byCustomerQ = useCancellationResponsesForCustomer(
+    bySubQ.isSuccess && !bySubQ.data?.response ? customerId : null,
+  );
+
+  const isLoading = bySubQ.isLoading || byCustomerQ.isLoading;
+
+  const responses: CancellationFreeTextItem[] = bySubQ.data?.response
+    ? [bySubQ.data.response]
+    : (byCustomerQ.data?.responses ?? []);
+
+  if (isLoading) return null;
   if (responses.length === 0) return null;
+
   return (
     <section data-testid="section-cancellation-survey">
       <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kansellerings-svar</div>
       <div className="border border-slate-200 rounded-md divide-y divide-slate-100 overflow-hidden">
         {responses.map((r) => (
-          <div key={r.id} className="px-3 py-2" data-testid={`row-cancel-survey-${r.id}`}>
-            <div className="flex items-center justify-between mb-0.5">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">{REASON_LABEL[r.reason] ?? r.reason}</span>
-              <span className="text-[10px] text-slate-400">{new Date(r.createdAt).toLocaleDateString("nb-NO")}</span>
-            </div>
-            {r.freeText && <p className="text-[12px] text-slate-700">{r.freeText}</p>}
-            {r.savedBy && r.savedBy !== "none" && (
-              <span className="text-[10px] text-emerald-600 mt-0.5 block">Beholdt via: {r.savedBy}</span>
-            )}
-          </div>
+          <SurveyResponseCard key={r.id} r={r} />
         ))}
       </div>
     </section>

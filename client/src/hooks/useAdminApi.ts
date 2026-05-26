@@ -4948,6 +4948,15 @@ export function useCancellationResponsesForCustomer(customerId: string | null | 
   });
 }
 
+// Task #3165 — hent kansellerings-survey-svar for ett spesifikt abonnement (primær oppslag).
+export function useCancellationResponseForSubscription(subscriptionId: string | null | undefined) {
+  return useQuery<{ response: CancellationFreeTextItem | null }>({
+    queryKey: ["/api/admin/subscriptions/cancellation-survey/subscription", subscriptionId],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/${subscriptionId}/cancellation-survey`),
+    enabled: !!subscriptionId,
+  });
+}
+
 // Lar ekstra-kort prefetche detalj-data når en rad hover-es i lista,
 // slik at drawer-åpningen oppleves momentan. Bruker queryClient direkte
 // så hooks-trærne ikke må endres for hver ny prefetch-trigger.

@@ -552,6 +552,26 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
   }));
 
   // ---------------------------------------------------------------
+  // GET /api/admin/subscriptions/:subscriptionId/cancellation-survey
+  //
+  // Task #3165 — hent kansellerings-survey-svar for ett spesifikt abonnement.
+  // Bruker subscriptionId som primær oppslag (unique index i tabellen).
+  // ---------------------------------------------------------------
+  app.get("/api/admin/subscriptions/:subscriptionId/cancellation-survey", requireAdmin, asyncHandler(async (req, res) => {
+    const { subscriptionCancellationResponses } = await import("@shared/schema");
+    const { eq, and } = await import("drizzle-orm");
+    const tenantId = (req as { tenantContext?: { tenantId: string } | null }).tenantContext?.tenantId ?? null;
+    const conditions = [eq(subscriptionCancellationResponses.subscriptionId, req.params.subscriptionId)];
+    if (tenantId) conditions.push(eq(subscriptionCancellationResponses.tenantId, tenantId));
+    const rows = await db
+      .select()
+      .from(subscriptionCancellationResponses)
+      .where(and(...conditions))
+      .limit(1);
+    res.json({ response: rows[0] ?? null });
+  }));
+
+  // ---------------------------------------------------------------
   // GET /api/admin/subscriptions/cancellation-survey/customer/:customerId
   //
   // Task #3141 — vis kansellerings-svar for én spesifikk kunde.
