@@ -408,4 +408,66 @@ export function registerRevenueActionRoutes(app: Express): void {
 
     res.json({ ok: true });
   }));
+
+  // -----------------------------------------------------------------------
+  // Task #3171 — Back-fill MRR credits for already-closed revenue actions
+  //
+  // POST /api/admin/revenue/agents/backfill-outcomes  (superadmin only)
+  //
+  // Finner alle revenue_actions med status 'done' eller 'dismissed' som har
+  // tilknyttede agent_runs-rader som fortsatt er stuck på outcome='pending',
+  // og oppdaterer dem med korrekt outcome + saved_mrr_ore.
+  //
+  //   done      → outcome='success',  saved_mrr_ore = estimated_mrr_at_risk_ore
+  //   dismissed → outcome='rejected', saved_mrr_ore = 0
+  //
+  // Idempotent: bare rader med outcome='pending' berøres.
+  // -----------------------------------------------------------------------
+  app.post("/api/admin/revenue/agents/backfill-outcomes", requireSuperAdmin, asyncHandler(async (req, res) => {
+    await ensureTables();
+
+    // done-handlinger: sett outcome='success' og kopier estimated_mrr_at_risk_ore
+    const doneResult = await db.execute(sql`
+      UPDATE agent_runs ar
+      SET
+        outcome      = 'success',
+        saved_mrr_ore = COALESCE(ra.estimated_mrr_at_risk_ore, 0),
+        outcome_note = 'backfill-outcomes',
+        updated_at   = NOW()
+      FROM revenue_actions ra
+      WHERE ar.revenue_action_id = ra.id
+        AND ra.status = 'done'
+        AND ar.outcome = 'pending'
+    `);
+
+    // dismissed-handlinger: sett outcome='rejected', saved_mrr_ore=0
+    const dismissedResult = await db.execute(sql`
+      UPDATE agent_runs ar
+      SET
+        outcome      = 'rejected',
+        saved_mrr_ore = 0,
+        outcome_note = 'backfill-outcomes',
+        updated_at   = NOW()
+      FROM revenue_actions ra
+      WHERE ar.revenue_action_id = ra.id
+        AND ra.status = 'dismissed'
+        AND ar.outcome = 'pending'
+    `);
+
+    const doneCount      = doneResult.rowCount ?? 0;
+    const dismissedCount = dismissedResult.rowCount ?? 0;
+
+    await logAudit(req, "agent_runs.backfill_outcomes", "agent_runs", null, {
+      doneCount,
+      dismissedCount,
+      triggeredBy: req.session?.userId ?? "superadmin",
+    }).catch(() => { /* ikke-blokkerende */ });
+
+    res.json({
+      ok: true,
+      doneCount,
+      dismissedCount,
+      total: doneCount + dismissedCount,
+    });
+  }));
 }
