@@ -11,7 +11,7 @@
 // KPI-cards: Total MRR, Vekstrate, ARR, Aktive, Churn Rate, Snitt MRR/kunde, Estimert LTV.
 // Stablet søylediagram (Recharts) + drilldown-tabell per plan med CSV-eksport.
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   NerveShell,
@@ -223,7 +223,18 @@ function exportPlanDetailCsv(planName: string, series: MrrSeriesRow[]) {
 // ---------------------------------------------------------------
 // Empty-state komponent
 // ---------------------------------------------------------------
-function EmptyState() {
+function EmptyState({ isFillingData }: { isFillingData?: boolean }) {
+  if (isFillingData) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-center" data-testid="mrr-filling-state">
+        <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
+        <div className="text-slate-700 font-medium mb-1">Fyller historiske data…</div>
+        <div className="text-slate-500 text-sm max-w-sm">
+          Bygger MRR-snapshot for de siste 12 månedene. Dette tar vanligvis noen sekunder.
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center" data-testid="mrr-empty-state">
       <div className="text-4xl mb-3">📊</div>
@@ -548,6 +559,21 @@ export default function MrrDashboard() {
   const { data, isLoading, isError, error } = useMrrDashboard(months);
   const backfill = useMrrBackfill();
 
+  // Task #3155 — Auto-backfill når dashboardet er tomt.
+  // Kjøres én gang per mount (ref-guard) når data er ferdig lastet og tom.
+  // Idempotent: serveren re-skriver eksisterende snapshots uten bieffekter.
+  const autoBackfillFiredRef = useRef(false);
+  useEffect(() => {
+    if (autoBackfillFiredRef.current) return;
+    if (isLoading || isError) return;
+    const series = data?.series ?? [];
+    if (series.length > 0) return;
+    autoBackfillFiredRef.current = true;
+    backfill.mutateAsync({ months }).catch(() => {
+      // Feil logges stille — brukeren kan klikke "Kjør backfill" manuelt.
+    });
+  }, [isLoading, isError, data, months, backfill]);
+
   const handleExportSeries = useCallback(() => {
     if (data?.series) exportSeriesCsv(data.series);
   }, [data]);
@@ -747,7 +773,7 @@ export default function MrrDashboard() {
             Feil: {(error as Error).message}
           </div>
         )}
-        {!isLoading && !isError && !hasData && <EmptyState />}
+        {!isLoading && !isError && !hasData && <EmptyState isFillingData={backfill.isPending} />}
         {!isLoading && !isError && hasData && <MrrStackedChart series={series} />}
       </Card>
 
