@@ -1197,6 +1197,11 @@ const REVENUE_TABS = [
 export default function RevenueSenter() {
   const [activeTab, setActiveTab] = useState<"handlingsko" | "kundehelse" | "agenter">("handlingsko");
 
+  const { data: pendingRunsData } = useAgentRuns({ outcome: "pending", limit: 100 });
+  const pendingApprovalCount = (pendingRunsData?.runs ?? []).filter(
+    (r) => r.approvalRequired && r.outcome === "pending"
+  ).length;
+
   return (
     <NerveShell
       brand="MatrixCORE"
@@ -1223,7 +1228,17 @@ export default function RevenueSenter() {
                   : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
               }`}
             >
-              {t.label}
+              <span className="flex items-center gap-1.5">
+                {t.label}
+                {t.id === "agenter" && pendingApprovalCount > 0 && (
+                  <span
+                    className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold bg-amber-500 text-white leading-none"
+                    data-testid="badge-pending-approval-count"
+                  >
+                    {pendingApprovalCount}
+                  </span>
+                )}
+              </span>
             </button>
           ))}
         </div>
