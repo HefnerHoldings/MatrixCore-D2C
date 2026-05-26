@@ -102,23 +102,108 @@ function fmtPct(pct: number): string {
 // ---------------------------------------------------------------
 // Stablet søylediagram
 // ---------------------------------------------------------------
-function MrrStackedChart({ series }: { series: MrrSeriesRow[] }) {
-  const { t } = useTranslation();
 
-  const data = series.map((r) => ({
-    month: r.month,
-    [t("mrr.existing", "Eksisterende")]: Math.round(r.existingMrrOre / 100),
-    [t("mrr.activation", "Aktivering")]: Math.round(r.activationMrrOre / 100),
-    [t("mrr.expansion", "Ekspansjon")]: Math.round(r.expansionMrrOre / 100),
-    [t("mrr.contraction", "Kontraksjon")]: -Math.round(r.contractionMrrOre / 100),
-    [t("mrr.churn", "Churn")]: -Math.round(r.churnMrrOre / 100),
-  }));
+// Custom tooltip — viser «Mangler data» for måneder uten snapshot.
+function MrrChartTooltip({ active, payload, label }: {
+  active?: boolean;
+  payload?: Array<{ name: string; value: number; fill: string; payload: { _isMissing?: boolean } }>;
+  label?: string;
+}) {
+  if (!active || !payload?.length) return null;
+  const isMissing = payload[0]?.payload?._isMissing;
+  return (
+    <div
+      style={{ fontSize: 12, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff", padding: "8px 12px", boxShadow: "0 2px 8px rgba(0,0,0,.08)" }}
+      data-testid="mrr-chart-tooltip"
+    >
+      <div style={{ fontWeight: 600, color: "#334155", marginBottom: 4 }}>{label}</div>
+      {isMissing ? (
+        <div style={{ color: "#94a3b8", fontStyle: "italic" }}>
+          Mangler snapshot-data for denne måneden — ikke nødvendigvis null-aktivitet
+        </div>
+      ) : (
+        payload.map((p) => (
+          <div key={p.name} style={{ display: "flex", justifyContent: "space-between", gap: 16 }}>
+            <span style={{ color: p.fill }}>{p.name}</span>
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>
+              {Math.abs(p.value).toLocaleString("nb-NO")} kr
+            </span>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+// Tegner stiplet grå søyle med «?» for måneder uten data.
+function MissingBarShape(props: {
+  x?: number;
+  y?: number;
+  width?: number;
+  payload?: { _isMissing?: boolean };
+}) {
+  const { x = 0, y = 0, width = 0, payload } = props;
+  if (!payload?._isMissing || width <= 0) return null;
+  const h = 38;
+  const bx = x + 2;
+  const by = y - h;
+  const bw = Math.max(width - 4, 1);
+  return (
+    <g aria-label="Mangler data">
+      <rect
+        x={bx}
+        y={by}
+        width={bw}
+        height={h}
+        fill="#f8fafc"
+        stroke="#94a3b8"
+        strokeWidth={1.5}
+        strokeDasharray="4 3"
+        rx={3}
+      />
+      <text
+        x={bx + bw / 2}
+        y={by + h / 2}
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fontSize={11}
+        fill="#94a3b8"
+        fontWeight="600"
+      >
+        ?
+      </text>
+    </g>
+  );
+}
+
+function MrrStackedChart({ series, missingMonths }: { series: MrrSeriesRow[]; missingMonths?: string[] }) {
+  const { t } = useTranslation();
 
   const existingKey = t("mrr.existing", "Eksisterende");
   const activationKey = t("mrr.activation", "Aktivering");
   const expansionKey = t("mrr.expansion", "Ekspansjon");
   const contractionKey = t("mrr.contraction", "Kontraksjon");
   const churnKey = t("mrr.churn", "Churn");
+
+  // Slå sammen faktiske måneder og manglende, sorter kronologisk.
+  const seriesMap = new Map(series.map((r) => [r.month, r]));
+  const allMonthKeys = [
+    ...new Set([...series.map((r) => r.month), ...(missingMonths ?? [])]),
+  ].sort();
+
+  const data = allMonthKeys.map((month) => {
+    const r = seriesMap.get(month);
+    return {
+      month,
+      _isMissing: !r,
+      _marker: 0,
+      [existingKey]: r ? Math.round(r.existingMrrOre / 100) : 0,
+      [activationKey]: r ? Math.round(r.activationMrrOre / 100) : 0,
+      [expansionKey]: r ? Math.round(r.expansionMrrOre / 100) : 0,
+      [contractionKey]: r ? -Math.round(r.contractionMrrOre / 100) : 0,
+      [churnKey]: r ? -Math.round(r.churnMrrOre / 100) : 0,
+    };
+  });
 
   return (
     <div data-testid="chart-mrr-stacked" className="w-full">
@@ -132,16 +217,23 @@ function MrrStackedChart({ series }: { series: MrrSeriesRow[] }) {
             tickLine={false}
             axisLine={false}
           />
-          <Tooltip
-            formatter={(value: number, name: string) => [`${Math.abs(value).toLocaleString("nb-NO")} kr`, name]}
-            contentStyle={{ fontSize: 12, border: "1px solid #e2e8f0", borderRadius: 6 }}
-          />
+          <Tooltip content={<MrrChartTooltip />} />
           <Legend iconSize={10} wrapperStyle={{ fontSize: 12 }} />
           <Bar dataKey={existingKey} stackId="a" fill={MRR_COLORS.existing} radius={[0, 0, 0, 0]} />
           <Bar dataKey={activationKey} stackId="a" fill={MRR_COLORS.activation} />
           <Bar dataKey={expansionKey} stackId="a" fill={MRR_COLORS.expansion} />
           <Bar dataKey={contractionKey} stackId="a" fill={MRR_COLORS.contraction} />
           <Bar dataKey={churnKey} stackId="a" fill={MRR_COLORS.churn} radius={[0, 0, 0, 0]} />
+          {/* Stiplet plassholder for måneder uten snapshot-data */}
+          <Bar
+            dataKey="_marker"
+            stackId="missing"
+            fill="transparent"
+            shape={<MissingBarShape />}
+            legendType="none"
+            tooltipType="none"
+            isAnimationActive={false}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -954,7 +1046,9 @@ export default function MrrDashboard() {
         {!isLoading && !isError && !hasData && (
           <EmptyState isFillingData={backfill.isPending} progress={backfill.progress} />
         )}
-        {!isLoading && !isError && hasData && <MrrStackedChart series={series} />}
+        {!isLoading && !isError && hasData && (
+          <MrrStackedChart series={series} missingMonths={completeness?.missingMonths} />
+        )}
       </Card>
 
       {/* Månedlig tabell */}
