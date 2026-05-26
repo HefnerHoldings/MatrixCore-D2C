@@ -58,7 +58,7 @@ interface SaveOfferResult {
   requiresApproval: boolean;
 }
 
-function ruleBasedOffer(input: CancellationSaveInput): SaveOfferResult {
+export function ruleBasedOffer(input: CancellationSaveInput): SaveOfferResult {
   const ltv = input.ltvOre ?? 0;
   const planValue = input.planValueOre ?? 0;
   const churn = input.churnProbability ?? 50;

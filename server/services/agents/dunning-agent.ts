@@ -43,7 +43,7 @@ interface DunningClassification {
   requiresApproval: boolean;
 }
 
-function ruleBasedClassify(input: DunningAgentInput): DunningClassification {
+export function ruleBasedClassify(input: DunningAgentInput): DunningClassification {
   const health = input.paymentHealthScore ?? 50;
   const ltv = input.ltvOre ?? 0;
   const planValue = input.planValueOre ?? 0;
