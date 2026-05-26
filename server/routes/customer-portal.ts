@@ -1401,6 +1401,42 @@ export function registerCustomerPortalRoutes(app: Express) {
         }).catch((err) => {
           logger.warn("CustomerPortal", "Kansellerings-survey-varsel feilet", { error: String(err) });
         });
+        // Task #3145 — Cancellation Save Agent (fire-and-forget; ikke-blokkerende).
+        setImmediate(async () => {
+          try {
+            const { runCancellationSaveAgent } = await import("../services/agents/cancellation-save-agent");
+            const profileRow = (await db.execute(sql`
+              SELECT churn_probability, payment_health_score, ltv_ore
+              FROM customer_revenue_profiles WHERE customer_id = ${owned.customer.id} LIMIT 1
+            `)).rows[0] as { churn_probability?: number; payment_health_score?: number; ltv_ore?: number } | undefined;
+            const subValueRow = (await db.execute(sql`
+              SELECT recurring_amount FROM subscriptions WHERE id = ${owned.sub.id} LIMIT 1
+            `)).rows[0] as { recurring_amount?: number } | undefined;
+            const cancellationCount = ((await db.execute(sql`
+              SELECT COUNT(*)::int AS cnt FROM subscription_cancellation_responses
+              WHERE customer_id = ${owned.customer.id}
+            `)).rows[0] as { cnt?: number })?.cnt ?? 0;
+            const subAgeMonths = Math.floor(
+              (Date.now() - new Date(owned.sub.createdAt ?? Date.now()).getTime()) / (1000 * 60 * 60 * 24 * 30)
+            );
+            await runCancellationSaveAgent({
+              subscriptionId: owned.sub.id,
+              customerId: owned.customer.id,
+              surveyResponseId: null,
+              reason: parsed.data.reason,
+              freeText: parsed.data.freeText?.trim() || null,
+              churnProbability: profileRow?.churn_probability ?? null,
+              paymentHealthScore: profileRow?.payment_health_score ?? null,
+              planValueOre: typeof subValueRow?.recurring_amount === "number" ? subValueRow.recurring_amount : null,
+              ltvOre: profileRow?.ltv_ore ?? null,
+              subscriptionAgeMonths: subAgeMonths,
+              previousCancellations: cancellationCount,
+              tenantId: owned.customer.tenantId ?? "matrixcore",
+            });
+          } catch (err) {
+            logger.warn("CustomerPortal", "CancellationSaveAgent feilet (soft)", { error: String(err) });
+          }
+        });
         return res.json({ ok: true });
       } catch (err) {
         logger.error("CustomerPortal", "Failed to save cancellation survey", { error: String(err) });

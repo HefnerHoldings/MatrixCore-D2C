@@ -11690,7 +11690,6 @@ export function usePspWebhookEventDetail(id: string | null) {
   });
 }
 
-<<<<<<< HEAD
 // Task #3147 — Plan-detail drilldown: henter MRR-serie for én enkelt plan.
 export function useMrrPlanDetail(planId: string | null, months = 12) {
   const params = new URLSearchParams({ months: String(months) });
@@ -11700,7 +11699,9 @@ export function useMrrPlanDetail(planId: string | null, months = 12) {
     queryFn: () => fetchJson(`/api/admin/analytics/mrr?${params.toString()}`),
     enabled: planId !== null,
     staleTime: 5 * 60_000,
-=======
+  });
+}
+
 // =====================================================================
 // Task #3144 — Revenue Action Queue + Customer Revenue Profiles
 // =====================================================================
@@ -11833,6 +11834,114 @@ export function useTriggerRevenueScoring() {
     onSuccess: () => {
       qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue") });
     },
->>>>>>> de2e3d694 (Task #3144 — Customer Revenue Profile + Revenue Action Queue)
+  });
+}
+
+// =====================================================================
+// Task #3145 — Agent Control Tower: KPIs + runs + config
+// =====================================================================
+
+export interface AgentKpi {
+  agentType: "dunning_intelligence" | "cancellation_save" | "trial_conversion";
+  totalRuns: number;
+  successRate: number;
+  savedMrrOre: number;
+  failedRuns: number;
+  avgLatencyMs: number | null;
+  avgCostUsd: number | null;
+  promptVersion: string;
+  enabled: boolean;
+  lastRunAt: string | null;
+}
+
+export interface AgentRun {
+  id: string;
+  tenantId: string;
+  agentType: string;
+  triggeredBy: string | null;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  modelUsed: string | null;
+  promptVersion: string | null;
+  approvalRequired: boolean;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  outcome: "pending" | "success" | "rejected" | "no_action" | "error";
+  outcomeNote: string | null;
+  savedMrrOre: number;
+  latencyMs: number | null;
+  costUsd: number | null;
+  revenueActionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentRunsResponse {
+  runs: AgentRun[];
+  total: number;
+}
+
+export function useAgentKpis() {
+  return useQuery<AgentKpi[]>({
+    queryKey: ["/api/admin/revenue/agents/kpis"],
+    queryFn: () => fetchJson<AgentKpi[]>("/api/admin/revenue/agents/kpis"),
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+  });
+}
+
+export function useAgentRuns(opts: {
+  agentType?: string;
+  outcome?: string;
+  limit?: number;
+  offset?: number;
+} = {}) {
+  const params = new URLSearchParams();
+  if (opts.agentType) params.set("agentType", opts.agentType);
+  if (opts.outcome) params.set("outcome", opts.outcome);
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.offset) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  return useQuery<AgentRunsResponse>({
+    queryKey: ["/api/admin/revenue/agents/runs", opts.agentType ?? "", opts.outcome ?? "", opts.limit ?? 50, opts.offset ?? 0],
+    queryFn: () => fetchJson<AgentRunsResponse>(`/api/admin/revenue/agents/runs${qs ? "?" + qs : ""}`),
+    staleTime: 30_000,
+  });
+}
+
+export function usePatchAgentConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      agentType,
+      enabled,
+      approvalThreshold,
+    }: {
+      agentType: string;
+      enabled?: boolean;
+      approvalThreshold?: string;
+    }) => {
+      const res = await apiRequest("PATCH", `/api/admin/revenue/agents/${agentType}/config`, {
+        ...(enabled !== undefined ? { enabled } : {}),
+        ...(approvalThreshold !== undefined ? { approvalThreshold } : {}),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue/agents") });
+    },
+  });
+}
+
+export function useTriggerAgentEval() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/revenue/agents/eval", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue/agents") });
+    },
   });
 }

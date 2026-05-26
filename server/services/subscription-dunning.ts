@@ -248,6 +248,40 @@ export async function triggerDunning(args: {
   await sendStageNotification(args.subscriptionId, first, /*attempt*/ 0, args.failureReason, now);
 
   logger.info(TAG, `Triggered dunning for ${args.subscriptionId} (reason: ${args.failureReason}, declineType: ${declineType ?? "unknown"})`);
+
+  // Task #3145 — Dunning Intelligence Agent (fire-and-forget; ikke-blokkerende).
+  setImmediate(async () => {
+    try {
+      const { runDunningAgent } = await import("./agents/dunning-agent");
+      // Hent customer_id og helse-profil for å berike agent-input
+      const subRow = (await db.execute(sql`
+        SELECT customer_id, recurring_amount, tenant_id
+        FROM subscriptions WHERE id = ${args.subscriptionId} LIMIT 1
+      `)).rows[0] as { customer_id?: string; recurring_amount?: number; tenant_id?: string } | undefined;
+
+      const profileRow = subRow?.customer_id ? (await db.execute(sql`
+        SELECT payment_health_score, ltv_ore, open_dunning_stage
+        FROM customer_revenue_profiles WHERE customer_id = ${subRow.customer_id} LIMIT 1
+      `)).rows[0] as { payment_health_score?: number; ltv_ore?: number; open_dunning_stage?: string } | undefined : undefined;
+
+      await runDunningAgent({
+        subscriptionId: args.subscriptionId,
+        customerId: subRow?.customer_id ?? null,
+        declineCode: args.declineCode ?? null,
+        declineType: declineType,
+        failureReason: args.failureReason,
+        dunningStage: first.stage,
+        paymentHealthScore: profileRow?.payment_health_score ?? null,
+        planValueOre: typeof subRow?.recurring_amount === "number" ? subRow.recurring_amount : null,
+        ltvOre: profileRow?.ltv_ore ?? null,
+        tenantId: subRow?.tenant_id ?? "matrixcore",
+        triggeredBy: args.subscriptionId,
+      });
+    } catch (err) {
+      logger.warn(TAG, "DunningAgent fire-and-forget feilet", { error: String(err) });
+    }
+  });
+
   return { stage: first.stage, created: true };
 }
 

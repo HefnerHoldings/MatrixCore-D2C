@@ -1038,6 +1038,18 @@ async function runDailyTasks(): Promise<void> {
         const { processRevenueHealthScoring } = await import("./revenue-health-scoring");
         return processRevenueHealthScoring();
       })(),
+      // Task #3145 — daglig trial-konverterings-agent.
+      // Overvåker aktive trials (≤14 dager igjen), klassifiserer engasjement
+      // og oppretter revenue_actions for de med lav/passivt engasjement.
+      (async () => {
+        const { runTrialConversionAgent } = await import("../services/agents/trial-conversion-agent");
+        return runTrialConversionAgent();
+      })(),
+      // Task #3145 — ukentlig agent eval (idempotent per mandag).
+      (async () => {
+        const { processAgentEvalJob } = await import("./agent-eval-job");
+        return processAgentEvalJob();
+      })(),
     ]);
 
     const tasks = [
@@ -1112,6 +1124,8 @@ async function runDailyTasks(): Promise<void> {
       "RlsNightlyDryRun",
       "SubscriptionMrrSnapshot",
       "RevenueHealthScoring",
+      "TrialConversionAgent",
+      "AgentEvalJob",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

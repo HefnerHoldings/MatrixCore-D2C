@@ -18,9 +18,15 @@ import {
   useRevenueProfiles,
   usePatchRevenueAction,
   useTriggerRevenueScoring,
+  useAgentKpis,
+  useAgentRuns,
+  usePatchAgentConfig,
+  useTriggerAgentEval,
   formatOreAsKr,
   type RevenueAction,
   type RevenueProfile,
+  type AgentKpi,
+  type AgentRun,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -532,15 +538,364 @@ function KundehelseTab() {
 }
 
 // -----------------------------------------------------------------------
+// Tab 3: Agent Control Tower
+// -----------------------------------------------------------------------
+const AGENT_TYPE_LABELS: Record<string, string> = {
+  dunning_intelligence: "Dunning Intelligence",
+  cancellation_save: "Cancellation Save",
+  trial_conversion: "Trial Conversion",
+};
+
+const AGENT_TYPE_DESCRIPTIONS: Record<string, string> = {
+  dunning_intelligence: "Klassifiserer avviste betalinger og velger optimalt tiltak via Claude.",
+  cancellation_save: "Svarer på kanselleringsundersøkelser med personalisert save-offer.",
+  trial_conversion: "Overvåker trial-abonnenter og anbefaler konverteringstiltak.",
+};
+
+const OUTCOME_COLORS: Record<string, string> = {
+  pending: "bg-slate-100 text-slate-600",
+  success: "bg-green-100 text-green-700",
+  rejected: "bg-red-100 text-red-700",
+  no_action: "bg-slate-100 text-slate-500",
+  error: "bg-red-200 text-red-800",
+};
+
+const OUTCOME_LABELS: Record<string, string> = {
+  pending: "Venter",
+  success: "Vellykket",
+  rejected: "Avvist",
+  no_action: "Ingen handling",
+  error: "Feil",
+};
+
+const THRESHOLD_LABELS: Record<string, string> = {
+  low: "Lav (auto-utfør)",
+  medium: "Middels (krev godkjenning)",
+  high: "Høy (alltid godkjenning)",
+};
+
+function AgentKpiCard({ kpi }: { kpi: AgentKpi }) {
+  const patch = usePatchAgentConfig();
+
+  const handleToggle = () => {
+    patch.mutate({ agentType: kpi.agentType, enabled: !kpi.enabled });
+  };
+
+  const handleThreshold = (threshold: string) => {
+    patch.mutate({ agentType: kpi.agentType, approvalThreshold: threshold });
+  };
+
+  return (
+    <div
+      className={`rounded-lg border p-4 transition-colors ${kpi.enabled ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50 opacity-70"}`}
+      data-testid={`agent-card-${kpi.agentType}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-sm text-slate-800" data-testid={`agent-name-${kpi.agentType}`}>
+              {AGENT_TYPE_LABELS[kpi.agentType] ?? kpi.agentType}
+            </span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${kpi.enabled ? "bg-green-100 text-green-700 border border-green-200" : "bg-slate-100 text-slate-500 border border-slate-200"}`}
+              data-testid={`badge-enabled-${kpi.agentType}`}
+            >
+              {kpi.enabled ? "Aktiv" : "Inaktiv"}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+            {AGENT_TYPE_DESCRIPTIONS[kpi.agentType] ?? ""}
+          </p>
+        </div>
+        <button
+          className={`shrink-0 px-2 py-1 text-xs rounded transition-colors ${kpi.enabled ? "bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-slate-200" : "bg-green-50 text-green-700 hover:bg-green-100 border border-green-200"}`}
+          onClick={handleToggle}
+          disabled={patch.isPending}
+          data-testid={`btn-toggle-${kpi.agentType}`}
+        >
+          {kpi.enabled ? "Deaktiver" : "Aktiver"}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3 mt-3">
+        <div className="text-center">
+          <div className="text-lg font-bold text-slate-800" data-testid={`kpi-runs-${kpi.agentType}`}>{kpi.totalRuns}</div>
+          <div className="text-[10px] text-slate-400">Kjøringer (30d)</div>
+        </div>
+        <div className="text-center">
+          <div className={`text-lg font-bold ${kpi.successRate >= 70 ? "text-green-700" : kpi.successRate >= 40 ? "text-amber-600" : "text-red-600"}`} data-testid={`kpi-success-${kpi.agentType}`}>
+            {kpi.totalRuns > 0 ? `${kpi.successRate}%` : "—"}
+          </div>
+          <div className="text-[10px] text-slate-400">Suksessrate</div>
+        </div>
+        <div className="text-center">
+          <div className="text-lg font-bold text-emerald-700" data-testid={`kpi-saved-mrr-${kpi.agentType}`}>
+            {kpi.savedMrrOre > 0 ? `${formatOreAsKr(kpi.savedMrrOre)} kr` : "—"}
+          </div>
+          <div className="text-[10px] text-slate-400">Reddet MRR</div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3 mt-3 pt-3 border-t border-slate-100">
+        <div className="flex-1 min-w-0">
+          <div className="text-[10px] text-slate-400 mb-0.5">Godkjennings-policy</div>
+          <select
+            className="text-xs border border-slate-200 rounded px-2 py-1 bg-white w-full"
+            value={
+              kpi.totalRuns === 0 ? "medium" : "medium"
+            }
+            onChange={(e) => handleThreshold(e.target.value)}
+            disabled={patch.isPending}
+            data-testid={`select-threshold-${kpi.agentType}`}
+          >
+            {Object.entries(THRESHOLD_LABELS).map(([val, label]) => (
+              <option key={val} value={val}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-[10px] text-slate-400">Siste kjøring</div>
+          <div className="text-[10px] text-slate-600 font-medium" data-testid={`kpi-last-run-${kpi.agentType}`}>
+            {kpi.lastRunAt
+              ? new Date(kpi.lastRunAt).toLocaleDateString("nb-NO")
+              : "Aldri"}
+          </div>
+        </div>
+      </div>
+
+      {kpi.avgLatencyMs !== null && (
+        <div className="flex items-center gap-4 mt-2 text-[10px] text-slate-400">
+          <span>Snitt latens: <span className="text-slate-600">{kpi.avgLatencyMs}ms</span></span>
+          {kpi.avgCostUsd !== null && (
+            <span>Snitt kostnad: <span className="text-slate-600">${kpi.avgCostUsd?.toFixed(5)}</span></span>
+          )}
+          <span>Prompt: <span className="text-slate-600">{kpi.promptVersion}</span></span>
+          {kpi.failedRuns > 0 && (
+            <span className="text-red-500">{kpi.failedRuns} feil</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AgentRunRow({ run }: { run: AgentRun }) {
+  const [expanded, setExpanded] = useState(false);
+  const output = run.output as Record<string, unknown>;
+  return (
+    <div
+      className={`border rounded-lg p-3 transition-colors cursor-pointer ${expanded ? "border-blue-300 bg-blue-50/30" : "border-slate-200 bg-white hover:border-slate-300"}`}
+      onClick={() => setExpanded((x) => !x)}
+      data-testid={`agent-run-row-${run.id}`}
+    >
+      <div className="flex items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-medium text-slate-700">
+              {AGENT_TYPE_LABELS[run.agentType] ?? run.agentType}
+            </span>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${OUTCOME_COLORS[run.outcome] ?? ""}`}>
+              {OUTCOME_LABELS[run.outcome] ?? run.outcome}
+            </span>
+            <span className="text-[10px] text-slate-400 font-mono">
+              {new Date(run.createdAt).toLocaleString("nb-NO")}
+            </span>
+            {run.modelUsed && (
+              <span className="text-[10px] text-slate-400">{run.modelUsed}</span>
+            )}
+            {run.savedMrrOre > 0 && (
+              <span className="text-[10px] text-emerald-700 font-medium">
+                +{formatOreAsKr(run.savedMrrOre)} kr reddet
+              </span>
+            )}
+          </div>
+          {output.recommendedAction && (
+            <p className="text-xs text-slate-600 mt-1">{String(output.recommendedAction)}</p>
+          )}
+          {output.reasoning && (
+            <p className="text-[11px] text-slate-400 mt-0.5 italic">{String(output.reasoning)}</p>
+          )}
+        </div>
+        <span className="text-slate-400 text-xs shrink-0">{expanded ? "▲" : "▼"}</span>
+      </div>
+
+      {expanded && (
+        <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-[10px]">
+          <div>
+            <div className="text-slate-400 font-medium mb-1">Input</div>
+            <pre className="bg-slate-50 rounded p-1.5 overflow-x-auto text-slate-600 text-[10px] leading-relaxed max-h-32">
+              {JSON.stringify(run.input, null, 2)}
+            </pre>
+          </div>
+          <div>
+            <div className="text-slate-400 font-medium mb-1">Output</div>
+            <pre className="bg-slate-50 rounded p-1.5 overflow-x-auto text-slate-600 text-[10px] leading-relaxed max-h-32">
+              {JSON.stringify(run.output, null, 2)}
+            </pre>
+          </div>
+          {run.latencyMs !== null && (
+            <div className="col-span-2 text-slate-400">
+              Latens: {run.latencyMs}ms
+              {run.costUsd !== null && ` · Kostnad: $${run.costUsd?.toFixed(5)}`}
+              {run.approvalRequired && " · Krever godkjenning"}
+              {run.approvedBy && ` · Godkjent av: ${run.approvedBy}`}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const AGENT_FILTER_OPTIONS = [
+  { value: "", label: "Alle agenter" },
+  { value: "dunning_intelligence", label: "Dunning Intelligence" },
+  { value: "cancellation_save", label: "Cancellation Save" },
+  { value: "trial_conversion", label: "Trial Conversion" },
+];
+
+const OUTCOME_FILTER_OPTIONS = [
+  { value: "", label: "Alle utfall" },
+  { value: "pending", label: "Venter" },
+  { value: "success", label: "Vellykket" },
+  { value: "no_action", label: "Ingen handling" },
+  { value: "error", label: "Feil" },
+];
+
+function AgentControlTowerTab() {
+  const [agentFilter, setAgentFilter] = useState("");
+  const [outcomeFilter, setOutcomeFilter] = useState("");
+  const triggerEval = useTriggerAgentEval();
+  const [evalSummary, setEvalSummary] = useState<string | null>(null);
+
+  const { data: kpis, isLoading: kpisLoading, isError: kpisError } = useAgentKpis();
+  const { data: runs, isLoading: runsLoading } = useAgentRuns({
+    agentType: agentFilter || undefined,
+    outcome: outcomeFilter || undefined,
+    limit: 50,
+  });
+
+  const handleEval = () => {
+    triggerEval.mutate(undefined, {
+      onSuccess: (data: Record<string, unknown>) => {
+        if (typeof data.summary === "string") setEvalSummary(data.summary);
+      },
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-800">Revenue-agenter</h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Autonome agenter som driver dunning, churn-reduksjon og trial-konvertering.
+          </p>
+        </div>
+        <button
+          className="px-3 py-1.5 text-xs rounded bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors border border-slate-200"
+          onClick={handleEval}
+          disabled={triggerEval.isPending}
+          data-testid="btn-run-eval"
+        >
+          {triggerEval.isPending ? "Kjører eval…" : "Kjør eval-rapport"}
+        </button>
+      </div>
+
+      {evalSummary && (
+        <div className="p-3 rounded-lg border border-blue-200 bg-blue-50/50 text-xs text-slate-700 whitespace-pre-wrap" data-testid="eval-summary">
+          <div className="text-[10px] text-blue-600 font-semibold mb-1">Eval-rapport</div>
+          {evalSummary}
+        </div>
+      )}
+
+      {kpisLoading && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-36 bg-slate-100 rounded-lg animate-pulse" />
+          ))}
+        </div>
+      )}
+
+      {kpisError && (
+        <div className="text-sm text-red-600 p-4 border border-red-200 rounded-lg bg-red-50" data-testid="error-agent-kpis">
+          Kunne ikke laste agent-KPIer.
+        </div>
+      )}
+
+      {!kpisLoading && !kpisError && kpis && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="agent-kpi-grid">
+          {kpis.map((kpi) => (
+            <AgentKpiCard key={kpi.agentType} kpi={kpi} />
+          ))}
+        </div>
+      )}
+
+      <div>
+        <div className="flex items-center gap-3 mb-3">
+          <h4 className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Kjørings-logg</h4>
+          <select
+            className="text-xs border border-slate-200 rounded px-2 py-1.5 bg-white"
+            value={agentFilter}
+            onChange={(e) => setAgentFilter(e.target.value)}
+            data-testid="select-agent-filter"
+          >
+            {AGENT_FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+          <select
+            className="text-xs border border-slate-200 rounded px-2 py-1.5 bg-white"
+            value={outcomeFilter}
+            onChange={(e) => setOutcomeFilter(e.target.value)}
+            data-testid="select-outcome-filter"
+          >
+            {OUTCOME_FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+          {runs && (
+            <span className="text-xs text-slate-400">{runs.total} kjøringer totalt</span>
+          )}
+        </div>
+
+        {runsLoading && (
+          <div className="space-y-2">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-14 bg-slate-100 rounded-lg animate-pulse" />
+            ))}
+          </div>
+        )}
+
+        {!runsLoading && (runs?.runs ?? []).length === 0 && (
+          <div className="text-sm text-slate-400 p-8 text-center border border-dashed border-slate-200 rounded-lg" data-testid="empty-agent-runs">
+            Ingen agent-kjøringer ennå. Agentene kjøres daglig via scheduler.
+          </div>
+        )}
+
+        {!runsLoading && (runs?.runs ?? []).length > 0 && (
+          <div className="space-y-2" data-testid="agent-runs-list">
+            {runs!.runs.map((run) => (
+              <AgentRunRow key={run.id} run={run} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------
 // Main page
 // -----------------------------------------------------------------------
 const REVENUE_TABS = [
   { id: "handlingsko", label: "Handlingskø" },
   { id: "kundehelse", label: "Kundehelse" },
+  { id: "agenter", label: "Agenter" },
 ];
 
 export default function RevenueSenter() {
-  const [activeTab, setActiveTab] = useState<"handlingsko" | "kundehelse">("handlingsko");
+  const [activeTab, setActiveTab] = useState<"handlingsko" | "kundehelse" | "agenter">("handlingsko");
 
   return (
     <NerveShell
@@ -575,6 +930,7 @@ export default function RevenueSenter() {
 
         {activeTab === "handlingsko" && <HandlingskøTab />}
         {activeTab === "kundehelse" && <KundehelseTab />}
+        {activeTab === "agenter" && <AgentControlTowerTab />}
       </div>
     </NerveShell>
   );

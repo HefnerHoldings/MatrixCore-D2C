@@ -291,4 +291,64 @@ export function registerRevenueActionRoutes(app: Express): void {
     const stats = await processRevenueHealthScoring();
     res.json({ ok: true, ...stats });
   }));
+
+  // -----------------------------------------------------------------------
+  // Task #3145 — Agent Control Tower API
+  //
+  // GET  /api/admin/revenue/agents/kpis           — KPI per agenttype (30d)
+  // GET  /api/admin/revenue/agents/runs           — liste kjøringer
+  // PATCH /api/admin/revenue/agents/:type/config  — toggle/policy-endring
+  // POST /api/admin/revenue/agents/eval           — manuell eval (superadmin)
+  // -----------------------------------------------------------------------
+  app.get("/api/admin/revenue/agents/kpis", requireAdmin, asyncHandler(async (req, res) => {
+    const { getAgentKpis } = await import("../services/agents/agent-runner");
+    const tenantId = typeof req.query.tenantId === "string" ? req.query.tenantId : "matrixcore";
+    const kpis = await getAgentKpis(tenantId);
+    res.json(kpis);
+  }));
+
+  app.get("/api/admin/revenue/agents/runs", requireAdmin, asyncHandler(async (req, res) => {
+    const { listAgentRuns } = await import("../services/agents/agent-runner");
+    const agentType = typeof req.query.agentType === "string" && req.query.agentType
+      ? (req.query.agentType as import("@shared/schema/agent-runs").AgentType)
+      : undefined;
+    const outcome = typeof req.query.outcome === "string" && req.query.outcome
+      ? (req.query.outcome as import("@shared/schema/agent-runs").AgentRunOutcome)
+      : undefined;
+    const limitRaw = Number(req.query.limit ?? 50);
+    const limit = Math.min(200, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 50));
+    const offsetRaw = Number(req.query.offset ?? 0);
+    const offset = Math.max(0, Number.isFinite(offsetRaw) ? offsetRaw : 0);
+
+    const sinceRaw = typeof req.query.since === "string" ? req.query.since : undefined;
+    const since = sinceRaw ? new Date(sinceRaw) : undefined;
+
+    const result = await listAgentRuns({ agentType, outcome, limit, offset, since });
+    res.json(result);
+  }));
+
+  app.patch("/api/admin/revenue/agents/:agentType/config", requireSuperAdmin, asyncHandler(async (req, res) => {
+    const { agentType } = req.params;
+    const { updateAgentConfig } = await import("../services/agents/agent-runner");
+    const schema = z.object({
+      enabled: z.boolean().optional(),
+      approvalThreshold: z.enum(["low", "medium", "high"]).optional(),
+      promptVersion: z.string().optional(),
+    });
+    const body = schema.parse(req.body);
+    await updateAgentConfig(
+      agentType as import("@shared/schema/agent-runs").AgentType,
+      body,
+      req.session?.userId ?? "admin",
+    );
+    await logAudit(req, "agent_config.update", "agent_configs", agentType, body).catch(() => {});
+    res.json({ ok: true });
+  }));
+
+  app.post("/api/admin/revenue/agents/eval", requireSuperAdmin, asyncHandler(async (req, res) => {
+    const { loadEvalStats, generateEvalSummary } = await import("../scheduler/agent-eval-job");
+    const stats = await loadEvalStats();
+    const summary = await generateEvalSummary(stats);
+    res.json({ ok: true, stats, summary });
+  }));
 }
