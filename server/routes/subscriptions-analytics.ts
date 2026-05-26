@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
+import { processSubscriptionMrrSnapshot } from "../scheduler/subscription-mrr-snapshot";
 
 // Hvor mange måneder bakover vi tilbyr default. UI klemmer 1..24.
 function clampMonths(input: unknown, fallback: number): number {
@@ -584,5 +585,53 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
     const key = `cancellation_survey_ai_summary_${tenantId}`;
     const summary = await getSystemSetting<{ suggestions: string[]; generatedAt: string; basedOn: number }>(key);
     res.json({ summary: summary ?? null });
+  }));
+
+  // ---------------------------------------------------------------
+  // POST /api/admin/analytics/mrr/backfill?months=12
+  //
+  // Task #3146 — Fyll MRR-grafen med historiske data.
+  // Beregner ett snapshot per månedsslutt for de siste N månedene
+  // + ett snapshot for i dag. Idempotent — trygt å kjøre flere ganger
+  // (processSubscriptionMrrSnapshot sletter og re-skriver pr. dag).
+  //
+  // Strategi: ett datapunkt per måned (siste dag i måneden, eller
+  // i dag for inneværende måned). Dette gir nøyaktig N datapunkter
+  // og er langt raskere enn ett kall per dag.
+  // ---------------------------------------------------------------
+  app.post("/api/admin/analytics/mrr/backfill", requireAdmin, asyncHandler(async (req, res) => {
+    const months = clampMonths(req.query.months ?? 12, 12);
+
+    // Bygg liste over datoer: siste dag i hver av de siste N-1 månedene + i dag.
+    const dates: string[] = [];
+    const now = new Date();
+
+    for (let i = months - 1; i >= 1; i--) {
+      // Siste dag i måneden `i` måneder tilbake.
+      const d = new Date(now.getFullYear(), now.getMonth() - i + 1, 0); // dag 0 = siste dag forrige måned
+      dates.push(d.toISOString().split("T")[0]);
+    }
+    // I dag som siste datapunkt.
+    dates.push(now.toISOString().split("T")[0]);
+
+    const results: Array<{ date: string; planCount: number }> = [];
+    const errors: Array<{ date: string; error: string }> = [];
+
+    for (const date of dates) {
+      try {
+        const snap = await processSubscriptionMrrSnapshot(new Date(date + "T12:00:00Z"));
+        results.push({ date: snap.date, planCount: snap.planCount });
+      } catch (err) {
+        errors.push({ date, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+
+    res.json({
+      months,
+      snapshotsWritten: results.length,
+      snapshotsFailed: errors.length,
+      results,
+      errors,
+    });
   }));
 }

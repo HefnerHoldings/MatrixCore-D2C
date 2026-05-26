@@ -24,6 +24,7 @@ import { HubTabs, ABO_HUB_TABS } from "../shared/HubTabs";
 import {
   useMrrDashboard,
   useMrrPlanDetail,
+  useMrrBackfill,
   formatOreAsKr,
   type MrrSeriesRow,
   type MrrPlanRow,
@@ -542,12 +543,35 @@ export default function MrrDashboard() {
   const { t } = useTranslation();
   const [months, setMonths] = useState(12);
   const [selectedPlan, setSelectedPlan] = useState<MrrPlanRow | null>(null);
+  const [backfillMsg, setBackfillMsg] = useState<string | null>(null);
 
   const { data, isLoading, isError, error } = useMrrDashboard(months);
+  const backfill = useMrrBackfill();
 
   const handleExportSeries = useCallback(() => {
     if (data?.series) exportSeriesCsv(data.series);
   }, [data]);
+
+  const handleBackfill = useCallback(async () => {
+    setBackfillMsg(null);
+    try {
+      const result = await backfill.mutateAsync({ months });
+      setBackfillMsg(
+        result.snapshotsFailed === 0
+          ? `${result.snapshotsWritten} snapshots skrevet`
+          : `${result.snapshotsWritten} skrevet, ${result.snapshotsFailed} feilet`,
+      );
+    } catch (err) {
+      setBackfillMsg(err instanceof Error ? err.message : "Backfill feilet");
+    }
+  }, [backfill, months]);
+
+  // Fjern tilbakemelding etter 5 sekunder.
+  useEffect(() => {
+    if (!backfillMsg) return;
+    const id = setTimeout(() => setBackfillMsg(null), 5000);
+    return () => clearTimeout(id);
+  }, [backfillMsg]);
 
   const kpis = data?.kpis;
   const series = data?.series ?? [];
@@ -568,6 +592,22 @@ export default function MrrDashboard() {
       headerActions={
         <div className="flex items-center gap-3">
           <TimeSelector value={months} onChange={setMonths} />
+          <button
+            onClick={handleBackfill}
+            disabled={backfill.isPending}
+            data-testid="btn-mrr-backfill"
+            className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {backfill.isPending ? "Kjører…" : "Kjør backfill"}
+          </button>
+          {backfillMsg && (
+            <span
+              data-testid="text-backfill-result"
+              className={`text-xs ${backfillMsg.includes("feilet") ? "text-red-600" : "text-emerald-600"}`}
+            >
+              {backfillMsg}
+            </span>
+          )}
           {hasData && (
             <button
               onClick={handleExportSeries}

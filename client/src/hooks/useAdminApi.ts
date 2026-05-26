@@ -11837,6 +11837,7 @@ export function useTriggerRevenueScoring() {
   });
 }
 
+
 // =====================================================================
 // Task #3145 — Agent Control Tower: KPIs + runs + config
 // =====================================================================
@@ -11942,6 +11943,31 @@ export function useTriggerAgentEval() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue/agents") });
+    },
+  });
+}
+
+// =====================================================================
+// Task #3146 — MRR backfill
+// =====================================================================
+
+export interface MrrBackfillResult {
+  months: number;
+  snapshotsWritten: number;
+  snapshotsFailed: number;
+  results: Array<{ date: string; planCount: number }>;
+  errors: Array<{ date: string; error: string }>;
+}
+
+export function useMrrBackfill() {
+  const qc = useQueryClient();
+  return useMutation<MrrBackfillResult, Error, { months?: number }>({
+    mutationFn: async ({ months = 12 } = {}) => {
+      const res = await apiRequest("POST", `/api/admin/analytics/mrr/backfill?months=${months}`);
+      return res.json() as Promise<MrrBackfillResult>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/analytics/mrr"] });
     },
   });
 }
