@@ -1253,6 +1253,81 @@ export async function sendGiftCardReceiptEmail(params: {
 // Task #437 — generisk admin-varsel for driftskø-overvåker. Bruker rå HTML
 // (ingen template-lookup) siden alarmene har deterministisk markup bygget i
 // notifications/driftsko-alerts.ts.
+// Task #3150 — Intern varslingsmail til admin når en kunde sender inn
+// kansellerings-survey. Throttle: maks 1 e-post per abonnement per time
+// (in-memory; prosess-restart nullstiller telleren, men det er OK siden
+// survey-dataen uansett er idempotent i DB).
+const SURVEY_NOTIFY_THROTTLE_MS = 60 * 60 * 1000;
+const _surveyNotifyThrottle = new Map<string, number>();
+
+export async function sendCancellationSurveyNotification(params: {
+  subscriptionId: string;
+  customerEmail: string | null | undefined;
+  customerPhone: string | null | undefined;
+  reason: string;
+  freeText: string | null | undefined;
+  savedBy: string | null | undefined;
+}): Promise<boolean> {
+  // Throttle — unngå spam hvis kunden sender inn survey flere ganger
+  const now = Date.now();
+  const lastSent = _surveyNotifyThrottle.get(params.subscriptionId);
+  if (lastSent && now - lastSent < SURVEY_NOTIFY_THROTTLE_MS) {
+    return false;
+  }
+
+  const adminEmail = (process.env.SUPPORT_EMAIL || process.env.ADMIN_EMAIL || "").trim();
+  if (!adminEmail) {
+    console.warn("[Email] Ingen SUPPORT_EMAIL/ADMIN_EMAIL satt — kansellerings-survey-varsel ikke sendt");
+    return false;
+  }
+
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || "MatrixCORE <noreply@betakaroten.plus>";
+
+    const contactLine = params.customerEmail
+      ? `<p><strong>E-post:</strong> ${escapeHtml(params.customerEmail)}</p>`
+      : "";
+    const phoneLine = params.customerPhone
+      ? `<p><strong>Telefon:</strong> ${escapeHtml(params.customerPhone)}</p>`
+      : "";
+    const freeTextLine = params.freeText
+      ? `<p><strong>Fritekst:</strong> ${escapeHtml(params.freeText)}</p>`
+      : "";
+    const savedByLine = params.savedBy
+      ? `<p><strong>Reddet av tilbud:</strong> ${escapeHtml(params.savedBy)}</p>`
+      : "";
+
+    const html = `<div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+<h2 style="color:#1a1a1a;margin-top:0">Nytt kansellerings-svar</h2>
+<p>En kunde har levert svar på kansellerings-undersøkelsen.</p>
+<hr style="border:none;border-top:1px solid #eee;margin:16px 0"/>
+<p><strong>Abonnement:</strong> ${escapeHtml(params.subscriptionId)}</p>
+${contactLine}${phoneLine}<p><strong>Årsak:</strong> ${escapeHtml(params.reason)}</p>
+${freeTextLine}${savedByLine}
+<hr style="border:none;border-top:1px solid #eee;margin:16px 0"/>
+<p style="color:#999;font-size:12px">Sendt automatisk fra MatrixCORE. Svar til kunden direkte på deres kontaktadresse.</p>
+</div>`;
+
+    await logAndSend(client, {
+      type: "cancellation_survey_notify",
+      to: adminEmail,
+      from,
+      subject: `[Kansellering] Nytt survey-svar — ${params.reason}`,
+      html,
+      relatedEntityType: "subscription",
+      relatedEntityId: params.subscriptionId,
+      metadata: { reason: params.reason },
+    });
+
+    _surveyNotifyThrottle.set(params.subscriptionId, now);
+    return true;
+  } catch (error) {
+    console.error("[Email] Failed to send cancellation survey notification:", error);
+    return false;
+  }
+}
+
 export async function sendDriftskoAlertEmail(params: {
   to: string;
   subject: string;

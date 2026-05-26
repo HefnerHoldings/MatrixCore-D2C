@@ -21,7 +21,7 @@ import {
   sendLoginCodeSMS,
   sendCustomerPortalActionSMS,
 } from "../sms";
-import { sendCustomerPortalEmail, sendGiftCardReceiptEmail } from "../email";
+import { sendCustomerPortalEmail, sendGiftCardReceiptEmail, sendCancellationSurveyNotification } from "../email";
 import { logger } from "../logger";
 
 function normalizePhoneInput(raw: string): string | null {
@@ -1388,6 +1388,18 @@ export function registerCustomerPortalRoutes(app: Express) {
             freeText: parsed.data.freeText?.trim() || null,
             savedBy: parsed.data.savedBy,
           },
+        });
+        // Task #3150 — Send intern varslingsmail til admin (best-effort,
+        // blokkerer ikke svaret til kunden ved feil).
+        sendCancellationSurveyNotification({
+          subscriptionId: owned.sub.id,
+          customerEmail: owned.customer.email ?? null,
+          customerPhone: owned.customer.phone ?? null,
+          reason: parsed.data.reason,
+          freeText: parsed.data.freeText?.trim() || null,
+          savedBy: parsed.data.savedBy ?? null,
+        }).catch((err) => {
+          logger.warn("CustomerPortal", "Kansellerings-survey-varsel feilet", { error: String(err) });
         });
         return res.json({ ok: true });
       } catch (err) {
