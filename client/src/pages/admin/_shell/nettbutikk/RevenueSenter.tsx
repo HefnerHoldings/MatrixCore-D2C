@@ -22,6 +22,7 @@ import {
   useAgentRuns,
   usePatchAgentConfig,
   useTriggerAgentEval,
+  useApproveAgentRun,
   formatOreAsKr,
   type RevenueAction,
   type RevenueProfile,
@@ -681,10 +682,38 @@ function AgentKpiCard({ kpi }: { kpi: AgentKpi }) {
 
 function AgentRunRow({ run }: { run: AgentRun }) {
   const [expanded, setExpanded] = useState(false);
+  const [rejectNote, setRejectNote] = useState("");
+  const [showRejectInput, setShowRejectInput] = useState(false);
   const output = run.output as Record<string, unknown>;
+  const approveMutation = useApproveAgentRun();
+
+  const isPendingApproval = run.outcome === "pending" && run.approvalRequired;
+
+  function handleApprove(e: React.MouseEvent) {
+    e.stopPropagation();
+    approveMutation.mutate({ runId: run.id, action: "approve" });
+  }
+
+  function handleRejectClick(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (showRejectInput) {
+      approveMutation.mutate({ runId: run.id, action: "reject", outcomeNote: rejectNote || undefined });
+      setShowRejectInput(false);
+      setRejectNote("");
+    } else {
+      setShowRejectInput(true);
+    }
+  }
+
+  function handleCancelReject(e: React.MouseEvent) {
+    e.stopPropagation();
+    setShowRejectInput(false);
+    setRejectNote("");
+  }
+
   return (
     <div
-      className={`border rounded-lg p-3 transition-colors cursor-pointer ${expanded ? "border-blue-300 bg-blue-50/30" : "border-slate-200 bg-white hover:border-slate-300"}`}
+      className={`border rounded-lg p-3 transition-colors cursor-pointer ${expanded ? "border-blue-300 bg-blue-50/30" : isPendingApproval ? "border-amber-300 bg-amber-50/30 hover:border-amber-400" : "border-slate-200 bg-white hover:border-slate-300"}`}
       onClick={() => setExpanded((x) => !x)}
       data-testid={`agent-run-row-${run.id}`}
     >
@@ -697,6 +726,11 @@ function AgentRunRow({ run }: { run: AgentRun }) {
             <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${OUTCOME_COLORS[run.outcome] ?? ""}`}>
               {OUTCOME_LABELS[run.outcome] ?? run.outcome}
             </span>
+            {run.approvalRequired && run.outcome === "pending" && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-amber-100 text-amber-700">
+                Venter godkjenning
+              </span>
+            )}
             <span className="text-[10px] text-slate-400 font-mono">
               {new Date(run.createdAt).toLocaleString("nb-NO")}
             </span>
@@ -719,6 +753,58 @@ function AgentRunRow({ run }: { run: AgentRun }) {
         <span className="text-slate-400 text-xs shrink-0">{expanded ? "▲" : "▼"}</span>
       </div>
 
+      {isPendingApproval && (
+        <div className="mt-2 pt-2 border-t border-amber-100" onClick={(e) => e.stopPropagation()}>
+          {showRejectInput ? (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                className="flex-1 text-xs border border-slate-200 rounded px-2 py-1 focus:outline-none focus:border-slate-400"
+                placeholder="Begrunnelse for avvisning (valgfritt)"
+                value={rejectNote}
+                onChange={(e) => setRejectNote(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                data-testid={`agent-run-reject-note-${run.id}`}
+              />
+              <button
+                className="text-[11px] px-2.5 py-1 rounded bg-red-100 text-red-700 hover:bg-red-200 font-medium disabled:opacity-50"
+                onClick={handleRejectClick}
+                disabled={approveMutation.isPending}
+                data-testid={`agent-run-confirm-reject-${run.id}`}
+              >
+                Bekreft avvis
+              </button>
+              <button
+                className="text-[11px] px-2 py-1 rounded bg-slate-100 text-slate-600 hover:bg-slate-200"
+                onClick={handleCancelReject}
+                data-testid={`agent-run-cancel-reject-${run.id}`}
+              >
+                Avbryt
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                className="text-[11px] px-3 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 font-medium disabled:opacity-50"
+                onClick={handleApprove}
+                disabled={approveMutation.isPending}
+                data-testid={`agent-run-approve-${run.id}`}
+              >
+                {approveMutation.isPending ? "Lagrer..." : "Godkjenn"}
+              </button>
+              <button
+                className="text-[11px] px-3 py-1 rounded bg-red-100 text-red-700 hover:bg-red-200 font-medium disabled:opacity-50"
+                onClick={handleRejectClick}
+                disabled={approveMutation.isPending}
+                data-testid={`agent-run-reject-${run.id}`}
+              >
+                Avvis
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {expanded && (
         <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-[10px]">
           <div>
@@ -737,8 +823,12 @@ function AgentRunRow({ run }: { run: AgentRun }) {
             <div className="col-span-2 text-slate-400">
               Latens: {run.latencyMs}ms
               {run.costUsd !== null && ` · Kostnad: $${run.costUsd?.toFixed(5)}`}
-              {run.approvalRequired && " · Krever godkjenning"}
               {run.approvedBy && ` · Godkjent av: ${run.approvedBy}`}
+            </div>
+          )}
+          {run.outcomeNote && (
+            <div className="col-span-2 text-slate-400">
+              Notat: {run.outcomeNote}
             </div>
           )}
         </div>

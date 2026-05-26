@@ -11971,3 +11971,27 @@ export function useMrrBackfill() {
     },
   });
 }
+
+export function useApproveAgentRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      runId,
+      action,
+      outcomeNote,
+    }: {
+      runId: string;
+      action: "approve" | "reject";
+      outcomeNote?: string;
+    }) => {
+      const res = await apiRequest("PATCH", `/api/admin/revenue/agents/${runId}/approve`, {
+        action,
+        ...(outcomeNote ? { outcomeNote } : {}),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/revenue/agents") });
+    },
+  });
+}

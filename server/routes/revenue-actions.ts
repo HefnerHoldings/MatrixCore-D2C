@@ -375,4 +375,37 @@ export function registerRevenueActionRoutes(app: Express): void {
     const summary = await generateEvalSummary(stats);
     res.json({ ok: true, stats, summary });
   }));
+
+  // PATCH /api/admin/revenue/agents/:runId/approve — godkjenn eller avvis en agent-kjøring
+  app.patch("/api/admin/revenue/agents/:runId/approve", requireAdmin, asyncHandler(async (req, res) => {
+    const { runId } = req.params;
+    const schema = z.object({
+      action: z.enum(["approve", "reject"]),
+      outcomeNote: z.string().optional(),
+    });
+    const { action, outcomeNote } = schema.parse(req.body);
+    const { resolveAgentRunOutcome, getAgentRunById } = await import("../services/agents/agent-runner");
+
+    const run = await getAgentRunById(runId);
+    if (!run) {
+      res.status(404).json({ error: "Agent-kjøring ikke funnet" });
+      return;
+    }
+    if (run.outcome !== "pending") {
+      res.status(409).json({ error: "Kan bare godkjenne/avvise kjøringer med status pending" });
+      return;
+    }
+
+    const approvedBy = req.session?.userId ?? req.session?.username ?? "admin";
+
+    if (action === "approve") {
+      await resolveAgentRunOutcome(runId, "success", { approvedBy });
+      await logAudit(req, "agent_run.approved", "agent_runs", runId, { approvedBy }).catch(() => {});
+    } else {
+      await resolveAgentRunOutcome(runId, "rejected", { outcomeNote, approvedBy });
+      await logAudit(req, "agent_run.rejected", "agent_runs", runId, { approvedBy, outcomeNote }).catch(() => {});
+    }
+
+    res.json({ ok: true });
+  }));
 }
