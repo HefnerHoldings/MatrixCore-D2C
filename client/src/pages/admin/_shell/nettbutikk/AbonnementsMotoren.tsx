@@ -558,6 +558,10 @@ function CancellationSurveyCard() {
   const [showFreeText, setShowFreeText] = useState(false);
   const freeTextItems = data?.freeTextResponses ?? [];
 
+  const handleExportCsv = () => {
+    window.location.href = "/api/admin/subscriptions/cancellation-survey/export?days=90";
+  };
+
   return (
     <Card
       title="Kansellerings-survey"
@@ -572,7 +576,17 @@ function CancellationSurveyCard() {
         <>
           <div className="flex items-center justify-between text-[12px] text-slate-500 mb-3">
             <span>Årsaks-fordeling</span>
-            <span className="font-medium text-emerald-700">Save rate: {saveRate}%</span>
+            <div className="flex items-center gap-3">
+              <span className="font-medium text-emerald-700">Save rate: {saveRate}%</span>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                data-testid="btn-export-csv-cancellation-survey"
+                className="text-[11px] text-blue-600 hover:text-blue-800 border border-blue-200 rounded px-2 py-0.5 hover:bg-blue-50 transition-colors"
+              >
+                Eksporter CSV
+              </button>
+            </div>
           </div>
           <div className="space-y-2" data-testid="cancellation-reason-bars">
             {reasons.map((r) => {

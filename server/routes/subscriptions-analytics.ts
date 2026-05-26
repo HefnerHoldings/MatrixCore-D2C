@@ -514,6 +514,58 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
     });
   }));
 
+  // ---------------------------------------------------------------
+  // GET /api/admin/subscriptions/cancellation-survey/export?days=90
+  //
+  // Task #3175 — eksporter rådata som CSV for støtte-stab.
+  // Kolonner: date, reason, free_text, saved_by, subscription_id
+  // Filnavn inkluderer periode og dagens dato.
+  // ---------------------------------------------------------------
+  app.get("/api/admin/subscriptions/cancellation-survey/export", requireAdmin, asyncHandler(async (req, res) => {
+    const days = clampDays(req.query.days, 90);
+    const tenantId = (req as { tenantContext?: { tenantId: string } | null }).tenantContext?.tenantId ?? null;
+    const tenantFilter = tenantId ? sql`AND tenant_id = ${tenantId}` : sql``;
+
+    const rows = await db.execute(sql`
+      SELECT created_at, reason, free_text, saved_by, subscription_id
+      FROM subscription_cancellation_responses
+      WHERE created_at >= now() - (${days}::int * interval '1 day')
+        ${tenantFilter}
+      ORDER BY created_at DESC
+    `);
+
+    const today = new Date().toISOString().split("T")[0];
+    const filename = `kansellering-survey-${days}d-${today}.csv`;
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+
+    const escapeCell = (v: unknown): string => {
+      if (v === null || v === undefined) return "";
+      const s = String(v);
+      if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r")) {
+        return `"${s.replace(/"/g, '""')}"`;
+      }
+      return s;
+    };
+
+    const header = ["date", "reason", "free_text", "saved_by", "subscription_id"];
+    res.write(header.join(",") + "\r\n");
+
+    for (const r of rows.rows as Array<Record<string, unknown>>) {
+      const line = [
+        escapeCell(r.created_at ? String(r.created_at).slice(0, 10) : ""),
+        escapeCell(r.reason),
+        escapeCell(r.free_text),
+        escapeCell(r.saved_by),
+        escapeCell(r.subscription_id),
+      ].join(",");
+      res.write(line + "\r\n");
+    }
+
+    res.end();
+  }));
+
   // GET /api/admin/subscriptions/cancellation-survey?days=90
   //
   // Task #3141 — aggregert rapport: reason-fordeling + frekstekst-liste.
