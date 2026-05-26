@@ -1123,6 +1123,11 @@ export const orbNotifications = pgTable("orb_notifications", {
   snoozedUntil: timestamp("snoozed_until"),
   resolvedAt: timestamp("resolved_at"),
   resolvedBy: varchar("resolved_by"),
+  // Task #3088 — Intelligent gruppering ved varsel-stormer. Når flere
+  // dispatch()-kall med samme dedup_key ankommer innenfor et bundle-vindu
+  // (default 5 min) oppdateres denne telleren i stedet for å opprette nye
+  // rader. Push sendes kun ved bestemte terskel-verdier (2, 5, 10, 25…).
+  groupCount: integer("group_count").notNull().default(1),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orb_notifications_read_idx").on(table.read),

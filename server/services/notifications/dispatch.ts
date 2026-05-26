@@ -23,6 +23,17 @@ import {
 
 const TAG = "NotifDispatch";
 
+// Task #3088 — Varsel-storm-gruppering.
+// Vinduet (minutter) innenfor hvilket varsler med samme dedup_key slås
+// sammen til én rad ved å inkrementere group_count, i stedet for å sende
+// én push per varsel. Push sendes kun når telleren treffer visse terskler.
+const BUNDLE_WINDOW_MINUTES = 5;
+
+// Terskel-verdier som trigger bundle-push. Alle andre antall dempes.
+// Mønsteret (2, 5, 10, 25, 50, 100 …) begrenser push-støy ved store stormer
+// men sikrer at admin alltid blir varslet om eskalering.
+const BUNDLE_PUSH_THRESHOLDS = new Set([2, 5, 10, 25, 50, 100, 250, 500, 1000]);
+
 export type DispatchSeverity = "info" | "warning" | "critical";
 
 export interface DispatchInput {
@@ -72,6 +83,72 @@ function isInQuietHours(now: Date, start: string | null, end: string | null): bo
   if (startM < endM) return cur >= startM && cur < endM;
   // krysser midnatt
   return cur >= startM || cur < endM;
+}
+
+interface BundleRow {
+  id: string;
+  groupCount: number;
+  title: string;
+  kind: string;
+  category: string | null;
+}
+
+/** Finn en eksisterende (uløst) rad med samme dedupKey innenfor bundle-vinduet.
+ *  Returnerer null hvis ingen slik rad finnes. */
+async function findBundleRow(
+  dedupKey: string,
+  windowMinutes: number,
+): Promise<BundleRow | null> {
+  try {
+    const safeMin = Math.max(1, Math.min(windowMinutes, 60));
+    const res = await db.execute(sql`
+      SELECT id,
+             COALESCE(group_count, 1) AS group_count,
+             title,
+             type AS kind,
+             category
+      FROM orb_notifications
+      WHERE dedup_key = ${dedupKey}
+        AND resolved_at IS NULL
+        AND created_at > NOW() - (${safeMin} || ' minutes')::interval
+      ORDER BY created_at DESC
+      LIMIT 1
+    `);
+    const row = (res.rows?.[0] ?? null) as {
+      id: string;
+      group_count: number;
+      title: string;
+      kind: string;
+      category: string | null;
+    } | null;
+    if (!row) return null;
+    return {
+      id: row.id,
+      groupCount: Number(row.group_count ?? 1),
+      title: row.title,
+      kind: row.kind,
+      category: row.category,
+    };
+  } catch (err) {
+    logger.warn(TAG, "findBundleRow feilet — behandler som ingen bundle-rad", { error: String(err) });
+    return null;
+  }
+}
+
+/** Inkrementer group_count og returner den nye verdien. */
+async function incrementGroupCount(notifId: string): Promise<number> {
+  try {
+    const res = await db.execute(sql`
+      UPDATE orb_notifications
+      SET group_count = COALESCE(group_count, 1) + 1
+      WHERE id = ${notifId}
+      RETURNING group_count
+    `);
+    return Number((res.rows?.[0] as { group_count?: number } | undefined)?.group_count ?? 2);
+  } catch (err) {
+    logger.warn(TAG, "incrementGroupCount feilet", { error: String(err) });
+    return 2;
+  }
 }
 
 async function isInDedupCooldown(
@@ -266,6 +343,72 @@ export async function dispatch(input: DispatchInput): Promise<DispatchResult> {
   await ensureOrbTables();
 
   const cooldownHours = input.cooldownHours ?? 6;
+
+  // Task #3088 — Bundle-sjekk: hvis en uløst rad med samme dedup_key
+  // ble opprettet innenfor bundle-vinduet (5 min), inkrementer group_count
+  // i stedet for å opprette en ny rad. Push sendes kun ved terskelverdier
+  // for å unngå push-storm mot admin-enhetene. Stille perioder respekteres
+  // via resolveRecipients() neden for.
+  if (input.dedupKey) {
+    const bundleRow = await findBundleRow(input.dedupKey, BUNDLE_WINDOW_MINUTES);
+    if (bundleRow) {
+      const newCount = await incrementGroupCount(bundleRow.id);
+      logger.debug(TAG, "bundle-gruppering: inkrement group_count", {
+        id: bundleRow.id,
+        dedupKey: input.dedupKey,
+        newCount,
+      });
+
+      if (BUNDLE_PUSH_THRESHOLDS.has(newCount) && input.tenantId) {
+        // Send en samlet push som viser hvor mange varsler som er gruppert.
+        try {
+          const { sendPush } = await import("../push");
+          const now = new Date();
+          const pushUserIds = await resolveRecipients(
+            input.tenantId,
+            input.category,
+            "push",
+            input.severity,
+            now,
+          );
+          const cat = labelForCategory(input.category);
+          const bundlePayload = {
+            title: `[${cat}] ${newCount} varsler om ${bundleRow.title}`,
+            body: `${newCount} varsler med samme årsak er gruppert. Trykk for å se innboksen.`,
+            data: {
+              kind: bundleRow.kind,
+              category: input.category,
+              severity: input.severity,
+              driftInboxId: bundleRow.id,
+              id: bundleRow.id,
+              groupCount: newCount,
+              ...(input.sourceUrl ? { link: input.sourceUrl } : {}),
+            },
+          };
+          const tenantId = input.tenantId;
+          const settled = await Promise.allSettled(
+            pushUserIds.map(async (userId) => {
+              const r = await sendPush(tenantId, { kind: "user", userId }, bundlePayload);
+              return { userId, sent: r.sent };
+            }),
+          );
+          for (const s of settled) {
+            if (s.status === "fulfilled" && s.value.sent > 0) {
+              result.pushedUserIds.push(s.value.userId);
+            } else if (s.status === "rejected") {
+              result.errors.push(`bundle-push: ${String(s.reason).slice(0, 120)}`);
+            }
+          }
+        } catch (err) {
+          result.errors.push(`bundle-push: ${String(err instanceof Error ? err.message : err)}`);
+        }
+      }
+
+      result.skippedDedup = true;
+      return result;
+    }
+  }
+
   if (input.dedupKey && (await isInDedupCooldown(input.dedupKey, cooldownHours))) {
     result.skippedDedup = true;
     return result;

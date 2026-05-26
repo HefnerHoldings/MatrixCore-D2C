@@ -334,6 +334,8 @@ export async function ensureOrbTables(): Promise<void> {
     await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS snoozed_until TIMESTAMP`);
     await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP`);
     await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS resolved_by VARCHAR`);
+    // Task #3088 — Intelligent gruppering ved varsel-stormer.
+    await db.execute(sql`ALTER TABLE orb_notifications ADD COLUMN IF NOT EXISTS group_count INT NOT NULL DEFAULT 1`);
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS user_notification_preferences (
         id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -14,6 +14,8 @@ export interface DriftItem {
   sourceUrl: string | null;
   metadata: Record<string, unknown> | null;
   createdAt: string;
+  /** Antall varsler som er gruppert under denne raden (Task #3088). */
+  groupCount?: number;
 }
 
 export interface ListResponse {

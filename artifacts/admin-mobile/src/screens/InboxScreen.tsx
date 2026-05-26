@@ -89,9 +89,20 @@ export default function InboxScreen({ navigation, session, onUnreadChange }: Pro
         >
           <View style={[styles.stripe, { backgroundColor: sevColor(item.severity) }]} />
           <View style={{ flex: 1, paddingVertical: 12, paddingHorizontal: 10 }}>
-            <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Text style={[styles.title, { flex: 1 }]} numberOfLines={1}>{item.title}</Text>
+              {(item.groupCount ?? 1) > 1 && (
+                <View
+                  style={[styles.groupBadge, { backgroundColor: sevColor(item.severity) }]}
+                  testID={`badge-group-${item.id}`}
+                >
+                  <Text style={styles.groupBadgeText}>{item.groupCount}×</Text>
+                </View>
+              )}
+            </View>
             <Text style={styles.meta} numberOfLines={1}>
               {(item.category ?? "system")} · {fmtAgo(item.createdAt)}
+              {(item.groupCount ?? 1) > 1 ? ` · ${item.groupCount} varsler gruppert` : ""}
             </Text>
             <Text style={styles.body} numberOfLines={2}>{item.body}</Text>
           </View>
@@ -130,4 +141,11 @@ const styles = StyleSheet.create({
   emptyBody: { color: "#666", textAlign: "center" },
   swipeAction: { justifyContent: "center", alignItems: "center", width: 100 },
   swipeText: { color: "#fff", fontWeight: "600" },
+  groupBadge: {
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    marginLeft: 6,
+  },
+  groupBadgeText: { color: "#fff", fontSize: 11, fontWeight: "700" },
 });

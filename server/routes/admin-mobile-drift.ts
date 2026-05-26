@@ -342,7 +342,8 @@ export function registerAdminMobileDriftRoutes(app: Express): void {
       const where = sql.join(parts, sql` `);
       const r = await db.execute(sql`
         SELECT id, type, title, message, severity, category, tenant_id,
-               read, resolved_at, snoozed_until, source_url, metadata, created_at
+               read, resolved_at, snoozed_until, source_url, metadata, created_at,
+               COALESCE(group_count, 1) AS group_count
         FROM orb_notifications
         WHERE ${where}
         ORDER BY created_at DESC
@@ -361,6 +362,7 @@ export function registerAdminMobileDriftRoutes(app: Express): void {
         sourceUrl: row.source_url,
         metadata: row.metadata,
         createdAt: row.created_at,
+        groupCount: Number(row.group_count ?? 1),
       }));
       const cr = await db.execute(sql`
         SELECT COUNT(*)::int AS unread
