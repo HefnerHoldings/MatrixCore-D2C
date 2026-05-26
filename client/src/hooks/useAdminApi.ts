@@ -11958,6 +11958,7 @@ export function useTriggerAgentEval() {
 
 // =====================================================================
 // Task #3146 — MRR backfill
+// Task #3154 — Fremgangs-indikator under backfill (SSE-streaming)
 // =====================================================================
 
 export interface MrrBackfillResult {
@@ -11968,17 +11969,58 @@ export interface MrrBackfillResult {
   errors: Array<{ date: string; error: string }>;
 }
 
+export interface MrrBackfillProgress {
+  done: number;
+  total: number;
+}
+
 export function useMrrBackfill() {
   const qc = useQueryClient();
-  return useMutation<MrrBackfillResult, Error, { months?: number }>({
-    mutationFn: async ({ months = 12 } = {}) => {
-      const res = await apiRequest("POST", `/api/admin/analytics/mrr/backfill?months=${months}`);
-      return res.json() as Promise<MrrBackfillResult>;
-    },
-    onSuccess: () => {
+  const [isPending, setIsPending] = React.useState(false);
+  const [progress, setProgress] = React.useState<MrrBackfillProgress | null>(null);
+
+  const mutateAsync = React.useCallback(async ({ months = 12 }: { months?: number } = {}): Promise<MrrBackfillResult> => {
+    setIsPending(true);
+    setProgress(null);
+    try {
+      const res = await fetch(`/api/admin/analytics/mrr/backfill?months=${months}`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => String(res.status));
+        throw new Error(text || `Backfill feilet (${res.status})`);
+      }
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let result: MrrBackfillResult | null = null;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const payload = JSON.parse(line.slice(6));
+          if (payload.type === "progress") {
+            setProgress({ done: payload.done, total: payload.total });
+          } else if (payload.type === "done") {
+            result = payload as MrrBackfillResult;
+          }
+        }
+      }
+
       qc.invalidateQueries({ queryKey: ["/api/admin/analytics/mrr"] });
-    },
-  });
+      return result!;
+    } finally {
+      setIsPending(false);
+    }
+  }, [qc]);
+
+  return { mutateAsync, isPending, progress };
 }
 
 export function useApproveAgentRun() {

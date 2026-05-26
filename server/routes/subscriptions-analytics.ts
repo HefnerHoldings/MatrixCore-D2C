@@ -634,24 +634,36 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
     // I dag som siste datapunkt.
     dates.push(now.toISOString().split("T")[0]);
 
+    const total = dates.length;
     const results: Array<{ date: string; planCount: number }> = [];
     const errors: Array<{ date: string; error: string }> = [];
 
-    for (const date of dates) {
+    // Stream fremgang via Server-Sent Events.
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+
+    for (let idx = 0; idx < dates.length; idx++) {
+      const date = dates[idx];
       try {
         const snap = await processSubscriptionMrrSnapshot(new Date(date + "T12:00:00Z"));
         results.push({ date: snap.date, planCount: snap.planCount });
       } catch (err) {
         errors.push({ date, error: err instanceof Error ? err.message : String(err) });
       }
+      const done = idx + 1;
+      res.write(`data: ${JSON.stringify({ type: "progress", done, total })}\n\n`);
     }
 
-    res.json({
+    res.write(`data: ${JSON.stringify({
+      type: "done",
       months,
       snapshotsWritten: results.length,
       snapshotsFailed: errors.length,
       results,
       errors,
-    });
+    })}\n\n`);
+    res.end();
   }));
 }

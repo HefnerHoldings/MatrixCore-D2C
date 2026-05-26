@@ -598,9 +598,25 @@ export default function MrrDashboard() {
             data-testid="btn-mrr-backfill"
             className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {backfill.isPending ? "Kjører…" : "Kjør backfill"}
+            Kjør backfill
           </button>
-          {backfillMsg && (
+          {backfill.isPending && backfill.progress && (
+            <span
+              data-testid="text-backfill-progress"
+              className="text-xs text-slate-500"
+            >
+              {backfill.progress.done}/{backfill.progress.total} snapshots skrevet
+            </span>
+          )}
+          {backfill.isPending && !backfill.progress && (
+            <span
+              data-testid="text-backfill-starting"
+              className="text-xs text-slate-400"
+            >
+              Starter…
+            </span>
+          )}
+          {backfillMsg && !backfill.isPending && (
             <span
               data-testid="text-backfill-result"
               className={`text-xs ${backfillMsg.includes("feilet") ? "text-red-600" : "text-emerald-600"}`}
