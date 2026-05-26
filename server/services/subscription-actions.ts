@@ -264,12 +264,12 @@ export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolea
     try {
       const { db } = await import("../db");
       const { subscriptionCancellationResponses } = await import("@shared/schema");
-      const { eq } = await import("drizzle-orm");
+      const { eq, desc } = await import("drizzle-orm");
       const [surveyRow] = await db
         .select({ reason: subscriptionCancellationResponses.reason })
         .from(subscriptionCancellationResponses)
         .where(eq(subscriptionCancellationResponses.subscriptionId, id))
-        .orderBy(subscriptionCancellationResponses.createdAt)
+        .orderBy(desc(subscriptionCancellationResponses.createdAt))
         .limit(1);
       surveyReason = surveyRow?.reason ?? null;
     } catch {

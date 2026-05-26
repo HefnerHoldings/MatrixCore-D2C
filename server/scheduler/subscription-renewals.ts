@@ -4,7 +4,7 @@
 // subscription pointer, and hands off to the BillingAdapter.
 
 import { db } from "../db";
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { orders, subscriptions } from "@shared/schema";
 import { logger } from "../logger";
 import * as subStorage from "../storage/subscriptions";
@@ -487,7 +487,7 @@ export async function processSubscriptionRenewals(
                 .select({ reason: subscriptionCancellationResponses.reason })
                 .from(subscriptionCancellationResponses)
                 .where(eq(subscriptionCancellationResponses.subscriptionId, sub.id))
-                .orderBy(subscriptionCancellationResponses.createdAt)
+                .orderBy(desc(subscriptionCancellationResponses.createdAt))
                 .limit(1);
               cancellationReason = surveyRow?.reason ?? null;
             } catch {
