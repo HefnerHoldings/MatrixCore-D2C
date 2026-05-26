@@ -1401,6 +1401,17 @@ export function registerCustomerPortalRoutes(app: Express) {
         }).catch((err) => {
           logger.warn("CustomerPortal", "Kansellerings-survey-varsel feilet", { error: String(err) });
         });
+        // Task #3166 — Re-enqueue win-back-flyten dersom det allerede finnes
+        // pending steg og kunden nå sender inn et oppdatert kansellerings-svar.
+        // Fire-and-forget; feil her blokkerer ikke svaret til kunden.
+        setImmediate(async () => {
+          try {
+            const { reEnqueueWinbackFlowOnSurveyUpdate } = await import("../services/subscription-actions");
+            await reEnqueueWinbackFlowOnSurveyUpdate(owned.sub.id, owned.customer.id, parsed.data.reason);
+          } catch (err) {
+            logger.warn("CustomerPortal", "Winback re-enqueue feilet (soft)", { error: String(err) });
+          }
+        });
         // Task #3145 — Cancellation Save Agent (fire-and-forget; ikke-blokkerende).
         setImmediate(async () => {
           try {

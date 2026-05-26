@@ -90,6 +90,44 @@ export async function enqueueWinbackFlow(subscriptionId: string, customerId: str
   }
 }
 
+// Task #3166 — Re-enqueue win-back-flyten dersom kunden oppdaterer
+// kansellerings-svaret sitt etter at flyten allerede er startet.
+// Eksisterende pending-steg settes til 'skipped' (med årsak i
+// failureReason) og en fersk 3-stegs flyt starter med riktig mal basert
+// på det oppdaterte svaret. Dersom det ikke finnes noen pending-steg
+// for abonnementet gjør funksjonen ingenting — flyten er enten ikke
+// startet ennå (scheduler tar seg av det) eller er allerede sendt.
+export async function reEnqueueWinbackFlowOnSurveyUpdate(
+  subscriptionId: string,
+  customerId: string,
+  newReason: string | null | undefined,
+): Promise<void> {
+  if (!subscriptionId || !customerId) return;
+  try {
+    const { db } = await import("../db");
+    const { winbackQueue } = await import("@shared/schema");
+    const { and, eq } = await import("drizzle-orm");
+    const pending = await db
+      .select({ id: winbackQueue.id })
+      .from(winbackQueue)
+      .where(and(eq(winbackQueue.subscriptionId, subscriptionId), eq(winbackQueue.status, "pending")));
+    if (pending.length === 0) return;
+    // Sett alle pending steg til 'skipped' — flyten re-startes med oppdatert årsak.
+    await db
+      .update(winbackQueue)
+      .set({ status: "skipped", failureReason: "re-enqueued_after_survey_update" })
+      .where(and(eq(winbackQueue.subscriptionId, subscriptionId), eq(winbackQueue.status, "pending")));
+    logger.info(
+      "SubscriptionActions",
+      `Winback re-enqueue for ${subscriptionId}: kansellerte ${pending.length} pending steg, starter ny flyt med årsak '${newReason ?? "ukjent"}'`,
+    );
+    // enqueueWinbackFlow ser nå ingen pending-steg og insererer en ny flyt.
+    await enqueueWinbackFlow(subscriptionId, customerId, newReason);
+  } catch (err) {
+    logger.error("SubscriptionActions", `Failed to re-enqueue winback flow: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 function ensureInternal(sub: Subscription | undefined): Subscription | null {
   if (!sub) return null;
   if (sub.engine !== "internal") return null;
