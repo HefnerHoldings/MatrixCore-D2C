@@ -18,6 +18,7 @@ import {
   type AgentRunOutcome,
   type AgentRun,
 } from "@shared/schema/agent-runs";
+import { notifyApprovalRequired } from "./approval-notify";
 
 const TAG = "AgentRunner";
 
@@ -149,6 +150,20 @@ export async function createAgentRun(args: {
       revenueActionId: args.revenueActionId ?? null,
     })
     .returning({ id: agentRuns.id });
+
+  if (args.approvalRequired) {
+    notifyApprovalRequired({
+      runId: row.id,
+      agentType: args.agentType,
+      output: args.output,
+    }).catch((err) => {
+      logger.warn(TAG, "approval-notify feilet", {
+        runId: row.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
+
   return row.id;
 }
 

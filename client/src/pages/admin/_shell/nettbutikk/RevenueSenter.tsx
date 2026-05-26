@@ -1195,7 +1195,12 @@ const REVENUE_TABS = [
 ];
 
 export default function RevenueSenter() {
-  const [activeTab, setActiveTab] = useState<"handlingsko" | "kundehelse" | "agenter">("handlingsko");
+  const initialTab = (() => {
+    const q = new URLSearchParams(window.location.search).get("tab");
+    if (q === "kundehelse" || q === "agenter" || q === "handlingsko") return q;
+    return "handlingsko";
+  })();
+  const [activeTab, setActiveTab] = useState<"handlingsko" | "kundehelse" | "agenter">(initialTab);
 
   const { data: pendingRunsData } = useAgentRuns({ outcome: "pending", limit: 100 });
   const pendingApprovalCount = (pendingRunsData?.runs ?? []).filter(
