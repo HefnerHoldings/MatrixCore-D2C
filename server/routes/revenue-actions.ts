@@ -70,7 +70,14 @@ export function registerRevenueActionRoutes(app: Express): void {
         c.phone,
         crp.churn_probability,
         crp.payment_health_score,
-        crp.total_mrr_ore AS customer_mrr_ore
+        crp.total_mrr_ore AS customer_mrr_ore,
+        (
+          SELECT ar.saved_mrr_ore
+          FROM agent_runs ar
+          WHERE ar.revenue_action_id = ra.id AND ar.outcome = 'success'
+          ORDER BY ar.updated_at DESC
+          LIMIT 1
+        ) AS confirmed_saved_mrr_ore
       FROM revenue_actions ra
       LEFT JOIN customers c ON c.id = ra.customer_id
       LEFT JOIN customer_revenue_profiles crp ON crp.customer_id = ra.customer_id
@@ -112,6 +119,9 @@ export function registerRevenueActionRoutes(app: Express): void {
       churnProbability: r.churn_probability !== null ? Number(r.churn_probability) : null,
       paymentHealthScore: r.payment_health_score !== null ? Number(r.payment_health_score) : null,
       customerMrrOre: Number(r.customer_mrr_ore ?? 0),
+      confirmedSavedMrrOre: r.confirmed_saved_mrr_ore !== null && r.confirmed_saved_mrr_ore !== undefined
+        ? Number(r.confirmed_saved_mrr_ore)
+        : null,
     }));
 
     res.json({ actions, total: actions.length, status, type, priority });
@@ -127,7 +137,14 @@ export function registerRevenueActionRoutes(app: Express): void {
     const rows = await db.execute(sql`
       SELECT ra.*, c.first_name, c.last_name, c.email, c.phone,
              crp.churn_probability, crp.payment_health_score, crp.usage_health_score,
-             crp.total_mrr_ore AS customer_mrr_ore, crp.ltv_ore
+             crp.total_mrr_ore AS customer_mrr_ore, crp.ltv_ore,
+             (
+               SELECT ar.saved_mrr_ore
+               FROM agent_runs ar
+               WHERE ar.revenue_action_id = ra.id AND ar.outcome = 'success'
+               ORDER BY ar.updated_at DESC
+               LIMIT 1
+             ) AS confirmed_saved_mrr_ore
       FROM revenue_actions ra
       LEFT JOIN customers c ON c.id = ra.customer_id
       LEFT JOIN customer_revenue_profiles crp ON crp.customer_id = ra.customer_id

@@ -11755,6 +11755,7 @@ export interface RevenueAction {
   churnProbability: number | null;
   paymentHealthScore: number | null;
   customerMrrOre: number;
+  confirmedSavedMrrOre: number | null;
 }
 
 export interface RevenueActionsResponse {

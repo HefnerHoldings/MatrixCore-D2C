@@ -211,7 +211,19 @@ function ActionRow({ action }: { action: RevenueAction }) {
             </p>
           )}
           <div className="flex items-center gap-3 mt-1.5 text-[10px] text-slate-400 flex-wrap">
-            {action.estimatedMrrAtRiskOre > 0 && (
+            {action.status === "done" && action.confirmedSavedMrrOre !== null ? (
+              <span>
+                Faktisk reddet:{" "}
+                <span className="font-semibold text-emerald-700" data-testid={`text-mrr-confirmed-${action.id}`}>
+                  {formatOreAsKr(action.confirmedSavedMrrOre)} kr
+                </span>
+                {action.estimatedMrrAtRiskOre > 0 && action.confirmedSavedMrrOre !== action.estimatedMrrAtRiskOre && (
+                  <span className="ml-1 text-slate-400" data-testid={`text-mrr-estimated-${action.id}`}>
+                    (estimert: {formatOreAsKr(action.estimatedMrrAtRiskOre)} kr)
+                  </span>
+                )}
+              </span>
+            ) : action.estimatedMrrAtRiskOre > 0 && (
               <span>
                 MRR i risiko:{" "}
                 <span className="font-semibold text-red-600" data-testid={`text-mrr-risk-${action.id}`}>
@@ -677,7 +689,13 @@ function AgentKpiCard({ kpi }: { kpi: AgentKpi }) {
           <div className="text-lg font-bold text-emerald-700" data-testid={`kpi-saved-mrr-${kpi.agentType}`}>
             {kpi.savedMrrOre > 0 ? `${formatOreAsKr(kpi.savedMrrOre)} kr` : "—"}
           </div>
-          <div className="text-[10px] text-slate-400">Reddet MRR</div>
+          <div
+            className="text-[10px] text-slate-400 underline decoration-dotted cursor-help"
+            title="Bruker bekreftet reddet MRR der det finnes, ellers estimert verdi fra handlingen"
+            data-testid={`kpi-saved-mrr-label-${kpi.agentType}`}
+          >
+            Reddet MRR
+          </div>
         </div>
       </div>
 
