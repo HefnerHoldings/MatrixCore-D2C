@@ -1,4 +1,5 @@
 // Task #3142 — MRR-dashboard med Activation/Expansion/Contraction.
+// Task #3147 — Plan-drilldown: klikk på plan-rad åpner tidsserieview.
 //
 // Standardisert SaaS MRR-view med fire buckets:
 //   Existing   — uendret MRR fra forrige periode
@@ -10,7 +11,7 @@
 // KPI-cards: Total MRR, Vekstrate, ARR, Aktive, Churn Rate, Snitt MRR/kunde, Estimert LTV.
 // Stablet søylediagram (Recharts) + drilldown-tabell per plan med CSV-eksport.
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
   NerveShell,
@@ -22,6 +23,7 @@ import {
 import { HubTabs, ABO_HUB_TABS } from "../shared/HubTabs";
 import {
   useMrrDashboard,
+  useMrrPlanDetail,
   formatOreAsKr,
   type MrrSeriesRow,
   type MrrPlanRow,
@@ -29,6 +31,8 @@ import {
 import {
   BarChart,
   Bar,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -194,6 +198,27 @@ function exportSeriesCsv(series: MrrSeriesRow[]) {
   URL.revokeObjectURL(url);
 }
 
+function exportPlanDetailCsv(planName: string, series: MrrSeriesRow[]) {
+  const headers = ["Måned", "Aktivering (kr)", "Ekspansjon (kr)", "Kontraksjon (kr)", "Churn (kr)", "Netto (kr)", "Aktive abo"];
+  const rows = series.map((r) => [
+    r.month,
+    Math.round(r.activationMrrOre / 100),
+    Math.round(r.expansionMrrOre / 100),
+    Math.round(r.contractionMrrOre / 100),
+    Math.round(r.churnMrrOre / 100),
+    Math.round(r.netMrrOre / 100),
+    r.activeCount,
+  ].map(csvEscape).join(","));
+  const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `mrr-plan-${planName.replace(/\s+/g, "-").toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 // ---------------------------------------------------------------
 // Empty-state komponent
 // ---------------------------------------------------------------
@@ -211,9 +236,204 @@ function EmptyState() {
 }
 
 // ---------------------------------------------------------------
+// Plan-detail slideout (Task #3147)
+// ---------------------------------------------------------------
+function PlanDetailSlideout({
+  plan,
+  onClose,
+}: {
+  plan: MrrPlanRow;
+  onClose: () => void;
+}) {
+  const { data, isLoading, isError, error } = useMrrPlanDetail(plan.planId, 12);
+  const series = data?.series ?? [];
+
+  // Lukk med Escape-tast.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const chartData = series.map((r) => ({
+    month: r.month,
+    Aktivering: Math.round(r.activationMrrOre / 100),
+    Ekspansjon: Math.round(r.expansionMrrOre / 100),
+    Kontraksjon: -Math.round(r.contractionMrrOre / 100),
+    Churn: -Math.round(r.churnMrrOre / 100),
+    Netto: Math.round(r.netMrrOre / 100),
+  }));
+
+  return (
+    <>
+      {/* Bakgrunn-overlay */}
+      <div
+        className="fixed inset-0 bg-black/30 z-40 backdrop-blur-[1px]"
+        onClick={onClose}
+        data-testid="plan-detail-overlay"
+        aria-hidden="true"
+      />
+
+      {/* Slideout-panel */}
+      <div
+        className="fixed right-0 top-0 h-full w-full max-w-2xl bg-white shadow-2xl z-50 flex flex-col overflow-hidden"
+        data-testid="plan-detail-slideout"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`MRR-utvikling: ${plan.planName}`}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between px-6 py-5 border-b border-slate-100 shrink-0">
+          <div>
+            <div className="text-xs text-slate-400 uppercase tracking-wide mb-0.5">Plan-drilldown</div>
+            <h2 className="text-lg font-semibold text-slate-900" data-testid="plan-detail-title">
+              {plan.planName}
+            </h2>
+            <div className="flex gap-4 mt-1 text-sm text-slate-500">
+              <span data-testid="plan-detail-active">{plan.activeCount} aktive abonnementer</span>
+              <span>·</span>
+              <span data-testid="plan-detail-mrr">MRR: <strong className="text-slate-800">{fmtKr(plan.mrrOre)}</strong></span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 mt-1">
+            <button
+              onClick={() => series.length > 0 && exportPlanDetailCsv(plan.planName, series)}
+              disabled={series.length === 0}
+              data-testid="btn-plan-detail-export-csv"
+              className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Eksporter CSV
+            </button>
+            <button
+              onClick={onClose}
+              data-testid="btn-plan-detail-close"
+              className="p-1.5 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors"
+              aria-label="Lukk"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M3 3l10 10M13 3L3 13" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Innhold */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+          {isLoading && (
+            <div className="py-12 text-center text-slate-400 text-sm" data-testid="plan-detail-loading">
+              Henter data for {plan.planName}…
+            </div>
+          )}
+          {isError && (
+            <div className="py-8 text-center text-red-500 text-sm" data-testid="plan-detail-error">
+              Feil: {(error as Error).message}
+            </div>
+          )}
+          {!isLoading && !isError && series.length === 0 && (
+            <div className="py-12 text-center text-slate-400 text-sm" data-testid="plan-detail-empty">
+              Ingen tidsseriedata tilgjengelig for denne planen.
+            </div>
+          )}
+
+          {!isLoading && !isError && series.length > 0 && (
+            <>
+              {/* Linjediagram */}
+              <div>
+                <div className="text-sm font-medium text-slate-700 mb-3">MRR-bevegelse siste 12 måneder</div>
+                <div data-testid="chart-plan-detail-line" className="w-full">
+                  <ResponsiveContainer width="100%" height={220}>
+                    <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                      <XAxis dataKey="month" tick={{ fontSize: 10 }} tickLine={false} />
+                      <YAxis
+                        tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                        tick={{ fontSize: 10 }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip
+                        formatter={(value: number, name: string) => [
+                          `${value >= 0 ? "" : "−"}${Math.abs(value).toLocaleString("nb-NO")} kr`,
+                          name,
+                        ]}
+                        contentStyle={{ fontSize: 11, border: "1px solid #e2e8f0", borderRadius: 6 }}
+                      />
+                      <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
+                      <Line type="monotone" dataKey="Netto" stroke="#6366F1" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                      <Line type="monotone" dataKey="Aktivering" stroke={MRR_COLORS.activation} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                      <Line type="monotone" dataKey="Ekspansjon" stroke={MRR_COLORS.expansion} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                      <Line type="monotone" dataKey="Kontraksjon" stroke={MRR_COLORS.contraction} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                      <Line type="monotone" dataKey="Churn" stroke={MRR_COLORS.churn} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Breakdown-tabell per måned */}
+              <div>
+                <div className="text-sm font-medium text-slate-700 mb-3">Månedlig fordeling</div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs" data-testid="plan-detail-breakdown-table">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-400">
+                        <th className="text-left py-2 font-medium">Måned</th>
+                        <th className="text-right py-2 font-medium text-emerald-600">Aktivering</th>
+                        <th className="text-right py-2 font-medium text-blue-600">Ekspansjon</th>
+                        <th className="text-right py-2 font-medium text-amber-600">Kontraksjon</th>
+                        <th className="text-right py-2 font-medium text-red-600">Churn</th>
+                        <th className="text-right py-2 font-medium">Netto</th>
+                        <th className="text-right py-2 font-medium">Aktive</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {series.map((r) => (
+                        <tr key={r.month} className="border-b border-slate-50 hover:bg-slate-50 transition-colors" data-testid={`row-plan-detail-${r.month}`}>
+                          <td className="py-2 font-medium text-slate-700">{r.month}</td>
+                          <td className="text-right py-2 tabular-nums text-emerald-700">
+                            {r.activationMrrOre > 0 ? `+${fmtKr(r.activationMrrOre)}` : "—"}
+                          </td>
+                          <td className="text-right py-2 tabular-nums text-blue-700">
+                            {r.expansionMrrOre > 0 ? `+${fmtKr(r.expansionMrrOre)}` : "—"}
+                          </td>
+                          <td className="text-right py-2 tabular-nums text-amber-700">
+                            {r.contractionMrrOre > 0 ? `−${fmtKr(r.contractionMrrOre)}` : "—"}
+                          </td>
+                          <td className="text-right py-2 tabular-nums text-red-700">
+                            {r.churnMrrOre > 0 ? `−${fmtKr(r.churnMrrOre)}` : "—"}
+                          </td>
+                          <td
+                            className={`text-right py-2 tabular-nums font-semibold ${r.netMrrOre >= 0 ? "text-emerald-700" : "text-red-700"}`}
+                            data-testid={`text-plan-detail-net-${r.month}`}
+                          >
+                            {r.netMrrOre >= 0 ? "+" : "−"}{fmtKr(Math.abs(r.netMrrOre))}
+                          </td>
+                          <td className="text-right py-2 tabular-nums text-slate-500">{r.activeCount}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------
 // Drilldown-tabell per plan
 // ---------------------------------------------------------------
-function PlanTable({ plans, months }: { plans: MrrPlanRow[]; months: number }) {
+function PlanTable({
+  plans,
+  months,
+  onSelectPlan,
+}: {
+  plans: MrrPlanRow[];
+  months: number;
+  onSelectPlan: (plan: MrrPlanRow) => void;
+}) {
   const { t } = useTranslation();
 
   if (plans.length === 0) {
@@ -236,23 +456,33 @@ function PlanTable({ plans, months }: { plans: MrrPlanRow[]; months: number }) {
             <th className="text-right py-2 font-medium text-blue-600">{t("mrr.expansion", "Ekspansjon")}</th>
             <th className="text-right py-2 font-medium text-amber-600">{t("mrr.contraction", "Kontraksjon")}</th>
             <th className="text-right py-2 font-medium text-red-600">{t("mrr.churn", "Churn")}</th>
+            <th className="py-2" />
           </tr>
         </thead>
         <tbody>
           {plans.map((p) => (
-            <tr key={p.planId} className="border-b border-slate-50 hover:bg-slate-50 transition-colors" data-testid={`row-plan-${p.planId}`}>
-              <td className="py-2.5 font-medium text-slate-800" data-testid={`text-plan-name-${p.planId}`}>{p.planName}</td>
+            <tr
+              key={p.planId}
+              className="border-b border-slate-50 hover:bg-blue-50 cursor-pointer transition-colors group"
+              data-testid={`row-plan-${p.planId}`}
+              onClick={() => onSelectPlan(p)}
+            >
+              <td className="py-2.5 font-medium text-slate-800 group-hover:text-blue-700" data-testid={`text-plan-name-${p.planId}`}>
+                {p.planName}
+              </td>
               <td className="text-right py-2.5 tabular-nums text-slate-600" data-testid={`text-plan-active-${p.planId}`}>{p.activeCount}</td>
               <td className="text-right py-2.5 tabular-nums font-semibold text-slate-800" data-testid={`text-plan-mrr-${p.planId}`}>{fmtKr(p.mrrOre)}</td>
               <td className="text-right py-2.5 tabular-nums text-emerald-700" data-testid={`text-plan-activation-${p.planId}`}>{p.activationMrrOre > 0 ? `+${fmtKr(p.activationMrrOre)}` : "—"}</td>
               <td className="text-right py-2.5 tabular-nums text-blue-700" data-testid={`text-plan-expansion-${p.planId}`}>{p.expansionMrrOre > 0 ? `+${fmtKr(p.expansionMrrOre)}` : "—"}</td>
               <td className="text-right py-2.5 tabular-nums text-amber-700" data-testid={`text-plan-contraction-${p.planId}`}>{p.contractionMrrOre > 0 ? `−${fmtKr(p.contractionMrrOre)}` : "—"}</td>
               <td className="text-right py-2.5 tabular-nums text-red-700" data-testid={`text-plan-churn-${p.planId}`}>{p.churnMrrOre > 0 ? `−${fmtKr(p.churnMrrOre)}` : "—"}</td>
+              <td className="pl-2 py-2.5 text-slate-300 group-hover:text-blue-400 text-xs" aria-hidden="true">→</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <div className="flex justify-end pt-3">
+      <div className="flex items-center justify-between pt-3">
+        <span className="text-xs text-slate-400">Klikk på en rad for å se tidsserieview</span>
         <button
           onClick={() => exportPlansCsv(plans, months)}
           data-testid="btn-export-plans-csv"
@@ -311,6 +541,7 @@ function SeriesTable({ series }: { series: MrrSeriesRow[] }) {
 export default function MrrDashboard() {
   const { t } = useTranslation();
   const [months, setMonths] = useState(12);
+  const [selectedPlan, setSelectedPlan] = useState<MrrPlanRow | null>(null);
 
   const { data, isLoading, isError, error } = useMrrDashboard(months);
 
@@ -324,6 +555,7 @@ export default function MrrDashboard() {
   const hasData = series.length > 0;
 
   return (
+    <>
     <NerveShell
       brand="MatrixCORE"
       productName="MATRIX"
@@ -485,15 +717,30 @@ export default function MrrDashboard() {
       {/* Drilldown per plan */}
       <Card
         title={t("mrr.plansTitle", "MRR per abo-plan")}
-        subtitle={t("mrr.plansSub", "Siste snapshot-dato i valgt periode")}
+        subtitle={t("mrr.plansSub", "Klikk på en rad for å se tidsserieview for den planen")}
       >
         {isLoading && (
           <div className="py-6 text-center text-slate-400 text-sm" data-testid="mrr-plans-loading">
             Henter plan-data…
           </div>
         )}
-        {!isLoading && <PlanTable plans={plans} months={months} />}
+        {!isLoading && (
+          <PlanTable
+            plans={plans}
+            months={months}
+            onSelectPlan={setSelectedPlan}
+          />
+        )}
       </Card>
     </NerveShell>
+
+    {/* Plan-detail slideout */}
+    {selectedPlan && (
+      <PlanDetailSlideout
+        plan={selectedPlan}
+        onClose={() => setSelectedPlan(null)}
+      />
+    )}
+    </>
   );
 }

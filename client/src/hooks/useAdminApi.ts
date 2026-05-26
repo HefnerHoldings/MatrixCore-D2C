@@ -11689,3 +11689,15 @@ export function usePspWebhookEventDetail(id: string | null) {
     staleTime: 30_000,
   });
 }
+
+// Task #3147 — Plan-detail drilldown: henter MRR-serie for én enkelt plan.
+export function useMrrPlanDetail(planId: string | null, months = 12) {
+  const params = new URLSearchParams({ months: String(months) });
+  if (planId) params.set("planId", planId);
+  return useQuery<MrrDashboardData>({
+    queryKey: ["/api/admin/analytics/mrr/plan-detail", planId, months],
+    queryFn: () => fetchJson(`/api/admin/analytics/mrr?${params.toString()}`),
+    enabled: planId !== null,
+    staleTime: 5 * 60_000,
+  });
+}
