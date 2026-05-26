@@ -257,8 +257,25 @@ export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolea
   // aktuelle enqueueringa skjer når status flippes til 'cancelled'
   // (skjedd via period-end-jobben — se enqueueWinbackFlow-kallet i
   // scheduler/subscription-renewals.ts etter recordRenewalOrder).
+  // Task #3148 — slå opp kansellerings-årsak fra survey-tabellen slik
+  // at win-back-malen speiler faktisk grunn (price/feature/generisk).
   if (!opts.atPeriodEnd && sub.customerId) {
-    await enqueueWinbackFlow(id, sub.customerId);
+    let surveyReason: string | null = null;
+    try {
+      const { db } = await import("../db");
+      const { subscriptionCancellationResponses } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [surveyRow] = await db
+        .select({ reason: subscriptionCancellationResponses.reason })
+        .from(subscriptionCancellationResponses)
+        .where(eq(subscriptionCancellationResponses.subscriptionId, id))
+        .orderBy(subscriptionCancellationResponses.createdAt)
+        .limit(1);
+      surveyReason = surveyRow?.reason ?? null;
+    } catch {
+      // best-effort — fortsett uten årsak
+    }
+    await enqueueWinbackFlow(id, sub.customerId, surveyReason);
   }
 
   return { ok: true, subscription: updated };
