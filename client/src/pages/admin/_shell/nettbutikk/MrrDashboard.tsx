@@ -773,38 +773,52 @@ export default function MrrDashboard() {
       headerActions={
         <div className="flex items-center gap-3">
           <TimeSelector value={months} onChange={setMonths} />
-          <button
-            onClick={handleBackfill}
-            disabled={backfill.isPending}
-            data-testid="btn-mrr-backfill"
-            className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Kjør backfill
-          </button>
-          {backfill.isPending && backfill.progress && (
-            <span
-              data-testid="text-backfill-progress"
-              className="text-xs text-slate-500"
-            >
-              {backfill.progress.done} av {backfill.progress.total} måneder ferdig
-            </span>
-          )}
-          {backfill.isPending && !backfill.progress && (
-            <span
-              data-testid="text-backfill-starting"
-              className="text-xs text-slate-400"
-            >
-              Starter…
-            </span>
-          )}
-          {backfillMsg && !backfill.isPending && (
-            <span
-              data-testid="text-backfill-result"
-              className={`text-xs ${backfillMsg.includes("feilet") ? "text-red-600" : "text-emerald-600"}`}
-            >
-              {backfillMsg}
-            </span>
-          )}
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleBackfill}
+                disabled={backfill.isPending}
+                data-testid="btn-mrr-backfill"
+                className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Kjør backfill
+              </button>
+              {backfill.isPending && (
+                <span
+                  data-testid="text-backfill-starting"
+                  className="text-xs text-slate-400"
+                >
+                  {backfill.progress
+                    ? `${backfill.progress.done} av ${backfill.progress.total} måneder ferdig`
+                    : "Starter…"}
+                </span>
+              )}
+              {backfillMsg && !backfill.isPending && (
+                <span
+                  data-testid="text-backfill-result"
+                  className={`text-xs ${backfillMsg.includes("feilet") ? "text-red-600" : "text-emerald-600"}`}
+                >
+                  {backfillMsg}
+                </span>
+              )}
+            </div>
+            {backfill.isPending && (
+              <div
+                className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"
+                data-testid="progressbar-backfill-header"
+              >
+                <div
+                  className="h-full bg-blue-500 rounded-full transition-all duration-300"
+                  style={{
+                    width:
+                      backfill.progress && backfill.progress.total > 0
+                        ? `${Math.round((backfill.progress.done / backfill.progress.total) * 100)}%`
+                        : "5%",
+                  }}
+                />
+              </div>
+            )}
+          </div>
           {hasData && (
             <button
               onClick={handleExportSeries}
