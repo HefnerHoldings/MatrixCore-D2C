@@ -859,6 +859,12 @@ export default function Driftsko() {
             N dager uten å skru av varselet helt. */}
         <DriftsAlertInboxPanel />
 
+        {/* Task #3181 — E-post-mottakere direkte fra Driftskø-innstillinger.
+            Lar operatøren konfigurere hvem som mottar driftsvarsler på e-post
+            uten å forlate denne siden. Lenker til kansellerings-survey-
+            mottakere i AbonnementsMotoren for enkel synkronisering. */}
+        <DriftskoVarselMottakerePanel />
+
         {/* Task #3141 — Kansellerings-AI-innsikt på Driftskø-siden.
             Viser siste ukentlige Claude-oppsummering av hvorfor kunder sier opp. */}
         <ChurnAiInsightWidget />
@@ -1544,6 +1550,193 @@ function ConsentDuplicateGuardWidget() {
           )}
           {runMut.isPending ? "Kjører…" : "Kjør skann nå"}
         </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Task #3181 — E-post-mottakere direkte fra Driftskø-innstillinger ----------
+// Lar operatøren legge til / fjerne e-postadresser for driftskø-varsler
+// (system_settings.driftsko_alerts.recipients.email) uten å gå til
+// noen annen side. Viser i tillegg en tydelig lenke til
+// AbonnementsMotoren → SurveyVarselInnstillingerCard slik at de to
+// mottaker-listene er lett å holde i sync.
+
+interface DriftskoAlertSettingsDto {
+  enabled: boolean;
+  channels: { email: boolean; sms: boolean; slack: boolean };
+  recipients: { email: string[]; sms: string[]; slack: string[] };
+  dedupWindowMinutes: number;
+}
+
+function DriftskoVarselMottakerePanel() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const SETTINGS_KEY = ["/api/admin/driftsko-alerts/settings"] as const;
+
+  const settingsQ = useQuery<{ settings: DriftskoAlertSettingsDto }>({
+    queryKey: SETTINGS_KEY,
+    queryFn: () =>
+      fetchJson<{ settings: DriftskoAlertSettingsDto }>("/api/admin/driftsko-alerts/settings"),
+    staleTime: 30_000,
+  });
+
+  const saveMut = useMutation({
+    mutationFn: async (emails: string[]) => {
+      const res = await apiRequest("PUT", "/api/admin/driftsko-alerts/settings", {
+        recipients: { email: emails },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      setLocalList(null);
+      setInputValue("");
+      toast({ title: "Mottakere lagret" });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Feil ved lagring",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const [localList, setLocalList] = useState<string[] | null>(null);
+  const [inputValue, setInputValue] = useState("");
+
+  const serverEmails = settingsQ.data?.settings?.recipients?.email ?? [];
+  const emails = localList ?? serverEmails;
+  const isDirty = localList !== null;
+
+  const addEmail = () => {
+    const email = inputValue.trim().toLowerCase();
+    if (!email) return;
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      toast({ title: "Ugyldig e-postadresse", variant: "destructive" });
+      return;
+    }
+    if (emails.includes(email)) {
+      toast({ title: "Adressen er allerede lagt til" });
+      return;
+    }
+    setLocalList([...emails, email]);
+    setInputValue("");
+  };
+
+  const removeEmail = (email: string) => {
+    setLocalList(emails.filter((e) => e !== email));
+  };
+
+  return (
+    <div
+      className="border border-stone-200 bg-white"
+      data-testid="panel-driftsko-varsel-mottakere"
+    >
+      <div className="px-3 py-2.5 border-b border-stone-200 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Mail className="w-4 h-4 text-stone-500" strokeWidth={1.5} />
+          <div>
+            <div className="text-[11px] font-semibold text-stone-900">E-post-mottakere for driftsvarsler</div>
+            <div className="text-[10px] text-stone-500">
+              Disse adressene mottar e-post fra driftskø-overvåkeren (feilede jobber, nedetid, PSP-avvik m.m.).
+            </div>
+          </div>
+        </div>
+        <Link
+          href="/admin/nettbutikk/abo"
+          className="shrink-0 text-[10px] text-blue-700 hover:underline inline-flex items-center gap-0.5 whitespace-nowrap"
+          data-testid="link-survey-notify-settings"
+        >
+          Kansellerings-survey-mottakere <ExternalLink className="w-2.5 h-2.5 ml-0.5" />
+        </Link>
+      </div>
+
+      <div className="px-3 py-3">
+        {settingsQ.isLoading && (
+          <div className="text-[11px] text-stone-500" data-testid="state-driftsko-mottakere-loading">
+            Henter innstillinger…
+          </div>
+        )}
+        {settingsQ.isError && (
+          <div className="text-[11px] text-red-700" data-testid="state-driftsko-mottakere-error">
+            Klarte ikke hente innstillinger.
+          </div>
+        )}
+        {(settingsQ.isSuccess || localList !== null) && (
+          <div className="space-y-3">
+            {emails.length === 0 && !isDirty && (
+              <div
+                className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-2"
+                data-testid="state-driftsko-mottakere-empty"
+              >
+                Ingen e-postadresser konfigurert — driftsvarsler sendes ikke på e-post.
+              </div>
+            )}
+            {emails.length > 0 && (
+              <ul className="space-y-1.5" data-testid="list-driftsko-email-recipients">
+                {emails.map((email) => (
+                  <li
+                    key={email}
+                    className="flex items-center justify-between text-[12px] bg-stone-50 border border-stone-100 rounded px-2.5 py-1.5"
+                    data-testid={`row-driftsko-recipient-${email}`}
+                  >
+                    <span className="text-stone-700 truncate" data-testid={`text-driftsko-recipient-${email}`}>
+                      {email}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeEmail(email)}
+                      className="text-stone-400 hover:text-rose-500 ml-2 shrink-0"
+                      aria-label={`Fjern ${email}`}
+                      data-testid={`btn-remove-driftsko-recipient-${email}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex gap-2">
+              <input
+                type="email"
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addEmail();
+                  }
+                }}
+                placeholder="e-post@eksempel.no"
+                className="flex-1 text-[12px] border border-stone-200 rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                data-testid="input-driftsko-email-recipient"
+              />
+              <button
+                type="button"
+                onClick={addEmail}
+                className="text-[12px] border border-stone-200 rounded px-3 py-1.5 hover:bg-stone-50 whitespace-nowrap"
+                data-testid="btn-add-driftsko-email-recipient"
+              >
+                + Legg til
+              </button>
+            </div>
+            {isDirty && (
+              <button
+                type="button"
+                onClick={() => saveMut.mutate(emails)}
+                disabled={saveMut.isPending}
+                className="w-full text-[12px] bg-stone-900 text-white rounded px-3 py-1.5 hover:bg-stone-800 disabled:opacity-60"
+                data-testid="btn-save-driftsko-email-recipients"
+              >
+                {saveMut.isPending ? "Lagrer…" : "Lagre mottakere"}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
