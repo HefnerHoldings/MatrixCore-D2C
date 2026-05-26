@@ -11600,11 +11600,21 @@ export interface MrrKpis {
   estimatedLtvOre: number;
 }
 
+export interface MrrDataCompleteness {
+  requestedMonths: number;
+  coveredMonths: number;
+  missingMonths: string[];
+  isComplete: boolean;
+}
+
 export interface MrrDashboardData {
   months: number;
+  from?: string;
+  to?: string;
   series: MrrSeriesRow[];
   plans: MrrPlanRow[];
   kpis: MrrKpis;
+  dataCompleteness?: MrrDataCompleteness;
 }
 
 export function useMrrDashboard(months = 12, planId?: string) {

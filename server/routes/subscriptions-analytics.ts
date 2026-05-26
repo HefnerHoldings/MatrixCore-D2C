@@ -461,6 +461,28 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
       netMrrOre: Number(r.activation_mrr ?? 0) + Number(r.expansion_mrr ?? 0) - Number(r.contraction_mrr ?? 0) - Number(r.churn_mrr ?? 0),
     }));
 
+    // Beregn datadeknings-informasjon: hvilke måneder i det forespurte
+    // vinduet mangler snapshot-data. En måned regnes som «dekket» når den
+    // finnes i series-raden (dvs. at det finnes minst ett snapshot den måneden).
+    const coveredMonthsSet = new Set(series.map((r) => r.month));
+    const allRequestedMonths: string[] = [];
+    {
+      const cursor = new Date(fromStr + "T00:00:00Z");
+      cursor.setUTCDate(1);
+      const end = new Date(toStr + "T00:00:00Z");
+      while (cursor <= end) {
+        allRequestedMonths.push(cursor.toISOString().slice(0, 7));
+        cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+      }
+    }
+    const missingMonths = allRequestedMonths.filter((m) => !coveredMonthsSet.has(m));
+    const dataCompleteness = {
+      requestedMonths: allRequestedMonths.length,
+      coveredMonths: coveredMonthsSet.size,
+      missingMonths,
+      isComplete: missingMonths.length === 0,
+    };
+
     const plans = (planRows.rows as Array<Record<string, unknown>>).map((r) => ({
       planId: String(r.plan_id ?? ""),
       planName: r.plan_name ? String(r.plan_name) : String(r.plan_id ?? ""),
@@ -479,6 +501,7 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
       to: toStr,
       series,
       plans,
+      dataCompleteness,
       kpis: {
         totalMrrOre: latestMrr,
         arrOre: arr,

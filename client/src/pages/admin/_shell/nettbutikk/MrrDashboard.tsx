@@ -29,6 +29,7 @@ import {
   type MrrSeriesRow,
   type MrrPlanRow,
   type MrrBackfillProgress,
+  type MrrDataCompleteness,
 } from "@/hooks/useAdminApi";
 import {
   BarChart,
@@ -219,6 +220,85 @@ function exportPlanDetailCsv(planName: string, series: MrrSeriesRow[]) {
   a.download = `mrr-plan-${planName.replace(/\s+/g, "-").toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// ---------------------------------------------------------------
+// Datadeknings-advarsel
+// ---------------------------------------------------------------
+function DataCompletenessWarning({
+  completeness,
+  onBackfill,
+  isBackfilling,
+}: {
+  completeness: MrrDataCompleteness;
+  onBackfill: () => void;
+  isBackfilling: boolean;
+}) {
+  if (completeness.isComplete) return null;
+
+  const { missingMonths, coveredMonths, requestedMonths } = completeness;
+  const allMissing = coveredMonths === 0;
+
+  return (
+    <div
+      data-testid="mrr-completeness-warning"
+      className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${
+        allMissing
+          ? "border-red-200 bg-red-50 text-red-800"
+          : "border-amber-200 bg-amber-50 text-amber-800"
+      }`}
+    >
+      {/* Ikon */}
+      <svg
+        className={`mt-0.5 shrink-0 ${allMissing ? "text-red-500" : "text-amber-500"}`}
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm8-3.5a.75.75 0 01.75.75v3a.75.75 0 01-1.5 0v-3A.75.75 0 018 4.5zm0 6.5a1 1 0 110-2 1 1 0 010 2z"
+          fill="currentColor"
+        />
+      </svg>
+
+      {/* Tekst */}
+      <div className="flex-1 min-w-0">
+        {allMissing ? (
+          <span className="font-medium">Ingen historiske data — dataene er ikke tilgjengelige.</span>
+        ) : (
+          <>
+            <span className="font-medium">
+              Ufullstendig historikk — {coveredMonths} av {requestedMonths} måneder har data.
+            </span>
+            {" "}
+            <span>
+              Manglende måneder:{" "}
+              <span className="font-mono text-xs" data-testid="text-missing-months">
+                {missingMonths.join(", ")}
+              </span>
+              . Tomme søyler betyr manglende snapshot, ikke nødvendigvis null-aktivitet.
+            </span>
+          </>
+        )}
+      </div>
+
+      {/* Backfill-knapp */}
+      <button
+        onClick={onBackfill}
+        disabled={isBackfilling}
+        data-testid="btn-backfill-missing"
+        className={`shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+          allMissing
+            ? "bg-red-100 hover:bg-red-200 text-red-800"
+            : "bg-amber-100 hover:bg-amber-200 text-amber-800"
+        }`}
+      >
+        {isBackfilling ? "Kjører…" : "Fyll inn manglende data"}
+      </button>
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------
@@ -535,8 +615,25 @@ function PlanTable({
 // ---------------------------------------------------------------
 // Månedlig serie-tabell (kompakt)
 // ---------------------------------------------------------------
-function SeriesTable({ series }: { series: MrrSeriesRow[] }) {
+function SeriesTable({
+  series,
+  missingMonths,
+}: {
+  series: MrrSeriesRow[];
+  missingMonths?: Set<string>;
+}) {
   const { t } = useTranslation();
+
+  // Bygg en komplett liste av alle måneder i visningen, inkl. manglende.
+  const allMonths = missingMonths && missingMonths.size > 0
+    ? (() => {
+        const covered = series.map((r) => r.month);
+        const missing = Array.from(missingMonths);
+        return [...new Set([...covered, ...missing])].sort();
+      })()
+    : series.map((r) => r.month);
+
+  const seriesMap = new Map(series.map((r) => [r.month, r]));
 
   return (
     <div className="overflow-x-auto">
@@ -553,19 +650,50 @@ function SeriesTable({ series }: { series: MrrSeriesRow[] }) {
           </tr>
         </thead>
         <tbody>
-          {series.map((r) => (
-            <tr key={r.month} className="border-b border-slate-50 hover:bg-slate-50 transition-colors" data-testid={`row-series-${r.month}`}>
-              <td className="py-2 font-medium text-slate-700">{r.month}</td>
-              <td className="text-right py-2 tabular-nums text-indigo-700">{r.existingMrrOre > 0 ? fmtKr(r.existingMrrOre) : "—"}</td>
-              <td className="text-right py-2 tabular-nums text-emerald-700">{r.activationMrrOre > 0 ? `+${fmtKr(r.activationMrrOre)}` : "—"}</td>
-              <td className="text-right py-2 tabular-nums text-blue-700">{r.expansionMrrOre > 0 ? `+${fmtKr(r.expansionMrrOre)}` : "—"}</td>
-              <td className="text-right py-2 tabular-nums text-amber-700">{r.contractionMrrOre > 0 ? `−${fmtKr(r.contractionMrrOre)}` : "—"}</td>
-              <td className="text-right py-2 tabular-nums text-red-700">{r.churnMrrOre > 0 ? `−${fmtKr(r.churnMrrOre)}` : "—"}</td>
-              <td className={`text-right py-2 tabular-nums font-semibold ${r.netMrrOre >= 0 ? "text-emerald-700" : "text-red-700"}`} data-testid={`text-net-mrr-${r.month}`}>
-                {r.netMrrOre >= 0 ? "+" : "−"}{fmtKr(Math.abs(r.netMrrOre))}
-              </td>
-            </tr>
-          ))}
+          {allMonths.map((month) => {
+            const r = seriesMap.get(month);
+            const isMissing = !r;
+            if (isMissing) {
+              return (
+                <tr
+                  key={month}
+                  className="border-b border-slate-50 bg-slate-50/80"
+                  data-testid={`row-series-missing-${month}`}
+                >
+                  <td className="py-2 font-medium text-slate-400 flex items-center gap-1.5">
+                    <span
+                      className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-600 shrink-0"
+                      title="Ingen snapshot-data for denne måneden"
+                      aria-label="Mangler data"
+                    >
+                      <svg width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
+                        <circle cx="4" cy="4" r="3" stroke="currentColor" strokeWidth="1.2" />
+                        <line x1="4" y1="2.2" x2="4" y2="4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+                        <circle cx="4" cy="5.8" r="0.5" fill="currentColor" />
+                      </svg>
+                    </span>
+                    {month}
+                  </td>
+                  <td className="text-right py-2 text-slate-300 text-xs italic" colSpan={6} data-testid={`text-series-no-data-${month}`}>
+                    Ingen data
+                  </td>
+                </tr>
+              );
+            }
+            return (
+              <tr key={r.month} className="border-b border-slate-50 hover:bg-slate-50 transition-colors" data-testid={`row-series-${r.month}`}>
+                <td className="py-2 font-medium text-slate-700">{r.month}</td>
+                <td className="text-right py-2 tabular-nums text-indigo-700">{r.existingMrrOre > 0 ? fmtKr(r.existingMrrOre) : "—"}</td>
+                <td className="text-right py-2 tabular-nums text-emerald-700">{r.activationMrrOre > 0 ? `+${fmtKr(r.activationMrrOre)}` : "—"}</td>
+                <td className="text-right py-2 tabular-nums text-blue-700">{r.expansionMrrOre > 0 ? `+${fmtKr(r.expansionMrrOre)}` : "—"}</td>
+                <td className="text-right py-2 tabular-nums text-amber-700">{r.contractionMrrOre > 0 ? `−${fmtKr(r.contractionMrrOre)}` : "—"}</td>
+                <td className="text-right py-2 tabular-nums text-red-700">{r.churnMrrOre > 0 ? `−${fmtKr(r.churnMrrOre)}` : "—"}</td>
+                <td className={`text-right py-2 tabular-nums font-semibold ${r.netMrrOre >= 0 ? "text-emerald-700" : "text-red-700"}`} data-testid={`text-net-mrr-${r.month}`}>
+                  {r.netMrrOre >= 0 ? "+" : "−"}{fmtKr(Math.abs(r.netMrrOre))}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -628,6 +756,8 @@ export default function MrrDashboard() {
   const series = data?.series ?? [];
   const plans = data?.plans ?? [];
   const hasData = series.length > 0;
+  const completeness = data?.dataCompleteness;
+  const missingMonthsSet = new Set(completeness?.missingMonths ?? []);
 
   return (
     <>
@@ -688,6 +818,15 @@ export default function MrrDashboard() {
       }
     >
       <HubTabs activeId="abo-mrr" tabs={ABO_HUB_TABS} />
+
+      {/* Datadeknings-advarsel */}
+      {!isLoading && !isError && completeness && !completeness.isComplete && (
+        <DataCompletenessWarning
+          completeness={completeness}
+          onBackfill={handleBackfill}
+          isBackfilling={backfill.isPending}
+        />
+      )}
 
       {/* KPI-cards */}
       <div className="grid grid-cols-4 gap-4" data-testid="mrr-kpi-grid">
@@ -819,7 +958,7 @@ export default function MrrDashboard() {
             </button>
           }
         >
-          <SeriesTable series={series} />
+          <SeriesTable series={series} missingMonths={missingMonthsSet} />
         </Card>
       )}
 
