@@ -2,10 +2,16 @@
 // for å slå av/på e-post, push og inbox pr. (kategori × kanal) uten å
 // åpne databasen. Lagrer i user_notification_preferences som dispatch()
 // allerede leser.
+// Task #3094 — Lagt til seksjon for tenant-standard-preferanser (kun admin/superadmin).
 import { Link } from "wouter";
 import { NotificationPreferencesPanel } from "./NotificationPreferencesPanel";
+import { TenantNotifDefaultsPanel } from "./TenantNotifDefaultsPanel";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 export default function VarselPreferanser() {
+  const { user } = useAdminMe();
+  const isAdminOrSuperadmin = user?.role === "admin" || user?.role === "superadmin";
+
   return (
     <div className="p-6 space-y-6">
       <header className="space-y-2">
@@ -26,6 +32,8 @@ export default function VarselPreferanser() {
       </header>
 
       <NotificationPreferencesPanel />
+
+      {isAdminOrSuperadmin && <TenantNotifDefaultsPanel />}
 
       <p className="text-xs text-slate-500 max-w-2xl">
         Preferansene gjelder din bruker for nåværende tenant og lagres i tabellen

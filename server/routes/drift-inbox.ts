@@ -43,6 +43,17 @@ const prefsPutSchema = z.object({
   })),
 });
 
+const tenantDefaultsPutSchema = z.object({
+  defaults: z.record(
+    z.enum(NOTIFICATION_CATEGORIES),
+    z.record(z.enum(NOTIFICATION_CHANNELS), z.boolean()),
+  ),
+});
+
+function tenantDefaultsKey(tenantId: string | null): string {
+  return `notif_tenant_defaults_${tenantId ?? "global"}`;
+}
+
 function isSuperadmin(req: Request): boolean {
   return req.session?.role === "superadmin"
     || (req.tenantContext?.roles ?? []).includes("platform_super_admin");
@@ -305,6 +316,45 @@ export function registerDriftInboxRoutes(app: Express) {
     } catch (err) {
       logger.error(TAG, "prefs-put failed", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke lagre preferanser" });
+    }
+  });
+
+  // GET /api/admin/drift-inbox/tenant-defaults
+  // Returnerer tenant-default-preferanser for ny-admin-provisjonering.
+  // Kun admin/superadmin-brukere; superadmin kan sende ?tenantId=X.
+  app.get("/api/admin/drift-inbox/tenant-defaults", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = isSuperadmin(req) && typeof req.query.tenantId === "string"
+        ? req.query.tenantId
+        : currentTenantId(req);
+      const raw = await getSystemSetting<Record<string, Record<string, boolean>>>(
+        tenantDefaultsKey(tenantId),
+      );
+      res.json({ defaults: raw ?? {}, tenantId });
+    } catch (err) {
+      logger.error(TAG, "tenant-defaults-get failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente tenant-standard-preferanser" });
+    }
+  });
+
+  // PUT /api/admin/drift-inbox/tenant-defaults
+  // Lagrer standard-preferanser for tenanten. Kun admin/superadmin.
+  app.put("/api/admin/drift-inbox/tenant-defaults", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = isSuperadmin(req) && typeof req.body?.tenantId === "string"
+        ? req.body.tenantId
+        : currentTenantId(req);
+      const bodyWithoutTenantId = { ...req.body };
+      delete bodyWithoutTenantId.tenantId;
+      const parsed = tenantDefaultsPutSchema.safeParse(bodyWithoutTenantId);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "ugyldig body", issues: parsed.error.flatten() });
+      }
+      await setSystemSetting(tenantDefaultsKey(tenantId), parsed.data.defaults);
+      res.json({ ok: true, tenantId });
+    } catch (err) {
+      logger.error(TAG, "tenant-defaults-put failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke lagre tenant-standard-preferanser" });
     }
   });
 

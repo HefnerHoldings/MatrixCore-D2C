@@ -14,6 +14,7 @@ import { db } from "../../db";
 import { logger } from "../../logger";
 import { createOrbNotification, ensureOrbTables } from "../../orb-memory";
 import { createAdminNotification } from "../../notifications";
+import { getSystemSetting } from "../../storage/fronts";
 import {
   NOTIFICATION_CATEGORIES,
   type NotificationCategory,
@@ -104,8 +105,24 @@ interface UserPrefRow {
   quiet_override_critical: boolean | null;
 }
 
+/** Laster tenant-standard-preferanser fra system_settings.
+ *  Returnerer `null` hvis ingen defaults er satt for tenanten. */
+async function loadTenantDefaults(
+  tenantId: string | null,
+): Promise<Record<string, Record<string, boolean>> | null> {
+  try {
+    const key = `notif_tenant_defaults_${tenantId ?? "global"}`;
+    return await getSystemSetting<Record<string, Record<string, boolean>>>(key);
+  } catch {
+    return null;
+  }
+}
+
 /** Henter alle (user × channel)-prefs for en gitt (tenantId, category, channel).
- *  Default når ingen rad finnes: inbox=ON, push=ON, email=OFF (jf. task #3064).
+ *  Faller tilbake til tenant-default FØR hardkodet default:
+ *    1. Eksplisitt bruker-pref-rad → bruk den.
+ *    2. Ingen bruker-pref-rad → sjekk tenant-defaults.
+ *    3. Ingen tenant-defaults → hardkodet: inbox=ON, push=ON, email=OFF.
  *  Returnerer user-IDer som faktisk skal motta varselet på `channel`. */
 export async function resolveRecipients(
   tenantId: string | null,
@@ -162,6 +179,12 @@ export async function resolveRecipients(
     const prefByUser = new Map<string, UserPrefRow>();
     for (const r of prefRows) prefByUser.set(r.user_id, r);
 
+    // Steg 3 — tenant-defaults (task #3094). Brukes som fallback for
+    // brukere som ikke har eksplisitte pref-rader.
+    const tenantDefaults = await loadTenantDefaults(tenantId);
+    const tenantDefaultEnabled: boolean | null =
+      tenantDefaults?.[category]?.[channel] ?? null;
+
     // Slå sammen kandidat-settet: base ∪ pref-eiere.
     const candidates = new Set<string>([
       ...baseUsers.keys(),
@@ -182,6 +205,11 @@ export async function resolveRecipients(
           const override = pref?.quiet_override_critical ?? true;
           if (!(severity === "critical" && override)) continue;
         }
+        // Push-default: ON (hardkodet) eller tenant-override.
+        if (!pref) {
+          const defaultOn = tenantDefaultEnabled !== null ? tenantDefaultEnabled : true;
+          if (!defaultOn) continue;
+        }
         out.push(userId);
         continue;
       }
@@ -193,13 +221,24 @@ export async function resolveRecipients(
           out.push(userId);
           continue;
         }
-        // Non-critical e-post: KUN brukere som eksplisitt har slått
-        // den på (enabled=true) for denne kategorien.
-        if (pref && pref.enabled === true) out.push(userId);
+        // Non-critical e-post: eksplisitt opt-in vinner.
+        if (pref && pref.enabled === true) {
+          out.push(userId);
+          continue;
+        }
+        // Ingen pref-rad: bruk tenant-default (null = hardkodet OFF).
+        if (!pref && tenantDefaultEnabled === true) {
+          out.push(userId);
+        }
         continue;
       }
 
       // inbox / annet: alle som ikke har opt-outet.
+      // Ingen pref-rad: bruk tenant-default (null = hardkodet ON).
+      if (!pref) {
+        const defaultOn = tenantDefaultEnabled !== null ? tenantDefaultEnabled : true;
+        if (!defaultOn) continue;
+      }
       out.push(userId);
     }
     return out;
