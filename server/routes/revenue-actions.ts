@@ -352,6 +352,58 @@ export function registerRevenueActionRoutes(app: Express): void {
     res.json(kpis);
   }));
 
+  // GET /api/admin/revenue/agents/kpis/trend?weeks=8
+  //   Returnerer uke-for-uke suksessrate og reddet MRR per agenttype.
+  //   Svar: { [agentType]: [{ weekStart, successRate, savedMrrOre, totalRuns }] }
+  app.get("/api/admin/revenue/agents/kpis/trend", requireAdmin, asyncHandler(async (req, res) => {
+    const weeksRaw = Number(req.query.weeks ?? 8);
+    const weeks = Math.min(26, Math.max(1, Number.isFinite(weeksRaw) ? weeksRaw : 8));
+    const tenantId = typeof req.query.tenantId === "string" ? req.query.tenantId : "matrixcore";
+
+    await ensureTables();
+
+    const rows = (await db.execute(sql`
+      SELECT
+        agent_type,
+        DATE_TRUNC('week', created_at)::date AS week_start,
+        COUNT(*)::int AS total_runs,
+        ROUND(
+          100.0 * COUNT(*) FILTER (WHERE outcome = 'success') / NULLIF(COUNT(*), 0)
+        )::int AS success_rate,
+        COALESCE(SUM(saved_mrr_ore), 0)::bigint AS saved_mrr_ore
+      FROM agent_runs
+      WHERE tenant_id = ${tenantId}
+        AND created_at >= NOW() - (${weeks} * INTERVAL '1 week')
+      GROUP BY agent_type, week_start
+      ORDER BY agent_type, week_start ASC
+    `)).rows as Array<{
+      agent_type: string;
+      week_start: string;
+      total_runs: number;
+      success_rate: number;
+      saved_mrr_ore: string | number;
+    }>;
+
+    const result: Record<string, Array<{
+      weekStart: string;
+      successRate: number;
+      savedMrrOre: number;
+      totalRuns: number;
+    }>> = {};
+
+    for (const r of rows) {
+      if (!result[r.agent_type]) result[r.agent_type] = [];
+      result[r.agent_type].push({
+        weekStart: String(r.week_start).slice(0, 10),
+        successRate: r.success_rate ?? 0,
+        savedMrrOre: Number(r.saved_mrr_ore ?? 0),
+        totalRuns: r.total_runs,
+      });
+    }
+
+    res.json(result);
+  }));
+
   app.get("/api/admin/revenue/agents/runs", requireAdmin, asyncHandler(async (req, res) => {
     const { listAgentRuns } = await import("../services/agents/agent-runner");
     const agentType = typeof req.query.agentType === "string" && req.query.agentType

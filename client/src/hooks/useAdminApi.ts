@@ -11916,6 +11916,24 @@ export function useAgentKpis() {
   });
 }
 
+export interface AgentKpiWeekPoint {
+  weekStart: string;
+  successRate: number;
+  savedMrrOre: number;
+  totalRuns: number;
+}
+
+export type AgentKpiTrend = Record<string, AgentKpiWeekPoint[]>;
+
+export function useAgentKpiTrend(weeks = 8) {
+  return useQuery<AgentKpiTrend>({
+    queryKey: ["/api/admin/revenue/agents/kpis/trend", weeks],
+    queryFn: () => fetchJson<AgentKpiTrend>(`/api/admin/revenue/agents/kpis/trend?weeks=${weeks}`),
+    staleTime: 120_000,
+    refetchInterval: 300_000,
+  });
+}
+
 export function useAgentRuns(opts: {
   agentType?: string;
   outcome?: string;

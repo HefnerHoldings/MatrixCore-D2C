@@ -8,6 +8,16 @@
 
 import { useState } from "react";
 import {
+  ResponsiveContainer,
+  ComposedChart,
+  Line,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from "recharts";
+import {
   NerveShell,
   nettbutikkNav,
   ACCENTS,
@@ -19,6 +29,7 @@ import {
   usePatchRevenueAction,
   useTriggerRevenueScoring,
   useAgentKpis,
+  useAgentKpiTrend,
   useAgentRuns,
   usePatchAgentConfig,
   useTriggerAgentEval,
@@ -29,6 +40,7 @@ import {
   type RevenueProfile,
   type AgentKpi,
   type AgentRun,
+  type AgentKpiWeekPoint,
 } from "@/hooks/useAdminApi";
 import { useAdminRole } from "@/hooks/useAdminRole";
 import { useToast } from "@/hooks/use-toast";
@@ -634,8 +646,74 @@ const THRESHOLD_LABELS: Record<string, string> = {
   high: "Høy (alltid godkjenning)",
 };
 
-function AgentKpiCard({ kpi }: { kpi: AgentKpi }) {
+function formatWeekLabel(weekStart: string): string {
+  const d = new Date(weekStart);
+  return d.toLocaleDateString("nb-NO", { day: "numeric", month: "short" });
+}
+
+function AgentTrendChart({ points }: { points: AgentKpiWeekPoint[] }) {
+  if (points.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-24 text-[11px] text-slate-400">
+        Ingen trend-data for valgt periode
+      </div>
+    );
+  }
+
+  const chartData = points.map((p) => ({
+    week: formatWeekLabel(p.weekStart),
+    successRate: p.successRate,
+    savedKr: Math.round(p.savedMrrOre / 100),
+    totalRuns: p.totalRuns,
+  }));
+
+  return (
+    <ResponsiveContainer width="100%" height={110}>
+      <ComposedChart data={chartData} margin={{ top: 4, right: 8, bottom: 0, left: -20 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+        <XAxis
+          dataKey="week"
+          tick={{ fontSize: 9, fill: "#94a3b8" }}
+          tickLine={false}
+          axisLine={false}
+        />
+        <YAxis
+          yAxisId="rate"
+          domain={[0, 100]}
+          tick={{ fontSize: 9, fill: "#94a3b8" }}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={(v) => `${v}%`}
+          width={32}
+        />
+        <YAxis
+          yAxisId="mrr"
+          orientation="right"
+          tick={{ fontSize: 9, fill: "#94a3b8" }}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={(v) => v > 0 ? `${v}kr` : ""}
+          width={36}
+        />
+        <Tooltip
+          contentStyle={{ fontSize: 11, padding: "4px 8px", border: "1px solid #e2e8f0", borderRadius: 6 }}
+          formatter={(value: number, name: string) => {
+            if (name === "successRate") return [`${value}%`, "Suksessrate"];
+            if (name === "savedKr") return [`${value} kr`, "Reddet MRR"];
+            if (name === "totalRuns") return [value, "Kjøringer"];
+            return [value, name];
+          }}
+        />
+        <Bar yAxisId="mrr" dataKey="savedKr" fill="#d1fae5" stroke="#6ee7b7" strokeWidth={1} radius={[2, 2, 0, 0]} name="savedKr" />
+        <Line yAxisId="rate" type="monotone" dataKey="successRate" stroke="#3b82f6" strokeWidth={1.5} dot={{ r: 2, fill: "#3b82f6" }} activeDot={{ r: 3 }} name="successRate" />
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+function AgentKpiCard({ kpi, trend }: { kpi: AgentKpi; trend?: AgentKpiWeekPoint[] }) {
   const patch = usePatchAgentConfig();
+  const [showTrend, setShowTrend] = useState(false);
 
   const handleToggle = () => {
     patch.mutate({ agentType: kpi.agentType, enabled: !kpi.enabled });
@@ -741,6 +819,35 @@ function AgentKpiCard({ kpi }: { kpi: AgentKpi }) {
           )}
         </div>
       )}
+
+      <div className="mt-3 pt-2 border-t border-slate-100">
+        <button
+          className="flex items-center gap-1 text-[10px] text-blue-600 hover:text-blue-800 font-medium transition-colors"
+          onClick={() => setShowTrend((x) => !x)}
+          data-testid={`btn-trend-${kpi.agentType}`}
+        >
+          <svg className={`w-3 h-3 transition-transform ${showTrend ? "rotate-90" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+          {showTrend ? "Skjul trend" : "Vis trend (8 uker)"}
+        </button>
+
+        {showTrend && (
+          <div className="mt-2" data-testid={`trend-chart-${kpi.agentType}`}>
+            <div className="flex items-center gap-4 mb-1">
+              <div className="flex items-center gap-1 text-[10px] text-slate-500">
+                <span className="inline-block w-3 h-0.5 bg-blue-500 rounded" />
+                Suksessrate
+              </div>
+              <div className="flex items-center gap-1 text-[10px] text-slate-500">
+                <span className="inline-block w-3 h-2 bg-green-200 rounded-sm border border-green-300" />
+                Reddet MRR
+              </div>
+            </div>
+            <AgentTrendChart points={trend ?? []} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -929,6 +1036,7 @@ function AgentControlTowerTab() {
   const { toast } = useToast();
 
   const { data: kpis, isLoading: kpisLoading, isError: kpisError } = useAgentKpis();
+  const { data: trendData } = useAgentKpiTrend(8);
   const { data: runs, isLoading: runsLoading } = useAgentRuns({
     agentType: agentFilter || undefined,
     outcome: outcomeFilter || undefined,
@@ -1018,7 +1126,7 @@ function AgentControlTowerTab() {
       {!kpisLoading && !kpisError && kpis && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="agent-kpi-grid">
           {kpis.map((kpi) => (
-            <AgentKpiCard key={kpi.agentType} kpi={kpi} />
+            <AgentKpiCard key={kpi.agentType} kpi={kpi} trend={trendData?.[kpi.agentType]} />
           ))}
         </div>
       )}
