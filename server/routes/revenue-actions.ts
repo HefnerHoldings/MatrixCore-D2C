@@ -186,6 +186,14 @@ export function registerRevenueActionRoutes(app: Express): void {
     const isClosed = status === "done" || status === "dismissed";
     const closedAt = isClosed ? new Date() : null;
 
+    // Hent nåværende action-data FØR update (trenger estimated_mrr_at_risk_ore for back-fill)
+    const actionBefore = await db.execute(sql`
+      SELECT estimated_mrr_at_risk_ore FROM revenue_actions WHERE id = ${id} LIMIT 1
+    `);
+    const estimatedMrrOre = actionBefore.rows.length > 0
+      ? Number((actionBefore.rows[0] as Record<string, unknown>).estimated_mrr_at_risk_ore ?? 0)
+      : 0;
+
     await db.execute(sql`
       UPDATE revenue_actions SET
         ${status !== undefined ? sql`status = ${status},` : sql``}
@@ -195,6 +203,22 @@ export function registerRevenueActionRoutes(app: Express): void {
         id = id
       WHERE id = ${id}
     `);
+
+    // Back-fill agent_runs når action lukkes: sett outcome + saved_mrr_ore
+    if (status === "done" || status === "dismissed") {
+      const agentRunOutcome = status === "done" ? "success" : "rejected";
+      const savedMrrOre = status === "done" ? estimatedMrrOre : 0;
+      await db.execute(sql`
+        UPDATE agent_runs
+        SET
+          outcome = ${agentRunOutcome},
+          saved_mrr_ore = ${savedMrrOre},
+          outcome_note = ${outcome ?? null},
+          updated_at = NOW()
+        WHERE revenue_action_id = ${id}
+          AND outcome = 'pending'
+      `);
+    }
 
     // Audit-logg for godkjennings- og avslutnings-overganger.
     if (status === "approved" || status === "done" || status === "dismissed") {
