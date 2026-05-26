@@ -12,7 +12,9 @@ import {
   Zap,
   RefreshCw,
   TrendingUp,
+  Sparkles,
 } from "lucide-react";
+import { useCancellationAiSummary } from "@/hooks/useAdminApi";
 import {
   LineChart,
   Line,
@@ -137,9 +139,11 @@ function formatRelative(dateStr: string | null): string {
   return `for ${days} d siden`;
 }
 
-export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashboardProps) {
+export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
   const { t } = useTranslation();
   const [windowKey, setWindowKey] = useState<WindowKey>("24h");
+
+  const churnSummaryQuery = useCancellationAiSummary();
   const windowOpt = useMemo(
     () => WINDOW_OPTIONS.find(w => w.key === windowKey)!,
     [windowKey],
@@ -667,6 +671,48 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
           )}
         </div>
       </DashboardSection>
+
+      {(() => {
+        const summary = churnSummaryQuery.data?.summary;
+        if (churnSummaryQuery.isLoading || !summary) return null;
+        return (
+          <DashboardSection
+            title="Churn-innsikt"
+            description="Siste AI-analyse av kansellerings-årsaker"
+            icon={<Sparkles size={16} />}
+            delay={0.15}
+            testId="section-churn-insight"
+          >
+            <div data-testid="widget-churn-ai-summary-drift">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[10px] text-stone-400">
+                  Claude-analyse · {summary.basedOn} svar ·{" "}
+                  {new Date(summary.generatedAt).toLocaleDateString("nb-NO")}
+                </p>
+              </div>
+              <ul className="space-y-1.5 mb-3" data-testid="churn-ai-suggestions-drift">
+                {summary.suggestions.slice(0, 3).map((s, i) => (
+                  <li key={i} className="flex gap-2 text-[12px] text-stone-700">
+                    <span className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold grid place-items-center">
+                      {i + 1}
+                    </span>
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ul>
+              {onNavigate && (
+                <button
+                  onClick={() => onNavigate("abonnement")}
+                  className="text-[11px] font-medium text-stone-500 hover:text-stone-700 transition-colors"
+                  data-testid="btn-churn-full-report"
+                >
+                  Full rapport →
+                </button>
+              )}
+            </div>
+          </DashboardSection>
+        );
+      })()}
 
       <DashboardSection title="Bakgrunnsjobber" icon={<Clock size={16} />}>
         <JobsPanel />
