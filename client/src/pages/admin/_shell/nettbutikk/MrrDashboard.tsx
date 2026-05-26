@@ -771,32 +771,32 @@ export default function MrrDashboard() {
       accent={accent}
       activeHub="nettbutikk"
       headerActions={
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <TimeSelector value={months} onChange={setMonths} />
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={handleBackfill}
                 disabled={backfill.isPending}
                 data-testid="btn-mrr-backfill"
-                className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
               >
                 Kjør backfill
               </button>
               {backfill.isPending && (
                 <span
                   data-testid="text-backfill-starting"
-                  className="text-xs text-slate-400"
+                  className="text-xs text-slate-400 truncate max-w-[160px]"
                 >
                   {backfill.progress
-                    ? `${backfill.progress.done} av ${backfill.progress.total} måneder ferdig`
+                    ? `${backfill.progress.done}/${backfill.progress.total} mnd`
                     : "Starter…"}
                 </span>
               )}
               {backfillMsg && !backfill.isPending && (
                 <span
                   data-testid="text-backfill-result"
-                  className={`text-xs ${backfillMsg.includes("feilet") ? "text-red-600" : "text-emerald-600"}`}
+                  className={`text-xs truncate max-w-[160px] ${backfillMsg.includes("feilet") ? "text-red-600" : "text-emerald-600"}`}
                 >
                   {backfillMsg}
                 </span>
@@ -804,7 +804,7 @@ export default function MrrDashboard() {
             </div>
             {backfill.isPending && (
               <div
-                className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"
+                className="w-full min-w-[120px] h-1.5 bg-slate-100 rounded-full overflow-hidden"
                 data-testid="progressbar-backfill-header"
               >
                 <div
@@ -823,7 +823,7 @@ export default function MrrDashboard() {
             <button
               onClick={handleExportSeries}
               data-testid="btn-export-series-csv"
-              className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
+              className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors whitespace-nowrap"
             >
               Eksporter CSV
             </button>
