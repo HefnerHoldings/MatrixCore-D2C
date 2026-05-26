@@ -28,6 +28,7 @@ import {
   formatOreAsKr,
   type MrrSeriesRow,
   type MrrPlanRow,
+  type MrrBackfillProgress,
 } from "@/hooks/useAdminApi";
 import {
   BarChart,
@@ -223,15 +224,39 @@ function exportPlanDetailCsv(planName: string, series: MrrSeriesRow[]) {
 // ---------------------------------------------------------------
 // Empty-state komponent
 // ---------------------------------------------------------------
-function EmptyState({ isFillingData }: { isFillingData?: boolean }) {
+function EmptyState({
+  isFillingData,
+  progress,
+}: {
+  isFillingData?: boolean;
+  progress?: MrrBackfillProgress | null;
+}) {
   if (isFillingData) {
+    const pct = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center" data-testid="mrr-filling-state">
         <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
         <div className="text-slate-700 font-medium mb-1">Fyller historiske data…</div>
-        <div className="text-slate-500 text-sm max-w-sm">
-          Bygger MRR-snapshot for de siste 12 månedene. Dette tar vanligvis noen sekunder.
-        </div>
+        {progress ? (
+          <>
+            <div
+              className="text-blue-600 text-sm font-semibold mb-3"
+              data-testid="text-backfill-months-progress"
+            >
+              {progress.done} av {progress.total} måneder ferdig
+            </div>
+            <div className="w-56 h-2 bg-slate-100 rounded-full overflow-hidden" data-testid="progressbar-backfill">
+              <div
+                className="h-full bg-blue-500 rounded-full transition-all duration-300"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="text-slate-500 text-sm max-w-sm">
+            Bygger MRR-snapshot for de siste 12 månedene. Dette tar vanligvis noen sekunder.
+          </div>
+        )}
       </div>
     );
   }
@@ -631,7 +656,7 @@ export default function MrrDashboard() {
               data-testid="text-backfill-progress"
               className="text-xs text-slate-500"
             >
-              {backfill.progress.done}/{backfill.progress.total} snapshots skrevet
+              {backfill.progress.done} av {backfill.progress.total} måneder ferdig
             </span>
           )}
           {backfill.isPending && !backfill.progress && (
@@ -773,7 +798,9 @@ export default function MrrDashboard() {
             Feil: {(error as Error).message}
           </div>
         )}
-        {!isLoading && !isError && !hasData && <EmptyState isFillingData={backfill.isPending} />}
+        {!isLoading && !isError && !hasData && (
+          <EmptyState isFillingData={backfill.isPending} progress={backfill.progress} />
+        )}
         {!isLoading && !isError && hasData && <MrrStackedChart series={series} />}
       </Card>
 
