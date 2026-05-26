@@ -16,6 +16,7 @@ type SubscriptionEvent, type InsertSubscriptionEvent, subscriptionEvents,
   subscriptionRenewalKeys,
   type RenewalRun, type InsertRenewalRun, renewalRuns,
   customers,
+  subscriptionCancellationResponses,
 } from "@shared/schema";
 import { assertSubscriptionMetadata } from "@shared/schema/subscription-metadata";
 
@@ -332,9 +333,15 @@ export async function listSubscriptionsForAdmin(
     phone: customers.phone,
     rfmSegment: customers.rfmSegment,
     clv: customers.clv,
+    hasSurvey: sql<boolean>`(${subscriptionCancellationResponses.id} IS NOT NULL)`,
+    surveyReason: subscriptionCancellationResponses.reason,
   })
     .from(subscriptions)
-    .leftJoin(customers, eq(customers.id, subscriptions.customerId));
+    .leftJoin(customers, eq(customers.id, subscriptions.customerId))
+    .leftJoin(
+      subscriptionCancellationResponses,
+      eq(subscriptionCancellationResponses.subscriptionId, subscriptions.id),
+    );
 
   const rowsQ = whereExpr ? baseRowsQ.where(whereExpr) : baseRowsQ;
   const rows = await rowsQ

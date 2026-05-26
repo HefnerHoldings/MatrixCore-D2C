@@ -5220,6 +5220,8 @@ export interface InternalSubscriptionRow {
   phone: string | null;
   rfmSegment: string | null;
   clv: number | null;
+  hasSurvey: boolean | null;
+  surveyReason: string | null;
 }
 
 export interface InternalSubscriptionsPage {

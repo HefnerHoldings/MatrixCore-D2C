@@ -1263,10 +1263,24 @@ function AlleAbonnementerSeksjon({
                   </td>
                   <td className="text-[12px] text-slate-600" data-testid={`text-plan-${s.id}`}>{planLabel(s.planId, plansQ.data)}</td>
                   <td>
-                    <span className={`inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full ${statusBadgeClass(s.status)}`} data-testid={`badge-status-${s.id}`}>
-                      {statusLabel(s.status, t)}
-                      {s.cancelAtPeriodEnd ? <span className="ml-1 text-[9px] opacity-70">· {t("abonnement.engine.endAtPeriodShort", "slutt v/period")}</span> : null}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full ${statusBadgeClass(s.status)}`} data-testid={`badge-status-${s.id}`}>
+                        {statusLabel(s.status, t)}
+                        {s.cancelAtPeriodEnd ? <span className="ml-1 text-[9px] opacity-70">· {t("abonnement.engine.endAtPeriodShort", "slutt v/period")}</span> : null}
+                      </span>
+                      {isCancelled && s.hasSurvey && (
+                        <span
+                          className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 bg-violet-50 border border-violet-200 text-violet-700 rounded-full cursor-default select-none"
+                          title={s.surveyReason ? (REASON_LABEL_MAP[s.surveyReason] ?? s.surveyReason) : t("abonnement.engine.surveyAnswered", "Svar registrert")}
+                          data-testid={`badge-survey-${s.id}`}
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fillRule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clipRule="evenodd" />
+                          </svg>
+                          {t("abonnement.engine.surveyBadge", "Svar")}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="text-[12px] text-slate-600" data-testid={`text-next-${s.id}`}>{formatDateNo(s.nextBillingAt)}</td>
                   <td className="text-right text-[12px] text-slate-700 tabular-nums" data-testid={`text-mrr-${s.id}`}>{formatMrr(s, t)}</td>
