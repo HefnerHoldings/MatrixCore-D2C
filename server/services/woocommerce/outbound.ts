@@ -18,9 +18,9 @@
 //   - SSRF: vi gjenbruker assertSafeWooUrl + assertResolvedHostIsPublic
 //     ved første kall til en ny site-baseUrl (cachet etter første sjekk).
 
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { sites } from "@shared/schema/system";
+import { sites, wooOutboundRateState } from "@shared/schema/system";
 import { getSecret } from "../connectors/secret-store";
 import { logger } from "../../logger";
 
@@ -48,25 +48,12 @@ const credsCache = new Map<string, CacheEntry>();
 const hostSafetyCache = new Map<string, { okUntil: number }>();
 const HOST_SAFETY_TTL_MS = 5 * 60_000;
 
-// Task #2969 — AKSEPTERT RISIKO (single-node):
-//
-// TokenBucket-en under er in-memory per prosess. På en multi-node-deploy
-// vil hver node ha sin egen bucket og samlet utgående rate kan sprenge
-// taket pr. site (RATE_LIMIT_TOKENS_PER_SEC × antall noder). Vi har
-// vurdert å erstatte denne med en Postgres-backed teller (samme mønster
-// som `lexi_skill_rate_limits`) scoped pr. (tenant_id, site_id), men:
-//   1. MatrixCORE prod kjører i dag på én Node-instans (Replit Reserved
-//      VM). Vi har ingen aktiv multi-node-deploy som rir samme DB.
-//   2. Utgående WooCommerce-trafikk er allerede regulert oppstrøms av
-//      `webhook-dispatcher` (paginert 50 om gangen, sekvensiell pr.
-//      site) + retry-backoff, så reell rate ligger godt under taket.
-//   3. En DB-rundtur pr. utgående request ville lagt 5–15 ms latency
-//      på hver outbound-kall og økt baseline-DB-belastning merkbart.
-//
-// Akseptert til vi går multi-node. Når det skjer: erstatt `buckets` med
-// en `outbound_rate_state(tenant_id, site_id, tokens, refilled_at)`-tabell
-// + en `UPDATE … RETURNING` for å plukke ett token atomisk. Se også
-// audit-rapporten i `docs/architecture/21-inventory-race-audit.md`.
+// Task #2973 — feature-flag: WOO_PG_RATE_LIMIT=true aktiverer Postgres-backed
+// token-bucket. Når av (default) brukes den gamle in-memory-varianten, som er
+// trygg på single-node men vil sprenge takene pr. site ved multi-node-deploy.
+const PG_RATE_LIMIT_ENABLED = process.env.WOO_PG_RATE_LIMIT === "true";
+
+// ── In-memory token-bucket (legacy / single-node) ─────────────────────────
 interface TokenBucket {
   tokens: number;
   lastRefillMs: number;
@@ -82,7 +69,7 @@ function getBucket(siteId: string): TokenBucket {
   return b;
 }
 
-async function takeToken(siteId: string): Promise<void> {
+async function takeTokenMemory(siteId: string): Promise<void> {
   const b = getBucket(siteId);
   while (true) {
     const now = Date.now();
@@ -101,11 +88,76 @@ async function takeToken(siteId: string): Promise<void> {
   }
 }
 
+// ── Postgres-backed token-bucket (multi-node safe) ─────────────────────────
+//
+// Atomisk UPSERT pr. site_id:
+//   INSERT (siteId, burst-1, NOW())
+//   ON CONFLICT (site_id) DO UPDATE
+//     SET tokens = LEAST(burst, old.tokens + elapsed_sec * rate) - 1
+//         refilled_at = NOW()
+//   WHERE LEAST(burst, old.tokens + elapsed_sec * rate) >= 1
+//   RETURNING tokens
+//
+// Returnerer rad = token plukket. Tom = ikke nok tokens; les aktuell
+// restbeholdning og vent nøyaktig nok tid til neste token er tilgjengelig.
+// Retry i en tight loop etter ventetiden slik at vi ikke blokkerer i minne.
+async function takeTokenPg(siteId: string): Promise<void> {
+  const rate = RATE_LIMIT_TOKENS_PER_SEC;
+  const burst = RATE_LIMIT_BURST;
+
+  while (true) {
+    const rows = await db.execute(sql`
+      INSERT INTO woo_outbound_rate_state (site_id, tokens, refilled_at)
+      VALUES (${siteId}, ${burst - 1}, NOW())
+      ON CONFLICT (site_id) DO UPDATE
+        SET tokens      = LEAST(${burst}::double precision,
+                            woo_outbound_rate_state.tokens
+                            + EXTRACT(EPOCH FROM (NOW() - woo_outbound_rate_state.refilled_at))
+                              * ${rate}::double precision
+                          ) - 1,
+            refilled_at = NOW()
+      WHERE LEAST(${burst}::double precision,
+              woo_outbound_rate_state.tokens
+              + EXTRACT(EPOCH FROM (NOW() - woo_outbound_rate_state.refilled_at))
+                * ${rate}::double precision
+            ) >= 1
+      RETURNING tokens
+    `);
+
+    if (rows.rows.length > 0) {
+      return;
+    }
+
+    // Ikke nok tokens — les nåværende tilstand og vent til neste token.
+    const [state] = await db
+      .select({ tokens: wooOutboundRateState.tokens })
+      .from(wooOutboundRateState)
+      .where(eq(wooOutboundRateState.siteId, siteId))
+      .limit(1);
+
+    const currentTokens = state?.tokens ?? 0;
+    const needed = 1 - currentTokens;
+    const waitMs = Math.max(50, Math.ceil((needed / rate) * 1000));
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+}
+
+// ── Dispatcher ─────────────────────────────────────────────────────────────
+async function takeToken(siteId: string): Promise<void> {
+  if (PG_RATE_LIMIT_ENABLED) {
+    return takeTokenPg(siteId);
+  }
+  return takeTokenMemory(siteId);
+}
+
 export function invalidateOutboundCredsCache(siteId?: string): void {
   if (siteId) {
     credsCache.delete(siteId);
     buckets.delete(siteId);
     hostSafetyCache.delete(siteId);
+    // Postgres-state trenger ikke slettes eksplisitt: UPSERT-en over vil
+    // naturlig refille til burst ved neste kall etter lang pause. Sletting
+    // kan gjøres ved behov (f.eks. admin-reset), men er ikke nødvendig her.
   } else {
     credsCache.clear();
     buckets.clear();

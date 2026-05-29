@@ -63,13 +63,20 @@ men audit-loggen kunne forskyves med én bevegelse).
 hele blokken pakkes i `db.transaction()` slik at låsen holdes til
 `inventory_event`-raden er skrevet.
 
-### 4. `server/services/woocommerce/outbound.ts` — sync-decrement
+### 4. `server/services/woocommerce/outbound.ts` — sync-decrement og rate-bucket
 
 WooCommerce sender oss webhooks ved kjøp i WooCommerce-fronten; vi
 speiler beholdningen tilbake i `product_inventory`. **Race-trygg
 nok:** webhook-handleren bruker `db.transaction()` rundt
 `applyStockMovement`-stien fra inventory-v2 (se §2), som har
-predikat-låsen. Ingen ytterligere endring nødvendig.
+predikat-låsen. Ingen ytterligere endring nødvendig for lager-stien.
+
+**Rate-bucket (Task #2973):** In-memory `TokenBucket` er erstattet med
+`woo_outbound_rate_state (site_id PK, tenant_id, tokens, refilled_at)`.
+Aktiveres via `WOO_PG_RATE_LIMIT=true`. Atomisk UPSERT med
+`ON CONFLICT … DO UPDATE … WHERE … RETURNING` sikrer at samlet rate
+holder takene uansett antall app-noder. Legacy in-memory-path beholdes
+som default for bakoverkompatibilitet.
 
 ### 5. `stock_reservations` (cart-reservasjoner)
 

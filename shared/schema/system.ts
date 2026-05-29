@@ -67,6 +67,27 @@ export const wooProductSyncState = pgTable("woo_product_sync_state", {
 export type WooProductSyncState = typeof wooProductSyncState.$inferSelect;
 export type InsertWooProductSyncState = typeof wooProductSyncState.$inferInsert;
 
+// Task #2973 — Postgres-backed token-bucket for utgående WooCommerce-trafikk.
+//
+// Erstatter in-memory `TokenBucket` i `server/services/woocommerce/outbound.ts`
+// slik at samlet rate holdes på tvers av alle app-noder ved multi-node-deploy.
+// Én rad pr. site. `tokens` er dobbel-presisjon float slik at delvis refill
+// mellom to kall bevares uten avrunding. Aktiveres via env-var
+// `WOO_PG_RATE_LIMIT=true` (feature-flag for gradvis utrulling).
+//
+// Atomisk token-plukk kjøres som:
+//   INSERT … ON CONFLICT (site_id) DO UPDATE
+//     SET tokens = LEAST(burst, tokens + elapsed * rate) - 1
+//   WHERE LEAST(burst, tokens + elapsed * rate) >= 1
+//   RETURNING tokens
+// Returnerer rad = token plukket. Tom = ikke nok tokens, vent og prøv igjen.
+export const wooOutboundRateState = pgTable("woo_outbound_rate_state", {
+  siteId: varchar("site_id").notNull().primaryKey(),
+  tenantId: varchar("tenant_id"),
+  tokens: doublePrecision("tokens").notNull().default(10),
+  refilledAt: timestamp("refilled_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const insertSiteSchema = createInsertSchema(sites).omit({
   id: true,
   createdAt: true,
