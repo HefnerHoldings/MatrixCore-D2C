@@ -239,42 +239,34 @@ async function hydrateExpressOrderFromVippsUserInfo(
   });
 
   if (email || phone) {
-    try {
-      const [orderRow] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
-      if (orderRow) {
-        const orderNumber = orderRow.wooOrderId ? `RT-${orderRow.wooOrderId}` : `RT-${orderRow.id.slice(0, 8)}`;
-        const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
-        const minSideUrl = orderRow.phone
-          ? `${baseUrl}/min-side?phone=${encodeURIComponent(orderRow.phone)}`
-          : `${baseUrl}/min-side`;
-        if (orderRow.email && orderRow.email !== "express-pending@matrixcore.no") {
-          const { sendOrderConfirmationEmail } = await import("../email");
-          await sendOrderConfirmationEmail({
-            customerEmail: orderRow.email,
-            firstName: orderRow.firstName,
-            orderNumber,
-            productName: "Royal Tan",
-            productDescription: "Express-kjøp",
-            productPrice: orderRow.orderValue ?? 0,
-            shippingPrice: 0,
-            totalPrice: orderRow.orderValue ?? 0,
-            customerPhone: orderRow.phone,
-            displayCurrency: orderRow.displayCurrency,
-            displayLocale: orderRow.displayLocale,
-            frontId: orderRow.frontId ?? null,
-          }).catch((err) => {
-            logger.error(TAG, `express bekreftelses-e-post feilet`, { orderId, error: String(err) });
-          });
-        }
-        if (orderRow.phone && !orderRow.phone.startsWith("+47-EXPRESS-")) {
-          const { sendOrderConfirmationSMS } = await import("../sms");
-          await sendOrderConfirmationSMS(orderRow.phone, orderRow.firstName, orderNumber, minSideUrl).catch((err) => {
-            logger.error(TAG, `express bekreftelses-SMS feilet`, { orderId, error: String(err) });
-          });
-        }
+    const [orderRow] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+    if (orderRow) {
+      const orderNumber = orderRow.wooOrderId ? `RT-${orderRow.wooOrderId}` : `RT-${orderRow.id.slice(0, 8)}`;
+      const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+      const minSideUrl = orderRow.phone
+        ? `${baseUrl}/min-side?phone=${encodeURIComponent(orderRow.phone)}`
+        : `${baseUrl}/min-side`;
+      if (orderRow.email && orderRow.email !== "express-pending@matrixcore.no") {
+        const { sendOrderConfirmationEmail } = await import("../email");
+        await sendOrderConfirmationEmail({
+          customerEmail: orderRow.email,
+          firstName: orderRow.firstName,
+          orderNumber,
+          productName: "Royal Tan",
+          productDescription: "Express-kjøp",
+          productPrice: orderRow.orderValue ?? 0,
+          shippingPrice: 0,
+          totalPrice: orderRow.orderValue ?? 0,
+          customerPhone: orderRow.phone,
+          displayCurrency: orderRow.displayCurrency,
+          displayLocale: orderRow.displayLocale,
+          frontId: orderRow.frontId ?? null,
+        });
       }
-    } catch (err: unknown) {
-      logger.error(TAG, `express bekreftelse-bygging feilet`, { orderId, error: String(err) });
+      if (orderRow.phone && !orderRow.phone.startsWith("+47-EXPRESS-")) {
+        const { sendOrderConfirmationSMS } = await import("../sms");
+        await sendOrderConfirmationSMS(orderRow.phone, orderRow.firstName, orderNumber, minSideUrl);
+      }
     }
   }
 }

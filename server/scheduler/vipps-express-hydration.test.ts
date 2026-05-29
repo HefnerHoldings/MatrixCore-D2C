@@ -152,6 +152,50 @@ if (!HAS_DB) {
     assert.ok(runs[0].finishedAt, "finishedAt skal være satt på completed-run");
   });
 
+  test("e-post-feil: hydrator kaster Resend-feil — markøren forblir pending og prøves på nytt", async () => {
+    const reference = `vipps-ref-email-fail-${randomUUID()}`;
+    const orderId = await seedPendingExpressOrder(reference);
+
+    const emailFailHydrator = async () => {
+      const err = new Error("Resend: 503 Service Unavailable") as Error & { code?: string };
+      err.code = "RESEND_503";
+      throw err;
+    };
+
+    const r = await svc.processVippsExpressHydration({ hydrator: emailFailHydrator });
+    assert.equal(r.picked, 1);
+    assert.equal(r.completed, 0);
+    assert.equal(r.failed, 0, "e-post-feil er ikke terminal på første forsøk");
+
+    const marker = await readMarker(orderId);
+    assert.ok(marker, "markøren skal eksistere");
+    assert.equal(marker!.state, "pending", "markøren skal forbli pending ved e-post-feil");
+    assert.equal(marker!.attempts, 1);
+    assert.match(marker!.lastError ?? "", /Resend/);
+  });
+
+  test("SMS-feil: hydrator kaster Twilio-feil — markøren forblir pending og prøves på nytt", async () => {
+    const reference = `vipps-ref-sms-fail-${randomUUID()}`;
+    const orderId = await seedPendingExpressOrder(reference);
+
+    const smsFailHydrator = async () => {
+      const err = new Error("Twilio: 429 Too Many Requests") as Error & { code?: string };
+      err.code = "TWILIO_429";
+      throw err;
+    };
+
+    const r = await svc.processVippsExpressHydration({ hydrator: smsFailHydrator });
+    assert.equal(r.picked, 1);
+    assert.equal(r.completed, 0);
+    assert.equal(r.failed, 0, "SMS-feil er ikke terminal på første forsøk");
+
+    const marker = await readMarker(orderId);
+    assert.ok(marker, "markøren skal eksistere");
+    assert.equal(marker!.state, "pending", "markøren skal forbli pending ved SMS-feil");
+    assert.equal(marker!.attempts, 1);
+    assert.match(marker!.lastError ?? "", /Twilio/);
+  });
+
   test("feil: hydrator kaster — markør pending med økt attempts, retry til failed etter MAX_ATTEMPTS", async () => {
     const reference = `vipps-ref-fail-${randomUUID()}`;
     const orderId = await seedPendingExpressOrder(reference);
