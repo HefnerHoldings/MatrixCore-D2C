@@ -72,13 +72,14 @@ const CANCELLED_STATUSES = new Set(["cancelled", "refunded", "fraud_held", "fail
 // (se docs/architecture/05-3pl-integration.md). 24 t er Royal Tan-default.
 const SLA_PACK_HOURS = 24;
 
-type StatusLabelKey = "new" | "processing" | "shipped" | "delivered" | "returned" | "cancelled";
+type StatusLabelKey = "new" | "processing" | "shipped" | "delivered" | "partiallyRefunded" | "returned" | "cancelled";
 
 function statusLabelKey(s: string): StatusLabelKey {
   if (s === "pending") return "new";
   if (s === "woo_created" || s === "processing") return "processing";
   if (s === "shipped") return "shipped";
-  if (s === "completed" || s === "delivered") return "delivered";
+  if (s === "completed" || s === "delivered" || s === "fulfilled") return "delivered";
+  if (s === "partially_refunded") return "partiallyRefunded";
   if (s === "refunded") return "returned";
   if (CANCELLED_STATUSES.has(s)) return "cancelled";
   return "processing";
@@ -88,7 +89,8 @@ function statusTone(s: string): "info" | "warn" | "ok" | "neutral" | "crit" {
   if (s === "pending") return "info";
   if (s === "woo_created" || s === "processing") return "warn";
   if (s === "shipped") return "ok";
-  if (s === "completed" || s === "delivered") return "neutral";
+  if (s === "completed" || s === "delivered" || s === "fulfilled") return "neutral";
+  if (s === "partially_refunded") return "warn";
   if (CANCELLED_STATUSES.has(s)) return "crit";
   return "neutral";
 }
@@ -191,6 +193,8 @@ const STATUS_OPTIONS: { value: string; key: string }[] = [
   { value: "shipped", key: "shipped" },
   { value: "completed", key: "completed" },
   { value: "delivered", key: "delivered" },
+  { value: "fulfilled", key: "fulfilled" },
+  { value: "partially_refunded", key: "partially_refunded" },
   { value: "refunded", key: "refunded" },
   { value: "cancelled", key: "cancelled" },
   { value: "failed", key: "failed" },

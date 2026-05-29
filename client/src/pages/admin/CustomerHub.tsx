@@ -386,7 +386,10 @@ function RfmBadge({ segment }: { segment: string | null }) {
 
 const STATUS_KEYS: Record<string, string> = {
   pending: "pending", processing: "processing", shipped: "shipped",
-  completed: "completed", failed: "failed", cancelled: "cancelled", refunded: "refunded",
+  completed: "completed", delivered: "delivered", fulfilled: "fulfilled",
+  partially_refunded: "partiallyRefunded",
+  failed: "failed", cancelled: "cancelled", refunded: "refunded",
+  fraud_held: "fraudHeld",
   woo_failed: "wooFailed", woo_failed_permanent: "wooFailedPermanent",
 };
 

@@ -504,6 +504,8 @@
       "shipped": "Shipped",
       "completed": "Delivered",
       "delivered": "Delivered",
+      "fulfilled": "Fulfilled",
+      "partially_refunded": "Partially refunded",
       "refunded": "Returned",
       "cancelled": "Cancelled",
       "failed": "Failed",
@@ -541,6 +543,7 @@
       "processing": "Processing",
       "shipped": "Shipped",
       "delivered": "Delivered",
+      "partiallyRefunded": "Partial refund",
       "returned": "Returned",
       "cancelled": "Cancelled"
     },
@@ -1942,9 +1945,13 @@
         "processing": "Processing",
         "shipped": "Shipped",
         "completed": "Completed",
+        "delivered": "Delivered",
+        "fulfilled": "Fulfilled",
+        "partiallyRefunded": "Partially refunded",
         "failed": "Failed",
         "cancelled": "Cancelled",
         "refunded": "Refunded",
+        "fraudHeld": "Held (fraud)",
         "wooFailed": "Woo error",
         "wooFailedPermanent": "Woo permanent failure"
       }

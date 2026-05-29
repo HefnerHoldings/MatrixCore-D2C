@@ -504,6 +504,8 @@
       "shipped": "Sendt",
       "completed": "Levert",
       "delivered": "Levert",
+      "fulfilled": "Oppfylt",
+      "partially_refunded": "Delvis refundert",
       "refunded": "Returnert",
       "cancelled": "Avbrutt",
       "failed": "Mislyktes",
@@ -541,6 +543,7 @@
       "processing": "Behandles",
       "shipped": "Sendt",
       "delivered": "Levert",
+      "partiallyRefunded": "Delvis ref.",
       "returned": "Returnert",
       "cancelled": "Avbrutt"
     },
@@ -1942,9 +1945,13 @@
         "processing": "Behandles",
         "shipped": "Sendt",
         "completed": "Fullført",
+        "delivered": "Levert",
+        "fulfilled": "Oppfylt",
+        "partiallyRefunded": "Delvis refundert",
         "failed": "Feilet",
         "cancelled": "Kansellert",
         "refunded": "Refundert",
+        "fraudHeld": "Holdt (fraud)",
         "wooFailed": "Woo-feil",
         "wooFailedPermanent": "Woo permanent feil"
       }
