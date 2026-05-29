@@ -2,13 +2,22 @@
 //
 // Fire faner: Blended (MER/nCAC/ROAS pr kanal/kampanje), SKU-profitt,
 // Cohort-LTV, og Alarmer (regler + AI-insights). Eksport CSV/PDF øverst.
+// Task #3042 — HoldbackKpiKort med trend-graf og lenke til hold-back-siden.
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { formatCurrency } from "@/hooks/useAdminApi";
 
 type Tab = "blended" | "sku" | "cohort" | "alarmer";
 const NOK = (ore: number | null | undefined) => formatCurrency(ore ?? 0, "NOK");
+
+interface HoldbackDayPoint { date: string; heldBack: number; released: number; excluded: number; }
+interface HoldbackSummary {
+  windowMinutes: number; heldBack: number; released: number; excluded: number;
+  rejected: number; pendingNow: number; invoicePendingNow: number;
+  trend: HoldbackDayPoint[];
+}
 
 interface BlendedItem {
   bucket: string; channel: string; campaignName: string | null;
@@ -103,6 +112,8 @@ export default function LonnsomhetsKonsoll() {
           >{t.label}</button>
         ))}
       </nav>
+
+      <HoldbackKpiKort days={days} />
 
       {tab === "blended" && <BlendedTab days={days} channel={channel} />}
       {tab === "sku" && <SkuTab days={days} />}
@@ -452,6 +463,112 @@ function AlarmerTab() {
           )}
         </div>
       </section>
+    </div>
+  );
+}
+
+function HoldbackKpiKort({ days }: { days: number }) {
+  const windowMinutes = days * 24 * 60;
+  const { data, isLoading } = useQuery<HoldbackSummary>({
+    queryKey: ["holdback-telemetry-summary", days],
+    queryFn: async () =>
+      (await apiRequest("GET", `/api/admin/cdp/holdback/telemetry/summary?days=14&windowMinutes=${windowMinutes}`)).json(),
+    staleTime: 60_000,
+  });
+
+  const trend = data?.trend ?? [];
+  const maxVal = useMemo(() => Math.max(...trend.flatMap((d) => [d.heldBack, d.released, d.excluded]), 1), [trend]);
+  const total = data ? data.heldBack : 0;
+  const releasedPct = total > 0 ? Math.round((data!.released / total) * 100) : 0;
+  const excludedPct = total > 0 ? Math.round((data!.excluded / total) * 100) : 0;
+
+  const BAR_H = 40;
+  const BAR_W = 12;
+
+  return (
+    <div className="rounded border bg-white p-4" data-testid="holdback-kpi-kort">
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Konverterings-hold-back</h2>
+          <p className="text-xs text-gray-400">Siste {days} dager — anti-svindel-relé</p>
+        </div>
+        <Link
+          href="/admin/nettbutikk/holdback?status=held_back"
+          data-testid="link-holdback-konsoll"
+          className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
+        >
+          Se hold-back-kø →
+        </Link>
+      </div>
+
+      {isLoading ? (
+        <p className="text-sm text-gray-400">Laster…</p>
+      ) : (
+        <div className="flex flex-wrap items-start gap-6">
+          <div className="grid grid-cols-3 gap-3 text-center">
+            <div data-testid="holdback-kpi-held-back">
+              <div className="text-2xl font-bold text-amber-600">{data?.heldBack ?? 0}</div>
+              <div className="text-xs text-gray-500">Holdt tilbake</div>
+            </div>
+            <div data-testid="holdback-kpi-released">
+              <div className="text-2xl font-bold text-emerald-600">{data?.released ?? 0}</div>
+              <div className="text-xs text-gray-500">Sluppet ({releasedPct} %)</div>
+            </div>
+            <div data-testid="holdback-kpi-excluded">
+              <div className="text-2xl font-bold text-red-600">{data?.excluded ?? 0}</div>
+              <div className="text-xs text-gray-500">Ekskludert ({excludedPct} %)</div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 text-xs text-gray-400">
+            <span className="mr-1 font-medium text-gray-600">Venter nå:</span>
+            <span className="rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-700" data-testid="holdback-kpi-pending-now">
+              {data?.pendingNow ?? 0} fraud
+            </span>
+            <span className="rounded bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700" data-testid="holdback-kpi-invoice-now">
+              {data?.invoicePendingNow ?? 0} faktura
+            </span>
+          </div>
+
+          {trend.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-end gap-[2px]" data-testid="holdback-trend-chart" title="Hold-back-trend siste 14 dager">
+                {trend.map((pt) => {
+                  const hH = Math.round((pt.heldBack / maxVal) * BAR_H);
+                  const rH = Math.round((pt.released / maxVal) * BAR_H);
+                  const eH = Math.round((pt.excluded / maxVal) * BAR_H);
+                  const total = hH + rH + eH;
+                  return (
+                    <svg
+                      key={pt.date}
+                      width={BAR_W}
+                      height={BAR_H}
+                      className="shrink-0"
+                      title={`${pt.date}: holdt ${pt.heldBack}, sluppet ${pt.released}, ekskl. ${pt.excluded}`}
+                    >
+                      {total === 0 ? (
+                        <rect x="2" y={BAR_H - 2} width={BAR_W - 4} height={2} fill="#e5e7eb" rx="1" />
+                      ) : (
+                        <>
+                          <rect x="2" y={BAR_H - eH} width={BAR_W - 4} height={eH} fill="#ef4444" rx="1" />
+                          <rect x="2" y={BAR_H - eH - rH} width={BAR_W - 4} height={rH} fill="#10b981" />
+                          <rect x="2" y={BAR_H - eH - rH - hH} width={BAR_W - 4} height={hH} fill="#f59e0b" />
+                        </>
+                      )}
+                    </svg>
+                  );
+                })}
+              </div>
+              <div className="flex gap-3 text-xs text-gray-500">
+                <span><span className="inline-block h-2 w-2 rounded-sm bg-amber-400 mr-1" />Holdt</span>
+                <span><span className="inline-block h-2 w-2 rounded-sm bg-emerald-500 mr-1" />Sluppet</span>
+                <span><span className="inline-block h-2 w-2 rounded-sm bg-red-500 mr-1" />Ekskl.</span>
+                <span className="ml-auto text-gray-400">14 dager</span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

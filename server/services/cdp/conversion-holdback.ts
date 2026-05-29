@@ -425,6 +425,59 @@ export interface HoldbackTelemetrySummary {
   invoicePendingNow: number;
 }
 
+export interface HoldbackTelemetryDayPoint {
+  date: string; // YYYY-MM-DD
+  heldBack: number;
+  released: number;
+  excluded: number;
+}
+
+export interface HoldbackTelemetryWithTrend extends HoldbackTelemetrySummary {
+  trend: HoldbackTelemetryDayPoint[];
+}
+
+export async function getHoldbackTelemetryWithTrend(
+  tenantId: string | null,
+  days = 14,
+  windowMinutes = 60 * 24,
+): Promise<HoldbackTelemetryWithTrend> {
+  const summary = await getHoldbackTelemetry(tenantId, windowMinutes);
+  const since = new Date(Date.now() - days * 24 * 60 * 60_000);
+  const trendRows = (await db.execute<{
+    day: string; status: string; total: number;
+  }>(sql`
+    SELECT DATE(created_at AT TIME ZONE 'UTC') AS day, status, COUNT(*)::int AS total
+      FROM cdp_pending_conversions
+     WHERE created_at >= ${since}
+       AND status IN ('pending', 'invoice_pending', 'released', 'excluded')
+       AND (${tenantId}::text IS NULL OR tenant_id = ${tenantId} OR tenant_id IS NULL)
+     GROUP BY day, status
+     ORDER BY day ASC
+  `)).rows ?? [];
+
+  // Build a map: date -> { heldBack, released, excluded }
+  const map = new Map<string, HoldbackTelemetryDayPoint>();
+  for (const r of trendRows) {
+    const key = String(r.day).slice(0, 10);
+    if (!map.has(key)) map.set(key, { date: key, heldBack: 0, released: 0, excluded: 0 });
+    const pt = map.get(key)!;
+    const n = Number(r.total);
+    if (r.status === "pending" || r.status === "invoice_pending") pt.heldBack += n;
+    else if (r.status === "released") pt.released += n;
+    else if (r.status === "excluded") pt.excluded += n;
+  }
+
+  // Fill in all days in range (some days may have no rows)
+  const trend: HoldbackTelemetryDayPoint[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 24 * 60 * 60_000);
+    const key = d.toISOString().slice(0, 10);
+    trend.push(map.get(key) ?? { date: key, heldBack: 0, released: 0, excluded: 0 });
+  }
+
+  return { ...summary, trend };
+}
+
 export async function getHoldbackTelemetry(
   tenantId: string | null,
   windowMinutes = 60 * 24,

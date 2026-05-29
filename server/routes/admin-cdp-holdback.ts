@@ -13,6 +13,7 @@ import { requireTenantContext, tenantScopeMiddleware, type TenantContext } from 
 import {
   excludeConversionForOrder,
   getHoldbackTelemetry,
+  getHoldbackTelemetryWithTrend,
   listPendingConversions,
   rejectPendingConversion,
   releasePendingConversion,
@@ -69,6 +70,25 @@ export function registerAdminCdpHoldbackRoutes(app: Express): void {
       res.json({ summary });
     } catch (err) {
       logger.error(TAG, "telemetry feilet", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  app.get("/api/admin/cdp/holdback/telemetry/summary", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    try {
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId;
+      const days = Number(req.query.days ?? 14);
+      const windowMinutes = Number(req.query.windowMinutes ?? 60 * 24);
+      const result = await getHoldbackTelemetryWithTrend(
+        tenantId,
+        Number.isFinite(days) && days > 0 ? days : 14,
+        Number.isFinite(windowMinutes) ? windowMinutes : 60 * 24,
+      );
+      res.json(result);
+    } catch (err) {
+      logger.error(TAG, "telemetry/summary feilet", { error: String(err) });
       res.status(500).json({ error: "load_failed" });
     }
   });
