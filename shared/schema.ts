@@ -73,3 +73,6 @@ export * from "./schema/restaurant-kitchen";
 
 // Task #3144 — Customer Revenue Profile + Revenue Action Queue
 export * from "./schema/revenue-actions";
+
+// Task #2981 — Resend inbound e-post staging-tabell
+export * from "./schema/resend-inbound";

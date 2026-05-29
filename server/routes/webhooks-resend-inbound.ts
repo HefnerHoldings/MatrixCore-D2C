@@ -20,6 +20,8 @@ import {
   evaluateInboundGuards,
   logDroppedInbound,
 } from "../services/inbound-thread-resolver";
+import { db } from "../db";
+import { resendInboundEmails } from "@shared/schema";
 
 const TAG = "ResendInboundWebhook";
 
@@ -231,6 +233,33 @@ export function registerResendInboundWebhookRoute(app: Express): void {
           });
           res.json({ ok: true, dropped: guard.reason });
           return;
+        }
+
+        // Task #2981 — Lagre rå inbound-mail til staging-tabell slik at
+        // PM-agentens e-post-signal kan klassifisere og lage inbox-oppgaver.
+        // Best-effort: feil her stopper ikke inbound-flyten.
+        try {
+          await db.insert(resendInboundEmails).values({
+            fromAddress,
+            toAddress,
+            subject,
+            payload: {
+              from: data.from,
+              to: data.to,
+              subject: data.subject,
+              text: data.text ?? null,
+              html: data.html ?? null,
+              email_id: data.email_id ?? null,
+              message_id: data.message_id ?? null,
+              in_reply_to: data.in_reply_to ?? null,
+              headers: data.headers ?? null,
+              body,
+            },
+          });
+        } catch (insertErr: unknown) {
+          logger.warn(TAG, "resend_inbound_emails insert failed (non-fatal)", {
+            error: String(insertErr),
+          });
         }
 
         const result = await resolveOrCreateThread({
