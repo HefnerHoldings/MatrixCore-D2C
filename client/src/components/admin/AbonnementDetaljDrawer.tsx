@@ -36,6 +36,14 @@ import {
   type SwapTiming,
   useSetNextBilling,
   useOverrideNextPrice,
+  usePspStatus,
+  usePspInvoices,
+  usePspPause,
+  usePspResume,
+  usePspApplyDiscount,
+  fetchPspPaymentUpdateLink,
+  type PspSubscriptionSummary,
+  type PspInvoice,
   type InternalSubscriptionDetail,
   type SubscriptionPlanDetail,
   type SubscriptionPlanPhaseLite,
@@ -715,6 +723,362 @@ function StatRow({ label, value, testId }: { label: string; value: React.ReactNo
   );
 }
 
+// ===== Task #3152 — PSP-panel =====
+
+function pspStatusBadge(status: string): string {
+  switch (status) {
+    case "active":    return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "paused":    return "bg-amber-50 text-amber-700 border-amber-200";
+    case "canceled":
+    case "cancelled": return "bg-slate-100 text-slate-600 border-slate-200";
+    case "past_due":  return "bg-rose-50 text-rose-700 border-rose-200";
+    default:          return "bg-slate-100 text-slate-600 border-slate-200";
+  }
+}
+
+function PspApplyDiscountModal({
+  open, onClose, onConfirm, busy,
+}: { open: boolean; onClose: () => void; onConfirm: (coupon: string) => void; busy: boolean }) {
+  const [coupon, setCoupon] = useState("");
+  useEffect(() => { if (open) setCoupon(""); }, [open]);
+  if (!open) return null;
+  return (
+    <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <AlertDialogContent data-testid="modal-psp-discount">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Legg til PSP-rabatt</AlertDialogTitle>
+          <AlertDialogDescription>
+            Skriv inn en Stripe coupon-kode eller promotion code som skal knyttes til abonnementet direkte hos PSP.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <input
+          type="text"
+          value={coupon}
+          onChange={(e) => setCoupon(e.target.value)}
+          placeholder="f.eks. SUMMER20 eller promo_…"
+          className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-full"
+          data-testid="input-psp-coupon"
+        />
+        <AlertDialogFooter>
+          <AlertDialogCancel data-testid="btn-cancel-psp-discount">Avbryt</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy || !coupon.trim()}
+            onClick={() => onConfirm(coupon.trim())}
+            data-testid="btn-confirm-psp-discount"
+          >
+            {busy ? "Legger til…" : "Legg til rabatt"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function PspPanel({ subscriptionId, psp }: { subscriptionId: string; psp: string | null | undefined }) {
+  const { toast } = useToast();
+  const pspName = (psp ?? "none").toUpperCase();
+  const isNoPsp = !psp || psp === "none";
+
+  // Capability map: only Stripe supports all operations.
+  // Vipps supports getSubscription only. Klarna supports nothing.
+  const isStripe = psp === "stripe";
+  const actionsSupported = isStripe;
+  const invoicesSupported = isStripe;
+  const paymentUpdateLinkSupported = isStripe;
+
+  // Hooks are disabled when there is no PSP, or when the PSP doesn't support an operation.
+  // This avoids firing requests we know will return "unsupported".
+  const statusId = isNoPsp ? null : subscriptionId;
+  const invoicesId = invoicesSupported ? subscriptionId : null;
+  const pspStatusQ = usePspStatus(statusId);
+  const pspInvoicesQ = usePspInvoices(invoicesId);
+  const pspPauseM = usePspPause();
+  const pspResumeM = usePspResume();
+  const pspDiscountM = usePspApplyDiscount();
+
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [linkLoading, setLinkLoading] = useState(false);
+
+  // GET routes always return HTTP 200; ok=false means error/unsupported.
+  const statusData = pspStatusQ.data;
+  const summary: PspSubscriptionSummary | null =
+    statusData && statusData.ok ? (statusData as { ok: true; summary: PspSubscriptionSummary }).summary : null;
+  const statusNotOk = statusData && !statusData.ok
+    ? (statusData as { ok: false; error: string; unsupported?: boolean })
+    : null;
+
+  const invoicesData = pspInvoicesQ.data;
+  const invoices: PspInvoice[] = invoicesData && invoicesData.ok
+    ? (invoicesData as { ok: true; invoices: PspInvoice[] }).invoices
+    : [];
+  const invoicesNotOk = invoicesData && !invoicesData.ok
+    ? (invoicesData as { ok: false; error: string; unsupported?: boolean })
+    : null;
+
+  // Action buttons are blocked while status is loading or if there's a status error.
+  // actionsSupported comes from the capability map, not from runtime API responses.
+  const actionsBlocked = pspStatusQ.isLoading || !!statusNotOk;
+  const busy = pspPauseM.isPending || pspResumeM.isPending;
+
+  async function handlePspPause() {
+    try {
+      await pspPauseM.mutateAsync({ id: subscriptionId });
+      toast({ title: "PSP-abonnement pauset" });
+    } catch (err) {
+      toast({ title: "Handlingen feilet", description: err instanceof Error ? err.message : "Ukjent feil", variant: "destructive" });
+    }
+  }
+
+  async function handlePspResume() {
+    try {
+      await pspResumeM.mutateAsync({ id: subscriptionId });
+      toast({ title: "PSP-abonnement gjenopptatt" });
+    } catch (err) {
+      toast({ title: "Handlingen feilet", description: err instanceof Error ? err.message : "Ukjent feil", variant: "destructive" });
+    }
+  }
+
+  async function handleApplyDiscount(coupon: string) {
+    try {
+      await pspDiscountM.mutateAsync({ id: subscriptionId, coupon });
+      toast({ title: `Rabatt «${coupon}» lagt til` });
+      setDiscountOpen(false);
+    } catch (err) {
+      toast({ title: "Handlingen feilet", description: err instanceof Error ? err.message : "Ukjent feil", variant: "destructive" });
+    }
+  }
+
+  async function handlePaymentUpdateLink() {
+    setLinkLoading(true);
+    try {
+      const result = await fetchPspPaymentUpdateLink(subscriptionId);
+      if (result.ok && result.url) {
+        window.open(result.url, "_blank", "noopener,noreferrer");
+      } else {
+        const r = result as unknown as { ok: false; error: string; unsupported?: boolean };
+        toast({ title: r.unsupported ? "Ikke støttet for denne PSP-en" : "Klarte ikke hente lenke", description: r.error, variant: "destructive" });
+      }
+    } catch (err) {
+      toast({ title: "Handlingen feilet", description: err instanceof Error ? err.message : "Ukjent feil", variant: "destructive" });
+    } finally {
+      setLinkLoading(false);
+    }
+  }
+
+  return (
+    <section data-testid="section-psp-panel">
+      <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2 flex items-center gap-2">
+        <span>PSP-administrasjon</span>
+        {!isNoPsp && (
+          <span className="text-[10px] font-mono bg-slate-100 text-slate-600 border border-slate-200 px-1.5 py-0.5 rounded">
+            {pspName}
+          </span>
+        )}
+      </div>
+
+      {isNoPsp ? (
+        <div
+          className="text-[12px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2"
+          data-testid="text-psp-no-config"
+        >
+          Dette abonnementet har ingen PSP-konfig — PSP-handlinger er ikke tilgjengelige.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {/* Live status */}
+          <div className="rounded-md border border-slate-200 p-3 bg-slate-50/40">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-2">Live PSP-status</div>
+            {pspStatusQ.isLoading && (
+              <div className="text-[12px] text-slate-500" data-testid="text-psp-status-loading">Henter fra PSP…</div>
+            )}
+            {statusNotOk && (
+              <div
+                className={`text-[12px] rounded px-2 py-1 border ${statusNotOk.unsupported ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-rose-50 text-rose-600 border-rose-200"}`}
+                data-testid="text-psp-status-error"
+              >
+                {statusNotOk.unsupported ? `Hent-status støttes ikke for ${pspName}` : statusNotOk.error}
+              </div>
+            )}
+            {summary && (
+              <div className="grid grid-cols-2 gap-x-6 gap-y-0.5">
+                <div className="flex items-center justify-between text-sm py-1">
+                  <span className="text-slate-500 text-[12px]">Status</span>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${pspStatusBadge(summary.status)}`}
+                    data-testid="badge-psp-status"
+                  >
+                    {summary.status}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-sm py-1">
+                  <span className="text-slate-500 text-[12px]">Avbrytes v/periode</span>
+                  <span className="font-medium text-slate-800 text-[12px]" data-testid="text-psp-cancel-at-period-end">
+                    {summary.cancelAtPeriodEnd ? "Ja" : "Nei"}
+                  </span>
+                </div>
+                {summary.currentPeriodStart && (
+                  <div className="flex items-center justify-between text-sm py-1">
+                    <span className="text-slate-500 text-[12px]">Periode start</span>
+                    <span className="font-medium text-slate-800 text-[12px]" data-testid="text-psp-period-start">
+                      {formatDate(summary.currentPeriodStart)}
+                    </span>
+                  </div>
+                )}
+                {summary.currentPeriodEnd && (
+                  <div className="flex items-center justify-between text-sm py-1">
+                    <span className="text-slate-500 text-[12px]">Periode slutt</span>
+                    <span className="font-medium text-slate-800 text-[12px]" data-testid="text-psp-period-end">
+                      {formatDate(summary.currentPeriodEnd)}
+                    </span>
+                  </div>
+                )}
+                <div className="col-span-2 flex items-center justify-between text-sm py-1">
+                  <span className="text-slate-500 text-[12px]">Provider-ID</span>
+                  <span className="font-mono text-[10px] text-slate-500 truncate max-w-[200px]" data-testid="text-psp-provider-id">
+                    {summary.providerSubscriptionId}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* PSP-handlinger */}
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">PSP-handlinger</div>
+            {!actionsSupported ? (
+              <div
+                className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5"
+                data-testid="text-psp-actions-unsupported"
+              >
+                Pause / resume / rabatt støttes ikke for {pspName}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2" data-testid="psp-actions-toolbar">
+                <ActionButton
+                  onClick={handlePspPause}
+                  disabled={busy || actionsBlocked || summary?.status === "paused"}
+                  testId="btn-psp-pause"
+                >
+                  ⏸ Pause hos PSP
+                </ActionButton>
+                <ActionButton
+                  tone="primary"
+                  onClick={handlePspResume}
+                  disabled={busy || actionsBlocked || (summary ? summary.status !== "paused" : true)}
+                  testId="btn-psp-resume"
+                >
+                  ▶ Gjenoppta hos PSP
+                </ActionButton>
+                <ActionButton
+                  onClick={() => setDiscountOpen(true)}
+                  disabled={busy || actionsBlocked}
+                  testId="btn-psp-discount"
+                >
+                  % Legg til rabatt…
+                </ActionButton>
+                {paymentUpdateLinkSupported && (
+                  <ActionButton
+                    onClick={handlePaymentUpdateLink}
+                    disabled={linkLoading}
+                    testId="btn-psp-payment-update-link"
+                  >
+                    {linkLoading ? "Henter lenke…" : "Oppdater betalingsmetode ↗"}
+                  </ActionButton>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Faktura-historikk */}
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">PSP-fakturaer</div>
+            {!invoicesSupported ? (
+              <div
+                className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5"
+                data-testid="text-psp-invoices-unsupported"
+              >
+                Faktura-historikk støttes ikke for {pspName}
+              </div>
+            ) : (
+            <>
+            {pspInvoicesQ.isLoading && (
+              <div className="text-[12px] text-slate-500" data-testid="text-psp-invoices-loading">Henter fakturaer…</div>
+            )}
+            {invoicesNotOk && (
+              <div
+                className="text-[12px] rounded-md px-3 py-1.5 border bg-rose-50 text-rose-600 border-rose-200"
+                data-testid="text-psp-invoices-error"
+              >
+                {invoicesNotOk.error}
+              </div>
+            )}
+            {!pspInvoicesQ.isLoading && !invoicesNotOk && invoices.length === 0 && (
+              <div className="text-[12px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2" data-testid="text-psp-invoices-empty">
+                Ingen PSP-fakturaer funnet.
+              </div>
+            )}
+            {invoices.length > 0 && (
+              <div className="border border-slate-200 rounded-md overflow-hidden" data-testid="list-psp-invoices">
+                <table className="w-full text-sm">
+                  <thead className="text-[10px] tracking-wider text-slate-500 uppercase bg-slate-50">
+                    <tr>
+                      <th className="text-left px-3 py-2">ID</th>
+                      <th className="text-left">Status</th>
+                      <th className="text-right">Beløp</th>
+                      <th className="text-right pr-3">Dato</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoices.map((inv) => (
+                      <tr key={inv.providerInvoiceId} className="border-t border-slate-100" data-testid={`row-psp-invoice-${inv.providerInvoiceId}`}>
+                        <td className="px-3 py-1.5">
+                          {inv.hostedUrl ? (
+                            <a
+                              href={inv.hostedUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-mono text-[10px] text-blue-600 hover:underline"
+                              data-testid={`link-psp-invoice-${inv.providerInvoiceId}`}
+                            >
+                              {inv.providerInvoiceId.slice(0, 14)}…
+                            </a>
+                          ) : (
+                            <span className="font-mono text-[10px] text-slate-500">{inv.providerInvoiceId.slice(0, 14)}…</span>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full ${inv.status === "paid" ? "bg-emerald-50 text-emerald-700" : inv.status === "open" ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600"}`}>
+                            {inv.status}
+                          </span>
+                        </td>
+                        <td className="text-right tabular-nums text-[12px]">
+                          {(inv.amount / 100).toLocaleString("nb-NO", { style: "currency", currency: inv.currency || "NOK" })}
+                        </td>
+                        <td className="text-right pr-3 text-[11px] text-slate-500">
+                          {formatDate(inv.paidAt ?? inv.dueDate)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <PspApplyDiscountModal
+        open={discountOpen}
+        onClose={() => setDiscountOpen(false)}
+        onConfirm={handleApplyDiscount}
+        busy={pspDiscountM.isPending}
+      />
+    </section>
+  );
+}
+
 function customerName(sub: InternalSubscriptionDetail, fallback?: string): string {
   if (fallback) return fallback;
   if (sub.phone) return sub.phone;
@@ -1085,6 +1449,9 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                   </div>
                 </section>
               )}
+
+              {/* PSP-administrasjon */}
+              <PspPanel subscriptionId={id} psp={sub.psp} />
 
               {/* Hendelseslogg */}
               <section>

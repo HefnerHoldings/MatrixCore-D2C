@@ -418,9 +418,12 @@ export class StripeAdapter implements PaymentProvider, BillingProviderAdapter {
   async getSubscription(providerSubscriptionId: string): Promise<SubscriptionSummary> {
     try {
       const sub = await this.client.subscriptions.retrieve(providerSubscriptionId);
+      // Stripe does not set sub.status = "paused" when using pause_collection.
+      // Normalise so admin UI can reliably gate the Resume button.
+      const normalizedStatus: string = sub.pause_collection ? "paused" : sub.status;
       return {
         providerSubscriptionId: sub.id,
-        status: sub.status,
+        status: normalizedStatus,
         currentPeriodStart: sub.current_period_start ? new Date(sub.current_period_start * 1000) : null,
         currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
         cancelAtPeriodEnd: sub.cancel_at_period_end,

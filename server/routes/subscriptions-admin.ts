@@ -28,8 +28,9 @@ import {
   insertLoyaltyTierSchema,
   type Subscription,
 } from "@shared/schema";
-import { subscriptionMetadataSchema } from "@shared/schema/subscription-metadata";
+import { subscriptionMetadataSchema, parseSubscriptionMetadata } from "@shared/schema/subscription-metadata";
 import { logAudit } from "../audit";
+import { BillingProviderUnsupportedError, type BillingProviderAdapter } from "../services/billing-adapter";
 
 const phaseInputSchema = insertSubscriptionPlanPhaseSchema.omit({ planId: true });
 const tierInputSchema = insertLoyaltyTierSchema.omit({ planId: true });
@@ -405,7 +406,9 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       declineType: dunningState.declineType ?? null,
       enteredAt: dunningState.enteredAt.toISOString(),
     } : null;
-    res.json({ subscription: sub, plan: expandedPlan, events, orders: ordersList, dunning });
+    const pspMeta = parseSubscriptionMetadata((sub as unknown as { metadata?: unknown }).metadata);
+    const psp = pspMeta?.psp ?? "none";
+    res.json({ subscription: { ...sub, psp }, plan: expandedPlan, events, orders: ordersList, dunning });
   }));
 
   // ===== Actions =====
@@ -559,6 +562,152 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     if (!result.ok) return res.status(400).json(result);
     await logAudit(req, "subscription.override_price", "subscription", sub.id, { amountOre: amount });
     res.json(result);
+  }));
+
+  // ===== Task #3152 — PSP / BillingProviderAdapter actions =====
+  //
+  // Helper: resolver riktig BillingProviderAdapter + provider-subscription-ID
+  // basert på sub.metadata.psp. Kaster en standard Error med `status`-felt
+  // slik at route-handlere kan skille 400 / 502 fra 422 (unsupported).
+  async function resolvePspAdapter(
+    sub: Subscription,
+  ): Promise<{ adapter: BillingProviderAdapter; providerSubscriptionId: string; psp: string }> {
+    const meta = parseSubscriptionMetadata((sub as unknown as { metadata?: unknown }).metadata);
+    if (!meta || meta.psp === "none") {
+      const err = Object.assign(new Error("Abonnementet har ingen PSP-konfig (psp=none)"), { status: 400, code: "no_psp" });
+      throw err;
+    }
+    const { resolveProvider } = await import("../services/payments/registry");
+    if (meta.psp === "stripe") {
+      const adapter = await resolveProvider(sub.frontId ?? null, "stripe") as unknown as BillingProviderAdapter;
+      return { adapter, providerSubscriptionId: meta.subscriptionId, psp: "stripe" };
+    }
+    if (meta.psp === "vipps") {
+      const { VippsBillingAdapter } = await import("../services/payments/vipps-billing-adapter");
+      return {
+        adapter: new VippsBillingAdapter({ frontId: sub.frontId ?? null }),
+        providerSubscriptionId: meta.agreementId,
+        psp: "vipps",
+      };
+    }
+    if (meta.psp === "klarna") {
+      const adapter = await resolveProvider(sub.frontId ?? null, "klarna") as unknown as BillingProviderAdapter;
+      return { adapter, providerSubscriptionId: meta.recurringToken, psp: "klarna" };
+    }
+    const err = Object.assign(new Error(`Ukjent PSP: ${(meta as { psp: string }).psp}`), { status: 400, code: "unknown_psp" });
+    throw err;
+  }
+
+  // Error-respons-hjelper for mutasjoner (POST): kaster 4xx/5xx.
+  function pspMutationErr(err: unknown): { httpStatus: number; body: { ok: false; error: string; unsupported?: true } } {
+    if (err instanceof BillingProviderUnsupportedError) {
+      return { httpStatus: 422, body: { ok: false, error: err.message, unsupported: true } };
+    }
+    const status = (err as { status?: number }).status;
+    const msg = err instanceof Error ? err.message : String(err);
+    return { httpStatus: typeof status === "number" ? status : 502, body: { ok: false, error: msg } };
+  }
+
+  // Error-respons-hjelper for les-endepunkter (GET): returnerer alltid HTTP 200
+  // slik at TanStack Query plasserer svaret i `data` (ikke i `error`). Klienten
+  // leser `data.ok === false` + `data.unsupported` for å vise riktig melding.
+  function pspQueryErr(err: unknown): { ok: false; error: string; unsupported?: true } {
+    if (err instanceof BillingProviderUnsupportedError) {
+      return { ok: false, error: err.message, unsupported: true };
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+
+  // GET psp-status: live SubscriptionSummary fra PSP (alltid 200 — klient leser ok-feltet)
+  app.get("/api/admin/internal-subscriptions/:id/psp-status", requireAdmin, asyncHandler(async (req, res) => {
+    const sub = await loadInternalSubscription(req, res);
+    if (!sub) return;
+    try {
+      const { adapter, providerSubscriptionId } = await resolvePspAdapter(sub);
+      const summary = await adapter.getSubscription(providerSubscriptionId);
+      res.json({ ok: true, summary });
+    } catch (err) {
+      res.json(pspQueryErr(err));
+    }
+  }));
+
+  // GET psp-invoices: list fakturaer fra PSP (alltid 200 — klient leser ok-feltet)
+  app.get("/api/admin/internal-subscriptions/:id/psp-invoices", requireAdmin, asyncHandler(async (req, res) => {
+    const sub = await loadInternalSubscription(req, res);
+    if (!sub) return;
+    const limitRaw = Number(req.query.limit ?? 25);
+    const limit = isNaN(limitRaw) || limitRaw < 1 ? 25 : Math.min(limitRaw, 100);
+    try {
+      const { adapter, providerSubscriptionId } = await resolvePspAdapter(sub);
+      const invoices = await adapter.listInvoices(providerSubscriptionId, limit);
+      res.json({ ok: true, invoices });
+    } catch (err) {
+      res.json(pspQueryErr(err));
+    }
+  }));
+
+  // GET psp-payment-update-link: opprett Stripe Billing Portal-lenke e.l. (alltid 200)
+  app.get("/api/admin/internal-subscriptions/:id/psp-payment-update-link", requireAdmin, asyncHandler(async (req, res) => {
+    const sub = await loadInternalSubscription(req, res);
+    if (!sub) return;
+    const returnUrl = String(req.query.returnUrl ?? `${req.headers.origin ?? ""}/admin/nettbutikk/abo`);
+    try {
+      const { adapter, providerSubscriptionId } = await resolvePspAdapter(sub);
+      const link = await adapter.createPaymentUpdateLink(providerSubscriptionId, returnUrl);
+      res.json({ ok: true, ...link });
+    } catch (err) {
+      res.json(pspQueryErr(err));
+    }
+  }));
+
+  // POST psp-pause: pause PSP-abonnementet (kun Stripe) — returnerer 4xx ved feil
+  app.post("/api/admin/internal-subscriptions/:id/psp-pause", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+    const sub = await loadInternalSubscription(req, res);
+    if (!sub) return;
+    const schema = z.object({ until: z.string().datetime().optional() });
+    const { until } = schema.parse(req.body || {});
+    try {
+      const { adapter, providerSubscriptionId, psp } = await resolvePspAdapter(sub);
+      await adapter.pauseSubscription(providerSubscriptionId, until ? new Date(until) : undefined);
+      await logAudit(req, "subscription.psp_pause", "subscription", sub.id, { psp, until: until ?? null });
+      res.json({ ok: true });
+    } catch (err) {
+      const { httpStatus, body } = pspMutationErr(err);
+      res.status(httpStatus).json(body);
+    }
+  }));
+
+  // POST psp-resume: gjenoppta pauset PSP-abonnement (kun Stripe) — returnerer 4xx ved feil
+  app.post("/api/admin/internal-subscriptions/:id/psp-resume", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+    const sub = await loadInternalSubscription(req, res);
+    if (!sub) return;
+    try {
+      const { adapter, providerSubscriptionId, psp } = await resolvePspAdapter(sub);
+      await adapter.resumeSubscription(providerSubscriptionId);
+      await logAudit(req, "subscription.psp_resume", "subscription", sub.id, { psp });
+      res.json({ ok: true });
+    } catch (err) {
+      const { httpStatus, body } = pspMutationErr(err);
+      res.status(httpStatus).json(body);
+    }
+  }));
+
+  // POST psp-apply-discount: koble coupon/promotion-kode til PSP-abonnementet — returnerer 4xx ved feil
+  app.post("/api/admin/internal-subscriptions/:id/psp-apply-discount", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+    const sub = await loadInternalSubscription(req, res);
+    if (!sub) return;
+    const schema = z.object({ coupon: z.string().min(1) });
+    const { coupon } = schema.parse(req.body || {});
+    try {
+      const { adapter, providerSubscriptionId, psp } = await resolvePspAdapter(sub);
+      await adapter.applyDiscount(providerSubscriptionId, coupon);
+      await logAudit(req, "subscription.psp_apply_discount", "subscription", sub.id, { psp, coupon });
+      res.json({ ok: true });
+    } catch (err) {
+      const { httpStatus, body } = pspMutationErr(err);
+      res.status(httpStatus).json(body);
+    }
   }));
 
   // ===== Reports =====

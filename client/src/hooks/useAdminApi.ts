@@ -5525,6 +5525,7 @@ export interface InternalSubscriptionDetail {
   createdAt: string;
   updatedAt: string;
   phone: string | null;
+  psp?: string | null;
 }
 
 export interface SubscriptionEventRow {
@@ -5676,6 +5677,79 @@ export function useCancelSubscriptionDetail() {
     mutationFn: ({ id, atPeriodEnd }) => postSubscriptionAction(id, "cancel", { atPeriodEnd }),
     onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
   });
+}
+
+// ===== Task #3152 — PSP / BillingProviderAdapter hooks =====
+
+export interface PspSubscriptionSummary {
+  providerSubscriptionId: string;
+  status: string;
+  currentPeriodStart: string | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  metadata: Record<string, unknown>;
+}
+
+export interface PspInvoice {
+  providerInvoiceId: string;
+  amount: number;
+  currency: string;
+  status: string;
+  dueDate: string | null;
+  paidAt: string | null;
+  hostedUrl: string | null;
+}
+
+export function usePspStatus(subscriptionId: string | null | undefined) {
+  return useQuery<{ ok: true; summary: PspSubscriptionSummary } | { ok: false; error: string; unsupported?: boolean }>({
+    queryKey: ["/api/admin/internal-subscriptions", subscriptionId, "psp-status"],
+    queryFn: () => fetchJson(`/api/admin/internal-subscriptions/${encodeURIComponent(subscriptionId ?? "")}/psp-status`),
+    enabled: !!subscriptionId,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function usePspInvoices(subscriptionId: string | null | undefined) {
+  return useQuery<{ ok: true; invoices: PspInvoice[] } | { ok: false; error: string; unsupported?: boolean }>({
+    queryKey: ["/api/admin/internal-subscriptions", subscriptionId, "psp-invoices"],
+    queryFn: () => fetchJson(`/api/admin/internal-subscriptions/${encodeURIComponent(subscriptionId ?? "")}/psp-invoices`),
+    enabled: !!subscriptionId,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+export function usePspPause() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; until?: string }>({
+    mutationFn: ({ id, until }) => apiRequest("POST", `/api/admin/internal-subscriptions/${encodeURIComponent(id)}/psp-pause`, until ? { until } : {}),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/internal-subscriptions", vars.id, "psp-status"] });
+    },
+  });
+}
+
+export function usePspResume() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => apiRequest("POST", `/api/admin/internal-subscriptions/${encodeURIComponent(id)}/psp-resume`, {}),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/internal-subscriptions", vars.id, "psp-status"] });
+    },
+  });
+}
+
+export function usePspApplyDiscount() {
+  return useMutation<unknown, Error, { id: string; coupon: string }>({
+    mutationFn: ({ id, coupon }) => apiRequest("POST", `/api/admin/internal-subscriptions/${encodeURIComponent(id)}/psp-apply-discount`, { coupon }),
+  });
+}
+
+export async function fetchPspPaymentUpdateLink(
+  id: string
+): Promise<{ ok: true; url: string; expiresAt: string | null } | { ok: false; error: string; unsupported?: boolean }> {
+  return fetchJson(`/api/admin/internal-subscriptions/${encodeURIComponent(id)}/psp-payment-update-link`);
 }
 
 export interface ReviewRow {
