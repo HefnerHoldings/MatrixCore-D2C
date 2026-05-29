@@ -793,6 +793,12 @@ async function runDailyTasks(): Promise<void> {
     // (`push_delivery_log_retention`) eller env
     // `PUSH_DELIVERY_LOG_RETENTION_DAYS` (range 7–365).
     const { processPushDeliveryLogPrune } = await import("./push-delivery-log-prune");
+    // Task #2991 — nattlig prune av `wc_inbound_events` og `payment_events`.
+    // Default 30 d, batchet 10k rader/iter. Konfig: system_settings
+    // (`wc_inbound_events_retention`) eller env
+    // `WC_INBOUND_EVENTS_RETENTION_DAYS` / `PAYMENT_EVENTS_RETENTION_DAYS`
+    // (range 7–365).
+    const { processWcInboundEventsPrune } = await import("./wc-inbound-events-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -950,6 +956,7 @@ async function runDailyTasks(): Promise<void> {
       processSystemEventsPrune(),
       processReferralTrackingEventsPrune(),
       processPushDeliveryLogPrune(),
+      processWcInboundEventsPrune(),
       processVideoReviewUploadsCleanup(),
       processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),
@@ -1093,6 +1100,7 @@ async function runDailyTasks(): Promise<void> {
       "ActivityLogPrune",
       "SystemEventsPrune",
       "ReferralTrackingEventsPrune",
+      "WcInboundEventsPrune",
       "VideoReviewUploadsCleanup",
       "StudioLegacyVideosCleanup",
       "UploadImageOrphansCleanup",

@@ -250,6 +250,13 @@ export const SYSTEM_SETTING_KEYS = {
   // Konfigurerbar via env `PUSH_DELIVERY_LOG_RETENTION_DAYS` (range 7–365).
   // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }
   PUSH_DELIVERY_LOG_RETENTION: "push_delivery_log_retention",
+  // Task #2991 — Retention-konfig for `wc_inbound_events` og `payment_events`.
+  // Nattlig prune-jobb (`processWcInboundEventsPrune` under
+  // `server/scheduler/wc-inbound-events-prune.ts`) sletter rader eldre enn
+  // `retentionDays` (default 30) fra begge tabellene, batchet 10k rader/iter.
+  // Konfigurerbar via env `WC_INBOUND_EVENTS_RETENTION_DAYS` (range 7–365).
+  // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }
+  WC_INBOUND_EVENTS_RETENTION: "wc_inbound_events_retention",
   // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
   // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
   // (`shared/schema/customer-extras.ts`). Leses av
