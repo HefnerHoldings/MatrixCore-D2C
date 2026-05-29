@@ -170,11 +170,13 @@ function lineDiff(aText: string, bText: string): DiffOp[] {
   return merged;
 }
 
-function DiffSection({ label, left, right, testId }: {
+function DiffSection({ label, left, right, testId, leftLabel = "Eldre", rightLabel = "Nyere" }: {
   label: string;
   left: string;
   right: string;
   testId: string;
+  leftLabel?: string;
+  rightLabel?: string;
 }) {
   const ops = useMemo(() => lineDiff(left, right), [left, right]);
   const changes = ops.filter((o) => o.kind !== "equal").length;
@@ -185,8 +187,8 @@ function DiffSection({ label, left, right, testId }: {
       </div>
       <div className="border border-amber-700/20 rounded overflow-hidden text-xs font-mono">
         <div className="grid grid-cols-2 bg-amber-500/5 text-amber-200/60 px-2 py-1">
-          <div>Eldre</div>
-          <div>Nyere</div>
+          <div>{leftLabel}</div>
+          <div>{rightLabel}</div>
         </div>
         <div className="divide-y divide-amber-700/10">
           {ops.length === 0 && (
@@ -227,6 +229,7 @@ export default function HelpdeskKb() {
   const [showVersions, setShowVersions] = useState(false);
   const [compareSel, setCompareSel] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
+  const [compareToDraftVersion, setCompareToDraftVersion] = useState<KbVersion | null>(null);
 
   const frontsQ = useFronts();
   const fronts = frontsQ.data ?? [];
@@ -336,6 +339,7 @@ export default function HelpdeskKb() {
     setShowVersions(false);
     setCompareSel([]);
     setShowCompare(false);
+    setCompareToDraftVersion(null);
   }
 
   function toggleCompare(id: string) {
@@ -711,11 +715,18 @@ export default function HelpdeskKb() {
                               </span>
                             </span>
                           </label>
-                          <button
-                            data-testid={`button-restore-${v.versionNumber}`}
-                            className="underline text-amber-200/80 whitespace-nowrap"
-                            onClick={() => restoreVersion(v)}
-                          >Hent inn</button>
+                          <div className="flex flex-col gap-1 items-end">
+                            <button
+                              data-testid={`button-compare-draft-${v.versionNumber}`}
+                              className="text-xs rounded bg-amber-500/20 text-amber-200 px-2 py-0.5 whitespace-nowrap"
+                              onClick={() => setCompareToDraftVersion(v)}
+                            >Sammenlign mot utkast</button>
+                            <button
+                              data-testid={`button-restore-${v.versionNumber}`}
+                              className="text-xs underline text-amber-200/80 whitespace-nowrap"
+                              onClick={() => restoreVersion(v)}
+                            >Hent inn</button>
+                          </div>
                         </li>
                         );
                       })}
@@ -725,6 +736,61 @@ export default function HelpdeskKb() {
                     </ul>
                   </div>
                 )}
+                {compareToDraftVersion && draft && (() => {
+                  const v = compareToDraftVersion;
+                  return (
+                    <div
+                      data-testid="compare-draft-overlay"
+                      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+                      onClick={() => setCompareToDraftVersion(null)}
+                    >
+                      <div
+                        className="bg-zinc-950 border border-amber-700/30 rounded-lg max-w-6xl w-full max-h-[90vh] overflow-auto p-4"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between mb-3">
+                          <div>
+                            <div className="text-sm font-medium text-amber-100">
+                              Sammenligning: v{v.versionNumber} → Nåværende utkast
+                            </div>
+                            <div className="text-xs text-amber-200/50">
+                              Lagret versjon til venstre, nåværende utkast til høyre. Grønt = lagt til, rødt = fjernet.
+                            </div>
+                          </div>
+                          <button
+                            data-testid="button-close-compare-draft"
+                            className="text-sm underline text-amber-200/70"
+                            onClick={() => setCompareToDraftVersion(null)}
+                          >Lukk</button>
+                        </div>
+                        <DiffSection
+                          label="Tittel"
+                          left={v.title}
+                          right={draft.title}
+                          testId="diff-draft-title"
+                          leftLabel={`v${v.versionNumber}`}
+                          rightLabel="Nåværende utkast"
+                        />
+                        <DiffSection
+                          label="Sammendrag"
+                          left={v.summary ?? ""}
+                          right={draft.summary}
+                          testId="diff-draft-summary"
+                          leftLabel={`v${v.versionNumber}`}
+                          rightLabel="Nåværende utkast"
+                        />
+                        <DiffSection
+                          label="Innhold"
+                          left={v.bodyMd}
+                          right={draft.bodyMd}
+                          testId="diff-draft-body"
+                          leftLabel={`v${v.versionNumber}`}
+                          rightLabel="Nåværende utkast"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
                 {showCompare && draft.id && compareSel.length === 2 && (() => {
                   const picks = compareSel
                     .map((id) => versions.find((v) => v.id === id))
