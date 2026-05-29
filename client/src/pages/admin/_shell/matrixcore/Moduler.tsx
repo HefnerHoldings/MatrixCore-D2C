@@ -1164,12 +1164,29 @@ export default function Moduler() {
 
   // Per-kategori tilstand basert på health (grønn/gul/grå). Brukes både i
   // kategori-navigator og i sammendrags-radene under progressive disclosure.
+  // Inkluderer både hub-route-moduler (ALLE_MODULER) og de strategiske backend-
+  // modulene A–O (BACKEND_MODULER) slik at health-endepunktets ID-er (baas,
+  // cdp, mobile …) faktisk matches mot kategori-bøttene.
   const tilstandPerKategori = useMemo(() => {
     const out = new Map<string, { gronn: number; gul: number; graa: number; total: number }>();
     KATEGORIER.forEach((k) => out.set(k.id, { gronn: 0, gul: 0, graa: 0, total: 0 }));
     for (const m of ALLE_MODULER) {
       const bucket = out.get(m.kategori) ?? out.get(FALLBACK_KATEGORI.id)!;
       const health = deriveHealth(healthById.get(m.id));
+      const st = healthAvailable ? statusFromHealth(health) : "Ukjent";
+      if (st === "Aktiv") bucket.gronn += 1;
+      else if (st === "Advarsel") bucket.gul += 1;
+      else bucket.graa += 1;
+      bucket.total += 1;
+    }
+    // Backend-moduler A–O har egne health-ID-er (baas, cdp, mobile …) som
+    // health-endepunktet faktisk returnerer data for. Tell disse separat slik
+    // at stripene reflekterer ekte kjøre-tilstand.
+    for (const b of BACKEND_MODULER) {
+      const entry = healthById.get(b.id);
+      if (!entry) continue;
+      const bucket = out.get(b.kategori) ?? out.get(FALLBACK_KATEGORI.id)!;
+      const health = deriveHealth(entry);
       const st = healthAvailable ? statusFromHealth(health) : "Ukjent";
       if (st === "Aktiv") bucket.gronn += 1;
       else if (st === "Advarsel") bucket.gul += 1;
