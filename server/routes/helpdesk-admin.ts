@@ -252,9 +252,39 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
         channelTestMode = { hasCredential: false, testMode: false };
       }
     }
+    // Task #2931 — Per-melding forfatter-info for agent/orb-meldinger.
+    // Vi gjør ett batch-oppslag for alle unike authorUserId-verdier og
+    // setter authorName + authorAvatarUrl på hver melding. Samme mønster
+    // som storefront-chat.ts (#2930), men for admin-siden der vi viser
+    // alle meldinger inkl. interne notater.
+    const agentUserIds = Array.from(new Set(
+      data.messages
+        .filter((m) => m.authorUserId)
+        .map((m) => m.authorUserId as string),
+    ));
+    const agentsById = new Map<string, { displayName: string; avatarUrl: string | null }>();
+    if (agentUserIds.length > 0) {
+      const agentRows = await db.select({
+        id: users.id,
+        displayName: users.displayName,
+        username: users.username,
+        avatarUrl: users.avatarUrl,
+      })
+        .from(users)
+        .where(inArray(users.id, agentUserIds));
+      for (const u of agentRows) {
+        const name = (u.displayName ?? u.username ?? "").trim();
+        if (name) agentsById.set(u.id, { displayName: name, avatarUrl: u.avatarUrl ?? null });
+      }
+    }
+    const enrichedMessages = data.messages.map((m) => ({
+      ...m,
+      authorName: m.authorUserId ? (agentsById.get(m.authorUserId)?.displayName ?? null) : null,
+      authorAvatarUrl: m.authorUserId ? (agentsById.get(m.authorUserId)?.avatarUrl ?? null) : null,
+    }));
     res.json({
       ticket: { ...data.ticket, sla: evaluateSlaState(data.ticket) },
-      messages: data.messages,
+      messages: enrichedMessages,
       csat: csatRow ?? null,
       channelTestMode,
     });

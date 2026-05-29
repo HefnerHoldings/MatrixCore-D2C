@@ -139,6 +139,9 @@ interface TicketMessage {
   attachments?: MessageAttachment[] | null;
   // Task #3082 — KB-artikler Orb brukte som kontekst for dette svaret.
   orbMeta?: { kbSources?: OrbKbSource[]; confidence?: number; intent?: string; handoff?: boolean; reason?: string } | null;
+  // Task #2931 — forfatter-info for agent/orb-meldinger og interne notater.
+  authorName?: string | null;
+  authorAvatarUrl?: string | null;
 }
 
 interface Macro { id: string; name: string; bodyTemplate: string }
@@ -1529,8 +1532,24 @@ function TicketDetail({
               }`}
             >
               <div className="text-xs text-amber-200/60 mb-1 flex flex-wrap items-center gap-1.5">
-                <span>
-                  {m.authorKind === "customer" ? "Kunde" : m.authorKind === "orb" ? "Orb" : m.isInternalNote ? "Internt notat" : "Agent"} · {fmtTime(m.sentAt)}
+                <span className="flex items-center gap-1.5">
+                  {/* Task #2931 — vis forfatterens avatar og navn for agent/orb/interne notater */}
+                  {m.authorAvatarUrl && m.authorKind !== "customer" && (
+                    <img
+                      src={m.authorAvatarUrl}
+                      alt={m.authorName ?? ""}
+                      data-testid={`avatar-author-${m.id}`}
+                      className="w-4 h-4 rounded-full object-cover shrink-0 opacity-80"
+                    />
+                  )}
+                  {m.authorKind === "customer"
+                    ? "Kunde"
+                    : m.authorKind === "orb"
+                      ? (m.authorName ?? "Orb")
+                      : m.isInternalNote
+                        ? (m.authorName ? `${m.authorName} · Internt notat` : "Internt notat")
+                        : (m.authorName ?? "Agent")
+                  }{" "}· {fmtTime(m.sentAt)}
                 </span>
                 {isDryRun && (
                   <span
