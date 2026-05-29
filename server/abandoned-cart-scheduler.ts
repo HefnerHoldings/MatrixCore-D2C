@@ -3,10 +3,16 @@ import { sendAbandonedCartEmail } from './email';
 import { sendAbandonedCartSMS } from './sms';
 import { emailBindingHash } from './security/lookup-token';
 import { hasActiveCartAbandonedSmsFlow } from './scheduler/sms-flows-runner';
+import { claimHeavyJob, releaseHeavyJob } from './scheduler/run-claim';
 
 const BASE_URL = process.env.SITE_URL || 'https://betakaroten.plus';
 
 export async function processAbandonedCarts(): Promise<{ emailsSent: number; smsSent: number }> {
+  const runId = await claimHeavyJob('abandoned-cart');
+  if (runId === null) {
+    return { emailsSent: 0, smsSent: 0 };
+  }
+
   let emailsSent = 0;
   let smsSent = 0;
 
@@ -35,6 +41,7 @@ export async function processAbandonedCarts(): Promise<{ emailsSent: number; sms
       if (emailsSent > 0) {
         console.log(`[AbandonedCart] Processed: ${emailsSent} emails (SMS delegated to active sms_flow)`);
       }
+      await releaseHeavyJob(runId, 'completed');
       return { emailsSent, smsSent: 0 };
     }
 
@@ -53,11 +60,14 @@ export async function processAbandonedCarts(): Promise<{ emailsSent: number; sms
     }
   } catch (error) {
     console.error('[AbandonedCart] Scheduler error:', error);
+    await releaseHeavyJob(runId, 'failed');
+    return { emailsSent, smsSent };
   }
 
   if (emailsSent > 0 || smsSent > 0) {
     console.log(`[AbandonedCart] Processed: ${emailsSent} emails, ${smsSent} SMS sent`);
   }
 
+  await releaseHeavyJob(runId, 'completed');
   return { emailsSent, smsSent };
 }

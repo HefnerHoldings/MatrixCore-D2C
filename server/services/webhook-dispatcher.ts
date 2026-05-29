@@ -24,6 +24,7 @@ import { db } from "../db";
 import { logger } from "../logger";
 import { baasRealtimeBus, channelForEventType } from "../api-public/realtime/event-bus";
 import { sendWebhookEndpointAlert } from "./notifications/webhook-endpoint-alerts";
+import { claimHeavyJob, releaseHeavyJob } from "../scheduler/run-claim";
 
 interface DispatchInput {
   tenantId: string;
@@ -258,25 +259,34 @@ async function finalizeAttempt(
 }
 
 export async function processPendingWebhookDeliveries(limit = 50): Promise<{ attempted: number }> {
-  // Pick up due retries (and any pending stuck rows older than 5m).
-  const due = await db.execute(sql`
-    SELECT d.id, d.payload, e.url, e.secret
-    FROM baas_webhook_deliveries d
-    JOIN baas_webhook_endpoints e ON e.id = d.endpoint_id
-    WHERE (d.status = 'failed' AND d.next_retry_at IS NOT NULL AND d.next_retry_at <= NOW())
-       OR (d.status = 'pending' AND d.created_at < NOW() - INTERVAL '5 minutes')
-    ORDER BY d.next_retry_at NULLS FIRST, d.created_at ASC
-    LIMIT ${limit}
-  `);
-  const rows = (due as unknown as { rows?: Array<{ id: string; payload: unknown; url: string; secret: string }> }).rows ?? [];
-  for (const r of rows) {
-    try {
-      await attemptDelivery(r.id, r.url, r.secret, r.payload as never);
-    } catch (err) {
-      logger.warn("WebhookDispatcher", "retry failed", { err: String(err) });
+  const runId = await claimHeavyJob('webhook-deliveries');
+  if (runId === null) return { attempted: 0 };
+
+  let attempted = 0;
+  try {
+    // Pick up due retries (and any pending stuck rows older than 5m).
+    const due = await db.execute(sql`
+      SELECT d.id, d.payload, e.url, e.secret
+      FROM baas_webhook_deliveries d
+      JOIN baas_webhook_endpoints e ON e.id = d.endpoint_id
+      WHERE (d.status = 'failed' AND d.next_retry_at IS NOT NULL AND d.next_retry_at <= NOW())
+         OR (d.status = 'pending' AND d.created_at < NOW() - INTERVAL '5 minutes')
+      ORDER BY d.next_retry_at NULLS FIRST, d.created_at ASC
+      LIMIT ${limit}
+    `);
+    const rows = (due as unknown as { rows?: Array<{ id: string; payload: unknown; url: string; secret: string }> }).rows ?? [];
+    for (const r of rows) {
+      try {
+        await attemptDelivery(r.id, r.url, r.secret, r.payload as never);
+      } catch (err) {
+        logger.warn("WebhookDispatcher", "retry failed", { err: String(err) });
+      }
     }
+    attempted = rows.length;
+  } finally {
+    await releaseHeavyJob(runId, 'completed');
   }
-  return { attempted: rows.length };
+  return { attempted };
 }
 
 // Replay alle dead_letter-leveringer for et bestemt endpoint i tenant-en.

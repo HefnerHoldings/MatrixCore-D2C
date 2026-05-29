@@ -14,8 +14,7 @@ import { storage } from "../storage";
 import { getBillingAdapter } from "../services/billing-adapter";
 import { invalidateOrderCaches } from "../cache";
 import { parseSubscriptionMetadata } from "@shared/schema/subscription-metadata";
-
-let isRunning = false;
+import { claimHeavyJob, releaseHeavyJob } from "./run-claim";
 
 export interface RenewalRunPreview {
   subscriptionId: string;
@@ -73,11 +72,17 @@ export async function processSubscriptionRenewals(
   const dryRun = options.dryRun === true;
   const force = options.force === true && !!options.subscriptionId;
 
-  // Vi tillater dry-run å kjøre parallelt med en ekte jobb (den skriver ikke),
-  // men vi blokkerer to ekte jobber fra å kjøre samtidig.
-  if (!dryRun) {
-    if (isRunning) return { considered: 0, renewed: 0, skipped: 0, errors: 0, totalAmountOre: 0, dryRun, previews: [] };
-    isRunning = true;
+  // Vi tillater dry-run og enkelt-abonnement-kjøring å kjøre parallelt med
+  // en ekte scheduler-jobb (de skriver ikke / er admin-trigget).
+  // Scheduler-tikk (ikke dryRun, ikke subscriptionId) claimer en
+  // automation_runs-rad slik at en krasj-restart innenfor skip-vinduet
+  // ikke starter jobben på nytt.
+  let schedulerRunId: string | null = null;
+  if (!dryRun && !options.subscriptionId) {
+    schedulerRunId = await claimHeavyJob('subscription-renewal');
+    if (schedulerRunId === null) {
+      return { considered: 0, renewed: 0, skipped: 0, errors: 0, totalAmountOre: 0, dryRun, previews: [] };
+    }
   }
 
   const result: RenewalRunResult = {
@@ -524,7 +529,9 @@ export async function processSubscriptionRenewals(
       logger.info("SubRenewals", `Renewed ${result.renewed}/${result.considered} due subscription(s); ${result.skipped} skipped, ${result.errors} errors`);
     }
   } finally {
-    if (!dryRun) isRunning = false;
+    if (schedulerRunId !== null) {
+      await releaseHeavyJob(schedulerRunId, 'completed');
+    }
   }
 
   // Logg kjøringen til renewal_runs slik at admin-historikken er komplett
