@@ -1,5 +1,6 @@
 // Task #2967 — Lim inn møte-notater → AI plukker action items → tasks.
-import { useState } from "react";
+// Task #2982 — Last opp lydfil → Whisper-transkripsjon → action items.
+import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ACCENTS, NerveShell } from "../shared/_shell";
 import { prosjekterNav } from "./_nav";
@@ -21,6 +22,8 @@ export default function MoteNotater() {
   const { toast } = useToast();
   const [notes, setNotes] = useState("");
   const [projectId, setProjectId] = useState<string>("");
+  const [transcribing, setTranscribing] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const projectsQ = useQuery<ProjectsResponse>({
     queryKey: ["/api/admin/projects"],
@@ -46,6 +49,40 @@ export default function MoteNotater() {
     onError: (err: Error) => toast({ title: "Feilet", description: err.message, variant: "destructive" }),
   });
 
+  async function handleAudioUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    // Reset so same file can be selected again
+    e.target.value = "";
+    setTranscribing(true);
+    try {
+      const formData = new FormData();
+      formData.append("audio", file);
+      const res = await fetch("/api/admin/pm-agent/meeting-notes/transcribe", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { error?: string }).error ?? `HTTP ${res.status}`);
+      }
+      const { text } = (await res.json()) as { text: string };
+      setNotes((prev) => (prev.trim() ? prev.trim() + "\n\n" + text : text));
+      toast({ title: "Transkripsjon ferdig", description: "Teksten er lagt inn i notat-feltet." });
+    } catch (err) {
+      toast({
+        title: "Transkripsjon feilet",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    } finally {
+      setTranscribing(false);
+    }
+  }
+
+  const busy = extractMut.isPending || transcribing;
+
   return (
     <NerveShell
       activeHub="prosjekter"
@@ -53,7 +90,7 @@ export default function MoteNotater() {
       productName="MATRIX"
       pageCrumbs={["Prosjekter", "Møte-notater"]}
       pageTitle="Møte-notater"
-      pageSubtitle="Lim inn — AI plukker action items"
+      pageSubtitle="Lim inn eller last opp lyd — AI plukker action items"
       nav={prosjekterNav({ id: "mote-notater" })}
       accent={accent}
     >
@@ -73,11 +110,35 @@ export default function MoteNotater() {
               </option>
             ))}
           </select>
-          <label className="mb-2 block text-xs font-medium uppercase text-slate-500">Notater</label>
+
+          <div className="mb-2 flex items-center justify-between">
+            <label className="block text-xs font-medium uppercase text-slate-500">Notater</label>
+            <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.webm"
+                className="hidden"
+                data-testid="input-audio-file"
+                onChange={handleAudioUpload}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => fileInputRef.current?.click()}
+                data-testid="button-upload-audio"
+              >
+                {transcribing ? "Transkriberer…" : "Last opp lyd"}
+              </Button>
+            </div>
+          </div>
+
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Lim inn referat / notater her — f.eks. fra Teams, Zoom, eller håndskrevne stikkord."
+            placeholder="Lim inn referat / notater her — f.eks. fra Teams, Zoom, eller håndskrevne stikkord. Eller last opp en lydfil (mp3/m4a) for automatisk transkripsjon."
             className="h-64 w-full rounded border border-slate-300 px-3 py-2 font-mono text-sm"
             data-testid="textarea-notes"
           />
@@ -87,7 +148,7 @@ export default function MoteNotater() {
             </span>
             <Button
               onClick={() => extractMut.mutate()}
-              disabled={!notes.trim() || extractMut.isPending}
+              disabled={!notes.trim() || busy}
               data-testid="button-extract"
             >
               {extractMut.isPending ? "Plukker action items…" : "Plukk action items"}

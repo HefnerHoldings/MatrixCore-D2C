@@ -1,18 +1,21 @@
 // Task #2967 — PM-agent admin-API.
 //
 // Endepunkter:
-//   GET    /api/admin/pm-agent/inbox                   — auto-genererte tasks ventende godkjenning
-//   POST   /api/admin/pm-agent/inbox/:id/approve       — godkjenn (evt. flytt til prosjekt)
-//   POST   /api/admin/pm-agent/inbox/:id/reject        — avvis (status=cancelled)
-//   GET    /api/admin/pm-agent/agents                  — agent-registry + siste 10 kjøringer + snitt-kost/-tid
-//   POST   /api/admin/pm-agent/plan                    — kjør PM-planner (scope=all|project|mine)
-//   POST   /api/admin/pm-agent/run-signals             — manuell trigger av alle signal-adaptere
-//   POST   /api/admin/pm-agent/meeting-notes           — lim inn notater → AI-action-items + tasks
-//   POST   /api/admin/pm-agent/tasks/:id/run           — kjør spesifikk capability på en oppgave
+//   GET    /api/admin/pm-agent/inbox                        — auto-genererte tasks ventende godkjenning
+//   POST   /api/admin/pm-agent/inbox/:id/approve            — godkjenn (evt. flytt til prosjekt)
+//   POST   /api/admin/pm-agent/inbox/:id/reject             — avvis (status=cancelled)
+//   GET    /api/admin/pm-agent/agents                       — agent-registry + siste 10 kjøringer + snitt-kost/-tid
+//   POST   /api/admin/pm-agent/plan                         — kjør PM-planner (scope=all|project|mine)
+//   POST   /api/admin/pm-agent/run-signals                  — manuell trigger av alle signal-adaptere
+//   POST   /api/admin/pm-agent/meeting-notes                — lim inn notater → AI-action-items + tasks
+//   POST   /api/admin/pm-agent/meeting-notes/transcribe     — lyd-opplasting → Whisper-transkripsjon
+//   POST   /api/admin/pm-agent/tasks/:id/run                — kjør spesifikk capability på en oppgave
 //
 // Alle skopes via req.tenantContext (samme mønster som admin-projects).
 
 import type { Express, Request, Response } from "express";
+import multer from "multer";
+import OpenAI from "openai";
 import { z } from "zod";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -36,6 +39,15 @@ function ctxFor(req: Request): TenantCtx | null {
 function bad(res: Response, status: number, error: string, details?: unknown) {
   return res.status(status).json({ error, details });
 }
+
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok = /audio\//i.test(file.mimetype) || /\.(mp3|m4a|mp4|wav|webm|ogg|flac)$/i.test(file.originalname);
+    cb(null, ok);
+  },
+});
 
 export function registerAdminPmAgentRoutes(app: Express): void {
   // --------------------------- INBOX ----------------------------------
@@ -328,6 +340,38 @@ export function registerAdminPmAgentRoutes(app: Express): void {
       return bad(res, 500, "run_signals_failed");
     }
   });
+
+  // -------------------- MEETING NOTES / TRANSCRIBE -------------------
+  // Task #2982 — lyd-opplasting → Whisper → transkripsjon.
+  // Returnerer kun teksten; selve action-item-ekstraksjon skjer via
+  // den eksisterende POST /meeting-notes-ruten nedenfor.
+  app.post(
+    "/api/admin/pm-agent/meeting-notes/transcribe",
+    requireAdmin,
+    audioUpload.single("audio"),
+    async (req, res) => {
+      if (!req.file) return bad(res, 400, "no_audio_file");
+      const apiKey = process.env.OPENAI_API_KEY;
+      if (!apiKey) return bad(res, 500, "missing_openai_key");
+      try {
+        const openai = new OpenAI({ apiKey });
+        const audioFile = new File(
+          [req.file.buffer],
+          req.file.originalname || "audio.mp3",
+          { type: req.file.mimetype || "audio/mpeg" },
+        );
+        const result = await openai.audio.transcriptions.create({
+          file: audioFile,
+          model: "whisper-1",
+          language: "no",
+        });
+        return res.json({ text: result.text });
+      } catch (err) {
+        logger.error("pm-agent/transcribe", "" + (err as Error).message);
+        return bad(res, 500, "transcription_failed");
+      }
+    },
+  );
 
   // ------------------------- MEETING NOTES ----------------------------
   const notesSchema = z.object({
