@@ -1,9 +1,9 @@
 // Task #2466 — Knowledge-base for Orb-førstelinje + agent-replies.
 // Enkel keyword/tag-rangering: skårer artikler etter overlapp mellom
 // kunde-meldingens ord (>=4 tegn) og artikkelens tittel/tags/body.
-// Embedding kan komme seinere — for MVP er dette deterministisk og
-// raskt, og dekker FAQ/retur/frakt-oppslag.
-import { and, desc, eq, sql } from "drizzle-orm";
+// Task #3083 — Hybrid-søk bruker nå pgvector (<=>-operator + LIMIT i SQL)
+// når tilgjengelig; Node-side cosine beholdes som fallback.
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { logger } from "../../logger";
 import {
@@ -12,7 +12,12 @@ import {
   type HelpdeskKbArticle,
   type HelpdeskKbArticleVersion,
 } from "@shared/schema";
-import { embedKbQuery, loadKbArticleEmbeddings } from "./kb-embeddings";
+import {
+  embedKbQuery,
+  loadKbArticleEmbeddings,
+  isPgvectorAvailable,
+  searchKbArticlesByVectorSql,
+} from "./kb-embeddings";
 
 const TAG = "HelpdeskKb";
 
@@ -76,9 +81,115 @@ export async function searchKbArticles(
   } = {},
 ): Promise<KbMatch[]> {
   const tokens = Array.from(new Set(tokenize(query)));
+
+  // Task #3083 — pgvector-sti: embed query, hent top-K i SQL, deretter
+  // hent de faktiske artiklene og beregn hybrid-score.
+  // Fallback-sti (ingen pgvector / ingen OPENAI_API_KEY): hent opp til 200
+  // artikler og ranger med keyword-score alene.
+  const wantSemantic = opts.useEmbeddings ?? Boolean(process.env.OPENAI_API_KEY);
+
+  if (wantSemantic && query.trim().length > 0 && isPgvectorAvailable()) {
+    try {
+      const queryVec = await embedKbQuery(query);
+      if (queryVec) {
+        // Hent top-(limit*4) per vektor-nærhet i SQL — bredt nok til at
+        // keyword-re-rangering kan løfte gode treff.
+        const topK = limit * 4;
+
+        // Bygg candidate-ID-liste via front-/språk-filter for å begrense
+        // søkerommet i embedding-tabellen.
+        const scopeWhere = and(
+          eq(helpdeskKbArticles.tenantId, tenantId),
+          eq(helpdeskKbArticles.published, true),
+          opts.frontId
+            ? sql`(${helpdeskKbArticles.frontId} IS NULL OR ${helpdeskKbArticles.frontId} = ${opts.frontId})`
+            : sql`true`,
+          opts.language
+            ? sql`(${helpdeskKbArticles.language} IS NULL OR ${helpdeskKbArticles.language} = ${opts.language})`
+            : sql`true`,
+        );
+        const scopeRows = await db
+          .select({ id: helpdeskKbArticles.id })
+          .from(helpdeskKbArticles)
+          .where(scopeWhere)
+          .limit(2000);
+
+        if (scopeRows.length === 0) return [];
+
+        const candidateIds = scopeRows.map((r) => r.id);
+        const vectorHits = await searchKbArticlesByVectorSql(
+          tenantId,
+          queryVec,
+          topK,
+          candidateIds,
+        );
+
+        if (vectorHits.length === 0) {
+          // Ingen embeddings i DB ennå — faller gjennom til keyword-sti.
+        } else {
+          const hitIds = vectorHits.map((h) => h.articleId);
+          const articles = await db
+            .select()
+            .from(helpdeskKbArticles)
+            .where(inArray(helpdeskKbArticles.id, hitIds));
+
+          const articleMap = new Map(articles.map((a) => [a.id, a]));
+          const simMap = new Map(vectorHits.map((h) => [h.articleId, h.similarity]));
+
+          // Keyword-score for de returnerte artiklene.
+          const maxKeyword = tokens.length === 0 ? 0 : (() => {
+            let max = 0;
+            for (const article of articles) {
+              const titleLc = article.title.toLowerCase();
+              const bodyLc = article.bodyMd.toLowerCase();
+              const tagSet = new Set((article.tags ?? []).map((t) => t.toLowerCase()));
+              let s = 0;
+              for (const tok of tokens) {
+                if (tagSet.has(tok)) s += 5;
+                if (titleLc.includes(tok)) s += 3;
+                if (bodyLc.includes(tok)) s += 1;
+              }
+              if (s > max) max = s;
+            }
+            return max;
+          })();
+
+          const scored: KbMatch[] = [];
+          for (const articleId of hitIds) {
+            const article = articleMap.get(articleId);
+            if (!article) continue;
+            const sem = simMap.get(articleId) ?? 0;
+            let kwNorm = 0;
+            if (tokens.length > 0 && maxKeyword > 0) {
+              const titleLc = article.title.toLowerCase();
+              const bodyLc = article.bodyMd.toLowerCase();
+              const tagSet = new Set((article.tags ?? []).map((t) => t.toLowerCase()));
+              let kwRaw = 0;
+              for (const tok of tokens) {
+                if (tagSet.has(tok)) kwRaw += 5;
+                if (titleLc.includes(tok)) kwRaw += 3;
+                if (bodyLc.includes(tok)) kwRaw += 1;
+              }
+              kwNorm = kwRaw / maxKeyword;
+            }
+            const score = sem * SEMANTIC_WEIGHT + kwNorm * KEYWORD_WEIGHT;
+            if (score > 0) scored.push({ article, score });
+          }
+
+          return scored
+            .sort((a, b) => b.score - a.score)
+            .slice(0, limit);
+        }
+      }
+    } catch (err) {
+      logger.warn(TAG, "pgvector-søk feilet, faller tilbake til keyword", {
+        err: String(err instanceof Error ? err.message : err),
+      });
+    }
+  }
+
+  // ── Fallback-sti (ingen pgvector eller ingen embedding) ──────────────
   // Front-/språk-scope (#3016): NULL i KB-raden = global match.
-  // Bare hvis caller spesifiserer frontId/language strammer vi inn —
-  // ellers returnerer vi alle published-artikler i tenant.
   const where = and(
     eq(helpdeskKbArticles.tenantId, tenantId),
     eq(helpdeskKbArticles.published, true),
@@ -115,9 +226,7 @@ export async function searchKbArticles(
     keywordScores.set(article.id, score);
   }
 
-  // Task #3070 — hybrid semantisk + keyword. Default på når OPENAI_API_KEY
-  // finnes; caller kan tvinge keyword-only via useEmbeddings:false.
-  const wantSemantic = opts.useEmbeddings ?? Boolean(process.env.OPENAI_API_KEY);
+  // Node-side cosine (kun kjørt uten pgvector, beholder bakoverkompatibilitet).
   let semanticScores: Map<string, number> | null = null;
   if (wantSemantic && query.trim().length > 0) {
     try {
@@ -130,9 +239,6 @@ export async function searchKbArticles(
             const vec = vectors.get(article.id);
             if (!vec) continue;
             const sim = cosineSimilarity(queryVec, vec);
-            // Behold positive likheter; negative cosines er sjeldne med
-            // OpenAI-embeddings men vi klipper dem til 0 for å unngå at
-            // de drar ned hybrid-scoren.
             if (sim > 0) semanticScores.set(article.id, sim);
           }
         }
@@ -145,8 +251,6 @@ export async function searchKbArticles(
     }
   }
 
-  // Normaliser keyword-score til [0, 1] før vekting slik at den ikke
-  // dominerer cosine-skalaen.
   const maxKeyword = Math.max(0, ...keywordScores.values());
   const scored: KbMatch[] = rows.map((article) => {
     const kwRaw = keywordScores.get(article.id) ?? 0;
@@ -156,8 +260,6 @@ export async function searchKbArticles(
     if (semanticScores && semanticScores.size > 0) {
       score = sem * SEMANTIC_WEIGHT + kwNorm * KEYWORD_WEIGHT;
     } else {
-      // Ren keyword-fallback: behold rå score for bakoverkompatibel
-      // sortering og terskling.
       score = kwRaw;
     }
     return { article, score };
