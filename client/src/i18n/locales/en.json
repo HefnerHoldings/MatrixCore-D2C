@@ -1647,7 +1647,18 @@
         "toastDryRunMissingDesc": "{{destination}} is no longer eligible (consent, segment or status changed).",
         "toastDryRunBlocked": "Blocked by consent gate",
         "toastDryRunBlockedDesc": "Consent does not allow this event.",
-        "toastDryRunFailed": "Dry-run failed"
+        "toastDryRunFailed": "Dry-run failed",
+        "realResend": "Resend",
+        "realResendTitle": "Actually deliver this event to the destination (new event ID, logged to audit log)",
+        "confirmResendTitle": "Resend event?",
+        "confirmResendDesc": "Event «{{eventName}}» will be delivered to {{destination}} with a new event ID. The action will be logged to the audit log.",
+        "confirmResendCancel": "Cancel",
+        "confirmResendOk": "Resend",
+        "confirmResendSending": "Sending…",
+        "toastResendOk": "Event resent",
+        "toastResendOkDesc": "Event was delivered to {{destination}}.",
+        "toastResendFailed": "Resend failed",
+        "toastResendFailedDesc": "Could not deliver event to the destination."
       },
       "stats": {
         "title": "Customer statistics",

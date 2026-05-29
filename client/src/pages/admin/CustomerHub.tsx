@@ -2242,8 +2242,80 @@ function ActivationTab({ customerId }: { customerId: string }) {
     },
   });
 
+  // Task #3031 — faktisk re-sending til destinasjon.
+  const [resendConfirm, setResendConfirm] = useState<ActivationEntry | null>(null);
+  const realResendMutation = useMutation({
+    mutationFn: async (entry: ActivationEntry) => {
+      return apiRequest<{ ok: boolean; newEventId: string; status: string; reason: string | null }>(
+        `/api/admin/cdp/activation/resend`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            originalEventId: entry.eventId,
+            destinationId: entry.destinationId,
+            customerId,
+            eventName: entry.eventName,
+            payload: {},
+            confirmed: true,
+          }),
+        },
+      );
+    },
+    onSuccess: (res, entry) => {
+      setResendConfirm(null);
+      refetch();
+      if (res.ok) {
+        toast({
+          title: t("customers.hub.activation.toastResendOk"),
+          description: t("customers.hub.activation.toastResendOkDesc", { destination: entry.destinationName }),
+        });
+      } else {
+        toast({
+          title: t("customers.hub.activation.toastResendFailed"),
+          description: res.reason ?? t("customers.hub.activation.toastResendFailedDesc"),
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (e: unknown) => {
+      setResendConfirm(null);
+      toast({
+        title: t("customers.hub.activation.toastResendFailed"),
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      });
+    },
+  });
+
   return (
     <div className="space-y-4" data-testid="panel-activation-tab">
+      <AlertDialog open={!!resendConfirm} onOpenChange={(o) => { if (!o) setResendConfirm(null); }}>
+        <AlertDialogContent data-testid="dialog-confirm-resend">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("customers.hub.activation.confirmResendTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("customers.hub.activation.confirmResendDesc", {
+                eventName: resendConfirm?.eventName ?? "",
+                destination: resendConfirm?.destinationName ?? "",
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-confirm-resend-cancel" disabled={realResendMutation.isPending}>
+              {t("customers.hub.activation.confirmResendCancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="button-confirm-resend-ok"
+              disabled={realResendMutation.isPending}
+              onClick={() => { if (resendConfirm) realResendMutation.mutate(resendConfirm); }}
+            >
+              {realResendMutation.isPending
+                ? t("customers.hub.activation.confirmResendSending")
+                : t("customers.hub.activation.confirmResendOk")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <div className="border border-stone-200 bg-white p-4 flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 text-sm text-stone-700">
           <Radio size={14} className="text-stone-500" />
@@ -2339,16 +2411,28 @@ function ActivationTab({ customerId }: { customerId: string }) {
                     <span className="truncate">· id: {entry.eventId}</span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => relayMutation.mutate(entry)}
-                  disabled={relayMutation.isPending}
-                  className="text-xs px-2 py-1 border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 inline-flex items-center gap-1 disabled:opacity-50"
-                  data-testid={`button-activation-resend-${entry.id}`}
-                  title={t("customers.hub.activation.resendTitle")}
-                >
-                  <Send size={12} /> {t("customers.hub.activation.resend")}
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => relayMutation.mutate(entry)}
+                    disabled={relayMutation.isPending || realResendMutation.isPending}
+                    className="text-xs px-2 py-1 border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 inline-flex items-center gap-1 disabled:opacity-50"
+                    data-testid={`button-activation-dryrun-${entry.id}`}
+                    title={t("customers.hub.activation.resendTitle")}
+                  >
+                    <Send size={12} /> {t("customers.hub.activation.resend")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResendConfirm(entry)}
+                    disabled={relayMutation.isPending || realResendMutation.isPending}
+                    className="text-xs px-2 py-1 border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-800 inline-flex items-center gap-1 disabled:opacity-50"
+                    data-testid={`button-activation-resend-real-${entry.id}`}
+                    title={t("customers.hub.activation.realResendTitle")}
+                  >
+                    <Send size={12} /> {t("customers.hub.activation.realResend")}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

@@ -18,6 +18,7 @@ import { auditLogs, users } from "@shared/schema";
 import { gateEvent, type ConsentPurpose } from "../services/cdp/consent-gate";
 import { getEventDestinationAdapter } from "../services/cdp/destinations/events-registry";
 import { requiredConsentForEvent } from "@shared/contracts/cdp-activation";
+import { resendEventToDestination } from "../services/cdp/activation-relay";
 import { getSystemSetting, setSystemSetting } from "../storage/fronts";
 import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
 import { assertSafeUrl, UnsafeUrlError } from "../services/safe-url-fetch";
@@ -249,6 +250,83 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     } catch (err) {
       logger.error("AdminCdpActivation", "relay-test failed", { error: String(err) });
       res.status(500).json({ error: "dry_run_failed" });
+    }
+  });
+
+  // Task #3031 — Manuell re-sending av ett konkret event til én destinasjon.
+  // Genererer nytt eventId slik at dedupe-mekanismen ikke blokkerer,
+  // men beholder kobling til opprinnelig event i audit_logs.
+  // Krever ekstra bekreftelse fra klienten (confirmed: true) for å
+  // hindre at knappen utløses ved uhell.
+  const resendBody = z.object({
+    originalEventId: z.string().min(1).max(200),
+    destinationId: z.string().min(1).max(200),
+    customerId: z.string().min(1).max(200),
+    eventName: z.string().min(1).max(120),
+    payload: z.record(z.unknown()).optional(),
+    confirmed: z.boolean(),
+  });
+  app.post("/api/admin/cdp/activation/resend", requireAdmin, async (req, res) => {
+    const scope = scopedAdmin(req, res);
+    if (!scope) return;
+    const parsed = resendBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    if (!parsed.data.confirmed) {
+      return res.status(400).json({ error: "confirmation_required", message: "confirmed må være true" });
+    }
+    const { originalEventId, destinationId, customerId, eventName, payload } = parsed.data;
+    try {
+      // Eier-sjekk: hent kundens tenantId fra customers-tabellen og
+      // kontroller at adminen har lov til å sende på vegne av denne tenanten.
+      const custRows = (await db.execute<{ tenant_id: string | null }>(sql`
+        SELECT tenant_id FROM customers WHERE id = ${customerId} LIMIT 1
+      `)).rows ?? [];
+      if (custRows.length === 0) return res.status(404).json({ error: "customer_not_found" });
+      const custTenant = custRows[0].tenant_id;
+      if (!scope.isSuperAdmin && custTenant && custTenant !== scope.ctx.tenantId) {
+        return res.status(404).json({ error: "customer_not_found" });
+      }
+
+      // Bygg et nytt CustomerEvent med frisk UUID. Prefikset "resend:" gjør
+      // det lett å skille re-sendte events fra originale i dedupe-loggen.
+      const { randomUUID } = await import("node:crypto");
+      const newEventId = `resend:${randomUUID()}`;
+      const resendEvent = {
+        tenantId: custTenant ?? scope.ctx.tenantId ?? null,
+        customerId,
+        eventName,
+        eventId: newEventId,
+        occurredAt: new Date().toISOString(),
+        payload: payload ?? {},
+      } as never;
+
+      const result = await resendEventToDestination(resendEvent, destinationId);
+
+      await logAudit(req, "cdp.event.resent", "cdp_customer_activation_log", destinationId, {
+        originalEventId,
+        newEventId,
+        destinationId,
+        customerId,
+        eventName,
+        delivered: result.delivered,
+        status: result.status,
+        reason: result.reason ?? null,
+        tenantId: custTenant,
+      });
+
+      if (result.status === "not_found") {
+        return res.status(404).json({ error: result.reason ?? "not_found" });
+      }
+      res.json({
+        ok: result.delivered,
+        originalEventId,
+        newEventId,
+        status: result.status,
+        reason: result.reason ?? null,
+      });
+    } catch (err) {
+      logger.error("AdminCdpActivation", "resend failed", { error: String(err) });
+      res.status(500).json({ error: "resend_failed" });
     }
   });
 

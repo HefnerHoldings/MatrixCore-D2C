@@ -1647,7 +1647,18 @@
         "toastDryRunMissingDesc": "{{destination}} kvalifiserer ikke lenger (samtykke, segment eller status er endret).",
         "toastDryRunBlocked": "Blokkert av consent-gate",
         "toastDryRunBlockedDesc": "Samtykke tillater ikke dette eventet.",
-        "toastDryRunFailed": "Tørr-test feilet"
+        "toastDryRunFailed": "Tørr-test feilet",
+        "realResend": "Send på nytt",
+        "realResendTitle": "Lever eventet faktisk til destinasjonen (nytt event-ID, logges i revisjonslogg)",
+        "confirmResendTitle": "Send event på nytt?",
+        "confirmResendDesc": "Eventet «{{eventName}}» vil bli levert til {{destination}} med et nytt event-ID. Handlingen logges i revisjonsloggen.",
+        "confirmResendCancel": "Avbryt",
+        "confirmResendOk": "Send på nytt",
+        "confirmResendSending": "Sender…",
+        "toastResendOk": "Event sendt på nytt",
+        "toastResendOkDesc": "Eventet ble levert til {{destination}}.",
+        "toastResendFailed": "Re-sending feilet",
+        "toastResendFailedDesc": "Klarte ikke å levere eventet til destinasjonen."
       },
       "stats": {
         "title": "Kundestatistikk",

@@ -288,4 +288,32 @@ async function recordDropForAllDestinations(event: CustomerEvent, reason: "conse
   logger.info(TAG, "event droppet av gate", { eventId: event.eventId, reason });
 }
 
+// Task #3031 — Manuell re-sending av ett event til én spesifikk destinasjon.
+// Kalles fra admin-endepunktet /api/admin/cdp/activation/resend.
+// event.eventId skal være et NYTT UUID slik at dedupe-mekanismen ikke
+// blokkerer leveringen; kobling til opprinnelig event lagres av kalleren
+// i audit_logs.
+export async function resendEventToDestination(
+  event: CustomerEvent,
+  destinationId: string,
+): Promise<{ delivered: boolean; status: "sent" | "failed" | "not_found"; reason?: string }> {
+  const destRows = (await db.execute<DestRow>(sql`
+    SELECT id, tenant_id, type, settings, credentials, credentials_ref, status
+      FROM cdp_destinations
+     WHERE id = ${destinationId}
+     LIMIT 1
+  `)).rows ?? [];
+  if (destRows.length === 0) return { delivered: false, status: "not_found", reason: "destination_not_found" };
+  const row = destRows[0];
+  const adapter = getEventDestinationAdapter(row.type);
+  if (!adapter) return { delivered: false, status: "not_found", reason: "no_event_adapter" };
+  try {
+    await deliverToDestination(adapter, row, event);
+    return { delivered: true, status: "sent" };
+  } catch (err) {
+    logger.warn(TAG, "resendEventToDestination feilet", { destinationId, error: String(err) });
+    return { delivered: false, status: "failed", reason: String(err).slice(0, 200) };
+  }
+}
+
 function sha256(v: string): string { return createHash("sha256").update(v).digest("hex"); }
