@@ -505,3 +505,29 @@ export const insertHelpdeskAgentBudgetSchema = createInsertSchema(helpdeskAgentB
   createdAt: true, updatedAt: true,
 });
 export type InsertHelpdeskAgentBudget = z.infer<typeof insertHelpdeskAgentBudgetSchema>;
+
+// Task #3073 — Tenant-admin-definerte mottakere for budsjett-alarmer fra
+// AI-helpdesk-agenten. Én rad pr. adresse (e-post eller SMS). Alarmen
+// `helpdesk_agent_cost_per_ticket_high` sender til disse i tillegg til
+// globale driftsko-mottakere. `enabled=false` er soft opt-out uten å
+// slette raden. `quiet_hours_start`/`quiet_hours_end` er HH:MM-strenger
+// (f.eks. "22:00"/"07:00"); alarm hoppes over for denne mottakeren i
+// stilletiden. NULL = ingen stilletid.
+export const helpdeskAgentAlertRecipients = pgTable("helpdesk_agent_alert_recipients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  channel: text("channel").notNull(), // 'email' | 'sms'
+  address: text("address").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  quietHoursStart: text("quiet_hours_start"),
+  quietHoursEnd: text("quiet_hours_end"),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("helpdesk_agent_alert_recipients_tenant_idx").on(t.tenantId, t.channel),
+]);
+export type HelpdeskAgentAlertRecipient = typeof helpdeskAgentAlertRecipients.$inferSelect;
+export const insertHelpdeskAgentAlertRecipientSchema = createInsertSchema(helpdeskAgentAlertRecipients).omit({
+  id: true, createdAt: true,
+});
+export type InsertHelpdeskAgentAlertRecipient = z.infer<typeof insertHelpdeskAgentAlertRecipientSchema>;

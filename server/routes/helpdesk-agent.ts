@@ -6,6 +6,10 @@
 //   POST   /api/admin/helpdesk-agent/hitl/:id/reject
 //   POST   /api/admin/helpdesk-agent/run/:ticketId   (manuell trigger)
 //   GET    /api/admin/helpdesk-agent/kb-gaps
+//   GET    /api/admin/helpdesk-agent/alert-recipients   (Task #3073)
+//   POST   /api/admin/helpdesk-agent/alert-recipients   (Task #3073)
+//   PATCH  /api/admin/helpdesk-agent/alert-recipients/:id   (Task #3073)
+//   DELETE /api/admin/helpdesk-agent/alert-recipients/:id   (Task #3073)
 import type { Express, Request, Response } from "express";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -21,6 +25,11 @@ import { getAgentBudget, setAgentBudget } from "../services/helpdesk/agent-budge
 import {
   executePendingAction, runAgentForTicket, isEnabledForTenant,
 } from "../services/helpdesk/agent-runner";
+import {
+  listAlertRecipients, addAlertRecipient,
+  toggleAlertRecipient, deleteAlertRecipient,
+  updateAlertRecipientQuietHours,
+} from "../services/helpdesk/agent-alert-recipients";
 
 const TAG = "HelpdeskAgentRoutes";
 
@@ -155,5 +164,91 @@ export function registerHelpdeskAgentRoutes(app: Express): void {
       .orderBy(desc(helpdeskKbGaps.occurrences))
       .limit(100);
     res.json({ gaps: rows });
+  });
+
+  // Task #3073 — Mottaker-liste for AI-helpdesk-agent budsjett-alarmer
+  const addRecipientSchema = z.object({
+    channel: z.enum(["email", "sms"]),
+    address: z.string().min(1).max(320),
+    quietHoursStart: z.string().regex(/^\d{1,2}:\d{2}$/).nullable().optional(),
+    quietHoursEnd: z.string().regex(/^\d{1,2}:\d{2}$/).nullable().optional(),
+  });
+
+  const patchRecipientSchema = z.object({
+    enabled: z.boolean().optional(),
+    quietHoursStart: z.string().regex(/^\d{1,2}:\d{2}$/).nullable().optional(),
+    quietHoursEnd: z.string().regex(/^\d{1,2}:\d{2}$/).nullable().optional(),
+  });
+
+  app.get("/api/admin/helpdesk-agent/alert-recipients", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    try {
+      const recipients = await listAlertRecipients(t);
+      res.json({ recipients });
+    } catch (err) {
+      logger.error(TAG, "alert-recipients get failed", { error: String(err) });
+      res.status(500).json({ error: "recipients_get_failed" });
+    }
+  });
+
+  app.post("/api/admin/helpdesk-agent/alert-recipients", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = addRecipientSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    try {
+      const userId = req.session?.userId ?? null;
+      const recipient = await addAlertRecipient({
+        tenantId: t,
+        channel: parsed.data.channel,
+        address: parsed.data.address,
+        quietHoursStart: parsed.data.quietHoursStart ?? null,
+        quietHoursEnd: parsed.data.quietHoursEnd ?? null,
+        createdBy: userId,
+      });
+      await logAudit(req, "helpdesk_agent.alert_recipient.add", "helpdesk_agent_alert_recipients", recipient.id, { channel: parsed.data.channel, address: parsed.data.address });
+      res.status(201).json({ recipient });
+    } catch (err) {
+      logger.error(TAG, "alert-recipients post failed", { error: String(err) });
+      res.status(500).json({ error: "recipient_add_failed" });
+    }
+  });
+
+  app.patch("/api/admin/helpdesk-agent/alert-recipients/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = patchRecipientSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+    try {
+      let recipient = null;
+      if (parsed.data.enabled !== undefined) {
+        recipient = await toggleAlertRecipient(t, req.params.id, parsed.data.enabled);
+      }
+      if (parsed.data.quietHoursStart !== undefined || parsed.data.quietHoursEnd !== undefined) {
+        recipient = await updateAlertRecipientQuietHours(
+          t,
+          req.params.id,
+          parsed.data.quietHoursStart ?? null,
+          parsed.data.quietHoursEnd ?? null,
+        );
+      }
+      if (!recipient) return res.status(404).json({ error: "not_found" });
+      await logAudit(req, "helpdesk_agent.alert_recipient.update", "helpdesk_agent_alert_recipients", req.params.id, parsed.data);
+      res.json({ recipient });
+    } catch (err) {
+      logger.error(TAG, "alert-recipients patch failed", { error: String(err) });
+      res.status(500).json({ error: "recipient_update_failed" });
+    }
+  });
+
+  app.delete("/api/admin/helpdesk-agent/alert-recipients/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    try {
+      const ok = await deleteAlertRecipient(t, req.params.id);
+      if (!ok) return res.status(404).json({ error: "not_found" });
+      await logAudit(req, "helpdesk_agent.alert_recipient.delete", "helpdesk_agent_alert_recipients", req.params.id, {});
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error(TAG, "alert-recipients delete failed", { error: String(err) });
+      res.status(500).json({ error: "recipient_delete_failed" });
+    }
   });
 }

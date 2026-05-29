@@ -1028,6 +1028,51 @@ async function dispatchAlert(
     errors.push(`inbox: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  // Task #3073 — Tenant-admin-definerte mottakere for budsjett-alarmer.
+  // Disse er kun relevante for `helpdesk_agent_cost_per_ticket_high` og
+  // brukes i tillegg til de globale Driftskø-mottakerne under.
+  if (alert.kind === "helpdesk_agent_cost_per_ticket_high" && alert.tenantId) {
+    try {
+      const { getActiveAlertRecipients } = await import(
+        "../../services/helpdesk/agent-alert-recipients"
+      );
+      const tenantRecipients = await getActiveAlertRecipients(alert.tenantId);
+      if (tenantRecipients.length > 0) {
+        const { sendDriftskoAlertEmail } = await import("../../email");
+        const { sendDriftskoAlertSms } = await import("../../sms");
+        const subject = `[AI-helpdesk] ${alert.title}`;
+        const html = buildEmailHtml(alert);
+        const smsBody = buildSmsBody(alert);
+        let tenantEmailOk = true;
+        let tenantSmsOk = true;
+        let hadEmail = false;
+        let hadSms = false;
+        for (const r of tenantRecipients) {
+          if (r.channel === "email") {
+            hadEmail = true;
+            const ok = await sendDriftskoAlertEmail({
+              to: r.address,
+              subject,
+              html,
+              metadata: { kind: alert.kind, entityKey: alert.entityKey },
+            });
+            if (!ok) tenantEmailOk = false;
+          } else if (r.channel === "sms") {
+            hadSms = true;
+            const ok = await sendDriftskoAlertSms(r.address, smsBody, alert.kind);
+            if (!ok) tenantSmsOk = false;
+          }
+        }
+        if (hadEmail && tenantEmailOk) channels.push("tenant_email");
+        else if (hadEmail && !tenantEmailOk) errors.push("tenant e-post: minst én mottaker feilet");
+        if (hadSms && tenantSmsOk) channels.push("tenant_sms");
+        else if (hadSms && !tenantSmsOk) errors.push("tenant sms: minst én mottaker feilet");
+      }
+    } catch (err) {
+      errors.push(`tenant-mottakere: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   if (settings.channels.email && settings.recipients.email.length > 0) {
     try {
       const { sendDriftskoAlertEmail } = await import("../../email");

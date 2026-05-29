@@ -2,6 +2,7 @@
 // Task #3024 — Utvidet med CSAT-delta (agent vs menneske), kost-per-sak
 // fra `helpdesk_agent_runs.cost_ore` aggregert pr. ticket, budsjett-brudd-
 // indikator og budsjett-skjema (terskel + vindu + min-tickets).
+// Task #3073 — Mottaker-liste for budsjett-alarmer.
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, nettbutikkNav } from "../shared/_shell";
@@ -118,6 +119,8 @@ export default function HelpdeskAgent() {
             </div>
 
             <BudgetForm />
+
+            <AlertRecipientsForm />
 
             <Card>
               <div className="p-4">
@@ -291,5 +294,204 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <div className="text-xs text-zinc-400 mb-1">{label}</div>
       {children}
     </div>
+  );
+}
+
+// Task #3073 — Mottaker-liste for budsjett-alarmer. Tenant-admin kan legge
+// til e-post og SMS-numre som varsles direkte via Resend/Twilio når
+// AI-helpdesk-agent-budsjett-terskelen brytes. Støtter per-mottaker
+// stilletid (quiet hours) og soft opt-out (aktiv/deaktivert).
+interface AlertRecipient {
+  id: string;
+  channel: "email" | "sms";
+  address: string;
+  enabled: boolean;
+  quietHoursStart: string | null;
+  quietHoursEnd: string | null;
+  createdAt: string;
+}
+
+interface RecipientsResponse {
+  recipients: AlertRecipient[];
+}
+
+const QH_REGEX = /^\d{1,2}:\d{2}$/;
+
+function AlertRecipientsForm() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const { data, isLoading } = useQuery<RecipientsResponse>({
+    queryKey: ["/api/admin/helpdesk-agent/alert-recipients"],
+    queryFn: () => fetchJson<RecipientsResponse>("/api/admin/helpdesk-agent/alert-recipients"),
+  });
+
+  const [channel, setChannel] = useState<"email" | "sms">("email");
+  const [address, setAddress] = useState("");
+  const [qhStart, setQhStart] = useState("");
+  const [qhEnd, setQhEnd] = useState("");
+
+  const add = useMutation({
+    mutationFn: async () => {
+      const body: Record<string, unknown> = { channel, address: address.trim() };
+      if (qhStart && QH_REGEX.test(qhStart)) body.quietHoursStart = qhStart;
+      if (qhEnd && QH_REGEX.test(qhEnd)) body.quietHoursEnd = qhEnd;
+      return fetchJson<{ recipient: AlertRecipient }>("/api/admin/helpdesk-agent/alert-recipients", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Mottaker lagt til" });
+      setAddress("");
+      setQhStart("");
+      setQhEnd("");
+      qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk-agent/alert-recipients"] });
+    },
+    onError: (err) => toast({ title: "Kunne ikke legge til", description: String(err), variant: "destructive" }),
+  });
+
+  const toggle = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      fetchJson<{ recipient: AlertRecipient }>(`/api/admin/helpdesk-agent/alert-recipients/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk-agent/alert-recipients"] }),
+    onError: (err) => toast({ title: "Feil", description: String(err), variant: "destructive" }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      fetchJson<{ ok: boolean }>(`/api/admin/helpdesk-agent/alert-recipients/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast({ title: "Mottaker fjernet" });
+      qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk-agent/alert-recipients"] });
+    },
+    onError: (err) => toast({ title: "Feil", description: String(err), variant: "destructive" }),
+  });
+
+  const recipients = data?.recipients ?? [];
+
+  return (
+    <Card>
+      <div className="p-4 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-200">Varselmottakere (budsjett-brudd)</h2>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            Disse mottar direkte e-post / SMS når AI-agenten overskrider kost-terskelen. Stilletid er valgfri (format HH:MM, f.eks. 22:00–07:00).
+          </p>
+        </div>
+
+        <form
+          className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end"
+          onSubmit={(e) => { e.preventDefault(); if (address.trim()) add.mutate(); }}
+        >
+          <div>
+            <div className="text-xs text-zinc-400 mb-1">Kanal</div>
+            <select
+              value={channel}
+              onChange={(e) => setChannel(e.target.value as "email" | "sms")}
+              className="w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm text-zinc-100"
+              data-testid="select-recipient-channel"
+            >
+              <option value="email">E-post</option>
+              <option value="sms">SMS</option>
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <div className="text-xs text-zinc-400 mb-1">{channel === "email" ? "E-postadresse" : "Telefonnummer"}</div>
+            <input
+              type={channel === "email" ? "email" : "tel"}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder={channel === "email" ? "navn@selskap.no" : "+4712345678"}
+              className="w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm text-zinc-100"
+              data-testid="input-recipient-address"
+            />
+          </div>
+          <div>
+            <div className="text-xs text-zinc-400 mb-1">Stilletid fra–til</div>
+            <div className="flex gap-1">
+              <input
+                type="text" placeholder="22:00" maxLength={5}
+                value={qhStart}
+                onChange={(e) => setQhStart(e.target.value)}
+                className="w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm text-zinc-100"
+                data-testid="input-recipient-qh-start"
+              />
+              <input
+                type="text" placeholder="07:00" maxLength={5}
+                value={qhEnd}
+                onChange={(e) => setQhEnd(e.target.value)}
+                className="w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm text-zinc-100"
+                data-testid="input-recipient-qh-end"
+              />
+            </div>
+          </div>
+          <div>
+            <button
+              type="submit"
+              disabled={add.isPending || !address.trim()}
+              className="w-full px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-zinc-950 text-sm font-medium disabled:opacity-50"
+              data-testid="button-add-recipient"
+            >
+              {add.isPending ? "Legger til …" : "Legg til"}
+            </button>
+          </div>
+        </form>
+
+        {isLoading && <div className="text-sm text-zinc-400">Laster …</div>}
+        {recipients.length === 0 && !isLoading && (
+          <div className="text-sm text-zinc-500" data-testid="text-no-recipients">
+            Ingen mottakere lagt til ennå.
+          </div>
+        )}
+        {recipients.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-xs text-zinc-400">
+              <tr>
+                <th className="text-left py-1">Kanal</th>
+                <th className="text-left py-1">Adresse</th>
+                <th className="text-left py-1">Stilletid</th>
+                <th className="text-left py-1">Aktiv</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {recipients.map((r) => (
+                <tr key={r.id} className="border-t border-zinc-800" data-testid={`row-recipient-${r.id}`}>
+                  <td className="py-1.5 pr-2 text-zinc-400">{r.channel === "email" ? "E-post" : "SMS"}</td>
+                  <td className="py-1.5 pr-2 text-zinc-200 font-mono text-xs">{r.address}</td>
+                  <td className="py-1.5 pr-2 text-zinc-400 text-xs">
+                    {r.quietHoursStart && r.quietHoursEnd
+                      ? `${r.quietHoursStart}–${r.quietHoursEnd}`
+                      : "—"}
+                  </td>
+                  <td className="py-1.5 pr-2">
+                    <input
+                      type="checkbox"
+                      checked={r.enabled}
+                      onChange={(e) => toggle.mutate({ id: r.id, enabled: e.target.checked })}
+                      data-testid={`checkbox-recipient-enabled-${r.id}`}
+                    />
+                  </td>
+                  <td className="py-1.5">
+                    <button
+                      onClick={() => remove.mutate(r.id)}
+                      disabled={remove.isPending}
+                      className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
+                      data-testid={`button-remove-recipient-${r.id}`}
+                    >
+                      Fjern
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </Card>
   );
 }
