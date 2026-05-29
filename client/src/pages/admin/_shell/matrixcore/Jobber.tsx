@@ -3,7 +3,7 @@
 // kjøring poller vi siste runs-endepunkt slik at output dukker opp uten
 // at admin må refreshe.
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "../shared/_shell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -65,7 +65,9 @@ export default function Jobber() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const rawSearch = useSearch();
+  const kindFromUrl = new URLSearchParams(rawSearch).get("kind") ?? "";
+  const [search, setSearch] = useState(kindFromUrl);
 
   const jobsQ = useQuery({
     queryKey: ["/api/admin/drift-jobs"],

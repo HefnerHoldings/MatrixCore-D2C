@@ -83,6 +83,7 @@ import { HUB_ROUTES, HUB_SLUGS, type HubSlug } from "../../_routes";
 import {
   BACKEND_MODULER,
   BACKEND_MODUL_STATS,
+  MODULE_RUNTIME_META,
   type BackendModul,
   type BackendStatus,
 } from "./backendModulesCatalog";
@@ -1457,6 +1458,7 @@ export default function Moduler() {
                               id={m.id}
                               entry={healthById.get(m.id)}
                               available={healthAvailable}
+                              automationKinds={MODULE_RUNTIME_META[m.id]?.automationKinds}
                             />
                           }
                         />
@@ -1946,6 +1948,7 @@ function renderModulKort(m: Modul, kategori: Kategori, ctx: RenderCtx): ReactNod
           id={m.id}
           entry={ctx.healthById.get(m.id)}
           available={ctx.healthAvailable}
+          automationKinds={MODULE_RUNTIME_META[m.id]?.automationKinds}
         />
       }
       primary={primary}

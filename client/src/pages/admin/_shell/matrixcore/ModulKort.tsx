@@ -6,6 +6,7 @@
 
 import type { LucideIcon, ReactNode } from "react";
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -257,21 +258,37 @@ export function ModulKort(props: ModulKortProps) {
 // Full feilmelding og env-mangler-liste eksponeres via `title=`-tooltip,
 // ikke som egne badges/rader. Returnerer null hvis vi ikke har data eller
 // hele endepunktet er nede (fail-soft til hardkodet visning).
+//
+// Task #2948 — Når `lastError` er satt og modulen har `automationKinds`,
+// er hele raden klikkbar og sender brukeren til Jobber-siden med
+// `?kind=<første automationKind>` forhåndsutfylt.
 export function BackendLiveHealthRow({
   id,
   entry,
   available,
+  automationKinds,
 }: {
   id: string;
   entry: ModuleHealthEntry | undefined;
   available: boolean;
+  automationKinds?: string[];
 }) {
+  const [, navigate] = useLocation();
+
   if (!available || !entry) return null;
   const derived = deriveHealth(entry);
   const sist = formatLastRun(entry.lastRunAt);
   const envMangler = entry.envOk === false;
   const harFeil = Boolean(entry.lastError);
   const tenant = entry.perTenantEnabled;
+
+  const firstKind =
+    harFeil && automationKinds && automationKinds.length > 0
+      ? automationKinds[0]
+      : null;
+  const jobberHref = firstKind
+    ? `/admin/matrixcore/jobber?kind=${encodeURIComponent(firstKind)}`
+    : null;
 
   const pillMeta =
     derived === "advarsel"
@@ -284,13 +301,39 @@ export function BackendLiveHealthRow({
   if (sist) tooltipParts.push(`Sist kjørt: ${sist}`);
   if (envMangler) tooltipParts.push("Env-vars mangler");
   if (harFeil && entry.lastError) tooltipParts.push(`Feil: ${entry.lastError}`);
+  if (jobberHref) tooltipParts.push("Klikk for å se feil-loggen");
   const tooltip = tooltipParts.join(" · ");
 
   return (
     <div
-      className="flex items-center gap-1.5 text-[10px] text-zinc-500"
+      className={[
+        "flex items-center gap-1.5 text-[10px] text-zinc-500",
+        jobberHref
+          ? "cursor-pointer rounded hover:bg-amber-50 dark:hover:bg-amber-950/20 hover:text-amber-700 dark:hover:text-amber-400 -mx-1 px-1 transition-colors"
+          : "",
+      ].join(" ")}
       data-testid={`live-health-${id}`}
       title={tooltip || undefined}
+      onClick={
+        jobberHref
+          ? (e) => {
+              e.stopPropagation();
+              navigate(jobberHref);
+            }
+          : undefined
+      }
+      role={jobberHref ? "link" : undefined}
+      tabIndex={jobberHref ? 0 : undefined}
+      onKeyDown={
+        jobberHref
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate(jobberHref);
+              }
+            }
+          : undefined
+      }
     >
       <span
         className={`inline-flex items-center gap-1 ${pillMeta.text}`}
@@ -319,7 +362,17 @@ export function BackendLiveHealthRow({
           </span>
         </>
       )}
-      {harFeil && <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" data-testid={`live-error-${id}`} />}
+      {harFeil && (
+        <AlertTriangle
+          className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+          data-testid={`live-error-${id}`}
+        />
+      )}
+      {jobberHref && (
+        <span className="text-amber-600 dark:text-amber-400 underline underline-offset-2 ml-0.5">
+          Se logg
+        </span>
+      )}
     </div>
   );
 }
