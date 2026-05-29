@@ -45,14 +45,14 @@ const dbModule = await import("../db");
 const { registerAdminMatrixcoreModulesHealthRoutes } = await import("./admin-matrixcore-modules-health");
 const { invalidateModulesHealthCache } = await import("../services/matrixcore/modules-health");
 
-function makeApp(tenantContext: any): express.Express {
+function makeApp(tenantContext: any, sessionRole = "admin"): express.Express {
   const app = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
     (req as any).session = {
       isAdmin: true,
       userId: "test-admin",
-      role: "admin",
+      role: sessionRole,
     };
     (req as any).tenantContext = tenantContext;
     next();
@@ -213,5 +213,16 @@ describe("GET /api/admin/matrixcore/modules/health", () => {
       assert.equal(body.modules[id].lastRunAt, null);
       assert.equal(typeof body.modules[id].envOk, "boolean");
     }
+  });
+
+  it("superadmin uten aktiv org (tenantContext=null) får sentinel-scope", async () => {
+    // Scenariet: superadmin er logget inn men har ikke valgt activeOrgId, så
+    // tenantScopeMiddleware setter tenantContext=null. Endepunktet skal da
+    // lese session.role="superadmin" og gi sentinel-scope i stedet for {}.
+    const app = makeApp(null, "superadmin");
+    const { status, body } = await call(app);
+    assert.equal(status, 200);
+    assert.ok(body.modules, "modules-felt mangler for superadmin uten org");
+    assert.ok(Object.keys(body.modules).length > 0, "tom modules-map for superadmin — sentinel-scope virker ikke");
   });
 });

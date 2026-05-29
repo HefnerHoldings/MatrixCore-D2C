@@ -27,10 +27,17 @@ export function registerAdminMatrixcoreModulesHealthRoutes(app: Express): void {
         // vil ikke 403-e UI-et som bare prøver å fylle status-pills.
         const frontIdFromSession =
           (req.session as { frontId?: string | null } | undefined)?.frontId ?? null;
-        const scope = resolveTenantScopeForRequest(
-          req.tenantContext ?? null,
-          frontIdFromSession,
-        );
+        // `req.tenantContext` er null når superadmin ikke har en aktiv org i
+        // sesjonen (ingen activeOrgId / frontId). I det tilfellet bygger vi
+        // et syntetisk kontekst-objekt med platform_super_admin-rollen slik at
+        // `resolveTenantScopeForRequest` kan gi sentinel-scope.
+        const sessionRole = (req.session as { role?: string } | undefined)?.role ?? "viewer";
+        const ctxToResolve =
+          req.tenantContext ??
+          (sessionRole === "superadmin"
+            ? { tenantId: null as string | null, roles: ["platform_super_admin" as const] }
+            : null);
+        const scope = resolveTenantScopeForRequest(ctxToResolve, frontIdFromSession);
         if (!scope) {
           return res.json({ modules: {} });
         }
