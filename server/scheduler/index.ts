@@ -553,6 +553,10 @@ async function runHourlyTasks(): Promise<void> {
     // `email_attempts < 5` og eksponentiell backoff fra siste forsøk.
     // Dismisser åpne platform-admin-varsler hvis et senere forsøk lykkes.
     const { processB2bInvitationEmailRetries } = await import("./b2b-invitation-email-retry");
+    // Task #3104 — Drift-varsel når et lansering-krav blir rødt. Diff'er
+    // buildLaunchChecklist() mot forrige snapshot og dispatcher crit-varsler
+    // via sentral dispatch(). Auto-resolver varsler når raden går grønn igjen.
+    const { processLaunchChecklistWatch } = await import("./launch-checklist-watch");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -604,9 +608,10 @@ async function runHourlyTasks(): Promise<void> {
       // (Google maks 30d, Graph maks ~3d for /me/events). Egen modul
       // henter selv ut hvilke rader som ligger innenfor renew-vinduet.
       (await import("../services/booking/calendar-sync")).renewExpiringWebhooks(),
+      processLaunchChecklistWatch(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "HelpdeskEvalNightly", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload", "B2bInvitationEmailRetry", "CalendarWebhookRenew"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "HelpdeskEvalNightly", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "GoogleMerchantStatusPoll", "ChannelRejectionsDailySummary", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders", "VideoReviewUploadsCleanupStaleWatch", "StudioLegacyVideosCleanupStaleWatch", "DwhParquetUpload", "B2bInvitationEmailRetry", "CalendarWebhookRenew", "LaunchChecklistWatch"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
