@@ -2,9 +2,13 @@
 // Task #3024 — Utvidet med CSAT-delta (agent vs menneske), kost-per-sak
 // fra `helpdesk_agent_runs.cost_ore` aggregert pr. ticket, budsjett-brudd-
 // indikator og budsjett-skjema (terskel + vindu + min-tickets).
+// Task #3072 — Linjegraf: daglig kost-per-sak siste 30 dager + CSAT overlay.
 // Task #3073 — Mottaker-liste for budsjett-alarmer.
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+} from "recharts";
 import { ACCENTS, NerveShell, Card, nettbutikkNav } from "../shared/_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
@@ -43,6 +47,18 @@ interface Dashboard {
   } | null;
 }
 
+interface DailyCostTrendPoint {
+  date: string;
+  costPerTicketOre: number;
+  csatAgent: number | null;
+  csatHuman: number | null;
+}
+
+interface CostTrendResponse {
+  trend: DailyCostTrendPoint[];
+  days: number;
+}
+
 interface Budget {
   enabled: boolean;
   costPerTicketThresholdOre: number;
@@ -68,7 +84,7 @@ export default function HelpdeskAgent() {
   });
 
   return (
-    <NerveShell accent={accent} nav={nettbutikkNav} title="AI-helpdesk-agent" subtitle="Deflection, kost og KB-gap">
+    <NerveShell accent={accent} nav={nettbutikkNav("helpdesk-agent")} title="AI-helpdesk-agent" subtitle="Deflection, kost og KB-gap">
       <div className="space-y-4">
         {isLoading && <Card><div className="p-4 text-sm text-zinc-400">Laster …</div></Card>}
         {data && !data.enabled && (
@@ -121,6 +137,8 @@ export default function HelpdeskAgent() {
             <BudgetForm />
 
             <AlertRecipientsForm />
+
+            <CostTrendChart />
 
             <Card>
               <div className="p-4">
@@ -490,6 +508,129 @@ function AlertRecipientsForm() {
               ))}
             </tbody>
           </table>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// Task #3072 — Linjegraf: daglig kost-per-sak + CSAT overlay
+function CostTrendChart() {
+  const { data, isLoading } = useQuery<CostTrendResponse>({
+    queryKey: ["/api/admin/helpdesk-agent/cost-trend"],
+    queryFn: () => fetchJson<CostTrendResponse>("/api/admin/helpdesk-agent/cost-trend?days=30"),
+    refetchInterval: 60_000,
+  });
+
+  const chartData = (data?.trend ?? []).map((p) => ({
+    dato: p.date.slice(5),   // MM-DD
+    full: p.date,
+    kostKr: p.costPerTicketOre / 100,
+    csatAgent: p.csatAgent != null ? Number(p.csatAgent.toFixed(2)) : null,
+    csatMenneske: p.csatHuman != null ? Number(p.csatHuman.toFixed(2)) : null,
+  }));
+
+  const hasCsat = chartData.some((d) => d.csatAgent != null || d.csatMenneske != null);
+
+  return (
+    <Card>
+      <div className="p-4" data-testid="card-cost-trend">
+        <h2 className="text-sm font-semibold text-zinc-200 mb-1">Kost-per-sak siste 30 dager</h2>
+        <p className="text-xs text-zinc-500 mb-4">
+          Daglig gjennomsnitt — kost i kr per ticket (venstre akse)
+          {hasCsat ? ", CSAT-score (høyre akse)" : ""}.
+        </p>
+        {isLoading && <div className="text-sm text-zinc-400 py-8 text-center">Laster …</div>}
+        {!isLoading && chartData.length === 0 && (
+          <div className="text-sm text-zinc-500 py-8 text-center" data-testid="text-trend-empty">
+            Ingen data i de siste 30 dagene.
+          </div>
+        )}
+        {!isLoading && chartData.length > 0 && (
+          <ResponsiveContainer width="100%" height={280}>
+            <LineChart data={chartData} margin={{ top: 4, right: hasCsat ? 48 : 8, left: 8, bottom: 4 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+              <XAxis
+                dataKey="dato"
+                tick={{ fill: "#a1a1aa", fontSize: 11 }}
+                tickLine={false}
+                axisLine={{ stroke: "#3f3f46" }}
+              />
+              <YAxis
+                yAxisId="kost"
+                orientation="left"
+                tickFormatter={(v: number) => `${v.toFixed(2)} kr`}
+                tick={{ fill: "#a1a1aa", fontSize: 11 }}
+                tickLine={false}
+                axisLine={{ stroke: "#3f3f46" }}
+                width={70}
+              />
+              {hasCsat && (
+                <YAxis
+                  yAxisId="csat"
+                  orientation="right"
+                  domain={[1, 5]}
+                  tickCount={5}
+                  tick={{ fill: "#a1a1aa", fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={{ stroke: "#3f3f46" }}
+                  width={32}
+                />
+              )}
+              <Tooltip
+                contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", borderRadius: 6, fontSize: 12 }}
+                labelStyle={{ color: "#e4e4e7" }}
+                formatter={(value: number, name: string) => {
+                  if (name === "Kost/sak") return [`${value.toFixed(2)} kr`, name];
+                  return [value.toFixed(2), name];
+                }}
+                labelFormatter={(label: string, payload) => {
+                  const full = (payload?.[0]?.payload as { full?: string })?.full ?? label;
+                  return full;
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: 12, color: "#a1a1aa" }} />
+              <Line
+                yAxisId="kost"
+                type="monotone"
+                dataKey="kostKr"
+                name="Kost/sak"
+                stroke="#f59e0b"
+                strokeWidth={2}
+                dot={false}
+                activeDot={{ r: 4, fill: "#f59e0b" }}
+                connectNulls
+              />
+              {hasCsat && (
+                <Line
+                  yAxisId="csat"
+                  type="monotone"
+                  dataKey="csatAgent"
+                  name="CSAT agent"
+                  stroke="#34d399"
+                  strokeWidth={1.5}
+                  dot={false}
+                  activeDot={{ r: 3, fill: "#34d399" }}
+                  connectNulls
+                  strokeDasharray="4 2"
+                />
+              )}
+              {hasCsat && (
+                <Line
+                  yAxisId="csat"
+                  type="monotone"
+                  dataKey="csatMenneske"
+                  name="CSAT menneske"
+                  stroke="#818cf8"
+                  strokeWidth={1.5}
+                  dot={false}
+                  activeDot={{ r: 3, fill: "#818cf8" }}
+                  connectNulls
+                  strokeDasharray="4 2"
+                />
+              )}
+            </LineChart>
+          </ResponsiveContainer>
         )}
       </div>
     </Card>

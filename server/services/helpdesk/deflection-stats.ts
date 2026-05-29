@@ -42,6 +42,84 @@ export interface DeflectionStats {
   } | null;
 }
 
+export interface DailyCostTrendPoint {
+  date: string;               // YYYY-MM-DD
+  costPerTicketOre: number;   // gjennomsnitt kost pr. ticket den dagen
+  csatAgent: number | null;   // snitt CSAT for agent-håndterte tickets
+  csatHuman: number | null;   // snitt CSAT for menneske-håndterte tickets
+}
+
+export async function getDailyCostTrend(args: {
+  tenantId: string;
+  days?: number;
+}): Promise<DailyCostTrendPoint[]> {
+  const days = args.days ?? 30;
+
+  // Daglig kost-per-ticket: summer cost_ore pr. ticket pr. dag, ta snitt over tickets
+  const costRes = await db.execute(sql`
+    WITH per_ticket_day AS (
+      SELECT
+        DATE(created_at AT TIME ZONE 'UTC') AS day,
+        ticket_id,
+        SUM(cost_ore) AS ticket_cost
+      FROM helpdesk_agent_runs
+      WHERE tenant_id = ${args.tenantId}
+        AND created_at >= NOW() - (${days} || ' days')::interval
+        AND decision <> 'skipped'
+      GROUP BY day, ticket_id
+    )
+    SELECT day, AVG(ticket_cost)::numeric AS avg_cost_per_ticket
+    FROM per_ticket_day
+    GROUP BY day
+    ORDER BY day
+  `);
+  const costRows = (costRes as unknown as { rows: Array<{ day: string; avg_cost_per_ticket: string | number }> }).rows;
+
+  // Daglig CSAT agent vs menneske
+  const csatRes = await db.execute(sql`
+    WITH agent_tickets AS (
+      SELECT DISTINCT ticket_id
+      FROM helpdesk_agent_runs
+      WHERE tenant_id = ${args.tenantId}
+        AND created_at >= NOW() - (${days} || ' days')::interval
+        AND deflected = true
+    )
+    SELECT
+      DATE(c.answered_at AT TIME ZONE 'UTC') AS day,
+      AVG(c.score) FILTER (WHERE at.ticket_id IS NOT NULL)::numeric AS agent_avg,
+      AVG(c.score) FILTER (WHERE at.ticket_id IS NULL)::numeric AS human_avg
+    FROM helpdesk_ticket_csat c
+    LEFT JOIN agent_tickets at ON at.ticket_id = c.ticket_id
+    WHERE c.tenant_id = ${args.tenantId}
+      AND c.score IS NOT NULL
+      AND c.answered_at >= NOW() - (${days * 2} || ' days')::interval
+    GROUP BY day
+    ORDER BY day
+  `);
+  const csatRows = (csatRes as unknown as { rows: Array<{ day: string; agent_avg: string | null; human_avg: string | null }> }).rows;
+
+  // Bygg et map for enkel oppslagsstid
+  const csatByDay = new Map<string, { agent: number | null; human: number | null }>();
+  for (const row of csatRows) {
+    const d = String(row.day).slice(0, 10);
+    csatByDay.set(d, {
+      agent: row.agent_avg != null ? Number(row.agent_avg) : null,
+      human: row.human_avg != null ? Number(row.human_avg) : null,
+    });
+  }
+
+  return costRows.map((row) => {
+    const d = String(row.day).slice(0, 10);
+    const csat = csatByDay.get(d);
+    return {
+      date: d,
+      costPerTicketOre: Math.round(Number(row.avg_cost_per_ticket)),
+      csatAgent: csat?.agent ?? null,
+      csatHuman: csat?.human ?? null,
+    };
+  });
+}
+
 export async function getDeflectionStats(args: {
   tenantId: string;
   windowDays?: number;

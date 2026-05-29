@@ -20,7 +20,7 @@ import { logger } from "../logger";
 import {
   helpdeskAgentRuns, helpdeskAgentActionsPending, helpdeskKbGaps,
 } from "@shared/schema";
-import { getDeflectionStats } from "../services/helpdesk/deflection-stats";
+import { getDeflectionStats, getDailyCostTrend } from "../services/helpdesk/deflection-stats";
 import { getAgentBudget, setAgentBudget } from "../services/helpdesk/agent-budget";
 import {
   executePendingAction, runAgentForTicket, isEnabledForTenant,
@@ -154,6 +154,19 @@ export function registerHelpdeskAgentRoutes(app: Express): void {
     } catch (err) {
       logger.error(TAG, "budget put failed", { error: String(err) });
       res.status(500).json({ error: "budget_put_failed" });
+    }
+  });
+
+  // Task #3072 — Daglig kost-per-sak-trend + CSAT overlay siste 30 dager
+  app.get("/api/admin/helpdesk-agent/cost-trend", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const days = Math.max(7, Math.min(90, parseInt(String(req.query.days ?? "30"), 10) || 30));
+    try {
+      const trend = await getDailyCostTrend({ tenantId: t, days });
+      res.json({ trend, days });
+    } catch (err) {
+      logger.error(TAG, "cost-trend failed", { error: String(err) });
+      res.status(500).json({ error: "cost_trend_failed" });
     }
   });
 
