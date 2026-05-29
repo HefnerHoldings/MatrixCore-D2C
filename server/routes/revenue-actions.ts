@@ -15,6 +15,7 @@ import { asyncHandler } from "./shared";
 import { z } from "zod";
 import { REVENUE_ACTIONS_DDL } from "@shared/schema/revenue-actions";
 import { logAudit } from "../audit";
+import { SYSTEM_SETTING_KEYS } from "@shared/schema";
 
 let tablesEnsured: Promise<void> | null = null;
 async function ensureTables() {
@@ -441,6 +442,34 @@ export function registerRevenueActionRoutes(app: Express): void {
       req.session?.userId ?? "admin",
     );
     await logAudit(req, "agent_config.update", "agent_configs", agentType, body).catch(() => {});
+    res.json({ ok: true });
+  }));
+
+  // Task #3205 — Hent varslings-kanal-innstilling for agent-godkjennings-varsler
+  app.get("/api/admin/revenue/agents/notify-settings", requireSuperAdmin, asyncHandler(async (req, res) => {
+    const { getSystemSetting } = await import("../storage/fronts");
+    const setting = await getSystemSetting<{ channels: string; adminPhone?: string }>(
+      SYSTEM_SETTING_KEYS.AGENT_APPROVAL_NOTIFY,
+    );
+    res.json({
+      channels: setting?.channels ?? "email",
+      adminPhone: setting?.adminPhone ?? "",
+    });
+  }));
+
+  // Task #3205 — Oppdater varslings-kanal-innstilling for agent-godkjennings-varsler
+  app.patch("/api/admin/revenue/agents/notify-settings", requireSuperAdmin, asyncHandler(async (req, res) => {
+    const schema = z.object({
+      channels: z.enum(["email", "sms", "both"]),
+      adminPhone: z.string().optional(),
+    });
+    const body = schema.parse(req.body);
+    const { setSystemSetting } = await import("../storage/fronts");
+    await setSystemSetting(SYSTEM_SETTING_KEYS.AGENT_APPROVAL_NOTIFY, {
+      channels: body.channels,
+      adminPhone: body.adminPhone ?? "",
+    });
+    await logAudit(req, "agent_approval_notify.update", "system_settings", "agent_approval_notify", body).catch(() => {});
     res.json({ ok: true });
   }));
 

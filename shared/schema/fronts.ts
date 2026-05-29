@@ -96,6 +96,11 @@ export const SYSTEM_SETTING_KEYS = {
   // prosess-restart (modul-globalen `lastConsentDuplicateScanAt` i
   // driftsko-alerts.ts gjør det ikke).
   CONSENT_DUPLICATE_GUARD_STATUS: "consent_duplicate_guard_status",
+  // Task #3205 — Varslings-kanaler for agent-godkjennings-varsler.
+  // Skjema: { channels: "email" | "sms" | "both", adminPhone?: string }.
+  // Default "email" (bevarer eksisterende atferd). adminPhone overstyrer
+  // ADMIN_PHONE env-var dersom angitt.
+  AGENT_APPROVAL_NOTIFY: "agent_approval_notify",
   // Task #609 — Overstyringer for Kaptein-AI sin system-prompt. Lagres som
   // JSONB med { rolePersona, brandVoice, additionalGuidelines, updatedAt,
   // updatedBy }. `buildSystemPrompt` i server/kaptein-context.ts smelter

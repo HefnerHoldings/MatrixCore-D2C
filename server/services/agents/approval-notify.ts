@@ -1,4 +1,5 @@
 // Task #3172 — Varsle admin (e-post + SMS) når en agent-kjøring trenger godkjenning.
+// Task #3205 — Kanal-preferanse (e-post / SMS / begge) lagres i system_settings.
 //
 // Kalles fra `createAgentRun` i agent-runner.ts etter at raden er lagret.
 // Varsling er best-effort: feil kaster aldri ut av kalleren.
@@ -6,8 +7,30 @@
 import { logger } from "../../logger";
 import type { AgentType } from "@shared/schema/agent-runs";
 import type { AgentOutput } from "./agent-runner";
+import { SYSTEM_SETTING_KEYS } from "@shared/schema";
 
 const TAG = "AgentApprovalNotify";
+
+// Skjema for system_settings-nøkkelen AGENT_APPROVAL_NOTIFY
+interface ApprovalNotifySettings {
+  channels: "email" | "sms" | "both";
+  adminPhone?: string;
+}
+
+async function loadNotifySettings(): Promise<ApprovalNotifySettings> {
+  try {
+    const { getSystemSetting } = await import("../../storage/fronts");
+    const setting = await getSystemSetting<ApprovalNotifySettings>(
+      SYSTEM_SETTING_KEYS.AGENT_APPROVAL_NOTIFY,
+    );
+    if (setting && (setting.channels === "email" || setting.channels === "sms" || setting.channels === "both")) {
+      return setting;
+    }
+  } catch {
+    // fall through til default
+  }
+  return { channels: "email" };
+}
 
 const ADMIN_FALLBACK_EMAIL = "andre@hefnerholdings.com";
 
@@ -156,22 +179,32 @@ export async function notifyApprovalRequired(args: {
 }): Promise<void> {
   const { runId, agentType, output } = args;
 
+  const settings = await loadNotifySettings();
+
   const adminEmail =
     (process.env.ADMIN_EMAIL || "").trim() || ADMIN_FALLBACK_EMAIL;
-  const adminPhone = (process.env.ADMIN_PHONE || "").trim();
+  // adminPhone: prioriter DB-overryde, fall tilbake til env-var
+  const adminPhone =
+    (settings.adminPhone || "").trim() ||
+    (process.env.ADMIN_PHONE || "").trim();
+
+  const sendEmail = settings.channels === "email" || settings.channels === "both";
+  const sendSms = settings.channels === "sms" || settings.channels === "both";
 
   const tasks: Promise<void>[] = [];
 
-  tasks.push(
-    sendApprovalEmail(runId, agentType, output, adminEmail).catch((err) => {
-      logger.warn(TAG, "E-post-varsel feilet", {
-        runId,
-        err: err instanceof Error ? err.message : String(err),
-      });
-    }),
-  );
+  if (sendEmail) {
+    tasks.push(
+      sendApprovalEmail(runId, agentType, output, adminEmail).catch((err) => {
+        logger.warn(TAG, "E-post-varsel feilet", {
+          runId,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }),
+    );
+  }
 
-  if (adminPhone) {
+  if (sendSms && adminPhone) {
     tasks.push(
       sendApprovalSms(runId, agentType, output, adminPhone).catch((err) => {
         logger.warn(TAG, "SMS-varsel feilet", {
@@ -180,6 +213,8 @@ export async function notifyApprovalRequired(args: {
         });
       }),
     );
+  } else if (sendSms && !adminPhone) {
+    logger.warn(TAG, "SMS-kanal valgt men adminPhone er ikke konfigurert", { runId });
   }
 
   await Promise.all(tasks);

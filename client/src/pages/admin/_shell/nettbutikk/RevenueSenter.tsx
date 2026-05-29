@@ -36,6 +36,8 @@ import {
   useBackfillAgentOutcomes,
   useApproveAgentRun,
   useAdminTeam,
+  useAgentNotifySettings,
+  usePatchAgentNotifySettings,
   formatOreAsKr,
   type RevenueAction,
   type RevenueProfile,
@@ -1147,6 +1149,102 @@ const OUTCOME_FILTER_OPTIONS = [
   { value: "error", label: "Feil" },
 ];
 
+const CHANNEL_OPTIONS = [
+  { value: "email", label: "Kun e-post" },
+  { value: "sms", label: "Kun SMS" },
+  { value: "both", label: "E-post og SMS" },
+];
+
+function AgentNotifySettingsPanel() {
+  const { data, isLoading } = useAgentNotifySettings();
+  const patch = usePatchAgentNotifySettings();
+  const { toast } = useToast();
+  const [channels, setChannels] = useState<"email" | "sms" | "both">("email");
+  const [adminPhone, setAdminPhone] = useState("");
+  const [isDirty, setIsDirty] = useState(false);
+
+  // Synk lokalt state med server-data første gang det lastes inn
+  const [synced, setSynced] = useState(false);
+  if (data && !synced && !isDirty) {
+    if (data.channels === "email" || data.channels === "sms" || data.channels === "both") {
+      setChannels(data.channels);
+    }
+    setAdminPhone(data.adminPhone ?? "");
+    setSynced(true);
+  }
+
+  const needsPhone = channels === "sms" || channels === "both";
+
+  const handleSave = () => {
+    patch.mutate(
+      { channels, adminPhone: adminPhone.trim() || undefined },
+      {
+        onSuccess: () => {
+          setIsDirty(false);
+          toast({ title: "Innstillinger lagret", description: "Varslings-kanal er oppdatert." });
+        },
+        onError: (err) => {
+          toast({ title: "Lagring feilet", description: err.message || "Ukjent feil", variant: "destructive" });
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4" data-testid="panel-notify-settings">
+      <div className="text-xs font-semibold text-slate-700 mb-3">Godkjennings-varsler</div>
+      {isLoading ? (
+        <div className="h-8 bg-slate-200 rounded animate-pulse w-32" />
+      ) : (
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-[10px] text-slate-500 mb-1">Varslings-kanal</label>
+            <select
+              className="text-xs border border-slate-200 rounded px-2 py-1.5 bg-white"
+              value={channels}
+              onChange={(e) => {
+                setChannels(e.target.value as "email" | "sms" | "both");
+                setIsDirty(true);
+              }}
+              data-testid="select-notify-channels"
+            >
+              {CHANNEL_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+          {needsPhone && (
+            <div>
+              <label className="block text-[10px] text-slate-500 mb-1">Mobilnummer for SMS</label>
+              <input
+                className="text-xs border border-slate-200 rounded px-2 py-1.5 bg-white w-44"
+                type="tel"
+                placeholder="+4799999999"
+                value={adminPhone}
+                onChange={(e) => { setAdminPhone(e.target.value); setIsDirty(true); }}
+                data-testid="input-notify-phone"
+              />
+            </div>
+          )}
+          <button
+            className="px-3 py-1.5 text-xs rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={handleSave}
+            disabled={patch.isPending || !isDirty}
+            data-testid="btn-save-notify-settings"
+          >
+            {patch.isPending ? "Lagrer…" : "Lagre"}
+          </button>
+          {!isDirty && data && (
+            <span className="text-[10px] text-slate-400">
+              Aktiv: {CHANNEL_OPTIONS.find((o) => o.value === data.channels)?.label ?? data.channels}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AgentControlTowerTab() {
   const [agentFilter, setAgentFilter] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState("");
@@ -1231,6 +1329,8 @@ function AgentControlTowerTab() {
           {evalSummary}
         </div>
       )}
+
+      {isSuperAdmin && <AgentNotifySettingsPanel />}
 
       {kpisLoading && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

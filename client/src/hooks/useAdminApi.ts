@@ -12006,6 +12006,33 @@ export function useTriggerAgentEval() {
   });
 }
 
+// Task #3205 — Innstillinger for godkjennings-varslings-kanaler
+export interface AgentNotifySettings {
+  channels: "email" | "sms" | "both";
+  adminPhone: string;
+}
+
+export function useAgentNotifySettings() {
+  return useQuery<AgentNotifySettings>({
+    queryKey: ["/api/admin/revenue/agents/notify-settings"],
+    queryFn: () => fetchJson<AgentNotifySettings>("/api/admin/revenue/agents/notify-settings"),
+    staleTime: 60_000,
+  });
+}
+
+export function usePatchAgentNotifySettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: Partial<AgentNotifySettings>) => {
+      const res = await apiRequest("PATCH", "/api/admin/revenue/agents/notify-settings", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/revenue/agents/notify-settings"] });
+    },
+  });
+}
+
 // Task #3183 — Superadmin-knapp for MRR-utfall-backfill i Agent Control Tower
 export interface BackfillOutcomesResult {
   ok: boolean;
