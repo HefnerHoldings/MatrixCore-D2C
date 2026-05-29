@@ -1,10 +1,12 @@
 // Task #3143 — PSP event ledger admin panel.
+// Task #3151 — Linked action shortcut in drawer.
 //
 // Viser sentralisert logg over alle innkommende PSP webhook-events
 // (Stripe, Vipps, Klarna). Støtter filtrering på provider, event-type,
 // prosesseringsstatus og tidsrom — pluss replay og JSON-payload-visning.
 
-import { useState, useCallback } from "react";
+import React, { useState, useCallback } from "react";
+import { Link } from "wouter";
 import { usePspWebhookEvents, useReplayPspEvent, usePspWebhookEventDetail, type PspEventListRow, type PspEventFilters } from "@/hooks/useAdminApi";
 import { Button } from "@/components/ui/button";
 import {
@@ -144,25 +146,58 @@ function PayloadDrawer({
       <div className="flex-1 overflow-y-auto p-4 text-[11px]">
         {tab === "meta" && (
           <dl className="space-y-2" data-testid="drawer-meta">
-            {[
-              ["Status", <StatusBadge key="s" processedAt={row.processedAt} />],
-              ["Prosessert", formatTs(row.processedAt)],
-              ["Mottatt", formatTs(row.createdAt)],
-              ["Provider", row.provider],
-              ["Event-type", row.eventType],
-              ["Event ID", row.eventId],
-              ["Customer ID", row.customerId ?? "—"],
-              ["Subscription ID", row.subscriptionId ?? "—"],
-              ["Tenant ID", row.tenantId ?? "—"],
-              ["Front ID", row.frontId ?? "—"],
-              ["Linked action", row.linkedActionId ?? "—"],
-              ["Retry-teller", String(row.retryCount)],
-            ].map(([label, value]) => (
+            {(
+              [
+                ["Status", <StatusBadge key="s" processedAt={row.processedAt} />],
+                ["Prosessert", formatTs(row.processedAt)],
+                ["Mottatt", formatTs(row.createdAt)],
+                ["Provider", row.provider],
+                ["Event-type", row.eventType],
+                ["Event ID", row.eventId],
+                ["Customer ID", row.customerId ?? "—"],
+                ["Subscription ID", row.subscriptionId ?? "—"],
+                ["Tenant ID", row.tenantId ?? "—"],
+                ["Front ID", row.frontId ?? "—"],
+                ["Retry-teller", String(row.retryCount)],
+              ] as [string, React.ReactNode][]
+            ).map(([label, value]) => (
               <div key={String(label)} className="flex gap-3">
                 <dt className="w-36 shrink-0 font-medium text-slate-500">{label}</dt>
                 <dd className="text-slate-700 font-mono break-all">{value}</dd>
               </div>
             ))}
+
+            {/* Task #3151 — linked action shortcut */}
+            <div className="flex gap-3">
+              <dt className="w-36 shrink-0 font-medium text-slate-500">Linked action</dt>
+              <dd className="text-slate-700 font-mono break-all flex flex-col gap-1" data-testid="drawer-linked-action">
+                {row.linkedActionId ? (
+                  <>
+                    <span>{row.linkedActionId}</span>
+                    <div className="flex flex-wrap gap-2 mt-0.5" data-testid="drawer-linked-action-shortcuts">
+                      <Link
+                        href={`/admin/nettbutikk/ordre?focus=${encodeURIComponent(row.linkedActionId)}`}
+                        onClick={onClose}
+                        className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-900 hover:underline text-[10px] font-sans font-medium"
+                        data-testid="link-linked-order"
+                      >
+                        Vis ordre →
+                      </Link>
+                      <Link
+                        href={`/admin/nettbutikk/fakturaer?focus=${encodeURIComponent(row.linkedActionId)}`}
+                        onClick={onClose}
+                        className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-700 hover:underline text-[10px] font-sans font-medium"
+                        data-testid="link-linked-invoice"
+                      >
+                        Vis faktura →
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                )}
+              </dd>
+            </div>
           </dl>
         )}
         {tab === "raw" && (
