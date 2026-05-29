@@ -9,6 +9,7 @@ import { logger } from "../../logger";
 import {
   helpdeskKbArticles,
   helpdeskKbArticleVersions,
+  users,
   type HelpdeskKbArticle,
   type HelpdeskKbArticleVersion,
 } from "@shared/schema";
@@ -349,20 +350,33 @@ export async function snapshotKbArticleVersion(
   return row;
 }
 
+export type KbArticleVersionWithAuthor = HelpdeskKbArticleVersion & {
+  changedByName: string | null;
+};
+
 export async function listKbArticleVersions(
   tenantId: string,
   articleId: string,
   limit = 50,
-): Promise<HelpdeskKbArticleVersion[]> {
-  return db
-    .select()
+): Promise<KbArticleVersionWithAuthor[]> {
+  const rows = await db
+    .select({
+      version: helpdeskKbArticleVersions,
+      displayName: users.displayName,
+      email: users.email,
+    })
     .from(helpdeskKbArticleVersions)
+    .leftJoin(users, eq(helpdeskKbArticleVersions.changedBy, users.id))
     .where(and(
       eq(helpdeskKbArticleVersions.tenantId, tenantId),
       eq(helpdeskKbArticleVersions.articleId, articleId),
     ))
     .orderBy(desc(helpdeskKbArticleVersions.versionNumber))
     .limit(limit);
+  return rows.map((r) => ({
+    ...r.version,
+    changedByName: r.displayName ?? r.email ?? null,
+  }));
 }
 
 export async function incrementKbUsage(tenantId: string, id: string): Promise<void> {

@@ -35,6 +35,7 @@ interface KbVersion {
   bodyMd: string;
   tags: string[] | null;
   changedBy: string | null;
+  changedByName: string | null;
   changeNote: string | null;
   createdAt: string;
 }
@@ -725,6 +726,7 @@ export default function HelpdeskKb() {
                               <span className="font-medium text-amber-100 block">v{v.versionNumber} — {v.title}</span>
                               <span className="text-amber-200/50 block">
                                 {new Date(v.createdAt).toLocaleString("no")}
+                                {" · "}{v.changedByName ?? "Ukjent"}
                                 {v.changeNote ? ` · ${v.changeNote}` : ""}
                               </span>
                             </span>
@@ -826,7 +828,7 @@ export default function HelpdeskKb() {
                         <div className="flex items-center justify-between mb-3">
                           <div>
                             <div className="text-sm font-medium text-amber-100">
-                              Sammenligning: v{left.versionNumber} → v{right.versionNumber}
+                              Sammenligning: v{left.versionNumber} av {left.changedByName ?? "Ukjent"} → v{right.versionNumber} av {right.changedByName ?? "Ukjent"}
                             </div>
                             <div className="text-xs text-amber-200/50">
                               Eldre versjon til venstre, nyere til høyre. Grønt = lagt til, rødt = fjernet.
