@@ -1,5 +1,6 @@
 // Task #3142 — MRR-dashboard med Activation/Expansion/Contraction.
 // Task #3147 — Plan-drilldown: klikk på plan-rad åpner tidsserieview.
+// Task #3157 — Sammenlign to planer side om side i drilldown-viewet.
 //
 // Standardisert SaaS MRR-view med fire buckets:
 //   Existing   — uendret MRR fra forrige periode
@@ -445,17 +446,183 @@ function EmptyState({
 }
 
 // ---------------------------------------------------------------
-// Plan-detail slideout (Task #3147)
+// Sammenlignings-linjediagram (Task #3157)
+// Viser netto MRR for to planer i ulike farger.
+// ---------------------------------------------------------------
+const COMPARE_COLORS = ["#6366F1", "#F59E0B"] as const;
+
+function CompareNetMrrChart({
+  plan1Name,
+  plan1Series,
+  plan2Name,
+  plan2Series,
+}: {
+  plan1Name: string;
+  plan1Series: MrrSeriesRow[];
+  plan2Name: string;
+  plan2Series: MrrSeriesRow[];
+}) {
+  const allMonths = [...new Set([
+    ...plan1Series.map((r) => r.month),
+    ...plan2Series.map((r) => r.month),
+  ])].sort();
+
+  const map1 = new Map(plan1Series.map((r) => [r.month, r]));
+  const map2 = new Map(plan2Series.map((r) => [r.month, r]));
+
+  const chartData = allMonths.map((month) => ({
+    month,
+    [plan1Name]: map1.has(month) ? Math.round(map1.get(month)!.netMrrOre / 100) : null,
+    [plan2Name]: map2.has(month) ? Math.round(map2.get(month)!.netMrrOre / 100) : null,
+  }));
+
+  return (
+    <div data-testid="chart-compare-net-mrr" className="w-full">
+      <ResponsiveContainer width="100%" height={220}>
+        <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+          <XAxis dataKey="month" tick={{ fontSize: 10 }} tickLine={false} />
+          <YAxis
+            tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+            tick={{ fontSize: 10 }}
+            tickLine={false}
+            axisLine={false}
+          />
+          <Tooltip
+            formatter={(value: number, name: string) => [
+              `${value >= 0 ? "" : "−"}${Math.abs(value).toLocaleString("nb-NO")} kr`,
+              name,
+            ]}
+            contentStyle={{ fontSize: 11, border: "1px solid #e2e8f0", borderRadius: 6 }}
+          />
+          <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
+          <Line
+            type="monotone"
+            dataKey={plan1Name}
+            stroke={COMPARE_COLORS[0]}
+            strokeWidth={2}
+            dot={{ r: 3 }}
+            activeDot={{ r: 5 }}
+            connectNulls
+          />
+          <Line
+            type="monotone"
+            dataKey={plan2Name}
+            stroke={COMPARE_COLORS[1]}
+            strokeWidth={2}
+            dot={{ r: 3 }}
+            activeDot={{ r: 5 }}
+            connectNulls
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// Breakdown-tabell for én plan (brukt i fane-visning)
+// ---------------------------------------------------------------
+function PlanBreakdownTable({
+  series,
+  testIdPrefix,
+}: {
+  series: MrrSeriesRow[];
+  testIdPrefix: string;
+}) {
+  if (series.length === 0) {
+    return (
+      <div className="py-8 text-center text-slate-400 text-xs" data-testid={`${testIdPrefix}-empty`}>
+        Ingen data tilgjengelig.
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs" data-testid={`${testIdPrefix}-table`}>
+        <thead>
+          <tr className="border-b border-slate-100 text-slate-400">
+            <th className="text-left py-2 font-medium">Måned</th>
+            <th className="text-right py-2 font-medium text-emerald-600">Aktivering</th>
+            <th className="text-right py-2 font-medium text-blue-600">Ekspansjon</th>
+            <th className="text-right py-2 font-medium text-amber-600">Kontraksjon</th>
+            <th className="text-right py-2 font-medium text-red-600">Churn</th>
+            <th className="text-right py-2 font-medium">Netto</th>
+            <th className="text-right py-2 font-medium">Aktive</th>
+          </tr>
+        </thead>
+        <tbody>
+          {series.map((r) => (
+            <tr
+              key={r.month}
+              className="border-b border-slate-50 hover:bg-slate-50 transition-colors"
+              data-testid={`${testIdPrefix}-row-${r.month}`}
+            >
+              <td className="py-2 font-medium text-slate-700">{r.month}</td>
+              <td className="text-right py-2 tabular-nums text-emerald-700">
+                {r.activationMrrOre > 0 ? `+${fmtKr(r.activationMrrOre)}` : "—"}
+              </td>
+              <td className="text-right py-2 tabular-nums text-blue-700">
+                {r.expansionMrrOre > 0 ? `+${fmtKr(r.expansionMrrOre)}` : "—"}
+              </td>
+              <td className="text-right py-2 tabular-nums text-amber-700">
+                {r.contractionMrrOre > 0 ? `−${fmtKr(r.contractionMrrOre)}` : "—"}
+              </td>
+              <td className="text-right py-2 tabular-nums text-red-700">
+                {r.churnMrrOre > 0 ? `−${fmtKr(r.churnMrrOre)}` : "—"}
+              </td>
+              <td
+                className={`text-right py-2 tabular-nums font-semibold ${r.netMrrOre >= 0 ? "text-emerald-700" : "text-red-700"}`}
+                data-testid={`${testIdPrefix}-net-${r.month}`}
+              >
+                {r.netMrrOre >= 0 ? "+" : "−"}{fmtKr(Math.abs(r.netMrrOre))}
+              </td>
+              <td className="text-right py-2 tabular-nums text-slate-500">{r.activeCount}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// Plan-detail slideout (Task #3147 + #3157)
 // ---------------------------------------------------------------
 function PlanDetailSlideout({
   plan,
+  allPlans,
   onClose,
 }: {
   plan: MrrPlanRow;
+  allPlans: MrrPlanRow[];
   onClose: () => void;
 }) {
   const { data, isLoading, isError, error } = useMrrPlanDetail(plan.planId, 12);
   const series = data?.series ?? [];
+
+  // Sammenlignings-state (Task #3157)
+  const [compareMode, setCompareMode] = useState(false);
+  const [comparePlanId, setComparePlanId] = useState<string | null>(null);
+  const [compareTab, setCompareTab] = useState<"plan1" | "plan2">("plan1");
+
+  const comparePlan = allPlans.find((p) => p.planId === comparePlanId) ?? null;
+  const { data: compareData, isLoading: compareLoading } = useMrrPlanDetail(comparePlanId, 12);
+  const compareSeries = compareData?.series ?? [];
+
+  // Nullstill sammenlignings-plan når modus deaktiveres
+  const handleToggleCompare = useCallback(() => {
+    setCompareMode((prev) => {
+      if (prev) {
+        setComparePlanId(null);
+        setCompareTab("plan1");
+      }
+      return !prev;
+    });
+  }, []);
+
+  const otherPlans = allPlans.filter((p) => p.planId !== plan.planId);
+  const isComparing = compareMode && comparePlanId !== null && compareSeries.length > 0;
 
   // Lukk med Escape-tast.
   useEffect(() => {
@@ -473,6 +640,8 @@ function PlanDetailSlideout({
     Netto: Math.round(r.netMrrOre / 100),
   }));
 
+  const panelWidth = isComparing ? "max-w-3xl" : "max-w-2xl";
+
   return (
     <>
       {/* Bakgrunn-overlay */}
@@ -485,7 +654,7 @@ function PlanDetailSlideout({
 
       {/* Slideout-panel */}
       <div
-        className="fixed right-0 top-0 h-full w-full max-w-2xl bg-white shadow-2xl z-50 flex flex-col overflow-hidden"
+        className={`fixed right-0 top-0 h-full w-full ${panelWidth} bg-white shadow-2xl z-50 flex flex-col overflow-hidden transition-all duration-200`}
         data-testid="plan-detail-slideout"
         role="dialog"
         aria-modal="true"
@@ -493,26 +662,68 @@ function PlanDetailSlideout({
       >
         {/* Header */}
         <div className="flex items-start justify-between px-6 py-5 border-b border-slate-100 shrink-0">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="text-xs text-slate-400 uppercase tracking-wide mb-0.5">Plan-drilldown</div>
-            <h2 className="text-lg font-semibold text-slate-900" data-testid="plan-detail-title">
-              {plan.planName}
-            </h2>
-            <div className="flex gap-4 mt-1 text-sm text-slate-500">
-              <span data-testid="plan-detail-active">{plan.activeCount} aktive abonnementer</span>
-              <span>·</span>
-              <span data-testid="plan-detail-mrr">MRR: <strong className="text-slate-800">{fmtKr(plan.mrrOre)}</strong></span>
-            </div>
+            {isComparing && comparePlan ? (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ background: COMPARE_COLORS[0] }}
+                  />
+                  <h2 className="text-base font-semibold text-slate-900" data-testid="plan-detail-title">
+                    {plan.planName}
+                  </h2>
+                </span>
+                <span className="text-slate-300 text-sm">vs.</span>
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ background: COMPARE_COLORS[1] }}
+                  />
+                  <span className="text-base font-semibold text-slate-900" data-testid="plan-compare-title">
+                    {comparePlan.planName}
+                  </span>
+                </span>
+              </div>
+            ) : (
+              <h2 className="text-lg font-semibold text-slate-900" data-testid="plan-detail-title">
+                {plan.planName}
+              </h2>
+            )}
+            {!isComparing && (
+              <div className="flex gap-4 mt-1 text-sm text-slate-500">
+                <span data-testid="plan-detail-active">{plan.activeCount} aktive abonnementer</span>
+                <span>·</span>
+                <span data-testid="plan-detail-mrr">MRR: <strong className="text-slate-800">{fmtKr(plan.mrrOre)}</strong></span>
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-2 mt-1">
-            <button
-              onClick={() => series.length > 0 && exportPlanDetailCsv(plan.planName, series)}
-              disabled={series.length === 0}
-              data-testid="btn-plan-detail-export-csv"
-              className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              Eksporter CSV
-            </button>
+          <div className="flex items-center gap-2 mt-1 shrink-0 ml-3">
+            {/* Sammenlign-toggle */}
+            {otherPlans.length > 0 && (
+              <button
+                onClick={handleToggleCompare}
+                data-testid="btn-plan-compare-toggle"
+                className={`text-xs px-3 py-1.5 rounded border transition-colors ${
+                  compareMode
+                    ? "bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700"
+                    : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {compareMode ? "Avslutt sammenligning" : "Sammenlign"}
+              </button>
+            )}
+            {!compareMode && (
+              <button
+                onClick={() => series.length > 0 && exportPlanDetailCsv(plan.planName, series)}
+                disabled={series.length === 0}
+                data-testid="btn-plan-detail-export-csv"
+                className="text-xs px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Eksporter CSV
+              </button>
+            )}
             <button
               onClick={onClose}
               data-testid="btn-plan-detail-close"
@@ -525,6 +736,43 @@ function PlanDetailSlideout({
             </button>
           </div>
         </div>
+
+        {/* Plan-velger for sammenligning */}
+        {compareMode && !comparePlanId && (
+          <div
+            className="px-6 py-4 bg-indigo-50 border-b border-indigo-100 shrink-0"
+            data-testid="compare-plan-picker"
+          >
+            <div className="text-xs font-medium text-indigo-700 mb-2">
+              Velg en plan å sammenligne med:
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {otherPlans.map((p) => (
+                <button
+                  key={p.planId}
+                  onClick={() => setComparePlanId(p.planId)}
+                  data-testid={`btn-compare-pick-${p.planId}`}
+                  className="text-xs px-3 py-1.5 rounded-full border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 hover:border-indigo-400 transition-colors font-medium"
+                >
+                  {p.planName}
+                  <span className="ml-1.5 text-indigo-400 font-normal">
+                    {fmtKr(p.mrrOre)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Laster sammenlignings-data */}
+        {compareMode && comparePlanId && compareLoading && (
+          <div
+            className="px-6 py-3 bg-indigo-50 border-b border-indigo-100 text-xs text-indigo-500 shrink-0"
+            data-testid="compare-loading"
+          >
+            Henter data for sammenligning…
+          </div>
+        )}
 
         {/* Innhold */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
@@ -546,83 +794,129 @@ function PlanDetailSlideout({
 
           {!isLoading && !isError && series.length > 0 && (
             <>
-              {/* Linjediagram */}
-              <div>
-                <div className="text-sm font-medium text-slate-700 mb-3">MRR-bevegelse siste 12 måneder</div>
-                <div data-testid="chart-plan-detail-line" className="w-full">
-                  <ResponsiveContainer width="100%" height={220}>
-                    <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                      <XAxis dataKey="month" tick={{ fontSize: 10 }} tickLine={false} />
-                      <YAxis
-                        tickFormatter={(v) => `${Math.round(v / 1000)}k`}
-                        tick={{ fontSize: 10 }}
-                        tickLine={false}
-                        axisLine={false}
-                      />
-                      <Tooltip
-                        formatter={(value: number, name: string) => [
-                          `${value >= 0 ? "" : "−"}${Math.abs(value).toLocaleString("nb-NO")} kr`,
-                          name,
-                        ]}
-                        contentStyle={{ fontSize: 11, border: "1px solid #e2e8f0", borderRadius: 6 }}
-                      />
-                      <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
-                      <Line type="monotone" dataKey="Netto" stroke="#6366F1" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-                      <Line type="monotone" dataKey="Aktivering" stroke={MRR_COLORS.activation} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
-                      <Line type="monotone" dataKey="Ekspansjon" stroke={MRR_COLORS.expansion} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
-                      <Line type="monotone" dataKey="Kontraksjon" stroke={MRR_COLORS.contraction} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
-                      <Line type="monotone" dataKey="Churn" stroke={MRR_COLORS.churn} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+              {/* --- SAMMENLIGNINGS-VISNING --- */}
+              {isComparing && comparePlan ? (
+                <>
+                  {/* Sammenlign-nøkkeltall */}
+                  <div
+                    className="grid grid-cols-2 gap-3"
+                    data-testid="compare-kpi-grid"
+                  >
+                    {[
+                      { plan: plan, color: COMPARE_COLORS[0], tid: "compare-kpi-plan1" },
+                      { plan: comparePlan, color: COMPARE_COLORS[1], tid: "compare-kpi-plan2" },
+                    ].map(({ plan: p, color, tid }) => (
+                      <div
+                        key={p.planId}
+                        className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3"
+                        data-testid={tid}
+                      >
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: color }} />
+                          <span className="text-xs font-medium text-slate-700 truncate">{p.planName}</span>
+                        </div>
+                        <div className="text-lg font-bold text-slate-900 tabular-nums">{fmtKr(p.mrrOre)}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">{p.activeCount} aktive abo</div>
+                      </div>
+                    ))}
+                  </div>
 
-              {/* Breakdown-tabell per måned */}
-              <div>
-                <div className="text-sm font-medium text-slate-700 mb-3">Månedlig fordeling</div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs" data-testid="plan-detail-breakdown-table">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-slate-400">
-                        <th className="text-left py-2 font-medium">Måned</th>
-                        <th className="text-right py-2 font-medium text-emerald-600">Aktivering</th>
-                        <th className="text-right py-2 font-medium text-blue-600">Ekspansjon</th>
-                        <th className="text-right py-2 font-medium text-amber-600">Kontraksjon</th>
-                        <th className="text-right py-2 font-medium text-red-600">Churn</th>
-                        <th className="text-right py-2 font-medium">Netto</th>
-                        <th className="text-right py-2 font-medium">Aktive</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {series.map((r) => (
-                        <tr key={r.month} className="border-b border-slate-50 hover:bg-slate-50 transition-colors" data-testid={`row-plan-detail-${r.month}`}>
-                          <td className="py-2 font-medium text-slate-700">{r.month}</td>
-                          <td className="text-right py-2 tabular-nums text-emerald-700">
-                            {r.activationMrrOre > 0 ? `+${fmtKr(r.activationMrrOre)}` : "—"}
-                          </td>
-                          <td className="text-right py-2 tabular-nums text-blue-700">
-                            {r.expansionMrrOre > 0 ? `+${fmtKr(r.expansionMrrOre)}` : "—"}
-                          </td>
-                          <td className="text-right py-2 tabular-nums text-amber-700">
-                            {r.contractionMrrOre > 0 ? `−${fmtKr(r.contractionMrrOre)}` : "—"}
-                          </td>
-                          <td className="text-right py-2 tabular-nums text-red-700">
-                            {r.churnMrrOre > 0 ? `−${fmtKr(r.churnMrrOre)}` : "—"}
-                          </td>
-                          <td
-                            className={`text-right py-2 tabular-nums font-semibold ${r.netMrrOre >= 0 ? "text-emerald-700" : "text-red-700"}`}
-                            data-testid={`text-plan-detail-net-${r.month}`}
-                          >
-                            {r.netMrrOre >= 0 ? "+" : "−"}{fmtKr(Math.abs(r.netMrrOre))}
-                          </td>
-                          <td className="text-right py-2 tabular-nums text-slate-500">{r.activeCount}</td>
-                        </tr>
+                  {/* Kombinert netto-MRR linjediagram */}
+                  <div>
+                    <div className="text-sm font-medium text-slate-700 mb-3">
+                      Netto MRR-utvikling — sammenligning
+                    </div>
+                    <CompareNetMrrChart
+                      plan1Name={plan.planName}
+                      plan1Series={series}
+                      plan2Name={comparePlan.planName}
+                      plan2Series={compareSeries}
+                    />
+                  </div>
+
+                  {/* Breakdown-tabeller i faner */}
+                  <div>
+                    <div className="text-sm font-medium text-slate-700 mb-3">Månedlig fordeling</div>
+                    {/* Faner */}
+                    <div
+                      className="flex gap-1 mb-4 border-b border-slate-100"
+                      data-testid="compare-breakdown-tabs"
+                    >
+                      {[
+                        { key: "plan1" as const, label: plan.planName, color: COMPARE_COLORS[0] },
+                        { key: "plan2" as const, label: comparePlan.planName, color: COMPARE_COLORS[1] },
+                      ].map(({ key, label, color }) => (
+                        <button
+                          key={key}
+                          onClick={() => setCompareTab(key)}
+                          data-testid={`tab-compare-${key}`}
+                          className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors ${
+                            compareTab === key
+                              ? "border-current text-slate-800"
+                              : "border-transparent text-slate-400 hover:text-slate-600"
+                          }`}
+                          style={compareTab === key ? { color } : undefined}
+                        >
+                          <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: color }} />
+                          {label}
+                        </button>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                    </div>
+                    {compareTab === "plan1" ? (
+                      <PlanBreakdownTable
+                        series={series}
+                        testIdPrefix="plan-detail"
+                      />
+                    ) : (
+                      <PlanBreakdownTable
+                        series={compareSeries}
+                        testIdPrefix="plan-compare"
+                      />
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* --- ENKELT-PLAN-VISNING (original) --- */}
+                  {/* Linjediagram */}
+                  <div>
+                    <div className="text-sm font-medium text-slate-700 mb-3">MRR-bevegelse siste 12 måneder</div>
+                    <div data-testid="chart-plan-detail-line" className="w-full">
+                      <ResponsiveContainer width="100%" height={220}>
+                        <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                          <XAxis dataKey="month" tick={{ fontSize: 10 }} tickLine={false} />
+                          <YAxis
+                            tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                            tick={{ fontSize: 10 }}
+                            tickLine={false}
+                            axisLine={false}
+                          />
+                          <Tooltip
+                            formatter={(value: number, name: string) => [
+                              `${value >= 0 ? "" : "−"}${Math.abs(value).toLocaleString("nb-NO")} kr`,
+                              name,
+                            ]}
+                            contentStyle={{ fontSize: 11, border: "1px solid #e2e8f0", borderRadius: 6 }}
+                          />
+                          <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
+                          <Line type="monotone" dataKey="Netto" stroke="#6366F1" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                          <Line type="monotone" dataKey="Aktivering" stroke={MRR_COLORS.activation} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                          <Line type="monotone" dataKey="Ekspansjon" stroke={MRR_COLORS.expansion} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                          <Line type="monotone" dataKey="Kontraksjon" stroke={MRR_COLORS.contraction} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                          <Line type="monotone" dataKey="Churn" stroke={MRR_COLORS.churn} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Breakdown-tabell per måned */}
+                  <div>
+                    <div className="text-sm font-medium text-slate-700 mb-3">Månedlig fordeling</div>
+                    <PlanBreakdownTable series={series} testIdPrefix="plan-detail" />
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -1145,6 +1439,7 @@ export default function MrrDashboard() {
     {selectedPlan && (
       <PlanDetailSlideout
         plan={selectedPlan}
+        allPlans={plans}
         onClose={() => setSelectedPlan(null)}
       />
     )}
