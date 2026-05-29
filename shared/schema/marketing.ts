@@ -604,12 +604,21 @@ export const impressionEvents = pgTable("impression_events", {
   placementType: text("placement_type"),
   publisherDomain: text("publisher_domain"),
   impressionId: text("impression_id"),
+  // Task #3020 — Multi-touch attribution.
+  // visitorId kobler interne annonse-impresjoner tilbake til en besøkende
+  // (og via orders.visitor_id til en kunde). tenantId brukes for å scope
+  // attributionsspørringene i profit-facts-snapshot slik at vi ikke
+  // kryssbesmitter tenant-data. Begge er nullable for bakoverkompatibilitet.
+  visitorId: text("visitor_id"),
+  tenantId: varchar("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("impression_events_variant_idx").on(table.variantId),
   index("impression_events_campaign_idx").on(table.campaignId),
   index("impression_events_created_idx").on(table.createdAt),
   index("impression_events_impression_id_idx").on(table.impressionId),
+  index("impression_events_visitor_idx").on(table.visitorId),
+  index("impression_events_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertImpressionEventSchema = createInsertSchema(impressionEvents).omit({
@@ -635,11 +644,19 @@ export const clickEvents = pgTable("click_events", {
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
   referer: text("referer"),
+  // Task #3020 — Multi-touch attribution.
+  // visitorId kobler interne annonse-klikk tilbake til en besøkende og via
+  // orders.visitor_id til en kunde. tenantId for tenant-scoping i snapshot.
+  // Begge er nullable for bakoverkompatibilitet med eksisterende rader.
+  visitorId: text("visitor_id"),
+  tenantId: varchar("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("click_events_variant_idx").on(table.variantId),
   index("click_events_campaign_idx").on(table.campaignId),
   index("click_events_created_idx").on(table.createdAt),
+  index("click_events_visitor_idx").on(table.visitorId),
+  index("click_events_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertClickEventSchema = createInsertSchema(clickEvents).omit({

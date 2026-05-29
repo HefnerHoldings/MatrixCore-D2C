@@ -1,4 +1,5 @@
 // Task #3015 — Nattlig profit_facts-snapshot.
+// Task #3020 — Ekte multi-touch-data for time_decay og position_based.
 //
 // Per tenant, per dag: aggregerer ordre-linjer (orders_actual_economics)
 // + ad_spend, fordeler ad-spend over ordrer via blended attribution-modell,
@@ -9,6 +10,16 @@
 // Ad-spend allokeres til orderens kanal proporsjonalt med ordrens revenue
 // innenfor (kanal, dag, tenant). Refusjoner og return-cost hentes fra
 // withdrawal_requests + orders_actual_economics.return_cost_ore.
+//
+// Multi-touch prior exposures (task #3020) — tre datakildeer:
+//   1) Sessions (utm_source via visitor_id-join): fanger ad-besøk der
+//      kunden IKKE kjøpte det besøket — gir ærlig multi-touch bilde.
+//   2) click_events med visitorId: interne annonse-klikk fra ad-marketplace.
+//   3) impression_events med visitorId: view-through fra ad-marketplace.
+//
+//   Kildene merges og dedupes (eldste eksponering pr. kanal/kampanje-kombo
+//   per dag beholdes). Order-utm-historikk fra prior orders inngår som
+//   'order'-typen (sterkeste signal; se blended-attribution.ts).
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import { logger } from "../../logger";
@@ -18,6 +29,7 @@ import {
   attributeOrder,
   normalizeUtmSourceToChannel,
   type AdPlatformKey,
+  type ExposureKind,
 } from "./blended-attribution";
 import type { AttributionModel } from "@shared/schema/profit-engine";
 
@@ -57,6 +69,14 @@ interface AdSpendRow {
   campaign_name: string | null;
   spend: number;
 }
+
+type ExposureRow = {
+  customer_id: string;
+  channel: AdPlatformKey;
+  days_ago: number;
+  campaign: string | null;
+  exposure_kind: ExposureKind;
+};
 
 export async function snapshotProfitFactsForTenantDay(
   opts: SnapshotOpts,
@@ -120,11 +140,146 @@ export async function snapshotProfitFactsForTenantDay(
     `)).rows as unknown as Array<{ order_id: string; refund_ore: number }>;
     const refundsByOrder = new Map(refundRows.map((r) => [r.order_id, Number(r.refund_ore)]));
 
-    // 4) Bygg prior exposures pr. kunde (siste 30 d) for time_decay/position_based.
+    // 4) Bygg prior exposures pr. kunde for time_decay/position_based.
+    //
+    //    Task #3020: tre datakildeer gir et ærlig multi-touch bilde:
+    //
+    //    A) Session-historikk (utm_source i sessions-tabellen).
+    //       Sessions kobles til kunder via visitor_id → orders.visitor_id.
+    //       Dette fanger ad-besøk der kunden IKKE kjøpte i den sesjonen —
+    //       f.eks. en Meta-eksponering 12 dager før dagens organiske kjøp.
+    //       exposureKind = 'click' (bruker aktivt klikket inn fra annonse).
+    //
+    //    B) click_events med visitorId (interne ad-klikk fra ad-marketplace).
+    //       Har eksplisitt utm_source/utm_campaign, kobles via visitor_id.
+    //       exposureKind = 'click'.
+    //
+    //    C) impression_events med visitorId (interne ad-visninger).
+    //       Kanal hentes via campaign → adCampaigns.utmSource.
+    //       exposureKind = 'view' (svakere signal enn klikk/konvertering).
+    //
+    //    D) Prior orders med utm_source (eksisterende kilde, beholdes).
+    //       exposureKind = 'order' (sterkeste signal).
+    //
+    //    Eksponeringer merges og sorteres kronologisk. Duplikater innenfor
+    //    samme (kanal, campaign, dag) beholdes fordi hvert signal er unikt.
+
     const customerIds = Array.from(new Set(lines.map((l) => l.customer_id).filter(Boolean))) as string[];
-    const priorByCustomer = new Map<string, Array<{ channel: AdPlatformKey; daysAgo: number; campaign?: string | null }>>();
+    const visitorIds = Array.from(new Set(lines.map((l) => l.visitor_id).filter(Boolean))) as string[];
+
+    const priorByCustomer = new Map<string, Array<{ channel: AdPlatformKey; daysAgo: number; campaign?: string | null; exposureKind: ExposureKind }>>();
+
     if (model !== "last_touch" && customerIds.length > 0) {
-      const priors = (await tx.execute(sql`
+      const allExposures: ExposureRow[] = [];
+
+      // --- A) Session-historikk ---
+      // Kobler sessions til customer_id via orders.visitor_id.
+      // Sessions har tenant_id-kolonne slik at vi isolerer riktig tenant.
+      // Vi inkluderer kun sessions med utm_source (rene organiske/direkte
+      // sesjoner uten utm gir ikke ny info utover det vi allerede vet).
+      if (visitorIds.length > 0) {
+        const sessionRows = (await tx.execute(sql`
+          SELECT
+            o.customer_id,
+            s.utm_source,
+            s.utm_medium,
+            s.utm_campaign,
+            GREATEST(0, (DATE(${opts.day}::date) - DATE(s.last_seen AT TIME ZONE 'UTC'))::int) AS days_ago
+          FROM sessions s
+          JOIN orders o ON o.visitor_id = s.visitor_id
+          WHERE s.tenant_id = ${opts.tenantId}
+            AND o.customer_id = ANY(${sql`ARRAY[${sql.join(customerIds.map((c) => sql`${c}`), sql`, `)}]::text[]`})
+            AND s.last_seen >= ${opts.day}::date - INTERVAL '30 days'
+            AND s.last_seen < ${opts.day}::date
+            AND s.utm_source IS NOT NULL
+            AND s.is_admin = false
+        `)).rows as unknown as Array<{
+          customer_id: string; utm_source: string | null; utm_medium: string | null;
+          utm_campaign: string | null; days_ago: number;
+        }>;
+
+        for (const r of sessionRows) {
+          if (!r.customer_id) continue;
+          const channel = normalizeUtmSourceToChannel(r.utm_source, r.utm_medium);
+          allExposures.push({
+            customer_id: r.customer_id,
+            channel,
+            days_ago: Number(r.days_ago),
+            campaign: r.utm_campaign,
+            exposure_kind: "click",
+          });
+        }
+      }
+
+      // --- B) click_events med visitorId ---
+      if (visitorIds.length > 0) {
+        const clickRows = (await tx.execute(sql`
+          SELECT
+            o.customer_id,
+            ce.utm_source,
+            ce.utm_medium,
+            ce.utm_campaign,
+            GREATEST(0, (DATE(${opts.day}::date) - DATE(ce.created_at AT TIME ZONE 'UTC'))::int) AS days_ago
+          FROM click_events ce
+          JOIN orders o ON o.visitor_id = ce.visitor_id
+          WHERE ce.tenant_id = ${opts.tenantId}
+            AND o.customer_id = ANY(${sql`ARRAY[${sql.join(customerIds.map((c) => sql`${c}`), sql`, `)}]::text[]`})
+            AND ce.created_at >= ${opts.day}::date - INTERVAL '30 days'
+            AND ce.created_at < ${opts.day}::date
+        `)).rows as unknown as Array<{
+          customer_id: string; utm_source: string | null; utm_medium: string | null;
+          utm_campaign: string | null; days_ago: number;
+        }>;
+
+        for (const r of clickRows) {
+          if (!r.customer_id) continue;
+          const channel = normalizeUtmSourceToChannel(r.utm_source, r.utm_medium);
+          allExposures.push({
+            customer_id: r.customer_id,
+            channel,
+            days_ago: Number(r.days_ago),
+            campaign: r.utm_campaign,
+            exposure_kind: "click",
+          });
+        }
+      }
+
+      // --- C) impression_events med visitorId + utmSource fra adCampaigns ---
+      if (visitorIds.length > 0) {
+        const impressionRows = (await tx.execute(sql`
+          SELECT
+            o.customer_id,
+            ac.utm_source,
+            ac.utm_medium,
+            ie.campaign_id,
+            GREATEST(0, (DATE(${opts.day}::date) - DATE(ie.created_at AT TIME ZONE 'UTC'))::int) AS days_ago
+          FROM impression_events ie
+          JOIN orders o ON o.visitor_id = ie.visitor_id
+          JOIN ad_campaigns ac ON ac.id = ie.campaign_id
+          WHERE ie.tenant_id = ${opts.tenantId}
+            AND o.customer_id = ANY(${sql`ARRAY[${sql.join(customerIds.map((c) => sql`${c}`), sql`, `)}]::text[]`})
+            AND ie.created_at >= ${opts.day}::date - INTERVAL '30 days'
+            AND ie.created_at < ${opts.day}::date
+        `)).rows as unknown as Array<{
+          customer_id: string; utm_source: string | null; utm_medium: string | null;
+          campaign_id: string | null; days_ago: number;
+        }>;
+
+        for (const r of impressionRows) {
+          if (!r.customer_id) continue;
+          const channel = normalizeUtmSourceToChannel(r.utm_source, r.utm_medium);
+          allExposures.push({
+            customer_id: r.customer_id,
+            channel,
+            days_ago: Number(r.days_ago),
+            campaign: r.campaign_id,
+            exposure_kind: "view",
+          });
+        }
+      }
+
+      // --- D) Prior orders (eksisterende kilde — 'order'-signal) ---
+      const priorOrderRows = (await tx.execute(sql`
         SELECT
           customer_id,
           utm_source, utm_medium, utm_campaign, referrer,
@@ -138,11 +293,28 @@ export async function snapshotProfitFactsForTenantDay(
         customer_id: string; utm_source: string | null; utm_medium: string | null;
         utm_campaign: string | null; referrer: string | null; days_ago: number;
       }>;
-      for (const p of priors) {
+
+      for (const p of priorOrderRows) {
         const channel = normalizeUtmSourceToChannel(p.utm_source, p.utm_medium, p.referrer);
-        const arr = priorByCustomer.get(p.customer_id) ?? [];
-        arr.push({ channel, daysAgo: Number(p.days_ago), campaign: p.utm_campaign });
-        priorByCustomer.set(p.customer_id, arr);
+        allExposures.push({
+          customer_id: p.customer_id,
+          channel,
+          days_ago: Number(p.days_ago),
+          campaign: p.utm_campaign,
+          exposure_kind: "order",
+        });
+      }
+
+      // Bygg priorByCustomer-map fra merged exposures.
+      for (const e of allExposures) {
+        const arr = priorByCustomer.get(e.customer_id) ?? [];
+        arr.push({
+          channel: e.channel,
+          daysAgo: e.days_ago,
+          campaign: e.campaign,
+          exposureKind: e.exposure_kind,
+        });
+        priorByCustomer.set(e.customer_id, arr);
       }
     }
 

@@ -59,12 +59,24 @@ som input, slik at vi kan kvalitets-måle og rev-trace.
 | Modell | Hva |
 |---|---|
 | `last_touch` (default) | 100 % kreditt til ordrens `utm_source` mappet til kanal. |
-| `time_decay` | Halv-liv 7 d (`weight = 0.5^(daysAgo/7)`) over kundens distinct UTM-eksponeringer siste 30 d, normalisert til sum 1. |
-| `position_based` | 40 % first / 40 % last / 20 % delt på mellomliggende eksponeringer i samme 30-d vindu. |
+| `time_decay` | Halv-liv 7 d (`weight = kindWeight × 0.5^(daysAgo/7)`) over kundens multi-touch-historikk siste 30 d, normalisert til sum 1. |
+| `position_based` | 40 % first / 40 % last / 20 % delt på mellomliggende eksponeringer, skalert med `kindWeight` per eksponering. |
 
-Historikk-grunnlaget for non-last-touch er kundens prior orders med `utm_source`,
-ikke touchpoints. Touchpoints-tabellen har ikke ad-source-info — dokumentert som
-kjent forenkling. Multi-touch via touchpoints/CAPI-events er ute av scope (fase 2).
+### Exposure-typer og vekter (task #3020)
+
+Multi-touch-historikken bygges fra fire datakilder som gir ulik signal-styrke:
+
+| Kilde | `exposureKind` | `kindWeight` | Kobling til kunde |
+|---|---|---|---|
+| `sessions` (utm-taggede besøk) | `click` | 0.7 | `sessions.visitor_id → orders.visitor_id` |
+| `click_events` (intern ad-marketplace) | `click` | 0.7 | `click_events.visitor_id → orders.visitor_id` |
+| `impression_events` (intern ad-marketplace) | `view` | 0.3 | `impression_events.visitor_id → orders.visitor_id` |
+| Prior `orders` med utm_source | `order` | 1.0 | direkte via `customer_id` |
+
+Eksempel: en kunde som ble eksponert for 5 Meta-annonser (view, kindWeight=0.3),
+klikket én gang (click, 0.7) og kjøpte organisk — vil i `time_decay` gi Meta
+real delvis kreditt i stedet for 0 %. `last_touch` er uendret og gir fortsatt
+100 % til siste berøringspunkt.
 
 ### Kanal-mapping
 `normalizeUtmSourceToChannel(utmSource, utmMedium?, referrer?)` returnerer én av:
