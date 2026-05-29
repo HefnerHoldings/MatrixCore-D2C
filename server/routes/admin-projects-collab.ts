@@ -1062,10 +1062,13 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
 
   // ============================== SAVED VIEWS ========================
   // Task #2972 — per-bruker lagrede filter-kombinasjoner per prosjekt.
+  // Task #2989 — scope='project' = teamvisning (alle ser den; bare
+  //              owner kan endre/slette). scope='user' = privat (default).
   const createSavedViewSchema = z.object({
     name: z.string().min(1).max(120),
     viewMode: z.string().max(40).optional().nullable(),
     filters: savedViewFiltersSchema.default({}),
+    scope: z.enum(["user", "project"]).default("user"),
   });
   const patchSavedViewSchema = z.object({
     name: z.string().min(1).max(120).optional(),
@@ -1079,6 +1082,7 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
     try {
       const mem = await assertReadAccess(ctx, req.params.id);
       if (!mem) return bad(res, 404, "not_found");
+      // Returner egne visninger + alle teamvisninger for dette prosjektet.
       const rows = await db
         .select()
         .from(projectSavedViews)
@@ -1086,10 +1090,13 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
           and(
             eq(projectSavedViews.projectId, req.params.id),
             eq(projectSavedViews.tenantId, ctx.tenantId),
-            eq(projectSavedViews.userId, ctx.userId),
+            or(
+              eq(projectSavedViews.userId, ctx.userId),
+              eq(projectSavedViews.scope, "project"),
+            ),
           ),
         )
-        .orderBy(projectSavedViews.createdAt);
+        .orderBy(projectSavedViews.scope, projectSavedViews.createdAt);
       return res.json({ views: rows });
     } catch (err) {
       logger.error("projects/saved-views/list", "" + (err as Error).message);
@@ -1105,12 +1112,17 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
     try {
       const mem = await assertReadAccess(ctx, req.params.id);
       if (!mem) return bad(res, 404, "not_found");
+      // Bare owner kan opprette teamvisninger.
+      if (parsed.data.scope === "project" && mem.role !== "owner") {
+        return bad(res, 403, "only_owner_can_share");
+      }
       const [created] = await db
         .insert(projectSavedViews)
         .values({
           tenantId: ctx.tenantId,
           projectId: req.params.id,
           userId: ctx.userId,
+          scope: parsed.data.scope,
           name: parsed.data.name,
           viewMode: parsed.data.viewMode ?? null,
           filters: parsed.data.filters ?? {},
@@ -1118,6 +1130,7 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
         .onConflictDoUpdate({
           target: [projectSavedViews.projectId, projectSavedViews.userId, projectSavedViews.name],
           set: {
+            scope: parsed.data.scope,
             viewMode: parsed.data.viewMode ?? null,
             filters: parsed.data.filters ?? {},
           },
@@ -1138,6 +1151,22 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
     try {
       const mem = await assertReadAccess(ctx, req.params.id);
       if (!mem) return bad(res, 404, "not_found");
+      // Sjekk at visningen finnes og at brukeren har lov til å endre den.
+      const [existingView] = await db
+        .select({ id: projectSavedViews.id, userId: projectSavedViews.userId, scope: projectSavedViews.scope })
+        .from(projectSavedViews)
+        .where(
+          and(
+            eq(projectSavedViews.id, req.params.viewId),
+            eq(projectSavedViews.projectId, req.params.id),
+            eq(projectSavedViews.tenantId, ctx.tenantId),
+          ),
+        )
+        .limit(1);
+      if (!existingView) return bad(res, 404, "not_found");
+      const isOwn = existingView.userId === ctx.userId;
+      const isTeamViewAndOwner = existingView.scope === "project" && mem.role === "owner";
+      if (!isOwn && !isTeamViewAndOwner) return bad(res, 403, "forbidden");
       const patch: Record<string, unknown> = {};
       if (parsed.data.name !== undefined) patch.name = parsed.data.name;
       if (parsed.data.viewMode !== undefined) patch.viewMode = parsed.data.viewMode;
@@ -1145,14 +1174,7 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
       const [updated] = await db
         .update(projectSavedViews)
         .set(patch)
-        .where(
-          and(
-            eq(projectSavedViews.id, req.params.viewId),
-            eq(projectSavedViews.projectId, req.params.id),
-            eq(projectSavedViews.tenantId, ctx.tenantId),
-            eq(projectSavedViews.userId, ctx.userId),
-          ),
-        )
+        .where(eq(projectSavedViews.id, req.params.viewId))
         .returning();
       if (!updated) return bad(res, 404, "not_found");
       return res.json({ view: updated });
@@ -1168,16 +1190,25 @@ export function registerAdminProjectsCollabRoutes(app: Express): void {
     try {
       const mem = await assertReadAccess(ctx, req.params.id);
       if (!mem) return bad(res, 404, "not_found");
-      await db
-        .delete(projectSavedViews)
+      // Sjekk at visningen finnes og at brukeren har lov til å slette den.
+      const [existingView] = await db
+        .select({ id: projectSavedViews.id, userId: projectSavedViews.userId, scope: projectSavedViews.scope })
+        .from(projectSavedViews)
         .where(
           and(
             eq(projectSavedViews.id, req.params.viewId),
             eq(projectSavedViews.projectId, req.params.id),
             eq(projectSavedViews.tenantId, ctx.tenantId),
-            eq(projectSavedViews.userId, ctx.userId),
           ),
-        );
+        )
+        .limit(1);
+      if (!existingView) return bad(res, 404, "not_found");
+      const isOwn = existingView.userId === ctx.userId;
+      const isTeamViewAndOwner = existingView.scope === "project" && mem.role === "owner";
+      if (!isOwn && !isTeamViewAndOwner) return bad(res, 403, "forbidden");
+      await db
+        .delete(projectSavedViews)
+        .where(eq(projectSavedViews.id, req.params.viewId));
       return res.json({ ok: true });
     } catch (err) {
       logger.error("projects/saved-views/delete", "" + (err as Error).message);

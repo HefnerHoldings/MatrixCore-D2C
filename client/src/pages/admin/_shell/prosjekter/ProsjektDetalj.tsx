@@ -84,6 +84,8 @@ type TaskFilters = {
 
 type SavedView = {
   id: string;
+  userId: string;
+  scope: string;
   name: string;
   viewMode: string | null;
   filters: TaskFilters;
@@ -157,6 +159,7 @@ export default function ProsjektDetalj() {
   const [activeViewId, setActiveViewId] = useState<string | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState("");
+  const [shareWithTeam, setShareWithTeam] = useState(false);
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -250,17 +253,18 @@ export default function ProsjektDetalj() {
     qc.invalidateQueries({ queryKey: ["/api/admin/projects", projectId, "saved-views"] });
   }
   const createSavedView = useMutation({
-    mutationFn: async (name: string) =>
+    mutationFn: async ({ name, share }: { name: string; share: boolean }) =>
       (await apiRequest("POST", `/api/admin/projects/${projectId}/saved-views`, {
         name,
         viewMode: view,
         filters,
+        scope: share ? "project" : "user",
       })).json(),
     onSuccess: (data: { view: SavedView }) => {
-      setSaveName(""); setSaveOpen(false);
+      setSaveName(""); setSaveOpen(false); setShareWithTeam(false);
       setActiveViewId(data.view?.id ?? null);
       invalidateSavedViews();
-      toast({ title: "Visning lagret" });
+      toast({ title: data.view?.scope === "project" ? "Team-visning lagret" : "Visning lagret" });
     },
     onError: (e: Error) => toast({ title: "Kunne ikke lagre", description: e.message, variant: "destructive" }),
   });
@@ -394,9 +398,12 @@ export default function ProsjektDetalj() {
             setSaveOpen={setSaveOpen}
             saveName={saveName}
             setSaveName={setSaveName}
+            shareWithTeam={shareWithTeam}
+            setShareWithTeam={setShareWithTeam}
             canSave={!!projectId && filterCount(filters) > 0}
+            canShare={projQ.data?.myRole === "owner"}
             saving={createSavedView.isPending}
-            onSave={() => saveName.trim() && createSavedView.mutate(saveName.trim())}
+            onSave={() => saveName.trim() && createSavedView.mutate({ name: saveName.trim(), share: shareWithTeam })}
           />
         )}
 
@@ -611,7 +618,10 @@ type FilterBarProps = {
   setSaveOpen: (b: boolean) => void;
   saveName: string;
   setSaveName: (s: string) => void;
+  shareWithTeam: boolean;
+  setShareWithTeam: (b: boolean) => void;
   canSave: boolean;
+  canShare: boolean;
   saving: boolean;
   onSave: () => void;
 };
@@ -726,37 +736,72 @@ function FilterBar(p: FilterBarProps) {
               <span className="ml-1 text-slate-400">▾</span>
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-64 p-1" align="end">
-            {p.savedViews.length === 0 && (
-              <p className="px-2 py-2 text-xs text-slate-400" data-testid="saved-views-empty">
-                Ingen lagrede visninger enda.
-              </p>
-            )}
-            <ul className="space-y-0.5">
-              {p.savedViews.map((v) => (
-                <li key={v.id} className="flex items-center gap-1" data-testid={`saved-view-${v.id}`}>
-                  <button
-                    type="button"
-                    className={`flex-1 truncate rounded px-2 py-1 text-left text-sm hover:bg-slate-100 ${
-                      p.activeViewId === v.id ? "bg-amber-50 text-amber-800" : ""
-                    }`}
-                    onClick={() => p.onApplyView(v)}
-                    data-testid={`saved-view-apply-${v.id}`}
-                  >
-                    {v.name}
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded px-2 py-1 text-xs text-slate-400 hover:text-rose-600"
-                    onClick={() => p.onDeleteView(v.id)}
-                    data-testid={`saved-view-delete-${v.id}`}
-                    title="Slett"
-                  >
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <PopoverContent className="w-72 p-1" align="end">
+            {(() => {
+              // API returnerer kun egne user-scoped visninger + alle project-scoped.
+              // Dermed: scope==='user' => alltid "mine", scope==='project' => team.
+              const myViews = p.savedViews.filter((v) => v.scope !== "project");
+              const teamViews = p.savedViews.filter((v) => v.scope === "project");
+              const hasAny = myViews.length > 0 || teamViews.length > 0;
+
+              function renderView(v: SavedView, canDelete: boolean) {
+                return (
+                  <li key={v.id} className="flex items-center gap-1" data-testid={`saved-view-${v.id}`}>
+                    <button
+                      type="button"
+                      className={`flex-1 truncate rounded px-2 py-1 text-left text-sm hover:bg-slate-100 ${
+                        p.activeViewId === v.id ? "bg-amber-50 text-amber-800" : ""
+                      }`}
+                      onClick={() => p.onApplyView(v)}
+                      data-testid={`saved-view-apply-${v.id}`}
+                    >
+                      {v.name}
+                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className="rounded px-2 py-1 text-xs text-slate-400 hover:text-rose-600"
+                        onClick={() => p.onDeleteView(v.id)}
+                        data-testid={`saved-view-delete-${v.id}`}
+                        title="Slett"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </li>
+                );
+              }
+
+              return (
+                <>
+                  {!hasAny && (
+                    <p className="px-2 py-2 text-xs text-slate-400" data-testid="saved-views-empty">
+                      Ingen lagrede visninger enda.
+                    </p>
+                  )}
+                  {myViews.length > 0 && (
+                    <div>
+                      <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Mine visninger
+                      </p>
+                      <ul className="space-y-0.5" data-testid="saved-views-mine">
+                        {myViews.map((v) => renderView(v, true))}
+                      </ul>
+                    </div>
+                  )}
+                  {teamViews.length > 0 && (
+                    <div className={myViews.length > 0 ? "mt-2 border-t border-slate-100 pt-1" : ""}>
+                      <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Team-visninger
+                      </p>
+                      <ul className="space-y-0.5" data-testid="saved-views-team">
+                        {teamViews.map((v) => renderView(v, p.canShare))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </PopoverContent>
         </Popover>
 
@@ -776,6 +821,16 @@ function FilterBar(p: FilterBarProps) {
               onKeyDown={(e) => { if (e.key === "Enter" && p.saveName.trim()) p.onSave(); }}
               data-testid="saved-views-name"
             />
+            {p.canShare && (
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <Checkbox
+                  checked={p.shareWithTeam}
+                  onCheckedChange={(checked) => p.setShareWithTeam(!!checked)}
+                  data-testid="saved-views-share-team"
+                />
+                Del med teamet
+              </label>
+            )}
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={() => p.setSaveOpen(false)}>Avbryt</Button>
               <Button

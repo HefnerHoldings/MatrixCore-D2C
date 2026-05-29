@@ -479,6 +479,9 @@ export type TaskAgentRun = typeof taskAgentRuns.$inferSelect;
 // Filtre er fritt JSON-objekt for å unngå migrasjoner når vi utvider
 // med nye filter-typer; Zod-skjemaet under definerer den kjente formen.
 // =====================================================================
+export const PROJECT_SAVED_VIEW_SCOPES = ["user", "project"] as const;
+export type ProjectSavedViewScope = (typeof PROJECT_SAVED_VIEW_SCOPES)[number];
+
 export const projectSavedViews = pgTable(
   "project_saved_views",
   {
@@ -488,6 +491,9 @@ export const projectSavedViews = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     userId: varchar("user_id").notNull(),
+    // 'user' = kun synlig for denne brukeren.
+    // 'project' = delt med hele teamet; bare project-owner kan endre/slette.
+    scope: text("scope").notNull().default("user"),
     name: text("name").notNull(),
     viewMode: text("view_mode"),
     filters: jsonb("filters").notNull().default(sql`'{}'::jsonb`),
@@ -495,6 +501,7 @@ export const projectSavedViews = pgTable(
   },
   (t) => [
     index("project_saved_views_project_user_idx").on(t.projectId, t.userId),
+    index("project_saved_views_project_scope_idx").on(t.projectId, t.scope),
     uniqueIndex("project_saved_views_project_user_name_uq").on(
       t.projectId,
       t.userId,
