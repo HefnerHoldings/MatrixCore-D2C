@@ -345,6 +345,147 @@ export function registerRevenueActionRoutes(app: Express): void {
   }));
 
   // -----------------------------------------------------------------------
+  // GET /api/admin/revenue/historikk  — Task #3160
+  //   Returnerer lukkede handlinger (done/dismissed) med aggregerte ROI-metrics
+  //   og ukentlig trend (siste 12 uker).
+  //
+  //   ?type=...  ?limit=100  ?offset=0  ?status=done|dismissed  (tom = begge)
+  // -----------------------------------------------------------------------
+  app.get("/api/admin/revenue/historikk", requireAdmin, asyncHandler(async (req, res) => {
+    await ensureTables();
+
+    const limitRaw = Number(req.query.limit ?? 100);
+    const limit = Math.min(500, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 100));
+    const offsetRaw = Number(req.query.offset ?? 0);
+    const offset = Math.max(0, Number.isFinite(offsetRaw) ? offsetRaw : 0);
+    const type = typeof req.query.type === "string" && req.query.type ? req.query.type : null;
+    const statusFilter = typeof req.query.status === "string" && req.query.status ? req.query.status : null;
+
+    // Aggregerte ROI-tall
+    const aggRows = await db.execute(sql`
+      SELECT
+        COUNT(*) FILTER (WHERE status = 'done')::int                             AS done_count,
+        COUNT(*) FILTER (WHERE status = 'dismissed')::int                        AS dismissed_count,
+        COALESCE(SUM(estimated_mrr_at_risk_ore) FILTER (WHERE status = 'done'), 0)::bigint AS mrr_risiko_haandtert_ore,
+        COALESCE(SUM(estimated_mrr_at_risk_ore) FILTER (WHERE status = 'dismissed'), 0)::bigint AS mrr_risiko_avvist_ore
+      FROM revenue_actions
+      WHERE status IN ('done', 'dismissed')
+        ${type ? sql`AND action_type = ${type}` : sql``}
+    `);
+
+    // Bekreftet reddet MRR fra agent_runs (success-kjøringer)
+    const savedRows = await db.execute(sql`
+      SELECT COALESCE(SUM(ar.saved_mrr_ore), 0)::bigint AS confirmed_saved_ore
+      FROM agent_runs ar
+      JOIN revenue_actions ra ON ra.id = ar.revenue_action_id
+      WHERE ar.outcome = 'success'
+        ${type ? sql`AND ra.action_type = ${type}` : sql``}
+    `);
+
+    // Ukentlig trend: antall lukkede actions siste 12 uker
+    const trendRows = await db.execute(sql`
+      SELECT
+        TO_CHAR(DATE_TRUNC('week', closed_at), 'YYYY-MM-DD') AS week_start,
+        COUNT(*) FILTER (WHERE status = 'done')::int          AS done_count,
+        COUNT(*) FILTER (WHERE status = 'dismissed')::int     AS dismissed_count
+      FROM revenue_actions
+      WHERE status IN ('done', 'dismissed')
+        AND closed_at >= NOW() - INTERVAL '12 weeks'
+        ${type ? sql`AND action_type = ${type}` : sql``}
+      GROUP BY DATE_TRUNC('week', closed_at)
+      ORDER BY week_start ASC
+    `);
+
+    // Totalt antall (for paginering)
+    const countRows = await db.execute(sql`
+      SELECT COUNT(*)::int AS total_count
+      FROM revenue_actions
+      WHERE status IN ('done', 'dismissed')
+        ${type ? sql`AND action_type = ${type}` : sql``}
+        ${statusFilter ? sql`AND status = ${statusFilter}` : sql``}
+    `);
+    const totalCount = Number((countRows.rows[0] as Record<string, unknown>)?.total_count ?? 0);
+
+    // Liste over lukkede handlinger
+    const listRows = await db.execute(sql`
+      SELECT
+        ra.id,
+        ra.tenant_id,
+        ra.customer_id,
+        ra.action_type,
+        ra.priority,
+        ra.suggested_action,
+        ra.estimated_mrr_at_risk_ore,
+        ra.expected_effect,
+        ra.status,
+        ra.outcome,
+        ra.closed_at,
+        ra.created_at,
+        c.first_name,
+        c.last_name,
+        c.email,
+        c.phone,
+        (
+          SELECT ar.saved_mrr_ore
+          FROM agent_runs ar
+          WHERE ar.revenue_action_id = ra.id AND ar.outcome = 'success'
+          ORDER BY ar.updated_at DESC
+          LIMIT 1
+        ) AS confirmed_saved_mrr_ore
+      FROM revenue_actions ra
+      LEFT JOIN customers c ON c.id = ra.customer_id
+      WHERE ra.status IN ('done', 'dismissed')
+        ${type ? sql`AND ra.action_type = ${type}` : sql``}
+        ${statusFilter ? sql`AND ra.status = ${statusFilter}` : sql``}
+      ORDER BY ra.closed_at DESC NULLS LAST
+      LIMIT ${limit} OFFSET ${offset}
+    `);
+
+    const agg = (aggRows.rows[0] ?? {}) as Record<string, unknown>;
+    const saved = (savedRows.rows[0] ?? {}) as Record<string, unknown>;
+
+    const actions = (listRows.rows as Array<Record<string, unknown>>).map((r) => ({
+      id: String(r.id ?? ""),
+      customerId: String(r.customer_id ?? ""),
+      actionType: String(r.action_type ?? ""),
+      priority: String(r.priority ?? "medium"),
+      suggestedAction: r.suggested_action ? String(r.suggested_action) : null,
+      estimatedMrrAtRiskOre: Number(r.estimated_mrr_at_risk_ore ?? 0),
+      expectedEffect: r.expected_effect ? String(r.expected_effect) : null,
+      status: String(r.status ?? ""),
+      outcome: r.outcome ? String(r.outcome) : null,
+      closedAt: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
+      createdAt: new Date(r.created_at as string).toISOString(),
+      customer: {
+        firstName: r.first_name ? String(r.first_name) : null,
+        lastName: r.last_name ? String(r.last_name) : null,
+        email: r.email ? String(r.email) : null,
+        phone: r.phone ? String(r.phone) : null,
+      },
+      confirmedSavedMrrOre: r.confirmed_saved_mrr_ore !== null && r.confirmed_saved_mrr_ore !== undefined
+        ? Number(r.confirmed_saved_mrr_ore)
+        : null,
+    }));
+
+    res.json({
+      summary: {
+        doneCount: Number(agg.done_count ?? 0),
+        dismissedCount: Number(agg.dismissed_count ?? 0),
+        mrrRisikoHaandtertOre: Number(agg.mrr_risiko_haandtert_ore ?? 0),
+        mrrRisikoAvvistOre: Number(agg.mrr_risiko_avvist_ore ?? 0),
+        confirmedSavedMrrOre: Number(saved.confirmed_saved_ore ?? 0),
+      },
+      weeklyTrend: (trendRows.rows as Array<Record<string, unknown>>).map((r) => ({
+        weekStart: String(r.week_start ?? ""),
+        doneCount: Number(r.done_count ?? 0),
+        dismissedCount: Number(r.dismissed_count ?? 0),
+      })),
+      actions,
+      total: totalCount,
+    });
+  }));
+
+  // -----------------------------------------------------------------------
   // POST /api/admin/revenue/score — manuell trigger (kun superadmin)
   //   Kan utløse dyrt Claude-enrichment over hele kundebasen.
   //   Krever superadmin-rolle; alle trigger-hendelser skrives til audit_logs.

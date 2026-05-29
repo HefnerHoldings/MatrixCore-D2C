@@ -28,6 +28,7 @@ import {
   useRevenueProfiles,
   usePatchRevenueAction,
   useTriggerRevenueScoring,
+  useRevenueHistorikk,
   useAgentKpis,
   useAgentKpiTrend,
   useAgentRuns,
@@ -45,6 +46,8 @@ import {
   type AgentRun,
   type AgentKpiWeekPoint,
   type AdminTeamMember,
+  type RevenueHistorikkAction,
+  type RevenueHistorikkWeek,
 } from "@/hooks/useAdminApi";
 import { useAdminRole } from "@/hooks/useAdminRole";
 import { useToast } from "@/hooks/use-toast";
@@ -1433,21 +1436,263 @@ function AgentControlTowerTab() {
 }
 
 // -----------------------------------------------------------------------
+// Task #3160 — Historikk tab: lukkede handlinger + ROI-aggregater
+// -----------------------------------------------------------------------
+
+// Micro bar-chart for weekly trend (no external dep — pure SVG)
+function TrendChart({ weeks }: { weeks: RevenueHistorikkWeek[] }) {
+  if (weeks.length === 0) {
+    return (
+      <div className="text-xs text-slate-400 text-center py-4">
+        Ingen data for de siste 12 ukene.
+      </div>
+    );
+  }
+  const maxTotal = Math.max(...weeks.map((w) => w.doneCount + w.dismissedCount), 1);
+  const barW = 28;
+  const gap = 6;
+  const chartH = 60;
+  const totalW = weeks.length * (barW + gap);
+
+  return (
+    <div className="overflow-x-auto" data-testid="trend-chart">
+      <svg width={totalW} height={chartH + 20} aria-label="Ukentlig trend">
+        {weeks.map((w, i) => {
+          const x = i * (barW + gap);
+          const doneH = Math.round((w.doneCount / maxTotal) * chartH);
+          const dismissH = Math.round((w.dismissedCount / maxTotal) * chartH);
+          const label = w.weekStart ? w.weekStart.slice(5) : "";
+          return (
+            <g key={w.weekStart} data-testid={`trend-bar-${w.weekStart}`}>
+              <rect x={x} y={chartH - doneH - dismissH} width={barW} height={dismissH} fill="#e2e8f0" rx={2} />
+              <rect x={x} y={chartH - doneH} width={barW} height={doneH} fill="#3b82f6" rx={2} />
+              <text x={x + barW / 2} y={chartH + 14} textAnchor="middle" fontSize={8} fill="#94a3b8">{label}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="flex gap-3 mt-1 text-[10px] text-slate-500">
+        <span className="flex items-center gap-1">
+          <span className="inline-block w-2.5 h-2.5 rounded-sm bg-blue-500" />
+          Fullført
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="inline-block w-2.5 h-2.5 rounded-sm bg-slate-200" />
+          Avvist
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function HistorikkRow({ action }: { action: RevenueHistorikkAction }) {
+  const isDone = action.status === "done";
+  const customerName = [action.customer.firstName, action.customer.lastName]
+    .filter(Boolean).join(" ").trim() || action.customer.email || "Ukjent";
+
+  return (
+    <div
+      className="border border-slate-200 bg-white rounded-lg p-3 flex items-start gap-3"
+      data-testid={`historikk-row-${action.id}`}
+    >
+      <div className="mt-0.5 shrink-0">
+        {isDone ? (
+          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-600 text-[10px] font-bold">✓</span>
+        ) : (
+          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-100 text-slate-400 text-[10px] font-bold">×</span>
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-medium text-slate-800 text-xs">{customerName}</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+            {ACTION_TYPE_LABELS[action.actionType] ?? action.actionType}
+          </span>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${PRIORITY_COLORS[action.priority] ?? ""}`}>
+            {PRIORITY_LABELS[action.priority] ?? action.priority}
+          </span>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${isDone ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+            {isDone ? "Fullført" : "Avvist"}
+          </span>
+        </div>
+        <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-400 flex-wrap">
+          {action.estimatedMrrAtRiskOre > 0 && (
+            <span>
+              Estimert MRR i risiko:{" "}
+              <span className="font-semibold text-red-500" data-testid={`historikk-est-mrr-${action.id}`}>
+                {formatOreAsKr(action.estimatedMrrAtRiskOre)} kr
+              </span>
+            </span>
+          )}
+          {isDone && action.confirmedSavedMrrOre !== null && (
+            <span>
+              Faktisk reddet:{" "}
+              <span className="font-semibold text-emerald-600" data-testid={`historikk-saved-mrr-${action.id}`}>
+                {formatOreAsKr(action.confirmedSavedMrrOre)} kr
+              </span>
+            </span>
+          )}
+          {action.closedAt && (
+            <span>Lukket: {new Date(action.closedAt).toLocaleDateString("nb-NO")}</span>
+          )}
+        </div>
+        {action.outcome && (
+          <p className="text-[10px] text-slate-500 mt-1 italic" data-testid={`historikk-outcome-${action.id}`}>
+            "{action.outcome}"
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HistorikkTab() {
+  const [typeFilter, setTypeFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+
+  const { data, isLoading, isError } = useRevenueHistorikk(
+    typeFilter || undefined,
+    statusFilter || undefined,
+  );
+
+  const summary = data?.summary;
+
+  return (
+    <div className="space-y-5" data-testid="historikk-tab">
+      {/* Aggregerte ROI-kort */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="historikk-summary">
+        <div className="border border-slate-200 rounded-lg p-3 bg-white">
+          <div className="text-[10px] text-slate-500 mb-1">Handlinger fullført</div>
+          <div className="text-2xl font-bold text-emerald-600" data-testid="summary-done-count">
+            {isLoading ? "—" : (summary?.doneCount ?? 0)}
+          </div>
+        </div>
+        <div className="border border-slate-200 rounded-lg p-3 bg-white">
+          <div className="text-[10px] text-slate-500 mb-1">Avviste handlinger</div>
+          <div className="text-2xl font-bold text-slate-500" data-testid="summary-dismissed-count">
+            {isLoading ? "—" : (summary?.dismissedCount ?? 0)}
+          </div>
+        </div>
+        <div className="border border-slate-200 rounded-lg p-3 bg-white">
+          <div className="text-[10px] text-slate-500 mb-1">MRR-risiko håndtert</div>
+          <div className="text-xl font-bold text-blue-700" data-testid="summary-mrr-haandtert">
+            {isLoading ? "—" : `${formatOreAsKr(summary?.mrrRisikoHaandtertOre ?? 0)} kr`}
+          </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">fullførte tiltak</div>
+        </div>
+        <div className="border border-slate-200 rounded-lg p-3 bg-white">
+          <div className="text-[10px] text-slate-500 mb-1">MRR-risiko avvist</div>
+          <div className="text-xl font-bold text-amber-600" data-testid="summary-mrr-avvist">
+            {isLoading ? "—" : `${formatOreAsKr(summary?.mrrRisikoAvvistOre ?? 0)} kr`}
+          </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">avviste tiltak</div>
+        </div>
+        <div className="border border-slate-200 rounded-lg p-3 bg-white">
+          <div className="text-[10px] text-slate-500 mb-1">Bekreftet MRR reddet</div>
+          <div className="text-xl font-bold text-emerald-700" data-testid="summary-mrr-confirmed">
+            {isLoading ? "—" : `${formatOreAsKr(summary?.confirmedSavedMrrOre ?? 0)} kr`}
+          </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">faktisk innrapportert</div>
+        </div>
+      </div>
+
+      {/* Ukentlig trend */}
+      <div className="border border-slate-200 rounded-lg p-4 bg-white">
+        <div className="text-xs font-medium text-slate-600 mb-3">Handlinger avsluttet per uke (siste 12 uker)</div>
+        {isLoading ? (
+          <div className="h-16 bg-slate-100 rounded animate-pulse" />
+        ) : (
+          <TrendChart weeks={data?.weeklyTrend ?? []} />
+        )}
+      </div>
+
+      {/* Filtre + liste */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex rounded-md border border-slate-200 overflow-hidden text-xs" data-testid="historikk-status-filter">
+            {[
+              { value: "", label: "Alle" },
+              { value: "done", label: "Fullførte" },
+              { value: "dismissed", label: "Avviste" },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => setStatusFilter(opt.value)}
+                data-testid={`btn-historikk-status-${opt.value || "alle"}`}
+                className={`px-3 py-1.5 font-medium transition-colors ${
+                  statusFilter === opt.value ? "bg-blue-600 text-white" : "bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            className="text-xs border border-slate-200 rounded px-2 py-1.5 bg-white"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            data-testid="historikk-type-filter"
+          >
+            {ACTION_TYPE_FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+
+          {data && (
+            <span className="text-xs text-slate-400">{data.total} handlinger totalt</span>
+          )}
+        </div>
+
+        {isLoading && (
+          <div className="space-y-2">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-16 bg-slate-100 rounded-lg animate-pulse" />
+            ))}
+          </div>
+        )}
+
+        {isError && (
+          <div className="text-sm text-red-600 p-4 border border-red-200 rounded-lg bg-red-50" data-testid="error-historikk">
+            Kunne ikke laste historikk.
+          </div>
+        )}
+
+        {!isLoading && !isError && (data?.actions ?? []).length === 0 && (
+          <div className="text-sm text-slate-400 p-8 text-center border border-dashed border-slate-200 rounded-lg" data-testid="empty-historikk">
+            Ingen lukkede handlinger ennå.
+          </div>
+        )}
+
+        {!isLoading && !isError && (data?.actions ?? []).length > 0 && (
+          <div className="space-y-2" data-testid="historikk-list">
+            {data!.actions.map((action) => (
+              <HistorikkRow key={action.id} action={action} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------
 // Main page
 // -----------------------------------------------------------------------
 const REVENUE_TABS = [
   { id: "handlingsko", label: "Handlingskø" },
   { id: "kundehelse", label: "Kundehelse" },
   { id: "agenter", label: "Agenter" },
+  { id: "historikk", label: "Historikk" },
 ];
 
 export default function RevenueSenter() {
   const initialTab = (() => {
     const q = new URLSearchParams(window.location.search).get("tab");
-    if (q === "kundehelse" || q === "agenter" || q === "handlingsko") return q;
+    if (q === "kundehelse" || q === "agenter" || q === "handlingsko" || q === "historikk") return q;
     return "handlingsko";
   })();
-  const [activeTab, setActiveTab] = useState<"handlingsko" | "kundehelse" | "agenter">(initialTab);
+  const [activeTab, setActiveTab] = useState<"handlingsko" | "kundehelse" | "agenter" | "historikk">(initialTab);
 
   const { data: pendingRunsData } = useAgentRuns({ outcome: "pending", limit: 100 });
   const pendingApprovalCount = (pendingRunsData?.runs ?? []).filter(
@@ -1498,6 +1743,7 @@ export default function RevenueSenter() {
         {activeTab === "handlingsko" && <HandlingskøTab />}
         {activeTab === "kundehelse" && <KundehelseTab />}
         {activeTab === "agenter" && <AgentControlTowerTab />}
+        {activeTab === "historikk" && <HistorikkTab />}
       </div>
     </NerveShell>
   );

@@ -11954,6 +11954,56 @@ export function useTriggerRevenueScoring() {
   });
 }
 
+// -----------------------------------------------------------------------
+// Task #3160 — Revenue Historikk: lukkede handlinger + ROI-aggregater
+// -----------------------------------------------------------------------
+export interface RevenueHistorikkSummary {
+  doneCount: number;
+  dismissedCount: number;
+  mrrRisikoHaandtertOre: number;
+  mrrRisikoAvvistOre: number;
+  confirmedSavedMrrOre: number;
+}
+
+export interface RevenueHistorikkWeek {
+  weekStart: string;
+  doneCount: number;
+  dismissedCount: number;
+}
+
+export interface RevenueHistorikkAction {
+  id: string;
+  customerId: string;
+  actionType: string;
+  priority: string;
+  suggestedAction: string | null;
+  estimatedMrrAtRiskOre: number;
+  expectedEffect: string | null;
+  status: string;
+  outcome: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  customer: RevenueActionCustomer;
+  confirmedSavedMrrOre: number | null;
+}
+
+export interface RevenueHistorikkResponse {
+  summary: RevenueHistorikkSummary;
+  weeklyTrend: RevenueHistorikkWeek[];
+  actions: RevenueHistorikkAction[];
+  total: number;
+}
+
+export function useRevenueHistorikk(type?: string, status?: string, limit = 100) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (type) params.set("type", type);
+  if (status) params.set("status", status);
+  return useQuery<RevenueHistorikkResponse>({
+    queryKey: ["/api/admin/revenue/historikk", type ?? "", status ?? "", limit],
+    queryFn: () => fetchJson<RevenueHistorikkResponse>(`/api/admin/revenue/historikk?${params.toString()}`),
+    staleTime: 60_000,
+  });
+}
 
 // =====================================================================
 // Task #3145 — Agent Control Tower: KPIs + runs + config
