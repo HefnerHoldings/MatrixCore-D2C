@@ -149,14 +149,54 @@ function useUrlParams(): { p: string | null; t: string | null } {
   return { p: sp.get("p"), t: sp.get("t") };
 }
 
+function parseStateFromUrl(): { view: ViewMode; filters: TaskFilters } {
+  if (typeof window === "undefined") return { view: "liste", filters: {} };
+  const sp = new URLSearchParams(window.location.search);
+  const viewParam = sp.get("view");
+  const view: ViewMode =
+    (VIEW_MODES as ReadonlyArray<{ id: string }>).some((m) => m.id === viewParam)
+      ? (viewParam as ViewMode)
+      : "liste";
+  const statusesParam = sp.get("statuses");
+  const statuses = statusesParam ? statusesParam.split(",").filter(Boolean) : undefined;
+  const priorityParam = sp.get("priority") as TaskFilters["priority"] | null;
+  const priority = priorityParam || undefined;
+  const dueParam = sp.get("due") as TaskFilters["dueRange"] | null;
+  const dueRange = dueParam || undefined;
+  const assigneesParam = sp.get("assignees");
+  const assigneeUserIds = assigneesParam ? assigneesParam.split(",").filter(Boolean) : undefined;
+  return { view, filters: { statuses, priority, dueRange, assigneeUserIds } };
+}
+
+function buildQueryString(
+  projectId: string | null,
+  taskId: string | null,
+  view: ViewMode,
+  filters: TaskFilters,
+): string {
+  const sp = new URLSearchParams();
+  if (projectId) sp.set("p", projectId);
+  if (taskId) sp.set("t", taskId);
+  if (view !== "liste") sp.set("view", view);
+  if (filters.statuses?.length) sp.set("statuses", filters.statuses.join(","));
+  if (filters.priority) sp.set("priority", filters.priority);
+  if (filters.dueRange) sp.set("due", filters.dueRange);
+  if (filters.assigneeUserIds?.length) sp.set("assignees", filters.assigneeUserIds.join(","));
+  return sp.toString();
+}
+
+function sortedJoin(a?: string[]): string {
+  return (a ?? []).slice().sort().join(",");
+}
+
 export default function ProsjektDetalj() {
   const [, setLocation] = useLocation();
   const params = useUrlParams();
   const projectId = params.p;
-  const [view, setView] = useState<ViewMode>("liste");
+  const initialState = useMemo(() => parseStateFromUrl(), []);
+  const [view, setView] = useState<ViewMode>(initialState.view);
   const [openTaskId, setOpenTaskId] = useState<string | null>(params.t);
-  const [filters, setFilters] = useState<TaskFilters>({});
-  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<TaskFilters>(initialState.filters);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState("");
   const [shareWithTeam, setShareWithTeam] = useState(false);
@@ -165,6 +205,13 @@ export default function ProsjektDetalj() {
 
   // Reflekter ?t=… i state ved første render.
   useEffect(() => { setOpenTaskId(params.t); }, [params.t]);
+
+  // Speile view + filtre i URL via replaceState (spammer ikke Back-knappen).
+  useEffect(() => {
+    const qs = buildQueryString(projectId, openTaskId, view, filters);
+    const newUrl = `${window.location.pathname}?${qs}`;
+    window.history.replaceState(null, "", newUrl);
+  }, [projectId, openTaskId, view, filters]);
 
   const projQ = useQuery<ProjectDetail>({
     queryKey: ["/api/admin/projects", projectId],
@@ -262,7 +309,6 @@ export default function ProsjektDetalj() {
       })).json(),
     onSuccess: (data: { view: SavedView }) => {
       setSaveName(""); setSaveOpen(false); setShareWithTeam(false);
-      setActiveViewId(data.view?.id ?? null);
       invalidateSavedViews();
       toast({ title: data.view?.scope === "project" ? "Team-visning lagret" : "Visning lagret" });
     },
@@ -271,25 +317,34 @@ export default function ProsjektDetalj() {
   const deleteSavedView = useMutation({
     mutationFn: async (id: string) =>
       (await apiRequest("DELETE", `/api/admin/projects/${projectId}/saved-views/${id}`)).json(),
-    onSuccess: (_d, id) => {
-      if (activeViewId === id) setActiveViewId(null);
-      invalidateSavedViews();
-    },
+    onSuccess: () => { invalidateSavedViews(); },
   });
+
+  // activeViewId avledes ved å sammenligne nåværende filtre + view mot lagrede visninger.
+  const activeViewId = useMemo(() => {
+    const views = savedViewsQ.data?.views ?? [];
+    if (!views.length) return null;
+    return views.find((v) => {
+      if (v.viewMode && v.viewMode !== view) return false;
+      const vf = v.filters ?? {};
+      if (sortedJoin(vf.statuses) !== sortedJoin(filters.statuses)) return false;
+      if ((vf.priority ?? "") !== (filters.priority ?? "")) return false;
+      if ((vf.dueRange ?? "") !== (filters.dueRange ?? "")) return false;
+      if (sortedJoin(vf.assigneeUserIds) !== sortedJoin(filters.assigneeUserIds)) return false;
+      return true;
+    })?.id ?? null;
+  }, [filters, view, savedViewsQ.data?.views]);
 
   function applySavedView(v: SavedView) {
     setFilters(v.filters ?? {});
     if (v.viewMode && (VIEW_MODES as ReadonlyArray<{ id: string }>).some((m) => m.id === v.viewMode)) {
       setView(v.viewMode as ViewMode);
     }
-    setActiveViewId(v.id);
   }
   function clearFilters() {
     setFilters({});
-    setActiveViewId(null);
   }
   function toggleStatus(s: string) {
-    setActiveViewId(null);
     setFilters((f) => {
       const cur = new Set(f.statuses ?? []);
       if (cur.has(s)) cur.delete(s); else cur.add(s);
@@ -297,7 +352,6 @@ export default function ProsjektDetalj() {
     });
   }
   function toggleAssignee(id: string) {
-    setActiveViewId(null);
     setFilters((f) => {
       const cur = new Set(f.assigneeUserIds ?? []);
       if (cur.has(id)) cur.delete(id); else cur.add(id);
@@ -387,8 +441,8 @@ export default function ProsjektDetalj() {
             totalCount={allTasks.length}
             onToggleStatus={toggleStatus}
             onToggleAssignee={toggleAssignee}
-            onPriority={(p) => { setActiveViewId(null); setFilters((f) => ({ ...f, priority: p })); }}
-            onDueRange={(d) => { setActiveViewId(null); setFilters((f) => ({ ...f, dueRange: d })); }}
+            onPriority={(p) => { setFilters((f) => ({ ...f, priority: p })); }}
+            onDueRange={(d) => { setFilters((f) => ({ ...f, dueRange: d })); }}
             onClear={clearFilters}
             savedViews={savedViewsQ.data?.views ?? []}
             activeViewId={activeViewId}
