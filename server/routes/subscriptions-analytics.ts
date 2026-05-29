@@ -696,17 +696,49 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
   // GET /api/admin/subscriptions/cancellation-ai-summary?tenantId=...
   //
   // Task #3141 — returnerer siste ukentlige Claude-summary for tenant.
+  // Task #3162 — inkluderer recentResponseCount (fritekst-svar siden forrige analyse).
   // ---------------------------------------------------------------
   app.get("/api/admin/subscriptions/cancellation-ai-summary", requireAdmin, asyncHandler(async (req, res) => {
     const { getSystemSetting } = await import("../storage/fronts");
-    // Task #3141 — tenant-isolasjon: bruk adminens eget tenantContext, ignorer query-parameteret.
-    // Superadmin (tenantContext=null) kan oppgi tenantId i query, men kun hvis den er en kjent
-    // verdi — ignorert hvis den er null/ukjent (fallback til matrixcore).
     const contextTenantId = (req as { tenantContext?: { tenantId: string } | null }).tenantContext?.tenantId;
     const tenantId = contextTenantId ?? "matrixcore";
     const key = `cancellation_survey_ai_summary_${tenantId}`;
     const summary = await getSystemSetting<{ suggestions: string[]; generatedAt: string; basedOn: number }>(key);
-    res.json({ summary: summary ?? null });
+
+    const since = summary ? new Date(summary.generatedAt).toISOString() : new Date(0).toISOString();
+    const countResult = await db.execute<{ count: number }>(sql`
+      SELECT COUNT(*)::int AS count
+      FROM subscription_cancellation_responses
+      WHERE tenant_id = ${tenantId}
+        AND free_text IS NOT NULL
+        AND free_text <> ''
+        AND created_at >= ${since}
+    `);
+    const rawCount = (countResult as unknown as { rows: { count: number }[] }).rows;
+    const recentResponseCount: number = rawCount[0]?.count ?? 0;
+
+    res.json({ summary: summary ?? null, recentResponseCount });
+  }));
+
+  // ---------------------------------------------------------------
+  // POST /api/admin/subscriptions/cancellation-ai-summary/trigger
+  //
+  // Task #3162 — manuell trigger av AI-analyse for nåværende tenant.
+  // ---------------------------------------------------------------
+  app.post("/api/admin/subscriptions/cancellation-ai-summary/trigger", requireAdmin, asyncHandler(async (req, res) => {
+    const { getSystemSetting } = await import("../storage/fronts");
+    const { runCancellationSurveySummaryForTenant } = await import("../scheduler/cancellation-survey-summary");
+    const contextTenantId = (req as { tenantContext?: { tenantId: string } | null }).tenantContext?.tenantId;
+    const tenantId = contextTenantId ?? "matrixcore";
+
+    // Bruk siste analyse-tidspunkt som `since`, slik at triggeren dekker samme
+    // periode som recentResponseCount — all historikk (epoch) hvis ingen analyse finnes.
+    const key = `cancellation_survey_ai_summary_${tenantId}`;
+    const existing = await getSystemSetting<{ generatedAt: string }>(key);
+    const since = existing ? new Date(existing.generatedAt) : undefined;
+
+    await runCancellationSurveySummaryForTenant(tenantId, since);
+    res.json({ ok: true });
   }));
 
   // ---------------------------------------------------------------

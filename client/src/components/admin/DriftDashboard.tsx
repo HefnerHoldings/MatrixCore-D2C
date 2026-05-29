@@ -14,7 +14,7 @@ import {
   TrendingUp,
   Sparkles,
 } from "lucide-react";
-import { useCancellationAiSummary } from "@/hooks/useAdminApi";
+import { useCancellationAiSummary, useTriggerCancellationAiSummary } from "@/hooks/useAdminApi";
 import {
   LineChart,
   Line,
@@ -144,6 +144,7 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
   const [windowKey, setWindowKey] = useState<WindowKey>("24h");
 
   const churnSummaryQuery = useCancellationAiSummary();
+  const triggerChurnSummary = useTriggerCancellationAiSummary();
   const windowOpt = useMemo(
     () => WINDOW_OPTIONS.find(w => w.key === windowKey)!,
     [windowKey],
@@ -672,26 +673,61 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
         </div>
       </DashboardSection>
 
-      {(() => {
-        const summary = churnSummaryQuery.data?.summary;
-        if (churnSummaryQuery.isLoading || !summary) return null;
-        return (
-          <DashboardSection
-            title="Churn-innsikt"
-            description="Siste AI-analyse av kansellerings-årsaker"
-            icon={<Sparkles size={16} />}
-            delay={0.15}
-            testId="section-churn-insight"
-          >
-            <div data-testid="widget-churn-ai-summary-drift">
+      <DashboardSection
+        title="Churn-innsikt"
+        description="AI-analyse av kansellerings-årsaker"
+        icon={<Sparkles size={16} />}
+        delay={0.15}
+        testId="section-churn-insight"
+      >
+        <div data-testid="widget-churn-ai-summary-drift">
+          {churnSummaryQuery.isLoading ? (
+            <p className="text-xs text-stone-400 italic" data-testid="state-churn-loading">
+              Henter analyse…
+            </p>
+          ) : churnSummaryQuery.isError ? (
+            <p className="text-xs text-stone-600 border border-stone-200 bg-stone-50 px-3 py-2" data-testid="state-churn-error">
+              Kunne ikke hente churn-analyse.
+            </p>
+          ) : !churnSummaryQuery.data?.summary ? (
+            <div data-testid="state-churn-empty">
+              <p className="text-xs text-stone-500 mb-2">
+                Ingen AI-analyse tilgjengelig ennå.
+                {(churnSummaryQuery.data?.recentResponseCount ?? 0) > 0 && (
+                  <span className="ml-1">
+                    {churnSummaryQuery.data!.recentResponseCount} svar venter på analyse.
+                  </span>
+                )}
+              </p>
+              <button
+                onClick={() => triggerChurnSummary.mutate()}
+                disabled={triggerChurnSummary.isPending}
+                className="text-[11px] font-medium text-stone-500 hover:text-stone-700 border border-stone-200 px-2.5 py-1 transition-colors disabled:opacity-50"
+                data-testid="btn-trigger-churn-analysis"
+              >
+                {triggerChurnSummary.isPending ? "Analyserer…" : "Kjør analyse nå"}
+              </button>
+              {triggerChurnSummary.isError && (
+                <p className="text-[10px] text-stone-500 mt-1" data-testid="state-churn-trigger-error">
+                  Analysen feilet. Prøv igjen.
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
               <div className="flex items-center justify-between mb-2">
                 <p className="text-[10px] text-stone-400">
-                  Claude-analyse · {summary.basedOn} svar ·{" "}
-                  {new Date(summary.generatedAt).toLocaleDateString("nb-NO")}
+                  Claude-analyse · {churnSummaryQuery.data.summary.basedOn} svar ·{" "}
+                  {new Date(churnSummaryQuery.data.summary.generatedAt).toLocaleDateString("nb-NO")}
                 </p>
+                {(churnSummaryQuery.data.recentResponseCount ?? 0) > 0 && (
+                  <span className="text-[10px] text-stone-400" data-testid="text-churn-new-responses">
+                    +{churnSummaryQuery.data.recentResponseCount} nye svar
+                  </span>
+                )}
               </div>
               <ul className="space-y-1.5 mb-3" data-testid="churn-ai-suggestions-drift">
-                {summary.suggestions.slice(0, 3).map((s, i) => (
+                {churnSummaryQuery.data.summary.suggestions.slice(0, 3).map((s, i) => (
                   <li key={i} className="flex gap-2 text-[12px] text-stone-700">
                     <span className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 text-amber-700 text-[9px] font-bold grid place-items-center">
                       {i + 1}
@@ -709,10 +745,10 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
                   Full rapport →
                 </button>
               )}
-            </div>
-          </DashboardSection>
-        );
-      })()}
+            </>
+          )}
+        </div>
+      </DashboardSection>
 
       <DashboardSection title="Bakgrunnsjobber" icon={<Clock size={16} />}>
         <JobsPanel />

@@ -4933,10 +4933,23 @@ export function useCancellationSurveyReport(days = 90) {
 }
 
 export function useCancellationAiSummary() {
-  return useQuery<{ summary: CancellationAiSummary | null }>({
+  return useQuery<{ summary: CancellationAiSummary | null; recentResponseCount: number }>({
     queryKey: ["/api/admin/subscriptions/cancellation-ai-summary"],
     queryFn: () => fetchJson("/api/admin/subscriptions/cancellation-ai-summary"),
     staleTime: 60 * 60 * 1000,
+  });
+}
+
+export function useTriggerCancellationAiSummary() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/subscriptions/cancellation-ai-summary/trigger", {});
+      return (await res.json()) as { ok: boolean };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/subscriptions/cancellation-ai-summary"] });
+    },
   });
 }
 
