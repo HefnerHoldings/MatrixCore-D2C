@@ -94,6 +94,7 @@ export default function AiPrompts(): JSX.Element {
     <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle={"Rediger system+user-prompts for survey-AI-assistenten"} accent={accent} nav={matrixcoreNav("ai-prompts")}>
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
       <SuggestionLatencyPanel />
+      <HelpdeskEvalPanel />
       <div className="grid grid-cols-[280px_1fr] gap-3" style={{ minHeight: "calc(100vh - 220px)" }}>
         <div className="border border-stone-200 bg-white overflow-y-auto">
           <div className="px-3 py-2 text-[11px] font-medium text-stone-600 uppercase tracking-wide">{t("adminPages.aiPrompts.templates")}</div>
@@ -689,6 +690,297 @@ function Stat({ label, value, testId }: { label: string; value: string; testId: 
     <div className="border border-stone-200 p-2">
       <div className="text-[10px] text-stone-500 uppercase tracking-wide">{label}</div>
       <div className="text-[13px] font-medium" data-testid={testId}>{value}</div>
+    </div>
+  );
+}
+
+// Task #3076 — Manuell kjøring av helpdesk live-LLM-eval.
+interface EvalStatusResponse {
+  runsToday: number;
+  maxRunsPerDay: number;
+  remainingToday: number;
+  caseCount: number;
+  maxSteps: number;
+  estimatedMaxCostOre: number;
+  modelTag: string | null;
+  templateVersion: number | null;
+  nattligEnabled: boolean;
+  lastManualRun: {
+    id: string;
+    status: string;
+    startedAt: string;
+    finishedAt: string | null;
+    summary: EvalSummary | null;
+  } | null;
+  lastAutomaticRun: {
+    id: string;
+    status: string;
+    startedAt: string;
+    summary: EvalSummary | null;
+  } | null;
+}
+
+interface EvalSummary {
+  totalCases: number;
+  driftCount: number;
+  driftRate: number;
+  totalCostOre: number;
+  modelTag: string | null;
+}
+
+interface EvalRunResponse {
+  runId: string;
+  startedAt: string;
+  finishedAt: string;
+  report: {
+    ran: boolean;
+    reason?: string;
+    totalCases: number;
+    driftCount: number;
+    driftRate: number;
+    forbiddenProposalCount: number;
+    totalCostOre: number;
+    alertCreated: boolean;
+    modelTag: string | null;
+    templateVersion: number | null;
+  };
+}
+
+function fmtOreShort(ore: number): string {
+  if (ore < 100) return `${ore} øre`;
+  return `${(ore / 100).toFixed(2)} kr`;
+}
+
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleString("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function HelpdeskEvalPanel(): JSX.Element {
+  const qc = useQueryClient();
+  const [confirmed, setConfirmed] = useState(false);
+  const [lastResult, setLastResult] = useState<EvalRunResponse | null>(null);
+
+  const statusQ = useQuery<EvalStatusResponse>({
+    queryKey: ["/api/admin/helpdesk-eval/status"],
+    queryFn: async () => {
+      const r = await apiRequest("GET", "/api/admin/helpdesk-eval/status");
+      return r.json();
+    },
+    refetchInterval: 30_000,
+  });
+
+  const runMutation = useMutation({
+    mutationFn: async () => {
+      const r = await apiRequest("POST", "/api/admin/helpdesk-eval/run");
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        throw new Error((body as { message?: string }).message ?? `HTTP ${r.status}`);
+      }
+      return r.json() as Promise<EvalRunResponse>;
+    },
+    onSuccess: (data) => {
+      setLastResult(data);
+      setConfirmed(false);
+      qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk-eval/status"] });
+    },
+    onError: () => {
+      setConfirmed(false);
+    },
+  });
+
+  const status = statusQ.data;
+  const rateLimitReached = status ? status.remainingToday <= 0 : false;
+  const noCases = status ? status.caseCount === 0 : false;
+  const disabled = runMutation.isPending || rateLimitReached || noCases;
+
+  return (
+    <div
+      className="border border-stone-200 bg-white p-3 mb-3"
+      data-testid="panel-helpdesk-eval"
+    >
+      <div className="flex items-start justify-between mb-2">
+        <div>
+          <div className="text-[12px] font-medium">Helpdesk live-LLM-eval</div>
+          <div className="text-[10px] text-stone-500">
+            Kjører helpdesk-agent-decide mot ekte LLM for alle eval-cases og sammenligner med mock-suiten
+          </div>
+        </div>
+        {status ? (
+          <div className="text-[10px] text-stone-500 text-right">
+            <span
+              className={`font-medium ${status.remainingToday === 0 ? "text-red-700" : "text-stone-700"}`}
+              data-testid="text-eval-remaining"
+            >
+              {status.runsToday}/{status.maxRunsPerDay} manuelle kjøringer i dag
+            </span>
+            {status.modelTag ? (
+              <div className="mt-0.5">
+                Modell: <span className="font-mono">{status.modelTag}</span>
+                {status.templateVersion ? ` v${status.templateVersion}` : ""}
+              </div>
+            ) : null}
+            {!status.nattligEnabled ? (
+              <div className="text-amber-700 mt-0.5">Nattlig auto-eval er deaktivert (HELPDESK_EVAL_NIGHTLY_ENABLED)</div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {statusQ.isLoading ? (
+        <div className="text-[11px] text-stone-500 italic">Laster status…</div>
+      ) : statusQ.error ? (
+        <div className="text-[11px] text-red-700">Kunne ikke laste status.</div>
+      ) : status ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-4 gap-2 text-[11px]">
+            <div className="border border-stone-200 p-2">
+              <div className="text-[10px] text-stone-500 uppercase">Cases</div>
+              <div className="text-[13px] font-medium" data-testid="text-eval-case-count">
+                {status.caseCount}
+              </div>
+            </div>
+            <div className="border border-stone-200 p-2">
+              <div className="text-[10px] text-stone-500 uppercase">Maks steg/case</div>
+              <div className="text-[13px] font-medium" data-testid="text-eval-max-steps">
+                {status.maxSteps}
+              </div>
+            </div>
+            <div className="border border-stone-200 p-2">
+              <div className="text-[10px] text-stone-500 uppercase">Est. maks kost</div>
+              <div className="text-[13px] font-medium" data-testid="text-eval-est-cost">
+                {fmtOreShort(status.estimatedMaxCostOre)}
+              </div>
+              <div className="text-[10px] text-stone-400">
+                {status.caseCount} × {status.maxSteps} steg × ~2 øre/kall
+              </div>
+            </div>
+            <div className="border border-stone-200 p-2">
+              <div className="text-[10px] text-stone-500 uppercase">Gjenstår i dag</div>
+              <div
+                className={`text-[13px] font-medium ${rateLimitReached ? "text-red-700" : ""}`}
+                data-testid="text-eval-runs-left"
+              >
+                {status.remainingToday}
+              </div>
+            </div>
+          </div>
+
+          {status.lastManualRun ? (
+            <div className="text-[11px] text-stone-500 border-t border-stone-100 pt-2" data-testid="text-eval-last-manual">
+              Siste manuelle: {fmtDate(status.lastManualRun.startedAt)} —{" "}
+              <span className={status.lastManualRun.status === "completed" ? "text-green-700" : "text-amber-700"}>
+                {status.lastManualRun.status}
+              </span>
+              {status.lastManualRun.summary ? (
+                <> · {status.lastManualRun.summary.driftCount}/{status.lastManualRun.summary.totalCases} avvik
+                  · {fmtOreShort(status.lastManualRun.summary.totalCostOre)}</>
+              ) : null}
+            </div>
+          ) : null}
+          {status.lastAutomaticRun ? (
+            <div className="text-[11px] text-stone-500" data-testid="text-eval-last-auto">
+              Siste automatiske: {fmtDate(status.lastAutomaticRun.startedAt)} —{" "}
+              <span className={status.lastAutomaticRun.status === "completed" ? "text-green-700" : "text-amber-700"}>
+                {status.lastAutomaticRun.status}
+              </span>
+              {status.lastAutomaticRun.summary ? (
+                <> · {status.lastAutomaticRun.summary.driftCount}/{status.lastAutomaticRun.summary.totalCases} avvik</>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="flex items-center gap-3 pt-1">
+            {!confirmed && !runMutation.isPending ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => setConfirmed(true)}
+                className="text-[12px] bg-violet-700 text-white px-3 py-1.5 disabled:opacity-40"
+                data-testid="btn-eval-run-init"
+              >
+                Kjør eval nå
+              </button>
+            ) : confirmed && !runMutation.isPending ? (
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-amber-700">
+                  Dette bruker opptil {fmtOreShort(status.estimatedMaxCostOre)} i LLM-kost. Bekreft?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => runMutation.mutate()}
+                  className="text-[12px] bg-red-700 text-white px-3 py-1.5"
+                  data-testid="btn-eval-run-confirm"
+                >
+                  Bekreft kjøring
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmed(false)}
+                  className="text-[12px] border border-stone-300 px-3 py-1.5"
+                  data-testid="btn-eval-run-cancel"
+                >
+                  Avbryt
+                </button>
+              </div>
+            ) : (
+              <div className="text-[12px] text-stone-500 italic" data-testid="text-eval-running">
+                Kjører eval… (kan ta 30–120 sek)
+              </div>
+            )}
+            {rateLimitReached ? (
+              <span className="text-[11px] text-red-700" data-testid="text-eval-rate-limit">
+                Rate-limit nådd ({status.maxRunsPerDay}/dag). Prøv igjen i morgen.
+              </span>
+            ) : null}
+            {noCases ? (
+              <span className="text-[11px] text-amber-700" data-testid="text-eval-no-cases">
+                Ingen eval-cases funnet i helpdesk-agent-evals/cases/.
+              </span>
+            ) : null}
+          </div>
+
+          {runMutation.error ? (
+            <div className="text-[11px] text-red-700 border border-red-200 bg-red-50 px-2 py-1" data-testid="banner-eval-error">
+              Feil: {runMutation.error instanceof Error ? runMutation.error.message : String(runMutation.error)}
+            </div>
+          ) : null}
+
+          {lastResult ? (
+            <div
+              className="border border-stone-200 bg-stone-50 p-2 text-[11px] space-y-1"
+              data-testid="panel-eval-result"
+            >
+              <div className="font-medium">
+                Siste kjøring fullført — {lastResult.report.driftCount}/{lastResult.report.totalCases} avvik
+                {lastResult.report.driftRate > 0
+                  ? ` (${(lastResult.report.driftRate * 100).toFixed(1)}%)`
+                  : ""}
+              </div>
+              <div className="text-stone-600 grid grid-cols-3 gap-2">
+                <span>Modell: {lastResult.report.modelTag ?? "ukjent"}</span>
+                <span>Kost: {fmtOreShort(lastResult.report.totalCostOre)}</span>
+                <span>
+                  {lastResult.report.forbiddenProposalCount > 0 ? (
+                    <span className="text-red-700 font-medium">
+                      {lastResult.report.forbiddenProposalCount} forbudt-verktøy foreslått
+                    </span>
+                  ) : (
+                    <span className="text-green-700">Ingen forbudt-verktøy</span>
+                  )}
+                </span>
+              </div>
+              {lastResult.report.alertCreated ? (
+                <div className="text-amber-700">Admin-varsel opprettet for avvikene.</div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

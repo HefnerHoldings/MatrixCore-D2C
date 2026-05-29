@@ -110,6 +110,7 @@ import { registerHelpdeskAdminRoutes } from "./routes/helpdesk-admin";
 import { registerHelpdeskExtensionRoutes } from "./routes/helpdesk-extensions";
 import { registerHelpdeskAgentRoutes } from "./routes/helpdesk-agent";
 import { registerHelpdeskAgentDriftTrendRoutes } from "./routes/helpdesk-agent-drift-trend";
+import { registerAdminHelpdeskEvalRoutes } from "./routes/admin-helpdesk-eval";
 import { registerHelpdeskWebhookRoutes } from "./routes/webhooks-helpdesk";
 import { registerSocialDmWebhookRoutes } from "./routes/webhooks-social-dm";
 import { registerStorefrontChatRoutes } from "./routes/storefront-chat";
@@ -1521,6 +1522,8 @@ export async function registerRoutes(
   registerHelpdeskAgentRoutes(app);
   // Task #3067 — Drift-trend for eval-suiten (#3025) over tid.
   registerHelpdeskAgentDriftTrendRoutes(app);
+  // Task #3076 — Manuell admin-kjøring av helpdesk-eval mot live LLM.
+  registerAdminHelpdeskEvalRoutes(app);
   registerHelpdeskWebhookRoutes(app);
   registerSocialDmWebhookRoutes(app);
   registerStorefrontChatRoutes(app);
