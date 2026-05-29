@@ -20,6 +20,7 @@ import { getEventDestinationAdapter } from "../services/cdp/destinations/events-
 import { requiredConsentForEvent } from "@shared/contracts/cdp-activation";
 import { getSystemSetting, setSystemSetting } from "../storage/fronts";
 import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
+import { assertSafeUrl, UnsafeUrlError } from "../services/safe-url-fetch";
 import {
   SNOOZE_SETTING_KEY,
   cdpDestinationAlertRecipientsSchema,
@@ -503,6 +504,18 @@ export function registerAdminCdpActivationRoutes(app: Express): void {
     const parsed = cdpDestinationAlertTenantSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    }
+    // SSRF-vern: Slack incoming-webhook-URL må peke til et eksternt,
+    // offentlig nettsted — ikke localhost, private IP-ranges eller
+    // interne domener. Zod .url() validerer kun syntaks; assertSafeUrl
+    // gjør den faktiske SSRF-sjekken i tråd med codebase-konvensjonen.
+    if (parsed.data.slackWebhook) {
+      try {
+        assertSafeUrl(parsed.data.slackWebhook);
+      } catch (err) {
+        const msg = err instanceof UnsafeUrlError ? err.message : "Ugyldig Slack-webhook-URL";
+        return res.status(400).json({ error: "invalid_slack_webhook", message: msg });
+      }
     }
     try {
       const cfg = await loadRecipientsConfig();

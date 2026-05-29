@@ -366,7 +366,7 @@ function WatchdogRecipientsPanel() {
       const res = await apiRequest("PUT", "/api/admin/cdp/activation/alert-recipients", body);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        const msg = err.issues?.[0]?.message ?? err.error ?? "save_failed";
+        const msg = err.issues?.[0]?.message ?? err.message ?? err.error ?? "save_failed";
         throw new Error(msg);
       }
       return res.json();
@@ -1198,7 +1198,7 @@ function TenantOverrideEditor({ tenantId, tenantName, initial, onClose, onSaved 
       );
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        const msg = err.issues?.[0]?.message ?? err.error ?? "save_failed";
+        const msg = err.issues?.[0]?.message ?? err.message ?? err.error ?? "save_failed";
         throw new Error(msg);
       }
       return res.json();
