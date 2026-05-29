@@ -1,9 +1,12 @@
 // Task #2467 — WebSocket-bro for helpdesk chat + admin-innboks.
 //
-// To moduser på samme path `/ws/helpdesk?mode=admin|visitor`:
+// Tre moduser på samme path `/ws/helpdesk?mode=admin|agent|visitor`:
 //   - admin: validerer admin-cookie (samme oppskrift som orb-realtime), løser
 //     ut tenantId fra session.activeOrgId/frontId og abonnerer på alle
 //     events i tenant-en. Brukes av `HelpdeskInnboks.tsx`.
+//   - agent: alias for admin men registrerer i tillegg brukeren i
+//     agentPresence-kartet slik at `/api/storefront/v1/chat/availability`
+//     kan returnere et ekte `agentsOnline`-tall (Task #2923).
 //   - visitor: krever `sessionId` + `visitorId` query-params som matcher en
 //     `helpdesk_chat_sessions`-rad. Abonnerer kun på events for den ene
 //     sesjonen / dens linked ticket. Brukes av storefront `ChatBubble`.
@@ -26,6 +29,31 @@ import {
 
 const TAG = "HelpdeskRealtime";
 const HEARTBEAT_MS = 25_000;
+
+// Task #2923 — In-memory agent-tilstedeværelse.
+// Kart: tenantId → Set av userId-er med aktiv mode=agent-tilkobling.
+// In-memory er tilstrekkelig for én node. I multi-node-oppsett
+// vil kun lokale tilkoblinger telles — det er bedre enn å stole
+// blindt på åpningstid når ingen faktisk sitter på vakt.
+const agentPresence = new Map<string, Set<string>>();
+
+function addAgentPresence(tenantId: string, userId: string): void {
+  let bucket = agentPresence.get(tenantId);
+  if (!bucket) { bucket = new Set(); agentPresence.set(tenantId, bucket); }
+  bucket.add(userId);
+}
+
+function removeAgentPresence(tenantId: string, userId: string): void {
+  const bucket = agentPresence.get(tenantId);
+  if (!bucket) return;
+  bucket.delete(userId);
+  if (bucket.size === 0) agentPresence.delete(tenantId);
+}
+
+/** Antall agenter med aktiv mode=agent WS-tilkobling for gitt tenant. */
+export function getAgentsOnline(tenantId: string): number {
+  return agentPresence.get(tenantId)?.size ?? 0;
+}
 
 interface AdminAuth {
   ok: true;
@@ -123,16 +151,51 @@ export function setupHelpdeskRealtimeWebSocket(server: Server): WebSocketServer 
       if (heartbeat) { clearInterval(heartbeat); heartbeat = null; }
     };
 
-    if (mode === "admin") {
+    if (mode === "admin" || mode === "agent") {
       const auth = await validateAdmin(req);
       if (!auth) { ws.close(4401, "unauthorized"); return; }
-      const tenantId = auth.tenantId;
+      const { tenantId, userId } = auth;
+
+      // Task #2923 — mode=agent registrerer agenten som tilgjengelig.
+      if (mode === "agent") {
+        addAgentPresence(tenantId, userId);
+        logger.info(TAG, `agent presence ON (tenant=${tenantId}, user=${userId})`);
+      }
+
       unsubscribe = helpdeskEventBus.subscribeTenant(tenantId, (ev) => {
-        // Skjul interne notater fra non-admin (admin ser alt — pass through).
         safeSend(ws, { type: "helpdesk.event", event: ev satisfies HelpdeskEvent });
       });
+
+      const origTeardown = teardown;
+      const teardownWithPresence = () => {
+        if (mode === "agent") {
+          removeAgentPresence(tenantId, userId);
+          logger.info(TAG, `agent presence OFF (tenant=${tenantId}, user=${userId})`);
+        }
+        origTeardown();
+      };
+
+      ws.on("close", () => { teardownWithPresence(); });
+      ws.on("error", (err) => {
+        logger.warn(TAG, "ws error", { error: err.message });
+        teardownWithPresence();
+      });
+
       safeSend(ws, { type: "helpdesk.ready", mode, tenantId });
-      logger.info(TAG, `admin subscribed (tenant=${tenantId}, user=${auth.userId})`);
+      logger.info(TAG, `${mode} subscribed (tenant=${tenantId}, user=${userId})`);
+
+      heartbeat = setInterval(() => {
+        if (!alive) return;
+        if (ws.readyState !== WebSocket.OPEN) return;
+        try { ws.ping(); } catch { /* noop */ }
+      }, HEARTBEAT_MS);
+      ws.on("message", (raw: Buffer) => {
+        try {
+          const msg = JSON.parse(raw.toString());
+          if (msg?.type === "ping") safeSend(ws, { type: "pong", at: Date.now() });
+        } catch { /* noop */ }
+      });
+      return;
     } else if (mode === "visitor") {
       const auth = await validateVisitor(url);
       if (!auth) { ws.close(4401, "unauthorized"); return; }

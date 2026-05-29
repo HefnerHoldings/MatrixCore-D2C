@@ -22,6 +22,7 @@ import {
   uploadRequiredHeadersFor,
 } from "../replit_integrations/object_storage/objectStorage";
 import { findNextTransition, getBusinessHours, isOpenAt } from "../services/helpdesk/business-hours";
+import { getAgentsOnline } from "../helpdesk-realtime";
 
 const TAG = "StorefrontChat";
 
@@ -377,7 +378,13 @@ export function registerStorefrontChatRoutes(app: Express): void {
     try {
       const hours = await getBusinessHours(front.tenantId);
       const now = new Date();
-      const open = isOpenAt(hours, now);
+      const withinBusinessHours = isOpenAt(hours, now);
+      // Task #2923 — Sjekk ekte agent-tilstedeværelse. Hvis vi er innenfor
+      // åpningstid men ingen agenter er logget på med mode=agent, er chatten
+      // reelt sett stengt. Vi skiller mellom withinBusinessHours og open
+      // slik at nextOpenAt/nextCloseAt fortsatt beregnes korrekt.
+      const agentsOnline = getAgentsOnline(front.tenantId);
+      const open = withinBusinessHours && agentsOnline > 0;
 
       // Snitt-svartid: hent siste 50 web_chat-saker med first_response_at
       // i løpet av de siste 14 dagene. Faller tilbake til null hvis vi
@@ -419,12 +426,15 @@ export function registerStorefrontChatRoutes(app: Express): void {
         estimatedWaitMinutes = Math.max(1, Math.round(avgMinutes * (1 + 0.25 * queueDepth)));
       }
 
-      const nextOpenAt = open ? null : findNextTransition(hours, now, "open");
-      const nextCloseAt = open ? findNextTransition(hours, now, "close") : null;
+      // Bruk withinBusinessHours for tidspunkt-beregninger slik at nextOpenAt
+      // og nextCloseAt reflekterer åpningstid-skjemaet, ikke agent-tilstedeværelse.
+      const nextOpenAt = withinBusinessHours ? null : findNextTransition(hours, now, "open");
+      const nextCloseAt = withinBusinessHours ? findNextTransition(hours, now, "close") : null;
 
       res.setHeader("Cache-Control", "public, max-age=30");
       res.json({
         isOpen: open,
+        agentsOnline,
         timezone: hours.timezone,
         nextOpenAt: nextOpenAt ? nextOpenAt.toISOString() : null,
         nextCloseAt: nextCloseAt ? nextCloseAt.toISOString() : null,
@@ -436,7 +446,7 @@ export function registerStorefrontChatRoutes(app: Express): void {
       logger.warn(TAG, "availability lookup failed", { error: String(err) });
       // Fail-open så widgeten alltid kan rendere; widgeten faller
       // tilbake til default-greeting når feltene mangler.
-      res.json({ isOpen: true, timezone: "Europe/Oslo", nextOpenAt: null, nextCloseAt: null, estimatedWaitMinutes: null, queueDepth: 0, avgFirstResponseMinutes: null });
+      res.json({ isOpen: true, agentsOnline: 0, timezone: "Europe/Oslo", nextOpenAt: null, nextCloseAt: null, estimatedWaitMinutes: null, queueDepth: 0, avgFirstResponseMinutes: null });
     }
   });
 

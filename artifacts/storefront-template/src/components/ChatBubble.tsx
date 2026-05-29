@@ -102,6 +102,7 @@ function storeSessionId(id: string) {
 
 interface Availability {
   isOpen: boolean;
+  agentsOnline: number;
   timezone: string;
   nextOpenAt: string | null;
   nextCloseAt: string | null;
@@ -486,6 +487,10 @@ export function ChatBubble() {
       } else {
         statusText = "Online — vi svarer så snart vi kan";
       }
+    } else if (availability.agentsOnline === 0 && availability.nextCloseAt == null && availability.nextOpenAt == null) {
+      // Innenfor åpningstid, men ingen agenter er på vakt akkurat nå.
+      statusDotColor = "#f59e0b";
+      statusText = "Offline — ingen agenter tilgjengelig nå";
     } else {
       statusDotColor = "#9ca3af";
       const when = formatNextOpen(availability.nextOpenAt, availability.timezone);
