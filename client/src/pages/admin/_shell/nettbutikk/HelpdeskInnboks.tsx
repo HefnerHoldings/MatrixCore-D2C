@@ -119,6 +119,12 @@ interface MessageAttachment {
   size: number;
 }
 
+interface OrbKbSource {
+  id: string;
+  title: string;
+  score: number;
+}
+
 interface TicketMessage {
   id: string;
   authorKind: "customer" | "agent" | "orb" | "system";
@@ -131,6 +137,8 @@ interface TicketMessage {
   dispatchMeta?: DispatchMeta | null;
   // Task #2912 — bilde-vedlegg som kunden laster opp i chat-widgeten.
   attachments?: MessageAttachment[] | null;
+  // Task #3082 — KB-artikler Orb brukte som kontekst for dette svaret.
+  orbMeta?: { kbSources?: OrbKbSource[]; confidence?: number; intent?: string; handoff?: boolean; reason?: string } | null;
 }
 
 interface Macro { id: string; name: string; bodyTemplate: string }
@@ -1590,6 +1598,40 @@ function TicketDetail({
                 )}
               </div>
               <div className="whitespace-pre-wrap">{m.bodyText}</div>
+              {/* Task #3082 — KB-kilder Orb brukte i dette svaret. */}
+              {m.authorKind === "orb" && Array.isArray(m.orbMeta?.kbSources) && m.orbMeta!.kbSources!.length > 0 && (
+                <details
+                  data-testid={`orb-kb-sources-${m.id}`}
+                  className="mt-2 border-t border-amber-500/20 pt-1.5"
+                >
+                  <summary
+                    className="cursor-pointer select-none text-[10px] text-amber-300/70 hover:text-amber-200 tracking-wide uppercase font-semibold"
+                    data-testid={`orb-kb-sources-toggle-${m.id}`}
+                  >
+                    Kilder ({m.orbMeta!.kbSources!.length})
+                  </summary>
+                  <ul className="mt-1.5 space-y-1" data-testid={`orb-kb-sources-list-${m.id}`}>
+                    {m.orbMeta!.kbSources!.map((src, si) => (
+                      <li key={src.id} className="flex items-center gap-1.5 text-[11px]" data-testid={`orb-kb-source-${m.id}-${si}`}>
+                        <span className="text-amber-400/60 shrink-0 tabular-nums w-4 text-right">{si + 1}.</span>
+                        <a
+                          href={`/admin/nettbutikk/helpdesk-kb?article=${encodeURIComponent(src.id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`orb-kb-source-link-${m.id}-${si}`}
+                          className="truncate text-amber-200/80 hover:text-amber-100 hover:underline underline-offset-2"
+                          title={`Åpne KB-artikkel (score: ${src.score})`}
+                        >
+                          {src.title}
+                        </a>
+                        <span className="shrink-0 text-amber-500/40 tabular-nums text-[10px]">
+                          {Math.round(src.score * 100)}%
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {/* Task #2912 — bilde-vedlegg fra chat-widget. Klikk åpner full-størrelse i ny fane. */}
               {Array.isArray(m.attachments) && m.attachments.length > 0 && (
                 <div

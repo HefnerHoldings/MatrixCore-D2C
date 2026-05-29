@@ -13,7 +13,6 @@ import {
   type HelpdeskKbArticleVersion,
 } from "@shared/schema";
 import { embedKbQuery, loadKbArticleEmbeddings } from "./kb-embeddings";
-import { logger } from "../../logger";
 
 const TAG = "HelpdeskKb";
 

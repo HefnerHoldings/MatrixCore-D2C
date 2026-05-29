@@ -323,7 +323,17 @@ export function registerStorefrontChatRoutes(app: Express): void {
       await appendMessage({
         tenantId: front.tenantId, ticketId, authorKind: "orb",
         bodyText: orb.reply,
-        orbMeta: { confidence: orb.confidence, intent: orb.intent },
+        orbMeta: {
+          confidence: orb.confidence,
+          intent: orb.intent,
+          // Task #3082 — lagre hvilke KB-artikler Orb brukte slik at
+          // admin kan kvalitetssikre treffene i ticket-tidslinjen.
+          kbSources: kbMatches.map((m) => ({
+            id: m.article.id,
+            title: m.article.title,
+            score: Math.round(m.score * 1000) / 1000,
+          })),
+        },
       });
       await db.update(helpdeskTickets).set({
         orbConfidence: orb.confidence, intent: orb.intent,

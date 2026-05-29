@@ -1,7 +1,7 @@
 // Task #2466 / #3023 — Helpdesk knowledge-base. Admin-CRUD for interne
 // artikler med rik markdown-editor (Skriv/Forhåndsvis), front-/språk-scope,
 // versjons-historikk og KB-gap-panel ved siden av artikkel-listen.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, nettbutikkNav } from "../shared/_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -311,6 +311,21 @@ export default function HelpdeskKb() {
   const articles = listQ.data?.articles ?? [];
   const gaps = gapsQ.data?.gaps ?? [];
   const versions = versionsQ.data?.versions ?? [];
+
+  // Task #3082 — Støtt ?article=<id> fra KB-kilde-lenker i Orb-svar.
+  // Kjøres én gang etter at artikkellisten er lastet.
+  const deepLinkHandled = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandled.current || articles.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const articleId = params.get("article");
+    if (!articleId) return;
+    const found = articles.find((a) => a.id === articleId);
+    if (found) {
+      deepLinkHandled.current = true;
+      editArticle(found);
+    }
+  }, [articles]);
 
   const frontName = useMemo(() => {
     const map = new Map(fronts.map((f) => [f.id, f.name] as const));
