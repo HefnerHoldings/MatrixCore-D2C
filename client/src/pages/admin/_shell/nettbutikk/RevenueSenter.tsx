@@ -35,12 +35,14 @@ import {
   useTriggerAgentEval,
   useBackfillAgentOutcomes,
   useApproveAgentRun,
+  useAdminTeam,
   formatOreAsKr,
   type RevenueAction,
   type RevenueProfile,
   type AgentKpi,
   type AgentRun,
   type AgentKpiWeekPoint,
+  type AdminTeamMember,
 } from "@/hooks/useAdminApi";
 import { useAdminRole } from "@/hooks/useAdminRole";
 import { useToast } from "@/hooks/use-toast";
@@ -172,9 +174,108 @@ function OutcomeInput({
 }
 
 // -----------------------------------------------------------------------
+// Assignee avatar / initials helper
+// -----------------------------------------------------------------------
+function MemberAvatar({ member, size = "sm" }: { member: AdminTeamMember; size?: "sm" | "xs" }) {
+  const sizeClass = size === "xs" ? "w-4 h-4 text-[8px]" : "w-5 h-5 text-[9px]";
+  const initials = member.name
+    .split(" ")
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+  if (member.avatarUrl) {
+    return (
+      <img
+        src={member.avatarUrl}
+        alt={member.name}
+        className={`${sizeClass} rounded-full object-cover shrink-0`}
+      />
+    );
+  }
+  return (
+    <span
+      className={`${sizeClass} rounded-full bg-blue-100 text-blue-700 font-semibold flex items-center justify-center shrink-0`}
+    >
+      {initials}
+    </span>
+  );
+}
+
+// -----------------------------------------------------------------------
+// Inline assignee picker
+// -----------------------------------------------------------------------
+function AssigneePicker({
+  actionId,
+  currentAssignedTo,
+  team,
+}: {
+  actionId: string;
+  currentAssignedTo: string | null;
+  team: AdminTeamMember[];
+}) {
+  const patch = usePatchRevenueAction();
+  const [open, setOpen] = useState(false);
+
+  const assigned = team.find((m) => m.id === currentAssignedTo) ?? null;
+
+  const handleSelect = (memberId: string | null) => {
+    setOpen(false);
+    patch.mutate({ id: actionId, assignedTo: memberId });
+  };
+
+  return (
+    <div className="relative" data-testid={`assignee-picker-${actionId}`}>
+      <button
+        className="flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded px-1.5 py-0.5 transition-colors"
+        onClick={() => setOpen((x) => !x)}
+        disabled={patch.isPending}
+        data-testid={`btn-assignee-${actionId}`}
+        title={assigned ? `Tildelt: ${assigned.name}` : "Tildel til…"}
+      >
+        {assigned ? (
+          <>
+            <MemberAvatar member={assigned} size="xs" />
+            <span className="max-w-[80px] truncate">{assigned.name}</span>
+          </>
+        ) : (
+          <span className="text-slate-400 italic">Tildel til…</span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute z-20 top-full left-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg py-1 min-w-[160px]">
+          <button
+            className="w-full text-left px-3 py-1.5 text-xs text-slate-500 hover:bg-slate-50 flex items-center gap-2"
+            onClick={() => handleSelect(null)}
+            data-testid={`assignee-option-none-${actionId}`}
+          >
+            <span className="w-5 h-5 rounded-full border-2 border-dashed border-slate-300 shrink-0" />
+            Ikke tildelt
+          </button>
+          {team.map((m) => (
+            <button
+              key={m.id}
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-slate-50 flex items-center gap-2 ${
+                m.id === currentAssignedTo ? "bg-blue-50 text-blue-700 font-medium" : "text-slate-700"
+              }`}
+              onClick={() => handleSelect(m.id)}
+              data-testid={`assignee-option-${m.id}-${actionId}`}
+            >
+              <MemberAvatar member={m} size="xs" />
+              <span className="truncate">{m.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------
 // Action row
 // -----------------------------------------------------------------------
-function ActionRow({ action }: { action: RevenueAction }) {
+function ActionRow({ action, team }: { action: RevenueAction; team: AdminTeamMember[] }) {
   const patch = usePatchRevenueAction();
   const [expanded, setExpanded] = useState(false);
   const [closingWith, setClosingWith] = useState<"done" | "dismissed" | null>(null);
@@ -252,6 +353,11 @@ function ActionRow({ action }: { action: RevenueAction }) {
             {action.churnProbability !== null && (
               <span>Churn-risiko: <span className="text-orange-600 font-semibold">{action.churnProbability}%</span></span>
             )}
+            <AssigneePicker
+              actionId={action.id}
+              currentAssignedTo={action.assignedTo}
+              team={team}
+            />
           </div>
         </div>
 
@@ -333,12 +439,16 @@ function HandlingskøTab() {
   const [statusFilter, setStatusFilter] = useState("open");
   const [typeFilter, setTypeFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState("");
   const trigger = useTriggerRevenueScoring();
+  const { data: teamData } = useAdminTeam();
+  const team = teamData ?? [];
 
   const { data, isLoading, isError } = useRevenueActions(
     statusFilter,
     typeFilter || undefined,
     priorityFilter || undefined,
+    assigneeFilter || undefined,
   );
 
   const totalMrrAtRisk = (data?.actions ?? []).reduce(
@@ -384,6 +494,19 @@ function HandlingskøTab() {
           >
             {PRIORITY_FILTER_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+
+          <select
+            className="text-xs border border-slate-200 rounded px-2 py-1.5 bg-white"
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            data-testid="select-assignee-filter"
+          >
+            <option value="">Alle ansvarlige</option>
+            <option value="__unassigned__">Ikke tildelt</option>
+            {team.map((m) => (
+              <option key={m.id} value={m.id}>{m.name}</option>
             ))}
           </select>
         </div>
@@ -432,7 +555,7 @@ function HandlingskøTab() {
       {!isLoading && !isError && (data?.actions ?? []).length > 0 && (
         <div className="space-y-2" data-testid="action-list">
           {data!.actions.map((action) => (
-            <ActionRow key={action.id} action={action} />
+            <ActionRow key={action.id} action={action} team={team} />
           ))}
         </div>
       )}

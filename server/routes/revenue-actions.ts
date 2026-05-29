@@ -42,7 +42,9 @@ export function registerRevenueActionRoutes(app: Express): void {
     const status = typeof req.query.status === "string" && req.query.status ? req.query.status : "open";
     const type = typeof req.query.type === "string" && req.query.type ? req.query.type : null;
     const priority = typeof req.query.priority === "string" && req.query.priority ? req.query.priority : null;
-    const assignedTo = typeof req.query.assignedTo === "string" && req.query.assignedTo ? req.query.assignedTo : null;
+    const assignedToRaw = typeof req.query.assignedTo === "string" && req.query.assignedTo ? req.query.assignedTo : null;
+    const assignedToUnassigned = assignedToRaw === "__unassigned__";
+    const assignedTo = assignedToUnassigned ? null : assignedToRaw;
     const limitRaw = Number(req.query.limit ?? 50);
     const limit = Math.min(200, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 50));
 
@@ -84,7 +86,7 @@ export function registerRevenueActionRoutes(app: Express): void {
       WHERE ra.status = ${status}
         ${type ? sql`AND ra.action_type = ${type}` : sql``}
         ${priority ? sql`AND ra.priority = ${priority}` : sql``}
-        ${assignedTo ? sql`AND ra.assigned_to = ${assignedTo}` : sql``}
+        ${assignedToUnassigned ? sql`AND ra.assigned_to IS NULL` : assignedTo ? sql`AND ra.assigned_to = ${assignedTo}` : sql``}
       ORDER BY
         CASE ra.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC,
         ra.estimated_mrr_at_risk_ore DESC,
