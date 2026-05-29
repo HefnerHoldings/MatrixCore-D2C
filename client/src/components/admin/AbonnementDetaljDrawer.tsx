@@ -798,6 +798,8 @@ function PspPanel({ subscriptionId, psp }: { subscriptionId: string; psp: string
 
   const [discountOpen, setDiscountOpen] = useState(false);
   const [linkLoading, setLinkLoading] = useState(false);
+  const [paymentUpdateUrl, setPaymentUpdateUrl] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   // GET routes always return HTTP 200; ok=false means error/unsupported.
   const statusData = pspStatusQ.data;
@@ -850,10 +852,12 @@ function PspPanel({ subscriptionId, psp }: { subscriptionId: string; psp: string
 
   async function handlePaymentUpdateLink() {
     setLinkLoading(true);
+    setPaymentUpdateUrl(null);
+    setLinkCopied(false);
     try {
       const result = await fetchPspPaymentUpdateLink(subscriptionId);
       if (result.ok && result.url) {
-        window.open(result.url, "_blank", "noopener,noreferrer");
+        setPaymentUpdateUrl(result.url);
       } else {
         const r = result as unknown as { ok: false; error: string; unsupported?: boolean };
         toast({ title: r.unsupported ? "Ikke støttet for denne PSP-en" : "Klarte ikke hente lenke", description: r.error, variant: "destructive" });
@@ -862,6 +866,18 @@ function PspPanel({ subscriptionId, psp }: { subscriptionId: string; psp: string
       toast({ title: "Handlingen feilet", description: err instanceof Error ? err.message : "Ukjent feil", variant: "destructive" });
     } finally {
       setLinkLoading(false);
+    }
+  }
+
+  async function handleCopyPaymentLink() {
+    if (!paymentUpdateUrl) return;
+    try {
+      await navigator.clipboard.writeText(paymentUpdateUrl);
+      setLinkCopied(true);
+      toast({ title: "Lenke kopiert", description: "Betalingslenken er klar til å limes inn." });
+      setTimeout(() => setLinkCopied(false), 3000);
+    } catch {
+      toast({ title: "Kopiering feilet", description: "Kunne ikke kopiere til utklippstavlen.", variant: "destructive" });
     }
   }
 
@@ -977,17 +993,53 @@ function PspPanel({ subscriptionId, psp }: { subscriptionId: string; psp: string
                   % Legg til rabatt…
                 </ActionButton>
                 {paymentUpdateLinkSupported && (
-                  <ActionButton
-                    onClick={handlePaymentUpdateLink}
-                    disabled={linkLoading}
-                    testId="btn-psp-payment-update-link"
-                  >
-                    {linkLoading ? "Henter lenke…" : "Oppdater betalingsmetode ↗"}
-                  </ActionButton>
+                  <>
+                    <ActionButton
+                      onClick={handlePaymentUpdateLink}
+                      disabled={linkLoading}
+                      testId="btn-psp-payment-update-link"
+                    >
+                      {linkLoading ? "Henter lenke…" : "Oppdater betalingsmetode"}
+                    </ActionButton>
+                    {paymentUpdateUrl && (
+                      <>
+                        <ActionButton
+                          tone="primary"
+                          onClick={() => window.open(paymentUpdateUrl, "_blank", "noopener,noreferrer")}
+                          testId="btn-psp-payment-update-open"
+                        >
+                          Åpne ↗
+                        </ActionButton>
+                        <ActionButton
+                          onClick={handleCopyPaymentLink}
+                          testId="btn-psp-payment-update-copy"
+                        >
+                          {linkCopied ? "Kopiert!" : "Kopier lenke"}
+                        </ActionButton>
+                      </>
+                    )}
+                  </>
                 )}
               </div>
             )}
           </div>
+
+          {/* Betalingslenke-forhåndsvisning */}
+          {paymentUpdateUrl && (
+            <div
+              className="flex items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-[12px]"
+              data-testid="psp-payment-update-url-preview"
+            >
+              <span className="text-blue-500 shrink-0">Lenke:</span>
+              <span
+                className="font-mono text-blue-800 truncate max-w-[320px] cursor-default"
+                title={paymentUpdateUrl}
+                data-testid="text-psp-payment-update-url"
+              >
+                {paymentUpdateUrl}
+              </span>
+            </div>
+          )}
 
           {/* Faktura-historikk */}
           <div>
