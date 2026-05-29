@@ -11588,6 +11588,7 @@ export interface MrrPlanRow {
   contractionMrrOre: number;
   churnMrrOre: number;
   date: string;
+  sparkline?: number[];
 }
 
 export interface MrrKpis {

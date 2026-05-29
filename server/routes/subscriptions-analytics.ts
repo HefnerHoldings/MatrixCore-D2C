@@ -416,6 +416,29 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
           ORDER BY plan_id, date DESC
         `);
 
+    // Sparkline-data: siste 8 måneder netMRR per plan (flyt-verdier summert per måned).
+    const sparklineRows = planId
+      ? { rows: [] }
+      : await db.execute(sql`
+          SELECT
+            plan_id,
+            to_char(date::date, 'YYYY-MM') AS month,
+            SUM(activation_mrr_ore + expansion_mrr_ore - contraction_mrr_ore - churn_mrr_ore)::bigint AS net_mrr
+          FROM subscription_mrr_snapshots
+          WHERE plan_id IS NOT NULL
+            AND date >= (date_trunc('month', now()) - interval '7 months')::date
+          GROUP BY plan_id, month
+          ORDER BY plan_id, month ASC
+        `);
+
+    const sparklineMap = new Map<string, number[]>();
+    for (const row of sparklineRows.rows as Array<Record<string, unknown>>) {
+      const pid = String(row.plan_id ?? "");
+      const net = Number(row.net_mrr ?? 0);
+      if (!sparklineMap.has(pid)) sparklineMap.set(pid, []);
+      sparklineMap.get(pid)!.push(net);
+    }
+
     // Fallback: hvis ingen snapshots, les direkte fra subscriptions-tabellen.
     let latestMrr = 0;
     let latestActiveCount = 0;
@@ -483,17 +506,21 @@ export function registerSubscriptionAnalyticsRoutes(app: Express): void {
       isComplete: missingMonths.length === 0,
     };
 
-    const plans = (planRows.rows as Array<Record<string, unknown>>).map((r) => ({
-      planId: String(r.plan_id ?? ""),
-      planName: r.plan_name ? String(r.plan_name) : String(r.plan_id ?? ""),
-      activeCount: Number(r.active_count ?? 0),
-      mrrOre: Number(r.mrr_ore ?? 0),
-      activationMrrOre: Number(r.activation_mrr_ore ?? 0),
-      expansionMrrOre: Number(r.expansion_mrr_ore ?? 0),
-      contractionMrrOre: Number(r.contraction_mrr_ore ?? 0),
-      churnMrrOre: Number(r.churn_mrr_ore ?? 0),
-      date: String(r.date ?? ""),
-    }));
+    const plans = (planRows.rows as Array<Record<string, unknown>>).map((r) => {
+      const pid = String(r.plan_id ?? "");
+      return {
+        planId: pid,
+        planName: r.plan_name ? String(r.plan_name) : pid,
+        activeCount: Number(r.active_count ?? 0),
+        mrrOre: Number(r.mrr_ore ?? 0),
+        activationMrrOre: Number(r.activation_mrr_ore ?? 0),
+        expansionMrrOre: Number(r.expansion_mrr_ore ?? 0),
+        contractionMrrOre: Number(r.contraction_mrr_ore ?? 0),
+        churnMrrOre: Number(r.churn_mrr_ore ?? 0),
+        date: String(r.date ?? ""),
+        sparkline: (sparklineMap.get(pid) ?? []).slice(-8),
+      };
+    });
 
     res.json({
       months,

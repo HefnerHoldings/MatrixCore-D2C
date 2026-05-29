@@ -632,6 +632,53 @@ function PlanDetailSlideout({
 }
 
 // ---------------------------------------------------------------
+// Sparkline — inline SVG, ingen axes/legend
+// ---------------------------------------------------------------
+function PlanSparkline({ data }: { data: number[] }) {
+  if (!data || data.length < 2) {
+    return <span className="text-slate-200 text-xs select-none">—</span>;
+  }
+
+  const W = 64;
+  const H = 24;
+  const PAD = 2;
+
+  const min = Math.min(...data);
+  const max = Math.max(...data);
+  const range = max - min || 1;
+
+  const pts = data
+    .map((v, i) => {
+      const x = PAD + (i / (data.length - 1)) * (W - PAD * 2);
+      const y = PAD + (1 - (v - min) / range) * (H - PAD * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
+  const isPositive = data[data.length - 1] >= data[0];
+  const color = isPositive ? "#10B981" : "#EF4444";
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      aria-hidden="true"
+      className="overflow-visible"
+    >
+      <polyline
+        points={pts}
+        fill="none"
+        stroke={color}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------
 // Drilldown-tabell per plan
 // ---------------------------------------------------------------
 function PlanTable({
@@ -665,6 +712,7 @@ function PlanTable({
             <th className="text-right py-2 font-medium text-blue-600">{t("mrr.expansion", "Ekspansjon")}</th>
             <th className="text-right py-2 font-medium text-amber-600">{t("mrr.contraction", "Kontraksjon")}</th>
             <th className="text-right py-2 font-medium text-red-600">{t("mrr.churn", "Churn")}</th>
+            <th className="text-center py-2 font-medium text-slate-400" title="Netto MRR-trend siste 8 måneder">Trend</th>
             <th className="py-2" />
           </tr>
         </thead>
@@ -685,6 +733,9 @@ function PlanTable({
               <td className="text-right py-2.5 tabular-nums text-blue-700" data-testid={`text-plan-expansion-${p.planId}`}>{p.expansionMrrOre > 0 ? `+${fmtKr(p.expansionMrrOre)}` : "—"}</td>
               <td className="text-right py-2.5 tabular-nums text-amber-700" data-testid={`text-plan-contraction-${p.planId}`}>{p.contractionMrrOre > 0 ? `−${fmtKr(p.contractionMrrOre)}` : "—"}</td>
               <td className="text-right py-2.5 tabular-nums text-red-700" data-testid={`text-plan-churn-${p.planId}`}>{p.churnMrrOre > 0 ? `−${fmtKr(p.churnMrrOre)}` : "—"}</td>
+              <td className="text-center py-2.5" data-testid={`sparkline-plan-${p.planId}`}>
+                <PlanSparkline data={p.sparkline ?? []} />
+              </td>
               <td className="pl-2 py-2.5 text-slate-300 group-hover:text-blue-400 text-xs" aria-hidden="true">→</td>
             </tr>
           ))}
