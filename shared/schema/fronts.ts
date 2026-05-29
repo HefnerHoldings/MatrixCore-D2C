@@ -263,6 +263,15 @@ export const SYSTEM_SETTING_KEYS = {
   // Konfigurerbar via env `WC_INBOUND_EVENTS_RETENTION_DAYS` (range 7–365).
   // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }
   WC_INBOUND_EVENTS_RETENTION: "wc_inbound_events_retention",
+  // Task #3032 — Retention-konfig for `cdp_customer_activation_log`.
+  // En nattlig prune-jobb (`processCdpCustomerActivationLogPrune` under
+  // `server/scheduler/cdp-customer-activation-log-prune.ts`) sletter rader
+  // eldre enn `retentionDays` (default 90) pr. natt. Tabellen får én rad
+  // pr. event pr. destinasjon — på travle tenants millioner av rader/mnd.
+  // Konfigurerbar via env `CDP_CUSTOMER_ACTIVATION_LOG_RETENTION_DAYS`
+  // (range 30–730). Skjema:
+  //   { retentionDays: number, updatedAt?: iso, updatedBy?: string }
+  CDP_CUSTOMER_ACTIVATION_LOG_RETENTION: "cdp_customer_activation_log_retention",
   // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
   // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
   // (`shared/schema/customer-extras.ts`). Leses av

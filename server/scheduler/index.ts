@@ -809,6 +809,11 @@ async function runDailyTasks(): Promise<void> {
     // `WC_INBOUND_EVENTS_RETENTION_DAYS` / `PAYMENT_EVENTS_RETENTION_DAYS`
     // (range 7–365).
     const { processWcInboundEventsPrune } = await import("./wc-inbound-events-prune");
+    // Task #3032 — nattlig prune av `cdp_customer_activation_log`. Default
+    // 90 d; én rad pr. event pr. destinasjon vokser raskt på travle tenants.
+    // Konfig: system_settings (`cdp_customer_activation_log_retention`) eller
+    // env `CDP_CUSTOMER_ACTIVATION_LOG_RETENTION_DAYS` (range 30–730).
+    const { processCdpCustomerActivationLogPrune } = await import("./cdp-customer-activation-log-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -967,6 +972,7 @@ async function runDailyTasks(): Promise<void> {
       processReferralTrackingEventsPrune(),
       processPushDeliveryLogPrune(),
       processWcInboundEventsPrune(),
+      processCdpCustomerActivationLogPrune(),
       processVideoReviewUploadsCleanup(),
       processStudioLegacyVideosCleanup(),
       processUploadImageOrphansCleanup(),
@@ -1111,6 +1117,7 @@ async function runDailyTasks(): Promise<void> {
       "SystemEventsPrune",
       "ReferralTrackingEventsPrune",
       "WcInboundEventsPrune",
+      "CdpCustomerActivationLogPrune",
       "VideoReviewUploadsCleanup",
       "StudioLegacyVideosCleanup",
       "UploadImageOrphansCleanup",
