@@ -467,6 +467,8 @@ export type HelpdeskAgentActionPending = typeof helpdeskAgentActionsPending.$inf
 
 // KB-gap: loggføres når agenten har søkt og ikke fant noe brukbart.
 // Lar admin se hva som mangler i kunnskapsbasen.
+// Task #3085 — resolvedAt/resolvedArticleId setter hullet som lukket når admin
+// lager en KB-artikkel direkte fra gap-raden.
 export const helpdeskKbGaps = pgTable("helpdesk_kb_gaps", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
@@ -476,9 +478,12 @@ export const helpdeskKbGaps = pgTable("helpdesk_kb_gaps", {
   occurrences: integer("occurrences").notNull().default(1),
   lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  resolvedAt: timestamp("resolved_at"),
+  resolvedArticleId: varchar("resolved_article_id").references(() => helpdeskKbArticles.id, { onDelete: "set null" }),
 }, (t) => [
   uniqueIndex("helpdesk_kb_gaps_tenant_query_uq").on(t.tenantId, t.query),
   index("helpdesk_kb_gaps_tenant_last_seen_idx").on(t.tenantId, t.lastSeenAt),
+  index("helpdesk_kb_gaps_resolved_idx").on(t.tenantId, t.resolvedAt),
 ]);
 export type HelpdeskKbGap = typeof helpdeskKbGaps.$inferSelect;
 

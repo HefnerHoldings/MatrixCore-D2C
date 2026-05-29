@@ -694,6 +694,8 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     frontId: z.string().nullable().optional(),
     language: z.string().max(16).nullable().optional(),
     changeNote: z.string().max(400).optional().nullable(),
+    // Task #3085 — Kobler artikkelen tilbake til gap-raden som trigget den.
+    fromGapId: z.string().optional().nullable(),
   });
 
   app.get("/api/admin/helpdesk/kb", requireAdmin, async (req, res) => {
@@ -746,6 +748,12 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       await logAudit(req, "helpdesk_kb_created", "helpdesk_kb_article", row.id, { slug });
       // Task #3023 — Embedding regenereres ved publisering. Fire-and-forget.
       if (row.published) scheduleKbEmbeddingRefresh(t, row.id);
+      // Task #3085 — Marker gap som løst når artikkelen opprettes fra en gap-rad.
+      if (parsed.data.fromGapId) {
+        await db.update(helpdeskKbGaps)
+          .set({ resolvedAt: new Date(), resolvedArticleId: row.id })
+          .where(and(eq(helpdeskKbGaps.tenantId, t), eq(helpdeskKbGaps.id, parsed.data.fromGapId)));
+      }
       res.json({ article: row });
     } catch (err) {
       const msg = String(err instanceof Error ? err.message : err);
@@ -846,6 +854,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
   // Task #3023 — KB-gap-listen vises ved siden av artikkel-listen så admin
   // kan klikke "lag artikkel fra gap". Bare gaps fra siste 60 dager,
   // sortert etter forekomster og siste hendelse.
+  // Task #3085 — Løste gaps (resolvedAt IS NOT NULL) skjules fra default-listen.
   app.get("/api/admin/helpdesk/kb-gaps", requireAdmin, async (req, res) => {
     const t = requireTenant(req, res); if (!t) return;
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? 50), 10) || 50));
@@ -854,6 +863,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       .where(and(
         eq(helpdeskKbGaps.tenantId, t),
         gte(helpdeskKbGaps.lastSeenAt, since),
+        isNull(helpdeskKbGaps.resolvedAt),
       ))
       .orderBy(desc(helpdeskKbGaps.occurrences), desc(helpdeskKbGaps.lastSeenAt))
       .limit(limit);

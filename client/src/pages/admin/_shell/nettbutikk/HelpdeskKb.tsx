@@ -58,6 +58,7 @@ interface Draft {
   language: string;
   published: boolean;
   changeNote: string;
+  fromGapId?: string;
 }
 
 const EMPTY: Draft = {
@@ -264,14 +265,16 @@ export default function HelpdeskKb() {
         language: d.language || null,
         published: d.published,
         changeNote: d.changeNote || null,
+        fromGapId: d.fromGapId ?? null,
       };
       if (d.id) return apiRequest("PATCH", `/api/admin/helpdesk/kb/${d.id}`, payload);
       return apiRequest("POST", "/api/admin/helpdesk/kb", payload);
     },
-    onSuccess: () => {
+    onSuccess: (_data, d) => {
       setDraft(null);
       resetVersionUi();
       qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/kb"] });
+      if (d.fromGapId) qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/kb-gaps"] });
       toast({ title: "Lagret" });
     },
     onError: (e) => toast({
@@ -351,10 +354,13 @@ export default function HelpdeskKb() {
   }
 
   function startFromGap(g: KbGap) {
+    const intentTag = g.intent ? g.intent.toLowerCase().replace(/\s+/g, "-").slice(0, 60) : "";
     setDraft({
       ...EMPTY,
       title: g.query.slice(0, 200),
+      tagsCsv: intentTag,
       changeNote: `Opprettet fra KB-gap (${g.occurrences} forekomster)`,
+      fromGapId: g.id,
     });
     setEditorMode("write");
     resetVersionUi();
@@ -545,6 +551,14 @@ export default function HelpdeskKb() {
               }
             >
               <div className="space-y-2 text-sm">
+                {draft.fromGapId && (
+                  <div
+                    data-testid="banner-from-gap"
+                    className="rounded bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200/80"
+                  >
+                    Fyller gap — artikkelen kobles automatisk til gap-raden og fjernes fra listen når du lagrer.
+                  </div>
+                )}
                 <input
                   data-testid="input-title"
                   placeholder="Tittel"
