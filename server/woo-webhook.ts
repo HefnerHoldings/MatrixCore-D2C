@@ -131,7 +131,13 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
   if (!wooOrder?.id) return;
 
   const wooOrderId = wooOrder.id.toString();
-  const newStatus = WOO_STATUS_MAP[wooOrder.status] || wooOrder.status;
+  const rawWooStatus: string = wooOrder.status ?? '';
+  if (rawWooStatus && !WOO_STATUS_MAP[rawWooStatus]) {
+    console.warn(
+      `[OrderStatus] Ukjent Woo-status ikke i WOO_STATUS_MAP: raw="${rawWooStatus}" wooOrderId="${wooOrderId}"`,
+    );
+  }
+  const newStatus = WOO_STATUS_MAP[rawWooStatus] || rawWooStatus;
 
   const localOrder = await storage.getOrderByWooOrderId(wooOrderId);
 

@@ -212,6 +212,9 @@ export function registerApiV1Routes(app: Express) {
       // avviser med 400 før CHECK-constraint-en slår til i DB.
       const mapped = mapToOrderStatus(req.body?.status);
       if (!mapped) {
+        console.warn(
+          `[OrderStatus] Ukjent ordre-status fra eksternt API: raw="${req.body?.status}" orderId="${req.params.id}"`,
+        );
         return res.status(400).json({ error: 'Invalid order status', allowed: ORDER_STATUSES });
       }
       const order = await storage.updateOrderStatus(req.params.id, mapped);

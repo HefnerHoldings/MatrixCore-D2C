@@ -27,6 +27,7 @@ import {
   type StoreImportFailedRow,
   type StoreImportScope,
   orderItems,
+  mapToOrderStatus,
 } from "@shared/schema";
 import {
   validateWooConnection,
@@ -1096,6 +1097,13 @@ async function upsertOrderBySource(
   frontId: string,
   data: OrderImportData,
 ): Promise<void> {
+  // Logg ukjente statuser så vi kan utvide alias-tabellen proaktivt (Task #2996).
+  if (data.status && !mapToOrderStatus(data.status)) {
+    console.warn(
+      `[OrderStatus] Ukjent ordre-status fra import: raw="${data.status}" platform="${platform}" externalId="${externalId}" frontId="${frontId}"`,
+    );
+  }
+
   // Per-front scope: dedup på (front_id, source_platform, source_id) —
   // samme ordre kan importeres uavhengig til ulike fronter (f.eks. test-
   // og prod-front), uten kollisjon.
