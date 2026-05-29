@@ -2,7 +2,9 @@
 //
 // Eval-runneren (`helpdesk-agent-evals/eval-runner.test.ts`) skriver hver
 // kjøring til `helpdesk-agent-evals/reports/history/<timestamp>.json`.
-// Dette API-et leser hele mappa og returnerer en kompakt tidsserie så
+// Task #3079 — retention-policyen komprimerer råfiler eldre enn 90 dager
+// til månedlige oppsummeringsfiler (`YYYY-MM.summary.json`). Dette API-et
+// leser begge format transparent og returnerer en kompakt tidsserie så
 // admin-Hub-en kan plotte intent-presisjon, deflection-rate og
 // hallusinasjons-rate over tid. I tillegg beregnes en uke-over-uke-
 // sammenligning av intent-presisjon — faller den mer enn 5 prosent-
@@ -27,6 +29,9 @@ interface HistoryPoint {
   deflection_rate_expected: number;
   hallucination_rate: number;
   failed_cases: number;
+  summary?: boolean;
+  period?: string;
+  points_count?: number;
 }
 
 interface DriftRaw {
@@ -36,7 +41,10 @@ interface DriftRaw {
   deflection_rate_actual?: number;
   deflection_rate_expected?: number;
   hallucination_rate?: number;
-  failed_cases?: unknown[];
+  failed_cases?: unknown[] | number;
+  summary?: boolean;
+  period?: string;
+  points_count?: number;
 }
 
 function readPoint(filePath: string): HistoryPoint | null {
@@ -50,7 +58,12 @@ function readPoint(filePath: string): HistoryPoint | null {
       deflection_rate_actual: Number(raw.deflection_rate_actual ?? 0),
       deflection_rate_expected: Number(raw.deflection_rate_expected ?? 0),
       hallucination_rate: Number(raw.hallucination_rate ?? 0),
-      failed_cases: Array.isArray(raw.failed_cases) ? raw.failed_cases.length : 0,
+      failed_cases: Array.isArray(raw.failed_cases)
+        ? raw.failed_cases.length
+        : Number(raw.failed_cases ?? 0),
+      ...(raw.summary !== undefined && { summary: raw.summary }),
+      ...(raw.period !== undefined && { period: raw.period }),
+      ...(raw.points_count !== undefined && { points_count: raw.points_count }),
     };
   } catch (err) {
     logger.warn(TAG, `kunne ikke lese ${filePath}: ${String(err)}`);
@@ -61,10 +74,21 @@ function readPoint(filePath: string): HistoryPoint | null {
 function loadHistory(): HistoryPoint[] {
   const points: HistoryPoint[] = [];
   if (existsSync(HISTORY_DIR)) {
-    const files = readdirSync(HISTORY_DIR).filter((f) => f.endsWith(".json")).sort();
-    for (const f of files) {
+    // Les både råfiler (.json) og måneds-oppsummeringer (.summary.json).
+    // Sortering er leksikografisk = kronologisk (ISO-prefix for råfiler,
+    // YYYY-MM-prefix for oppsummeringer). Vi dedupliserer på generated_at
+    // slik at en oppsummering ikke vises i tillegg til enkelt-råfilene den
+    // allerede dekker (de er slettet av retention, men sikrer mot race).
+    const allFiles = readdirSync(HISTORY_DIR)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+    const seen = new Set<string>();
+    for (const f of allFiles) {
       const p = readPoint(join(HISTORY_DIR, f));
-      if (p) points.push(p);
+      if (!p) continue;
+      if (seen.has(p.generated_at)) continue;
+      seen.add(p.generated_at);
+      points.push(p);
     }
   }
   // Fallback: hvis ingen historikk er skrevet ennå, vis i det minste

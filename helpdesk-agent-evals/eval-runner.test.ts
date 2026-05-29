@@ -12,6 +12,7 @@ import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runMockAgent, type LlmFixture, type EvalDecision } from "./mock-agent";
+import { pruneHistory } from "./retention";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -137,6 +138,9 @@ describe("helpdesk-agent eval — mock-LLM-runner (#3025)", () => {
     mkdirSync(historyDir, { recursive: true });
     const stamp = report.generated_at.replace(/[:.]/g, "-");
     writeFileSync(join(historyDir, `${stamp}.json`), JSON.stringify(report, null, 2) + "\n");
+    // Task #3079 — retention: komprimer råfiler eldre enn 90 dager til
+    // måneds-oppsummeringer og slett oppsummeringer eldre enn 365 dager.
+    pruneHistory(historyDir);
   });
 });
 
