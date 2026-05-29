@@ -42,6 +42,20 @@ interface VendorProduct { id: string; name: string; slug: string; basePriceOre: 
 
 type Tab = "dashboard" | "ordrer" | "pakker" | "produkter" | "lager" | "payouts" | "compliance";
 
+interface BlockedOrder {
+  id: string;
+  orderId: string;
+  orderRef: string;
+  code: string | null;
+  attempts: number;
+  startedAt: string | null;
+}
+
+interface BlockedOrdersResult {
+  items: BlockedOrder[];
+  count: number;
+}
+
 interface InventoryItem {
   productId: string; name: string; sku: string | null;
   totalQuantity: number; totalReserved: number; available: number;
@@ -118,7 +132,7 @@ export default function VendorPortal() {
       </nav>
 
       <main className="p-6">
-        {tab === "dashboard" && <DashboardView />}
+        {tab === "dashboard" && <DashboardView onNavigate={setTab} />}
         {tab === "ordrer" && <OrdersView />}
         {tab === "pakker" && <FulfillmentView />}
         {tab === "produkter" && <ProductsView />}
@@ -130,7 +144,77 @@ export default function VendorPortal() {
   );
 }
 
-function DashboardView() {
+function codeLabel(code: string | null): string {
+  switch (code) {
+    case "VENDOR_KYC_PENDING": return "KYC ikke fullført";
+    case "VENDOR_PAYOUTS_DISABLED": return "Stripe payouts deaktivert";
+    case "VENDOR_INACTIVE": return "Vendor-konto inaktiv";
+    default: return "Krever handling";
+  }
+}
+
+function BlockedOrdersBanner({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
+  const { data, isLoading } = useQuery<BlockedOrdersResult>({
+    queryKey: ["/api/vendor/blocked-orders"],
+    queryFn: () => getJSON("/api/vendor/blocked-orders"),
+    refetchInterval: 60_000,
+  });
+
+  if (isLoading || !data || data.count === 0) return null;
+
+  const { items, count } = data;
+  const codes = [...new Set(items.map((i) => i.code))];
+
+  return (
+    <div
+      className="rounded-lg border border-amber-500/40 bg-amber-950/40 p-4 flex flex-col gap-3"
+      data-testid="banner-blocked-orders"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="text-amber-300 font-semibold text-sm" data-testid="text-blocked-orders-count">
+            {count} ordre{count === 1 ? "" : "r"} venter på din handling
+          </div>
+          <div className="text-amber-200/70 text-xs mt-0.5">
+            {codes.map(codeLabel).join(" · ")}
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="button-go-to-compliance"
+          onClick={() => onNavigate("compliance")}
+          className="shrink-0 rounded bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold px-3 py-1.5 transition"
+        >
+          Gå til KYC / Compliance
+        </button>
+      </div>
+      <table className="w-full text-xs">
+        <thead className="text-left text-amber-200/60">
+          <tr>
+            <th className="pb-1">Ordre-ID</th>
+            <th className="pb-1">Årsak</th>
+            <th className="pb-1">Forsøk</th>
+            <th className="pb-1">Blokkert siden</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.id} className="border-t border-amber-500/20" data-testid={`row-blocked-order-${item.id}`}>
+              <td className="py-1 font-mono text-amber-100">{item.orderRef}</td>
+              <td className="py-1 text-amber-200/80">{codeLabel(item.code)}</td>
+              <td className="py-1 text-amber-200/60">{item.attempts}</td>
+              <td className="py-1 text-amber-200/60">
+                {item.startedAt ? new Date(item.startedAt).toLocaleString("nb-NO") : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DashboardView({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
   const { data, isLoading } = useQuery<Dashboard>({
     queryKey: ["/api/vendor/dashboard"],
     queryFn: () => getJSON("/api/vendor/dashboard"),
@@ -138,6 +222,7 @@ function DashboardView() {
   if (isLoading || !data) return <div className="text-white/60">Laster…</div>;
   return (
     <div className="flex flex-col gap-6">
+      <BlockedOrdersBanner onNavigate={onNavigate} />
       <div className="grid grid-cols-4 gap-3">
         <Kpi label={`Salg siste ${data.windowDays} dg`} value={formatCurrency(data.sales.grossOre, "NOK")} testid="kpi-gross" />
         <Kpi label="Plattform-fee" value={formatCurrency(data.sales.feeOre, "NOK")} testid="kpi-fee" />

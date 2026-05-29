@@ -5,7 +5,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "../db";
-import { and, eq, desc, inArray } from "drizzle-orm";
+import { and, eq, desc, inArray, sql } from "drizzle-orm";
 import {
   vendors,
   vendorUsers,
@@ -18,6 +18,7 @@ import {
   products,
   stockPerWarehouse,
   warehouses,
+  automationRuns,
   VENDOR_FULFILLMENT_STATUSES,
   type VendorFulfillmentStatus,
 } from "@shared/schema";
@@ -142,6 +143,48 @@ export function registerVendorPortalRoutes(app: Express) {
       sales: { lineCount: recent.length, grossOre, feeOre },
       payouts: { pendingNetOre, paidNetOre, recent: allPayouts.slice(0, 10) },
     });
+  });
+
+  // -----------------------------------------------------------------
+  // Task #3000 — BLOKKERTE ORDRER. Returnerer automation_runs med
+  // kind=fulfillment_split_retry og status=pending der details->vendorId
+  // matcher innlogget vendor. Vendor-portalen viser disse øverst på
+  // dashboardet som et handlingspunkt.
+  // -----------------------------------------------------------------
+  app.get("/api/vendor/blocked-orders", requireVendor, async (req, res) => {
+    const vendorId = req.session.vendorId!;
+    try {
+      const rows = await db.select({
+        id: automationRuns.id,
+        referenceId: automationRuns.referenceId,
+        details: automationRuns.details,
+        startedAt: automationRuns.startedAt,
+      }).from(automationRuns)
+        .where(and(
+          eq(automationRuns.kind, "fulfillment_split_retry"),
+          eq(automationRuns.status, "pending"),
+          sql`${automationRuns.details}->>'vendorId' = ${vendorId}`,
+        ))
+        .orderBy(desc(automationRuns.startedAt))
+        .limit(50);
+
+      const items = rows.map((r) => {
+        const d = (r.details ?? {}) as Record<string, unknown>;
+        return {
+          id: r.id,
+          orderId: r.referenceId,
+          orderRef: r.referenceId.slice(0, 8),
+          code: (d.code as string | undefined) ?? null,
+          attempts: (d.attempts as number | undefined) ?? 0,
+          startedAt: r.startedAt,
+        };
+      });
+
+      res.json({ items, count: items.length });
+    } catch (err) {
+      logger.warn("vendor-portal", "blocked-orders lookup failed", { error: (err as Error).message });
+      res.json({ items: [], count: 0 });
+    }
   });
 
   // -----------------------------------------------------------------
