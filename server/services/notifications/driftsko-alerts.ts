@@ -764,7 +764,11 @@ export type AlertKind =
   // for RLS-dry-run-en (#3111) har feilet to dager på rad. Indikerer at
   // dry-run-en jobber mot stadig mer utdatert state, så nye-tabell-
   // regresjoner blir usynlige. Dedup pr. døgn så samme feil ikke spammer.
-  | "prod_snapshot_failed";
+  | "prod_snapshot_failed"
+  // Task #3011 — En aktiv vendor-snooze (fulfillment_split_backlog) utløper
+  // innen 2 timer og backlogen er ikke tom. Drift får sjansen til å forlenge
+  // eller fikse rotårsaken før alarmen firer på nytt.
+  | "vendor_snooze_expiring";
 
 // Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
 // kinds. Hold synkronisert med AlertKind-unionen over.
@@ -789,6 +793,7 @@ export const ALERT_KINDS = [
   "rls_policy_violation",
   "rls_dry_run_failed",
   "prod_snapshot_failed",
+  "vendor_snooze_expiring",
 ] as const satisfies readonly AlertKind[];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -812,6 +817,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   rls_policy_violation: "RLS-policy avviste query",
   rls_dry_run_failed: "Nattlig RLS-dry-run feilet",
   prod_snapshot_failed: "Prod-snapshot feilet to dager på rad",
+  vendor_snooze_expiring: "Vendor-snooze utløper snart",
 };
 
 // Task #3066 — Mapping fra AlertKind til drift-innboks-kategori. Brukes
@@ -835,6 +841,8 @@ export function categoryForAlertKind(kind: AlertKind): NotificationCategory {
       return "sikkerhet";
     case "helpdesk_agent_cost_per_ticket_high":
       return "kundeservice";
+    case "vendor_snooze_expiring":
+      return "drift";
     default:
       return "drift";
   }
@@ -851,6 +859,7 @@ function severityForAlertKind(kind: AlertKind): "info" | "warning" | "critical" 
     case "dns_provision_failed":
       return "critical";
     case "survey_approval_backlog":
+    case "vendor_snooze_expiring":
       return "info";
     default:
       return "warning";
@@ -1575,6 +1584,120 @@ async function findStaleCheckoutFronts(
 }
 
 // ---------------------------------------------------------------------------
+// Task #3011 — Snooze-utløp-vakt for vendor-backlog-snoozes
+//
+// Spørringen henter alle aktive snoozes (kind='fulfillment_split_backlog')
+// som utløper innen 2 timer. For hver slik snooze sjekker vi om
+// `automation_runs`-backlogen for vendoren faktisk er tom — er den det,
+// er det ingenting å varsle om, og vi hopper over.
+// ---------------------------------------------------------------------------
+
+// Dedup-vindu for snooze-utløp-varsler: 2t = hele "snoozene utløper om <2t"-
+// vinduet. Hindrer at en ny tikk 30 min senere sender et duplikat for samme
+// vendor. Eksportert for bruk i tester.
+export const VENDOR_SNOOZE_EXPIRY_DEDUP_MINUTES = 2 * 60;
+
+interface ExpiringSnoozeRow {
+  kind: string;
+  entity_key: string;
+  expires_at: Date | string;
+  reason: string | null;
+}
+
+async function findExpiringVendorSnoozes(): Promise<AlertCandidate[]> {
+  try {
+    await ensureDriftskoSnoozeTable();
+
+    // Hent snoozes for fulfillment_split_backlog som utløper innen 2 timer.
+    const rows = (await db.execute(sql`
+      SELECT kind, entity_key, expires_at, reason
+      FROM driftsko_alert_snoozes
+      WHERE kind = 'fulfillment_split_backlog'
+        AND expires_at > NOW()
+        AND expires_at <= NOW() + INTERVAL '2 hours'
+      ORDER BY expires_at ASC
+      LIMIT 100
+    `)).rows as unknown as ExpiringSnoozeRow[];
+
+    if (rows.length === 0) return [];
+
+    const candidates: AlertCandidate[] = [];
+
+    for (const row of rows) {
+      // Trekk ut vendor-id og eventuelt tenant-id fra entity_key.
+      // Format: rå vendor-id (default-tenant) eller "tenantId:vendorId".
+      const entityKey = row.entity_key;
+      let vendorId: string;
+      let tenantId: string | null = null;
+      const colonIdx = entityKey.indexOf(":");
+      if (colonIdx !== -1) {
+        tenantId = entityKey.slice(0, colonIdx);
+        vendorId = entityKey.slice(colonIdx + 1);
+      } else {
+        vendorId = entityKey;
+      }
+
+      // Sjekk om backlogen er tom. Ingen pending-rader = ingenting å varsle om.
+      let pendingCount = 0;
+      try {
+        const countRows = (await db.execute(sql`
+          SELECT COUNT(*)::int AS cnt
+          FROM automation_runs
+          WHERE kind = 'fulfillment_split_retry'
+            AND status = 'pending'
+            AND (details->>'vendorId') = ${vendorId}
+        `)).rows as Array<{ cnt: number }>;
+        pendingCount = Number(countRows[0]?.cnt ?? 0);
+      } catch (err) {
+        logger.warn("DriftskoAlerts", "findExpiringVendorSnoozes: backlog-sjekk feilet", {
+          error: String(err),
+          vendorId,
+        });
+        // Feiler vi sjekken er det tryggere å varsle enn å tie.
+        pendingCount = 1;
+      }
+
+      if (pendingCount === 0) continue;
+
+      // Slå opp vendor-navn best-effort.
+      let vendorName = vendorId;
+      try {
+        const nameRows = (await db.execute(sql`
+          SELECT name FROM vendors WHERE id = ${vendorId} LIMIT 1
+        `)).rows as Array<{ name: string | null }>;
+        vendorName = nameRows[0]?.name ?? vendorId;
+      } catch { /* best-effort */ }
+
+      const expiresAt = row.expires_at instanceof Date
+        ? row.expires_at
+        : new Date(row.expires_at);
+      const minutesLeft = Math.max(0, Math.round((expiresAt.getTime() - Date.now()) / 60_000));
+      const reasonNote = row.reason ? ` Opprinnelig begrunnelse: "${row.reason}".` : "";
+
+      candidates.push({
+        kind: "vendor_snooze_expiring" as const,
+        entityKey,
+        tenantId,
+        title: `Snooze for vendor "${vendorName}" utløper om ${minutesLeft} min`,
+        message:
+          `Snoozen utløper kl. ${expiresAt.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })} ` +
+          `og vendoren har fortsatt ${pendingCount} pending splitter i backlogen.${reasonNote} ` +
+          `Forleng snoozen eller fikse rotårsaken fra Marketplace-fanen.`,
+        link: buildFulfillmentSplitBacklogLink(vendorId),
+        logMeta: { vendorId, tenantId, pendingCount, minutesLeft },
+        // Dedup 2t — ett varsel per vendor per snooze-utløp-vindu.
+        dedupWindowMinutesOverride: VENDOR_SNOOZE_EXPIRY_DEDUP_MINUTES,
+      });
+    }
+
+    return candidates;
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findExpiringVendorSnoozes feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Hovedjobb
 // ---------------------------------------------------------------------------
 
@@ -1586,6 +1709,11 @@ const MIN_INTERVAL_MS = 60 * 1000;
 // holder. Vi tracker siste skann separat slik at den ikke blir
 // piggy-backet på den per-minutt throttlen.
 let lastConsentDuplicateScanAt = 0;
+
+// Task #3011 — Snooze-utløp-vakt kjøres maks én gang i timen (en kjøring
+// per time er mer enn nok når vi varsler om snoozes som utløper om < 2t).
+let lastSnoozeExpiryScanAt = 0;
+const SNOOZE_EXPIRY_INTERVAL_MS = 60 * 60 * 1000;
 const CONSENT_DUPLICATE_INTERVAL_MS = 60 * 60 * 1000;
 export const CONSENT_DUPLICATE_INTERVAL_MS_EXPORT = CONSENT_DUPLICATE_INTERVAL_MS;
 
@@ -1759,6 +1887,21 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
   // `dedupWindowMinutesOverride` slik at samme vendor maks varsler 1x/døgn.
   if (settings.thresholds.fulfillmentSplitBacklogEnabled) {
     candidates.push(...(await findFulfillmentSplitBacklog(settings.thresholds)));
+  }
+
+  // Task #3011 — Snooze-utløp-vakt. Kjøres maks én gang i timen; dedupes
+  // pr. vendor i 2t-vinduet. Hopper over vendors med tom backlog.
+  if (options.force || now - lastSnoozeExpiryScanAt >= SNOOZE_EXPIRY_INTERVAL_MS) {
+    lastSnoozeExpiryScanAt = now;
+    const snoozeExpiryCandidates = await findExpiringVendorSnoozes();
+    if (snoozeExpiryCandidates.length > 0) {
+      logger.info(
+        "DriftskoAlerts",
+        `Snooze-utløp-skann — ${snoozeExpiryCandidates.length} vendor(er) med utløpende snooze og ikke-tom backlog`,
+        { force: Boolean(options.force) },
+      );
+    }
+    candidates.push(...snoozeExpiryCandidates);
   }
 
   // Task #2396 — Lønnsomhets-vakt. Tung aggregat-spørring; throttles til
