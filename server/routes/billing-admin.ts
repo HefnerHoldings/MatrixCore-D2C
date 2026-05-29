@@ -14,6 +14,7 @@ import {
   issueInvoice, markInvoicePaid, creditInvoice, writeoffInvoice,
   flagOverdueInvoices, getRestkontroll,
 } from "../services/billing/invoice-service";
+import { finalizeInvoiceRecovery } from "../scheduler/invoice-finalize-recovery";
 import { signedArchiveUrl } from "../services/billing/archive";
 import { logger } from "../logger";
 
@@ -209,6 +210,35 @@ export function registerBillingAdminRoutes(app: Express): void {
       res.json({ rows });
     } catch (err: unknown) {
       res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/billing/invoices/:id/finalize — Task #2993
+  // Manuell re-kjøring av Fase B (PDF + e-post) for én faktura.
+  // Idempotent: kaller regenerateAndArchiveInvoicePdf (brukes av inkasso-flush)
+  // og sendOrderEmail (unik constraint hindrer dobbelsending).
+  app.post("/api/admin/billing/invoices/:id/finalize", requireAdmin, async (req, res) => {
+    try {
+      const inv = await loadInvoiceWithAccessCheck(req, res, req.params.id);
+      if (!inv) return;
+
+      void logAdminAccess(req, {
+        outcome: "success",
+        resourceType: "invoice",
+        resourceId: inv.id,
+        details: { action: "manual_finalize", invoiceNumber: inv.invoiceNumber },
+      });
+
+      const result = await finalizeInvoiceRecovery(inv.id);
+      logger.info(TAG, "Manuell finalize kjørt", {
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        ...result,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err: unknown) {
+      logger.error(TAG, "Manuell finalize feilet", { error: String(err) });
+      res.status(400).json({ error: String(err) });
     }
   });
 }

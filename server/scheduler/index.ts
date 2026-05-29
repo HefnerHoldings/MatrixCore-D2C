@@ -266,6 +266,10 @@ async function runQuickTasks(): Promise<void> {
     // orb_notifications.dedupKey; snooze pr. destinasjon via
     // system_settings.cdp_activation_alert_snoozes.
     const { processCdpDestinationDriftAlerts } = await import("./cdp-destination-drift-alert");
+    // Task #2993 — Recovery-jobb for fakturaer som mangler PDF/e-post
+    // etter krasj mellom Fase A (tx-commit) og Fase B (post-commit).
+    // Idempotent via unik constraint på email_outbox + pdf-regen.
+    const { processInvoiceFinalizeRecovery } = await import("./invoice-finalize-recovery");
     // Task #3118 — Watcher for plutselig økning av push-leveringsfeil
     // pr. (tenant, provider). Leser push_delivery_log (siste 30 min) og
     // varsler drift-konsollen + support-e-post når feil-rate eller
@@ -337,9 +341,11 @@ async function runQuickTasks(): Promise<void> {
       processFulfillmentSplitRetry(),
       processCdpDestinationDriftAlerts(),
       processPushProviderFailureAlerts(),
+      // Task #2993 — Recovery for fakturaer uten PDF/e-post etter krasj.
+      processInvoiceFinalizeRecovery(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift", "PushProviderFailureAlert"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift", "PushProviderFailureAlert", "InvoiceFinalizeRecovery"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
