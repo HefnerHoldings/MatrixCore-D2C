@@ -598,6 +598,53 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     throw err;
   }
 
+  // Mapper PSP-leverandør-status til intern abonnements-status.
+  // Returnerer null for ukjente verdier — da hoppes oppdateringen over.
+  function mapPspStatusToInternal(pspStatus: string): string | null {
+    switch (pspStatus) {
+      case "active":
+      case "trialing": return "active";
+      case "paused": return "paused";
+      case "canceled": return "cancelled";
+      case "past_due": return "past_due";
+      case "incomplete": return "pending";
+      case "incomplete_expired": return "cancelled";
+      case "unpaid": return "past_due";
+      // Vipps agreement-statuser
+      case "ACTIVE": return "active";
+      case "PENDING": return "pending";
+      case "STOPPED": return "cancelled";
+      case "EXPIRED": return "cancelled";
+      default: return null;
+    }
+  }
+
+  // Best-effort synk: henter live status fra PSP og skriver tilbake til
+  // intern subscription. Kaster aldri — PSP-handlingen er allerede
+  // gjennomført, og vi vil ikke at en transient sync-feil skal gi 5xx
+  // tilbake til klienten. Avvik logges til stderr.
+  async function syncPspStatusToInternal(
+    subscriptionId: string,
+    adapter: BillingProviderAdapter,
+    providerSubscriptionId: string,
+  ): Promise<void> {
+    try {
+      const result = await adapter.syncEntitlements(providerSubscriptionId);
+      const rawStatus = String(result.entitlements.status ?? "");
+      const mappedStatus = mapPspStatusToInternal(rawStatus);
+      if (mappedStatus) {
+        await subStorage.updateSubscription(subscriptionId, {
+          status: mappedStatus,
+        } as Parameters<typeof subStorage.updateSubscription>[1]);
+      }
+    } catch (syncErr) {
+      console.error(
+        `[psp-sync] Feil ved synk av PSP-status for subscription ${subscriptionId}:`,
+        syncErr,
+      );
+    }
+  }
+
   // Error-respons-hjelper for mutasjoner (POST): kaster 4xx/5xx.
   function pspMutationErr(err: unknown): { httpStatus: number; body: { ok: false; error: string; unsupported?: true } } {
     if (err instanceof BillingProviderUnsupportedError) {
@@ -671,6 +718,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       const { adapter, providerSubscriptionId, psp } = await resolvePspAdapter(sub);
       await adapter.pauseSubscription(providerSubscriptionId, until ? new Date(until) : undefined);
       await logAudit(req, "subscription.psp_pause", "subscription", sub.id, { psp, until: until ?? null });
+      await syncPspStatusToInternal(sub.id, adapter, providerSubscriptionId);
       res.json({ ok: true });
     } catch (err) {
       const { httpStatus, body } = pspMutationErr(err);
@@ -686,6 +734,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       const { adapter, providerSubscriptionId, psp } = await resolvePspAdapter(sub);
       await adapter.resumeSubscription(providerSubscriptionId);
       await logAudit(req, "subscription.psp_resume", "subscription", sub.id, { psp });
+      await syncPspStatusToInternal(sub.id, adapter, providerSubscriptionId);
       res.json({ ok: true });
     } catch (err) {
       const { httpStatus, body } = pspMutationErr(err);
@@ -703,6 +752,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       const { adapter, providerSubscriptionId, psp } = await resolvePspAdapter(sub);
       await adapter.applyDiscount(providerSubscriptionId, coupon);
       await logAudit(req, "subscription.psp_apply_discount", "subscription", sub.id, { psp, coupon });
+      await syncPspStatusToInternal(sub.id, adapter, providerSubscriptionId);
       res.json({ ok: true });
     } catch (err) {
       const { httpStatus, body } = pspMutationErr(err);
