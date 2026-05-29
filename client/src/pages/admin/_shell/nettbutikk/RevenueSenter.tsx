@@ -437,11 +437,19 @@ const PRIORITY_FILTER_OPTIONS = [
   { value: "low", label: "Lav" },
 ];
 
+const RECOVERY_FILTER_OPTIONS = [
+  { value: "all", label: "Alle utfall" },
+  { value: "fully", label: "Fullt gjenvunnet" },
+  { value: "partial", label: "Delvis gjenvunnet" },
+  { value: "none", label: "Ikke gjenvunnet" },
+];
+
 function HandlingskøTab() {
   const [statusFilter, setStatusFilter] = useState("open");
   const [typeFilter, setTypeFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState("");
+  const [recoveryFilter, setRecoveryFilter] = useState("all");
   const trigger = useTriggerRevenueScoring();
   const { data: teamData } = useAdminTeam();
   const team = teamData ?? [];
@@ -451,6 +459,8 @@ function HandlingskøTab() {
     typeFilter || undefined,
     priorityFilter || undefined,
     assigneeFilter || undefined,
+    50,
+    statusFilter === "done" ? recoveryFilter : undefined,
   );
 
   const totalMrrAtRisk = (data?.actions ?? []).reduce(
@@ -511,6 +521,20 @@ function HandlingskøTab() {
               <option key={m.id} value={m.id}>{m.name}</option>
             ))}
           </select>
+
+
+          {statusFilter === "done" && (
+            <select
+              className="text-xs border border-slate-200 rounded px-2 py-1.5 bg-white"
+              value={recoveryFilter}
+              onChange={(e) => setRecoveryFilter(e.target.value)}
+              data-testid="select-recovery-filter"
+            >
+              {RECOVERY_FILTER_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="flex items-center gap-3">

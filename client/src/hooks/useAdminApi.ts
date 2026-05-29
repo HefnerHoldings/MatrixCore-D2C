@@ -11807,13 +11807,15 @@ export function useRevenueActions(
   priority?: string,
   assignedTo?: string,
   limit = 50,
+  recoveryFilter?: string,
 ) {
   const params = new URLSearchParams({ status, limit: String(limit) });
   if (type) params.set("type", type);
   if (priority) params.set("priority", priority);
   if (assignedTo) params.set("assignedTo", assignedTo);
+  if (recoveryFilter && recoveryFilter !== "all") params.set("recoveryFilter", recoveryFilter);
   return useQuery<RevenueActionsResponse>({
-    queryKey: ["/api/admin/revenue/actions", status, type ?? "", priority ?? "", assignedTo ?? "", limit],
+    queryKey: ["/api/admin/revenue/actions", status, type ?? "", priority ?? "", assignedTo ?? "", limit, recoveryFilter ?? "all"],
     queryFn: () => fetchJson<RevenueActionsResponse>(`/api/admin/revenue/actions?${params.toString()}`),
     staleTime: 30_000,
     refetchInterval: 60_000,

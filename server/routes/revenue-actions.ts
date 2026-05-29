@@ -35,6 +35,7 @@ export function registerRevenueActionRoutes(app: Express): void {
   //   ?type=dunning_follow_up|...
   //   ?priority=high|medium|low
   //   ?assignedTo=<text>
+  //   ?recoveryFilter=all|fully|partial|none  (only meaningful for status=done)
   //   ?limit=50
   // -----------------------------------------------------------------------
   app.get("/api/admin/revenue/actions", requireAdmin, asyncHandler(async (req, res) => {
@@ -46,53 +47,71 @@ export function registerRevenueActionRoutes(app: Express): void {
     const assignedToRaw = typeof req.query.assignedTo === "string" && req.query.assignedTo ? req.query.assignedTo : null;
     const assignedToUnassigned = assignedToRaw === "__unassigned__";
     const assignedTo = assignedToUnassigned ? null : assignedToRaw;
+    const recoveryFilter = typeof req.query.recoveryFilter === "string" && req.query.recoveryFilter
+      ? req.query.recoveryFilter
+      : "all";
     const limitRaw = Number(req.query.limit ?? 50);
     const limit = Math.min(200, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 50));
 
+    // Build the HAVING-style condition on confirmed_saved_mrr_ore.
+    // Uses a CTE so the computed column is referenceable in the outer WHERE.
+    const recoveryCondition = recoveryFilter === "fully"
+      ? sql`AND (confirmed_saved_mrr_ore IS NOT NULL AND estimated_mrr_at_risk_ore > 0 AND confirmed_saved_mrr_ore >= estimated_mrr_at_risk_ore)`
+      : recoveryFilter === "partial"
+        ? sql`AND (confirmed_saved_mrr_ore IS NOT NULL AND confirmed_saved_mrr_ore > 0 AND confirmed_saved_mrr_ore < estimated_mrr_at_risk_ore)`
+        : recoveryFilter === "none"
+          ? sql`AND (confirmed_saved_mrr_ore IS NULL OR confirmed_saved_mrr_ore = 0)`
+          : sql``;
+
     const rows = await db.execute(sql`
-      SELECT
-        ra.id,
-        ra.tenant_id,
-        ra.customer_id,
-        ra.subscription_id,
-        ra.action_type,
-        ra.priority,
-        ra.suggested_action,
-        ra.estimated_mrr_at_risk_ore,
-        ra.expected_effect,
-        ra.requires_approval,
-        ra.assigned_to,
-        ra.due_at,
-        ra.status,
-        ra.outcome,
-        ra.closed_at,
-        ra.created_at,
-        c.first_name,
-        c.last_name,
-        c.email,
-        c.phone,
-        crp.churn_probability,
-        crp.payment_health_score,
-        crp.total_mrr_ore AS customer_mrr_ore,
-        (
-          SELECT ar.saved_mrr_ore
-          FROM agent_runs ar
-          WHERE ar.revenue_action_id = ra.id AND ar.outcome = 'success'
-          ORDER BY ar.updated_at DESC
-          LIMIT 1
-        ) AS confirmed_saved_mrr_ore
-      FROM revenue_actions ra
-      LEFT JOIN customers c ON c.id = ra.customer_id
-      LEFT JOIN customer_revenue_profiles crp ON crp.customer_id = ra.customer_id
-      WHERE ra.status = ${status}
-        ${type ? sql`AND ra.action_type = ${type}` : sql``}
-        ${priority ? sql`AND ra.priority = ${priority}` : sql``}
-        ${assignedToUnassigned ? sql`AND ra.assigned_to IS NULL` : assignedTo ? sql`AND ra.assigned_to = ${assignedTo}` : sql``}
+      WITH base AS (
+        SELECT
+          ra.id,
+          ra.tenant_id,
+          ra.customer_id,
+          ra.subscription_id,
+          ra.action_type,
+          ra.priority,
+          ra.suggested_action,
+          ra.estimated_mrr_at_risk_ore,
+          ra.expected_effect,
+          ra.requires_approval,
+          ra.assigned_to,
+          ra.due_at,
+          ra.status,
+          ra.outcome,
+          ra.closed_at,
+          ra.created_at,
+          c.first_name,
+          c.last_name,
+          c.email,
+          c.phone,
+          crp.churn_probability,
+          crp.payment_health_score,
+          crp.total_mrr_ore AS customer_mrr_ore,
+          (
+            SELECT ar.saved_mrr_ore
+            FROM agent_runs ar
+            WHERE ar.revenue_action_id = ra.id AND ar.outcome = 'success'
+            ORDER BY ar.updated_at DESC
+            LIMIT 1
+          ) AS confirmed_saved_mrr_ore
+        FROM revenue_actions ra
+        LEFT JOIN customers c ON c.id = ra.customer_id
+        LEFT JOIN customer_revenue_profiles crp ON crp.customer_id = ra.customer_id
+        WHERE ra.status = ${status}
+          ${type ? sql`AND ra.action_type = ${type}` : sql``}
+          ${priority ? sql`AND ra.priority = ${priority}` : sql``}
+          ${assignedToUnassigned ? sql`AND ra.assigned_to IS NULL` : assignedTo ? sql`AND ra.assigned_to = ${assignedTo}` : sql``}
+      )
+      SELECT * FROM base
+      WHERE 1=1
+        ${recoveryCondition}
       ORDER BY
-        CASE ra.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC,
-        ra.estimated_mrr_at_risk_ore DESC,
-        ra.due_at ASC NULLS LAST,
-        ra.created_at DESC
+        CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC,
+        estimated_mrr_at_risk_ore DESC,
+        due_at ASC NULLS LAST,
+        created_at DESC
       LIMIT ${limit}
     `);
 
@@ -127,7 +146,7 @@ export function registerRevenueActionRoutes(app: Express): void {
         : null,
     }));
 
-    res.json({ actions, total: actions.length, status, type, priority });
+    res.json({ actions, total: actions.length, status, type, priority, recoveryFilter });
   }));
 
   // -----------------------------------------------------------------------
