@@ -451,12 +451,15 @@ export function registerStorefrontChatRoutes(app: Express): void {
         estimatedWaitMinutes,
         queueDepth,
         avgFirstResponseMinutes: avgMinutes != null ? Math.round(avgMinutes) : null,
+        // Task #2924 — ukens åpningstider sendes til widgeten slik at kunden
+        // kan se hele skjemaet når vi er offline.
+        weeklySchedule: hours.weekly,
       });
     } catch (err) {
       logger.warn(TAG, "availability lookup failed", { error: String(err) });
       // Fail-open så widgeten alltid kan rendere; widgeten faller
       // tilbake til default-greeting når feltene mangler.
-      res.json({ isOpen: true, agentsOnline: 0, timezone: "Europe/Oslo", nextOpenAt: null, nextCloseAt: null, estimatedWaitMinutes: null, queueDepth: 0, avgFirstResponseMinutes: null });
+      res.json({ isOpen: true, agentsOnline: 0, timezone: "Europe/Oslo", nextOpenAt: null, nextCloseAt: null, estimatedWaitMinutes: null, queueDepth: 0, avgFirstResponseMinutes: null, weeklySchedule: null });
     }
   });
 

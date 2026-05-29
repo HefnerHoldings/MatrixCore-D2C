@@ -100,6 +100,14 @@ function storeSessionId(id: string) {
   try { localStorage.setItem(STORAGE_KEY_SESSION, id); } catch { /* noop */ }
 }
 
+// Task #2924 — ukens åpningstider fra serveren. Speiler WeeklySchedule
+// fra server/services/helpdesk/business-hours.ts (ingen import over nett).
+interface DayInterval { open: string; close: string }
+interface WeeklySchedule {
+  mon?: DayInterval[]; tue?: DayInterval[]; wed?: DayInterval[];
+  thu?: DayInterval[]; fri?: DayInterval[]; sat?: DayInterval[]; sun?: DayInterval[];
+}
+
 interface Availability {
   isOpen: boolean;
   agentsOnline: number;
@@ -109,6 +117,7 @@ interface Availability {
   estimatedWaitMinutes: number | null;
   queueDepth: number;
   avgFirstResponseMinutes: number | null;
+  weeklySchedule?: WeeklySchedule | null;
 }
 
 function formatNextOpen(iso: string | null, timezone: string): string {
@@ -127,6 +136,85 @@ function formatNextOpen(iso: string | null, timezone: string): string {
   } catch {
     return "snart";
   }
+}
+
+// Task #2924 — Oversettelse av dag-nøkler til norske navn.
+const DAY_LABELS: Record<string, string> = {
+  mon: "Mandag", tue: "Tirsdag", wed: "Onsdag", thu: "Torsdag",
+  fri: "Fredag", sat: "Lørdag", sun: "Søndag",
+};
+const DAY_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+function BusinessHoursPanel({ schedule, timezone }: { schedule: WeeklySchedule; timezone: string }) {
+  // Bygg radene — hopp over dager uten intervaller (stengt den dagen).
+  const rows = DAY_ORDER.map((key) => {
+    const intervals = schedule[key];
+    if (!intervals || intervals.length === 0) return null;
+    const timesStr = intervals.map((iv) => `${iv.open}–${iv.close}`).join(", ");
+    return { key, label: DAY_LABELS[key] ?? key, timesStr };
+  }).filter(Boolean) as Array<{ key: string; label: string; timesStr: string }>;
+
+  if (rows.length === 0) return null;
+
+  // Bestem hvilken dag vi er på nå (i tenantens tidssone) for å fremheve
+  // «dagens» rad med litt fetere tekst.
+  let todayKey: string | null = null;
+  try {
+    const dayName = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: timezone }).format(new Date());
+    todayKey = dayName.toLowerCase().slice(0, 3);
+  } catch { /* noop */ }
+
+  return (
+    <div
+      data-testid="offline-hours-panel"
+      style={{
+        margin: "0 0 10px 0",
+        padding: "10px 12px",
+        background: "#f9fafb",
+        border: "1px solid #e5e7eb",
+        borderRadius: 8,
+        fontSize: 12,
+        color: "#374151",
+      }}
+    >
+      <div style={{ fontWeight: 600, marginBottom: 6, color: "#111" }}>Åpningstider</div>
+      <table
+        aria-label="Åpningstider per ukedag"
+        style={{ borderCollapse: "collapse", width: "100%" }}
+      >
+        <tbody>
+          {rows.map(({ key, label, timesStr }) => (
+            <tr key={key}>
+              <td
+                style={{
+                  paddingRight: 8,
+                  paddingBottom: 2,
+                  fontWeight: key === todayKey ? 700 : 400,
+                  color: key === todayKey ? "#111" : "#374151",
+                  whiteSpace: "nowrap",
+                  width: "45%",
+                }}
+              >
+                {label}
+              </td>
+              <td
+                style={{
+                  paddingBottom: 2,
+                  fontWeight: key === todayKey ? 700 : 400,
+                  color: key === todayKey ? "#111" : "#374151",
+                }}
+              >
+                {timesStr}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div style={{ marginTop: 6, fontSize: 11, color: "#6b7280" }}>
+        Tidssone: {timezone}
+      </div>
+    </div>
+  );
 }
 
 function useMediaMobile(): boolean {
@@ -678,6 +766,15 @@ export function ChatBubble() {
           <div data-testid="chat-greeting" style={{ color: "#666" }}>
             {config.greeting}
           </div>
+        )}
+        {/* Task #2924 — Vis ukens åpningstider når widgeten er offline og
+            showOutsideHours er true. Skjules igjen så snart kunden begynner
+            å skrive (input er ikke tom). */}
+        {availability && !availability.isOpen && config.showOutsideHours && !input.trim() && availability.weeklySchedule && (
+          <BusinessHoursPanel
+            schedule={availability.weeklySchedule}
+            timezone={availability.timezone}
+          />
         )}
         {messages.map((m, idx) => {
           // Task #2919 — System-meldinger (f.eks. "Agent X tok over saken")
