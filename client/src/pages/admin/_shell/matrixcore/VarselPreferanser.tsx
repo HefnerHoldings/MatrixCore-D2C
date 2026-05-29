@@ -3,14 +3,22 @@
 // åpne databasen. Lagrer i user_notification_preferences som dispatch()
 // allerede leser.
 // Task #3094 — Lagt til seksjon for tenant-standard-preferanser (kun admin/superadmin).
+// Task #3093 — Team-oversikt: superadmin/teamleder kan se hvilke kolleger
+// som har slått av kritiske e-postvarsler.
+import { useState } from "react";
 import { Link } from "wouter";
 import { NotificationPreferencesPanel } from "./NotificationPreferencesPanel";
+import { TeamVarselOversikt } from "./TeamVarselOversikt";
 import { TenantNotifDefaultsPanel } from "./TenantNotifDefaultsPanel";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
+type Tab = "mine" | "team" | "tenant-standard";
+
 export default function VarselPreferanser() {
+  const [activeTab, setActiveTab] = useState<Tab>("mine");
   const { user } = useAdminMe();
   const isAdminOrSuperadmin = user?.role === "admin" || user?.role === "superadmin";
+  const isSuperadmin = user?.role === "superadmin";
 
   return (
     <div className="p-6 space-y-6">
@@ -31,15 +39,71 @@ export default function VarselPreferanser() {
         </p>
       </header>
 
-      <NotificationPreferencesPanel />
+      <div className="flex gap-1 border-b border-slate-200" role="tablist" data-testid="region-tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "mine"}
+          onClick={() => setActiveTab("mine")}
+          className={`px-4 py-2 text-sm font-medium rounded-t-md border-b-2 transition-colors ${
+            activeTab === "mine"
+              ? "border-slate-900 text-slate-900"
+              : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+          data-testid="tab-mine"
+        >
+          Mine preferanser
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "team"}
+          onClick={() => setActiveTab("team")}
+          className={`px-4 py-2 text-sm font-medium rounded-t-md border-b-2 transition-colors ${
+            activeTab === "team"
+              ? "border-slate-900 text-slate-900"
+              : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+          data-testid="tab-team"
+        >
+          Team-oversikt
+        </button>
+        {isAdminOrSuperadmin && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "tenant-standard"}
+            onClick={() => setActiveTab("tenant-standard")}
+            className={`px-4 py-2 text-sm font-medium rounded-t-md border-b-2 transition-colors ${
+              activeTab === "tenant-standard"
+                ? "border-slate-900 text-slate-900"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+            data-testid="tab-tenant-standard"
+          >
+            Tenant-standard
+          </button>
+        )}
+      </div>
 
-      {isAdminOrSuperadmin && <TenantNotifDefaultsPanel />}
+      {activeTab === "mine" && (
+        <>
+          <NotificationPreferencesPanel />
+          <p className="text-xs text-slate-500 max-w-2xl">
+            Preferansene gjelder din bruker for nåværende tenant og lagres i tabellen
+            <code className="mx-1 px-1 bg-slate-100 rounded">user_notification_preferences</code>
+            som leveranse-motoren leser når den avgjør hvem som skal varsles.
+          </p>
+        </>
+      )}
 
-      <p className="text-xs text-slate-500 max-w-2xl">
-        Preferansene gjelder din bruker for nåværende tenant og lagres i tabellen
-        <code className="mx-1 px-1 bg-slate-100 rounded">user_notification_preferences</code>
-        som leveranse-motoren leser når den avgjør hvem som skal varsles.
-      </p>
+      {activeTab === "team" && (
+        <TeamVarselOversikt />
+      )}
+
+      {activeTab === "tenant-standard" && isAdminOrSuperadmin && (
+        <TenantNotifDefaultsPanel />
+      )}
     </div>
   );
 }

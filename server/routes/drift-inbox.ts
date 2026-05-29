@@ -358,6 +358,144 @@ export function registerDriftInboxRoutes(app: Express) {
     }
   });
 
+  // GET /api/admin/drift-inbox/team-preferences
+  // Task #3093 — Oversikts-tabell: hvilke kolleger har slått av kritiske e-postvarsler.
+  // Superadmin ser alle tenanter; vanlig admin ser kun sin tenant.
+  // Returnerer alle aktive admin-brukere med sine preferanser (inkl. defaults
+  // for brukere som ikke har egne rader i user_notification_preferences).
+  app.get("/api/admin/drift-inbox/team-preferences", requireAdmin, async (req, res) => {
+    try {
+      await ensureOrbTables();
+      const tenantId = currentTenantId(req);
+
+      // Hent alle aktive admin-brukere
+      const usersResult = await db.execute(sql`
+        SELECT id, username, email, display_name, role
+        FROM users
+        WHERE active = true AND role IN ('admin', 'superadmin')
+        ORDER BY COALESCE(display_name, username)
+      `);
+      const allUsers = (usersResult.rows ?? []) as Array<{
+        id: string;
+        username: string;
+        email: string;
+        display_name: string | null;
+        role: string;
+      }>;
+
+      if (allUsers.length === 0) {
+        return res.json({ users: [], criticalAlerts: [], categories: NOTIFICATION_CATEGORIES, channels: NOTIFICATION_CHANNELS });
+      }
+
+      const userIds = allUsers.map((u) => u.id);
+
+      // Hent alle preferanse-rader for disse brukerne i denne tenanten
+      const prefsResult = await db.execute(sql`
+        SELECT user_id, category, channel, enabled
+        FROM user_notification_preferences
+        WHERE user_id = ANY(${userIds}::text[])
+          AND (tenant_id = ${tenantId} OR (tenant_id IS NULL AND ${tenantId}::text IS NULL))
+      `);
+      const prefRows = (prefsResult.rows ?? []) as Array<{
+        user_id: string;
+        category: string;
+        channel: string;
+        enabled: boolean;
+      }>;
+
+      // Bygg prefMap: userId -> category:channel -> enabled
+      const prefMap = new Map<string, boolean>();
+      for (const p of prefRows) {
+        prefMap.set(`${p.user_id}:${p.category}:${p.channel}`, p.enabled);
+      }
+
+      // Default-verdier (speiler NotificationPreferencesPanel.tsx)
+      const defaultEnabled = (channel: string): boolean => channel !== "email";
+
+      const users = allUsers.map((u) => {
+        const prefs: Record<string, boolean> = {};
+        for (const cat of NOTIFICATION_CATEGORIES) {
+          for (const ch of NOTIFICATION_CHANNELS) {
+            const key = `${u.id}:${cat}:${ch}`;
+            prefs[`${cat}:${ch}`] = prefMap.has(key)
+              ? Boolean(prefMap.get(key))
+              : defaultEnabled(ch);
+          }
+        }
+        return {
+          userId: u.id,
+          displayName: u.display_name ?? u.username,
+          email: u.email,
+          role: u.role,
+          preferences: prefs,
+        };
+      });
+
+      // Kritiske kategorier — operasjonell risiko hvis ingen får e-post
+      const CRITICAL_CATEGORIES = ["system", "drift", "sikkerhet", "betaling"] as const;
+      const criticalAlerts: Array<{ category: string; channel: string; usersEnabled: number; totalUsers: number }> = [];
+      for (const cat of CRITICAL_CATEGORIES) {
+        const usersEnabled = users.filter((u) => u.preferences[`${cat}:email`]).length;
+        if (usersEnabled === 0) {
+          criticalAlerts.push({ category: cat, channel: "email", usersEnabled, totalUsers: users.length });
+        }
+      }
+
+      res.json({ users, criticalAlerts, categories: NOTIFICATION_CATEGORIES, channels: NOTIFICATION_CHANNELS });
+    } catch (err) {
+      logger.error(TAG, "team-prefs-get failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente team-preferanser" });
+    }
+  });
+
+  // POST /api/admin/drift-inbox/team-preferences/nudge
+  // Task #3093 — Send en in-app-anbefaling til en kollega om å slå på e-post
+  // for kritiske kategorier. Oppretter en orb_notification med severity=info.
+  app.post("/api/admin/drift-inbox/team-preferences/nudge", requireAdmin, async (req, res) => {
+    try {
+      const nudgeSchema = z.object({
+        targetUserId: z.string().min(1),
+        categories: z.array(z.enum(NOTIFICATION_CATEGORIES)).min(1).max(7),
+      });
+      const parsed = nudgeSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "ugyldig body", issues: parsed.error.flatten() });
+
+      const { targetUserId, categories } = parsed.data;
+      const fromUserId = currentUserId(req);
+      const tenantId = currentTenantId(req);
+
+      const catList = categories.map((c) => `"${c}"`).join(", ");
+      const fromLabel = fromUserId ? `en kollega` : "en admin";
+
+      await ensureOrbTables();
+      await db.execute(sql`
+        INSERT INTO orb_notifications
+          (type, title, message, severity, category, tenant_id, recipient_user_id,
+           dedup_key, read, created_at)
+        VALUES (
+          'varsel_nudge',
+          'Anbefaling: slå på e-postvarsler',
+          ${`${fromLabel} anbefaler deg å slå på e-post for disse kategoriene: ${catList}. Gå til Varsel-preferanser for å endre innstillingene dine.`},
+          'info',
+          'system',
+          ${tenantId},
+          ${targetUserId},
+          ${'nudge:email:' + targetUserId + ':' + categories.sort().join(',')},
+          false,
+          NOW()
+        )
+        ON CONFLICT (dedup_key) DO NOTHING
+      `);
+
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error(TAG, "nudge failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke sende anbefaling" });
+    }
+  });
+    }
+  });
+
   // GET /api/admin/drift-inbox/banner — { active, dismissed }
   app.get("/api/admin/drift-inbox/banner", requireAdmin, async (req, res) => {
     try {
