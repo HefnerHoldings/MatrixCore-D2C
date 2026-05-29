@@ -5,7 +5,9 @@
 // Varsling er best-effort: feil kaster aldri ut av kalleren.
 
 import { logger } from "../../logger";
-import type { AgentType } from "@shared/schema/agent-runs";
+import { db } from "../../db";
+import { eq, sql } from "drizzle-orm";
+import { agentRuns, type AgentType } from "@shared/schema/agent-runs";
 import type { AgentOutput } from "./agent-runner";
 import { SYSTEM_SETTING_KEYS } from "@shared/schema";
 
@@ -178,6 +180,30 @@ export async function notifyApprovalRequired(args: {
   output: AgentOutput;
 }): Promise<void> {
   const { runId, agentType, output } = args;
+
+  // Idempotens-sjekk: sett notified_at atomisk; hopp over hvis allerede satt
+  let claimed = false;
+  try {
+    const result = await db.execute(sql`
+      UPDATE agent_runs
+      SET notified_at = NOW(), updated_at = NOW()
+      WHERE id = ${runId}
+        AND notified_at IS NULL
+    `);
+    claimed = (result.rowCount ?? 0) > 0;
+  } catch (err) {
+    // Hvis agent_runs-tabellen ikke har kolonnen ennå (cold start), log og fortsett
+    logger.warn(TAG, "Klarte ikke å sjekke/sette notified_at — sender varsel uansett", {
+      runId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+    claimed = true;
+  }
+
+  if (!claimed) {
+    logger.info(TAG, "Godkjennings-varsel allerede sendt for denne kjøringen — hopper over", { runId });
+    return;
+  }
 
   const settings = await loadNotifySettings();
 

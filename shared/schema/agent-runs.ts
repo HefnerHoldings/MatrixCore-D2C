@@ -69,6 +69,8 @@ export const agentRuns = pgTable(
     costUsd: real("cost_usd"),
     // Koblet revenue_action (om en ble opprettet)
     revenueActionId: varchar("revenue_action_id"),
+    // Satt første gang godkjennings-varsel ble sendt — forhindrer duplikat-varsler
+    notifiedAt: timestamp("notified_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -110,6 +112,7 @@ export const AGENT_RUNS_DDL = sql`
     latency_ms integer,
     cost_usd real,
     revenue_action_id varchar,
+    notified_at timestamp,
     created_at timestamp NOT NULL DEFAULT NOW(),
     updated_at timestamp NOT NULL DEFAULT NOW()
   );
