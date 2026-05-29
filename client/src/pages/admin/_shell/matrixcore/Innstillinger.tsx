@@ -746,6 +746,26 @@ interface PushProviderStatus {
   secretsPresent: string[];
 }
 
+interface PushPruneSettings {
+  retentionDays: number;
+  failedRetentionDays: number;
+  updatedAt?: string;
+  updatedBy?: string | null;
+}
+interface PushPruneLastRun {
+  startedAt: string | null;
+  finishedAt: string | null;
+  status: "completed" | "failed" | "running" | null;
+  errorMessage: string | null;
+  retentionDays: number | null;
+  failedRetentionDays: number | null;
+  cutoffAt: string | null;
+  failedCutoffAt: string | null;
+  deleted: number | null;
+  deletedOk: number | null;
+  deletedFailed: number | null;
+}
+
 function PushVarslerCard() {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -908,6 +928,54 @@ function PushVarslerCard() {
     { key: "apns", label: "APNS (iOS)" },
     { key: "web_push", label: "Web Push" },
   ];
+
+  // Task #3133 — Prune-info: retention-innstillinger + siste kjørings-splitt.
+  const pruneQ = useQuery<{ settings: PushPruneSettings; lastRun: PushPruneLastRun | null }>({
+    queryKey: ["/api/admin/connectors/push/prune-info"],
+    staleTime: 60_000,
+  });
+  const pruneSettings = pruneQ.data?.settings;
+  const pruneLastRun = pruneQ.data?.lastRun ?? null;
+
+  const [retentionDaysInput, setRetentionDaysInput] = useState("");
+  const [failedRetentionDaysInput, setFailedRetentionDaysInput] = useState("");
+  const [savingPrune, setSavingPrune] = useState(false);
+
+  useEffect(() => {
+    if (pruneSettings) {
+      setRetentionDaysInput(String(pruneSettings.retentionDays));
+      setFailedRetentionDaysInput(String(pruneSettings.failedRetentionDays));
+    }
+  }, [pruneSettings]);
+
+  const savePruneSettings = async () => {
+    const retentionDays = parseInt(retentionDaysInput, 10);
+    const failedRetentionDays = parseInt(failedRetentionDaysInput, 10);
+    if (!Number.isFinite(retentionDays) || !Number.isFinite(failedRetentionDays)) {
+      toast({ title: "Ugyldig verdi — skriv inn hele tall", variant: "destructive", duration: 2400 });
+      return;
+    }
+    setSavingPrune(true);
+    try {
+      const res = await apiRequest("PUT", "/api/admin/connectors/push/prune-settings", {
+        retentionDays,
+        failedRetentionDays,
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (data.error) throw new Error(data.message || data.error);
+      toast({ title: "Retention-innstillinger lagret", duration: 1800 });
+      void qc.invalidateQueries({ queryKey: ["/api/admin/connectors/push/prune-info"] });
+    } catch (err) {
+      toast({
+        title: "Kunne ikke lagre",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+        duration: 3200,
+      });
+    } finally {
+      setSavingPrune(false);
+    }
+  };
 
   // Task #3107 — Siste leveringer pr provider. Polles hvert 30s slik at
   // admin ser nye feil dukke opp uten å måtte reloade siden.
@@ -1283,6 +1351,134 @@ function PushVarslerCard() {
               onClose={() => setHistoryOpen(false)}
             />
           )}
+
+          {/* Task #3133 — Logg-rensing: retention-innstillinger og siste kjørings-splitt. */}
+          <div className="mt-5 pt-4 border-t border-slate-100" data-testid="section-push-prune">
+            <div className="text-sm font-semibold text-slate-800 mb-1">Logg-rensing</div>
+            <div className="text-[11px] text-slate-500 mb-3">
+              Nattlig sletting av gamle push-leveringsrader. Vellykkede (ok/skipped) slettes etter standard-retention, feilede beholdes lenger.
+            </div>
+
+            {/* Siste kjøring-splitt */}
+            {pruneLastRun && (
+              <div
+                className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 mb-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]"
+                data-testid="box-prune-last-run"
+              >
+                <div className="col-span-2 flex items-center justify-between mb-0.5">
+                  <span className="font-medium text-slate-700">Siste kjøring</span>
+                  <StatusPill
+                    tone={
+                      pruneLastRun.status === "completed"
+                        ? "ok"
+                        : pruneLastRun.status === "failed"
+                          ? "warn"
+                          : "neutral"
+                    }
+                  >
+                    {pruneLastRun.status === "completed"
+                      ? "Fullført"
+                      : pruneLastRun.status === "failed"
+                        ? "Feilet"
+                        : pruneLastRun.status === "running"
+                          ? "Kjører"
+                          : "—"}
+                  </StatusPill>
+                </div>
+                {pruneLastRun.finishedAt && (
+                  <div className="col-span-2 text-slate-500 text-[11px] mb-1">
+                    {formatRelative(pruneLastRun.finishedAt)}
+                  </div>
+                )}
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[11px] uppercase tracking-wider text-slate-400">Ok/hoppet over</span>
+                  <span
+                    className="font-semibold text-emerald-700"
+                    data-testid="text-prune-deleted-ok"
+                  >
+                    {pruneLastRun.deletedOk ?? "—"} rader slettet
+                  </span>
+                  {pruneLastRun.retentionDays != null && (
+                    <span className="text-[11px] text-slate-400">
+                      Retention: {pruneLastRun.retentionDays} dager
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[11px] uppercase tracking-wider text-slate-400">Feilede</span>
+                  <span
+                    className="font-semibold text-red-600"
+                    data-testid="text-prune-deleted-failed"
+                  >
+                    {pruneLastRun.deletedFailed ?? "—"} rader slettet
+                  </span>
+                  {pruneLastRun.failedRetentionDays != null && (
+                    <span className="text-[11px] text-slate-400">
+                      Retention: {pruneLastRun.failedRetentionDays} dager
+                    </span>
+                  )}
+                </div>
+                {pruneLastRun.status === "failed" && pruneLastRun.errorMessage && (
+                  <div className="col-span-2 text-[11px] text-red-600 mt-1 truncate" title={pruneLastRun.errorMessage}>
+                    {pruneLastRun.errorMessage}
+                  </div>
+                )}
+              </div>
+            )}
+            {!pruneLastRun && !pruneQ.isLoading && (
+              <div className="text-[12px] text-slate-500 mb-3" data-testid="text-prune-no-run">
+                Ingen kjøring registrert ennå.
+              </div>
+            )}
+
+            {/* Retention-konfig */}
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">
+                  Standard-retention (ok/skipped, dager)
+                </span>
+                <input
+                  type="number"
+                  min={7}
+                  max={365}
+                  value={retentionDaysInput}
+                  onChange={(e) => setRetentionDaysInput(e.target.value)}
+                  disabled={savingPrune}
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500 disabled:opacity-60"
+                  data-testid="input-prune-retention-days"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[12px] text-slate-700">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">
+                  Feil-retention (failed, dager)
+                </span>
+                <input
+                  type="number"
+                  min={7}
+                  max={365}
+                  value={failedRetentionDaysInput}
+                  onChange={(e) => setFailedRetentionDaysInput(e.target.value)}
+                  disabled={savingPrune}
+                  className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500 disabled:opacity-60"
+                  data-testid="input-prune-failed-retention-days"
+                />
+              </label>
+              <div className="col-span-2 text-[11px] text-slate-500">
+                Gyldige verdier: 7–365. Feil-retention klampes opp til minst standard-retention. Standard: 30 / 90 dager.
+              </div>
+              <div className="col-span-2">
+                <button
+                  type="button"
+                  onClick={() => void savePruneSettings()}
+                  disabled={savingPrune}
+                  className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-60`}
+                  data-testid="btn-save-prune-settings"
+                >
+                  {savingPrune ? "Lagrer …" : "Lagre retention"}
+                </button>
+              </div>
+            </div>
+          </div>
         </>
       )}
     </Card>

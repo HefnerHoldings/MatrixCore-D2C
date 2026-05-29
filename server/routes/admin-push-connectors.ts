@@ -1,4 +1,5 @@
 // Task #3101 — Push-sertifikat-onboarding per tenant.
+// Task #3133 — Vis splitt mellom feilede og vellykkede push-leveringer i admin.
 //
 // Endepunkter for tenant-admin under MatrixCore → Innstillinger → Push-varsler:
 //
@@ -6,6 +7,8 @@
 //   PUT    /api/admin/connectors/push/:provider       — lagre / oppdater credentials
 //   DELETE /api/admin/connectors/push/:provider       — fjern tenant-override (faller tilbake til env)
 //   POST   /api/admin/connectors/push/:provider/test  — send test-push til admin sine egne devices
+//   GET    /api/admin/connectors/push/prune-info      — retention-innstillinger + siste kjørings-splitt
+//   PUT    /api/admin/connectors/push/prune-settings  — lagre retentionDays og failedRetentionDays
 //
 // Datamodell:
 //   connectors_installed (kind='notification', provider IN ('fcm','apns','web_push'),
@@ -34,6 +37,15 @@ import {
 } from "../services/connectors/secret-store";
 import { recordAudit } from "../services/connectors/audit";
 import { invalidatePushCredentialCache, sendPush } from "../services/push";
+import {
+  getPushDeliveryLogPruneLastRun,
+  getPushDeliveryLogRetentionSettings,
+  pushDeliveryLogRetentionSchema,
+  PUSH_DELIVERY_LOG_RETENTION_MIN_DAYS,
+  PUSH_DELIVERY_LOG_RETENTION_MAX_DAYS,
+} from "../scheduler/push-delivery-log-prune";
+import { storage } from "../storage";
+import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
 
 const TAG = "AdminPushConnectors";
 
@@ -282,6 +294,71 @@ export function registerAdminPushConnectorRoutes(app: Express): void {
       res.status(500).json({ error: "load_failed" });
     }
   });
+
+  // ---------- Prune-info (Task #3133) ----------
+  // Disse to rutene MÅ registreres FØR PUT /api/admin/connectors/push/:provider
+  // fordi Express matcher literal-stier som /prune-settings etter den parametriserte
+  // /:provider-ruten dersom den er registrert først.
+  //
+  // GET /prune-info — returnerer gjeldende retention-innstillinger OG siste
+  // kjørings-splitt (deletedOk / deletedFailed) for admin-UI.
+  app.get(
+    "/api/admin/connectors/push/prune-info",
+    requireAdmin,
+    async (_req: Request, res: Response) => {
+      try {
+        const [settings, lastRun] = await Promise.all([
+          getPushDeliveryLogRetentionSettings(),
+          getPushDeliveryLogPruneLastRun(),
+        ]);
+        res.json({ settings, lastRun });
+      } catch (err) {
+        logger.error(TAG, "GET /push/prune-info feilet", { error: String(err) });
+        res.status(500).json({ error: "load_failed" });
+      }
+    },
+  );
+
+  // PUT /prune-settings — lagrer retentionDays og failedRetentionDays i system_settings.
+  // failedRetentionDays klampes opp til minst retentionDays på backend.
+  app.put(
+    "/api/admin/connectors/push/prune-settings",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const bodySchema = z.object({
+          retentionDays: z
+            .number()
+            .int()
+            .min(PUSH_DELIVERY_LOG_RETENTION_MIN_DAYS)
+            .max(PUSH_DELIVERY_LOG_RETENTION_MAX_DAYS),
+          failedRetentionDays: z
+            .number()
+            .int()
+            .min(PUSH_DELIVERY_LOG_RETENTION_MIN_DAYS)
+            .max(PUSH_DELIVERY_LOG_RETENTION_MAX_DAYS),
+        });
+        const parsed = bodySchema.safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+        }
+        const retentionDays = parsed.data.retentionDays;
+        const failedRetentionDays = Math.max(parsed.data.failedRetentionDays, retentionDays);
+        const actor = userIdOf(req);
+        const next = pushDeliveryLogRetentionSchema.parse({
+          retentionDays,
+          failedRetentionDays,
+          updatedAt: new Date().toISOString(),
+          updatedBy: actor,
+        });
+        await storage.setSystemSetting(SYSTEM_SETTING_KEYS.PUSH_DELIVERY_LOG_RETENTION, next);
+        res.json({ ok: true, retentionDays: next.retentionDays, failedRetentionDays: next.failedRetentionDays });
+      } catch (err) {
+        logger.error(TAG, "PUT /push/prune-settings feilet", { error: String(err) });
+        res.status(500).json({ error: "save_failed", message: String(err).slice(0, 200) });
+      }
+    },
+  );
 
   // ---------- Lagre / oppdater credentials ----------
   app.put("/api/admin/connectors/push/:provider", requireAdmin, async (req: Request, res: Response) => {
