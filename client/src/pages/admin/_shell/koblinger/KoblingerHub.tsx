@@ -290,6 +290,11 @@ function KoblingerHubInner() {
     typeof sidebarCountsQ.counts["koblinger-helse-feil"] === "number"
       ? sidebarCountsQ.counts["koblinger-helse-feil"]
       : 0;
+  // Task #3153 — Uprosesserte PSP-hendelser eldre enn 15 min.
+  const pspUnprocessedCount =
+    typeof sidebarCountsQ.counts["psp-hendelser"] === "number"
+      ? sidebarCountsQ.counts["psp-hendelser"]
+      : 0;
 
   const testbareKilder = useMemo(() => {
     const kilder: { id: string; navn: string }[] = [];
@@ -445,6 +450,7 @@ function KoblingerTabBar({
       {SLUG_ORDER.map((slug) => {
         const isActive = slug === activeSlug;
         const showHelseBadge = slug === "koblinger-helse-feil" && helseFeilCount > 0;
+        const showPspBadge = slug === "psp-hendelser" && pspUnprocessedCount > 0;
         return (
           <button
             key={slug}
@@ -468,6 +474,15 @@ function KoblingerTabBar({
                   data-testid="badge-tab-koblinger-helse-feil"
                 >
                   {helseFeilCount}
+                </span>
+              )}
+              {showPspBadge && (
+                <span
+                  className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono tabular-nums text-white"
+                  style={{ background: "rgb(245 158 11)", boxShadow: "0 0 8px rgba(245,158,11,0.6)" }}
+                  data-testid="badge-tab-psp-hendelser"
+                >
+                  {pspUnprocessedCount}
                 </span>
               )}
             </span>

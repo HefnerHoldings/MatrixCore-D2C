@@ -21,7 +21,8 @@ import {
   mediaAssets,
   users,
 } from "@shared/schema";
-import { sql, eq, and, gte, ne, inArray } from "drizzle-orm";
+import { pspWebhookEvents } from "@shared/schema/payments";
+import { sql, eq, and, gte, ne, inArray, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import { setSystemSetting } from "../storage/fronts";
 
@@ -82,6 +83,8 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     // ikke vise rød pil enn å vise falsk alarm.
   }
 
+  const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000);
+
   const [
     ordersToday,
     activeSubs,
@@ -101,6 +104,7 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     studioRenderActive,
     scheduleActive,
     syncActive,
+    pspUnprocessed,
   ] = await Promise.all([
     db.select({ c: sql<number>`count(*)::int` }).from(orders).where(gte(orders.createdAt, today)),
     db.select({ c: sql<number>`count(*)::int` }).from(subscriptions).where(eq(subscriptions.status, "active")),
@@ -153,6 +157,10 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
         sql`${wooSyncLog.status} in ('running','pending','partial')`,
       ),
     ),
+    // Task #3153 — Uprosesserte PSP-webhook-events eldre enn 15 min.
+    db.select({ c: sql<number>`count(*)::int` }).from(pspWebhookEvents).where(
+      and(isNull(pspWebhookEvents.processedAt), lt(pspWebhookEvents.createdAt, fifteenMinAgo)),
+    ),
   ]);
 
   const v = (rows: { c: number }[]) => Number(rows[0]?.c ?? 0);
@@ -182,6 +190,7 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
       synclog: v(totalSyncLogs),
       feil: v(syncFailures),
       "koblinger-helse-feil": Number(sourceHealthCritical ?? 0),
+      "psp-hendelser": v(pspUnprocessed),
     },
     matrixcore: {
       // Task #429 — Driftskø-badge: sum av aktive jobber på tvers av faner

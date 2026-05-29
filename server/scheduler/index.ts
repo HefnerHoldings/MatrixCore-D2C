@@ -279,6 +279,10 @@ async function runQuickTasks(): Promise<void> {
     // Task #3043 — Drift-varsel når hold-back-køen vokser unaturlig. Har
     // intern 15-min-guard så det er trygt å kalle fra quick-tikken (5 min).
     const { processHoldbackQueueAlert } = await import("./holdback-queue-alert");
+    // Task #3153 — Watcher for uprosesserte PSP-webhook-events. Teller rader
+    // med processedAt IS NULL og createdAt < now() - 15 min og varsler drift
+    // hvis det finnes. Dedup via dedupKey (6t cooldown) hindrer spam.
+    const { processPspUnprocessedAlert } = await import("./psp-unprocessed-alert");
     // Task #2969 — Resume-state for tunge jobber. `withHeavyJobClaim`
     // claimer en `automation_runs`-rad per tikk og slipper den når
     // jobben er ferdig. En annen tikk eller en krasj-restart innenfor
@@ -347,9 +351,10 @@ async function runQuickTasks(): Promise<void> {
       // Task #2993 — Recovery for fakturaer uten PDF/e-post etter krasj.
       processInvoiceFinalizeRecovery(),
       processHoldbackQueueAlert(),
+      processPspUnprocessedAlert(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift", "PushProviderFailureAlert", "InvoiceFinalizeRecovery", "HoldbackQueueAlert"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "BookingTick", "BookingCalendarPull", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "VippsExpressHydration", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle", "HelpdeskEscalations", "FulfillmentSplitRetry", "CdpDestinationDrift", "PushProviderFailureAlert", "InvoiceFinalizeRecovery", "HoldbackQueueAlert", "PspUnprocessedAlert"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
