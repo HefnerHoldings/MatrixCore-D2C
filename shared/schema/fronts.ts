@@ -84,6 +84,12 @@ export const SYSTEM_SETTING_KEYS = {
   // Default 90 d, konsistent med øvrige drifts-telemetri-tabeller.
   // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }.
   DRIFTSKO_SNOOZE_HISTORY_RETENTION: "driftsko_snooze_history_retention",
+  // Task #3043 — Konfig for holdback-kø-watchdog. Skjema:
+  // { enabled: boolean, absoluteThreshold: number | null, percentThreshold: number | null }
+  // absoluteThreshold: max antall åpne rader per tenant (default 50, null = skip).
+  // percentThreshold: max andel av siste times kjøp (default 0.20 = 20%, null = skip).
+  // Leses av server/scheduler/holdback-queue-alert.ts hvert 15. min.
+  HOLDBACK_QUEUE_ALERT_CONFIG: "holdback_queue_alert_config",
   // Task #2210 — Mottakere som skal få push-varsel (e-post via Resend / SMS via
   // Twilio) når p95 for AI-forslag bryter SLO. Skjema:
   // { enabled: boolean, email: string[], sms: string[] }. Cooldown gjenbrukes
