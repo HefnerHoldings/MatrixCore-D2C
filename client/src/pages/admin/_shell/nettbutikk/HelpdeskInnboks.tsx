@@ -204,6 +204,9 @@ export default function HelpdeskInnboks() {
   const [myLowCsatOnly, setMyLowCsatOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
+  // Task #2927 — ref til admin-WS-objektet slik at TicketDetail kan sende
+  // typing-events uten å starte en ny kobling.
+  const adminWsRef = useRef<WebSocket | null>(null);
   // Task #2479 — Når agenten klikker "Min CSAT"-badgen i innboksen sender vi
   // brukeren til CSAT-fanen forhåndsfiltrert på sin egen agent-id.
   const [csatAgentFilter, setCsatAgentFilter] = useState<{ id: string; name: string } | null>(null);
@@ -267,7 +270,7 @@ export default function HelpdeskInnboks() {
         scheduleReconnect();
         return;
       }
-      ws.onopen = () => { attempts = 0; setWsConnected(true); };
+      ws.onopen = () => { attempts = 0; setWsConnected(true); adminWsRef.current = ws; };
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -282,10 +285,12 @@ export default function HelpdeskInnboks() {
       };
       ws.onclose = () => {
         setWsConnected(false);
+        adminWsRef.current = null;
         scheduleReconnect();
       };
       ws.onerror = () => {
         setWsConnected(false);
+        adminWsRef.current = null;
         try { ws?.close(); } catch { /* noop */ }
       };
     };
@@ -575,6 +580,14 @@ export default function HelpdeskInnboks() {
                 qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/tickets"] });
               }}
               onError={(msg) => toast({ title: "Feil", description: msg, variant: "destructive" })}
+              onTyping={(ticketId) => {
+                // Task #2927 — send typing-event over admin-WS til visitor.
+                const w = adminWsRef.current;
+                if (!w || w.readyState !== 1 /* OPEN */) return;
+                try {
+                  w.send(JSON.stringify({ type: "agent.typing", ticketId, agentName: me?.name ?? null }));
+                } catch { /* noop */ }
+              }}
             />
           ) : (
             <Card title="Velg en sak"><div className="text-sm text-amber-200/60">Klikk en sak i køen for å åpne den.</div></Card>
@@ -1137,7 +1150,7 @@ function LowCsatWidget({
 }
 
 function TicketDetail({
-  data, macros, onChange, onError,
+  data, macros, onChange, onError, onTyping,
 }: {
   data: {
     ticket: HelpdeskTicket;
@@ -1149,8 +1162,12 @@ function TicketDetail({
   macros: Macro[];
   onChange: () => void;
   onError: (msg: string) => void;
+  // Task #2927 — kalles (debounced) når agenten skriver i reply-feltet.
+  onTyping?: (ticketId: string) => void;
 }) {
   const { ticket, messages, csat } = data;
+  // Task #2927 — debounce-timer for typing-events.
+  const typingTimerRef = useRef<number | null>(null);
   // Task #2842 — Når credentialen står i test-modus blir agentens svar
   // logget som dry-run i stedet for å sendes til kunden. Vis varsel og
   // styling-endring på Send-knappen FØR agenten trykker.
@@ -1741,7 +1758,18 @@ function TicketDetail({
         <textarea
           data-testid="input-reply"
           value={reply}
-          onChange={(e) => setReply(e.target.value)}
+          onChange={(e) => {
+            setReply(e.target.value);
+            // Task #2927 — send typing-event (debounced 800 ms) når agenten skriver
+            // et vanlig svar (ikke internt notat, siden kunden ikke ser interne notater).
+            if (!internal && onTyping) {
+              if (typingTimerRef.current !== null) window.clearTimeout(typingTimerRef.current);
+              typingTimerRef.current = window.setTimeout(() => {
+                typingTimerRef.current = null;
+                onTyping(ticket.id);
+              }, 800);
+            }
+          }}
           rows={4}
           placeholder="Skriv et svar til kunden..."
           className="w-full text-sm rounded border border-amber-700/30 bg-black/20 px-2 py-2"

@@ -50,6 +50,10 @@ export function ChatBubble() {
   const [sessionStatus, setSessionStatus] = useState<ChatSessionStatus>("orb");
   // Task #2926 — Agentens navn + avatar når en kollega har overtatt.
   const [agent, setAgent] = useState<AgentInfo | null>(null);
+  // Task #2927 — typing-indikator. null = ingen skriver; "" = generisk;
+  // "Lise" = navngitt agent. Auto-ryddes etter 5 s uten nytt event.
+  const [agentTyping, setAgentTyping] = useState<string | null>(null);
+  const agentTypingTimerRef = useRef<number | null>(null);
   const visitorIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -83,6 +87,12 @@ export function ChatBubble() {
         };
         if (cancelled) return;
         setMessages(data.messages);
+        // Task #2927 — skjul typing-indikator når ny melding ankommer.
+        setAgentTyping(null);
+        if (agentTypingTimerRef.current !== null) {
+          window.clearTimeout(agentTypingTimerRef.current);
+          agentTypingTimerRef.current = null;
+        }
         const ns = data.session?.status;
         if (ns === "orb" || ns === "awaiting_agent" || ns === "with_agent" || ns === "closed") {
           setSessionStatus(ns);
@@ -113,6 +123,16 @@ export function ChatBubble() {
             if (k === "ticket.message" || k === "chat.session.updated" || k === "ticket.updated") {
               void fetchMessages();
             }
+          }
+          // Task #2927 — vis typing-indikator når en agent begynner å skrive.
+          if (msg?.type === "agent.typing") {
+            const name = typeof msg.agentName === "string" && msg.agentName ? msg.agentName : "";
+            setAgentTyping(name);
+            if (agentTypingTimerRef.current !== null) window.clearTimeout(agentTypingTimerRef.current);
+            agentTypingTimerRef.current = window.setTimeout(() => {
+              agentTypingTimerRef.current = null;
+              setAgentTyping(null);
+            }, 5000);
           }
         } catch { /* noop */ }
       };
@@ -146,7 +166,7 @@ export function ChatBubble() {
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages.length, open]);
+  }, [messages.length, open, agentTyping]);
 
   const ensureSession = async (): Promise<string | null> => {
     if (sessionId) return sessionId;
@@ -370,6 +390,34 @@ export function ChatBubble() {
         {handoff && (
           <div data-testid="handoff-banner" style={{ marginTop: 6, padding: "6px 10px", background: "#fff8e6", border: "1px solid #f3e0a8", borderRadius: 6, fontSize: 12, color: "#5b4500" }}>
             Saken er sendt videre til kundeservice. Du får svar her så snart noen er ledig.
+          </div>
+        )}
+        {/* Task #2927 — typing-indikator. Vises under siste melding og
+            ryddes etter 5 s uten nytt event eller når ny melding ankommer. */}
+        {agentTyping !== null && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="agent-typing-indicator"
+            style={{
+              marginTop: 4, display: "flex", alignItems: "center", gap: 6,
+              fontSize: 12, color: "#6b7280", fontStyle: "italic",
+            }}
+          >
+            <span style={{ display: "inline-flex", gap: 3 }} aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  style={{
+                    width: 5, height: 5, borderRadius: "50%", background: "#9ca3af",
+                    animation: "matrixcore-bounce 1.2s ease-in-out infinite",
+                    animationDelay: `${i * 0.2}s`,
+                  }}
+                />
+              ))}
+            </span>
+            <style>{`@keyframes matrixcore-bounce{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-4px)}}`}</style>
+            {agentTyping ? `${agentTyping} skriver…` : "Kollegaen skriver…"}
           </div>
         )}
       </div>

@@ -55,6 +55,25 @@ export function getAgentsOnline(tenantId: string): number {
   return agentPresence.get(tenantId)?.size ?? 0;
 }
 
+// Task #2927 — Typing-indikator: hold styr på visitor-WS-koblinger per
+// ticket og session slik at admin-typing-events kan leveres direkte uten
+// å gå via event-bussen (ephemere events — ingen cross-process-replikering).
+const visitorsByTicket = new Map<string, Set<WebSocket>>();
+const visitorsBySession = new Map<string, Set<WebSocket>>();
+
+function addVisitor(map: Map<string, Set<WebSocket>>, key: string, ws: WebSocket): void {
+  let set = map.get(key);
+  if (!set) { set = new Set(); map.set(key, set); }
+  set.add(ws);
+}
+
+function removeVisitor(map: Map<string, Set<WebSocket>>, key: string, ws: WebSocket): void {
+  const set = map.get(key);
+  if (!set) return;
+  set.delete(ws);
+  if (set.size === 0) map.delete(key);
+}
+
 interface AdminAuth {
   ok: true;
   tenantId: string;
@@ -199,6 +218,12 @@ export function setupHelpdeskRealtimeWebSocket(server: Server): WebSocketServer 
     } else if (mode === "visitor") {
       const auth = await validateVisitor(url);
       if (!auth) { ws.close(4401, "unauthorized"); return; }
+
+      // Task #2927 — registrer visitor-WS for direkte typing-delivery.
+      let currentTicketId: string | null = auth.ticketId;
+      addVisitor(visitorsBySession, auth.sessionId, ws);
+      if (currentTicketId) addVisitor(visitorsByTicket, currentTicketId, ws);
+
       const sessionUnsub = helpdeskEventBus.subscribeSession(auth.sessionId, (ev) => {
         safeSend(ws, { type: "helpdesk.event", event: ev });
       });
@@ -212,13 +237,23 @@ export function setupHelpdeskRealtimeWebSocket(server: Server): WebSocketServer 
       // Hvis sesjon promoteres til ticket etter connect, hekt på ticket-strømmen.
       const sessionListener = helpdeskEventBus.subscribeSession(auth.sessionId, (ev) => {
         if (ev.kind === "chat.session.updated" && ev.ticketId && !ticketUnsub) {
+          // Task #2927 — oppdater ticket-registreringen når sesjon får ticket.
+          if (!currentTicketId) {
+            addVisitor(visitorsByTicket, ev.ticketId, ws);
+            currentTicketId = ev.ticketId;
+          }
           ticketUnsub = helpdeskEventBus.subscribeTicket(ev.ticketId, (inner) => {
             if (inner.kind === "ticket.message" && inner.payload?.isInternalNote) return;
             safeSend(ws, { type: "helpdesk.event", event: inner });
           });
         }
       });
+      const visitorTeardown = () => {
+        removeVisitor(visitorsBySession, auth.sessionId, ws);
+        if (currentTicketId) removeVisitor(visitorsByTicket, currentTicketId, ws);
+      };
       unsubscribe = () => {
+        visitorTeardown();
         sessionUnsub();
         sessionListener();
         if (ticketUnsub) ticketUnsub();
@@ -239,6 +274,21 @@ export function setupHelpdeskRealtimeWebSocket(server: Server): WebSocketServer 
       try {
         const msg = JSON.parse(raw.toString());
         if (msg?.type === "ping") safeSend(ws, { type: "pong", at: Date.now() });
+        // Task #2927 — videreformidle typing-events fra admin til visitor.
+        // Admin sender { type: "agent.typing", ticketId, agentName? }.
+        // Vi leverer direkte til alle visitor-WS for den ticketen.
+        if (msg?.type === "agent.typing" && typeof msg.ticketId === "string") {
+          const agentName = typeof msg.agentName === "string" ? msg.agentName : null;
+          const visitors = visitorsByTicket.get(msg.ticketId);
+          if (visitors) {
+            const payload = JSON.stringify({ type: "agent.typing", agentName, at: Date.now() });
+            for (const vws of visitors) {
+              if (vws.readyState === WebSocket.OPEN) {
+                try { vws.send(payload); } catch { /* noop */ }
+              }
+            }
+          }
+        }
       } catch { /* noop */ }
     });
 
