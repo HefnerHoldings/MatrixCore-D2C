@@ -22,7 +22,7 @@ export default function Vedlikehold() {
           <div className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-md bg-slate-900 text-white grid place-items-center text-base" aria-hidden>◧</span>
             <div>
-              <div className="text-[12px] tracking-wider text-slate-500 uppercase">Royal Tan — MatrixCORE</div>
+              <div className="text-[12px] tracking-wider text-slate-500 uppercase">Ditt Produkt — MatrixCORE</div>
               <h1 className="text-[18px] font-semibold text-slate-900 flex items-center gap-2">
                 Vi vedlikeholder systemet <span aria-hidden>⚙</span>
               </h1>
@@ -30,7 +30,7 @@ export default function Vedlikehold() {
           </div>
 
           <p className="text-sm text-slate-600 mt-4 leading-relaxed">
-            Royal Tan Admin er midlertidig utilgjengelig mens vi oppgraderer ordre-prosesseringen.
+            Ditt Produkt Admin er midlertidig utilgjengelig mens vi oppgraderer ordre-prosesseringen.
             Nettbutikken og kundereisen er ikke påvirket.
           </p>
 

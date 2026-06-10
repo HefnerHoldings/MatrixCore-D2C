@@ -7,7 +7,7 @@
 //
 // Multi-tenant scoping: alle tre tabellene er tenant-scopede. Push-token er
 // unik pr (tenant_id, push_token) — samme device kan teoretisk registrere
-// seg på flere tenants (f.eks. Royal Tan + Vita Pura), men hver tenant ser
+// seg på flere tenants (f.eks. Ditt Produkt + Ditt Selskap), men hver tenant ser
 // bare sine egne tokens.
 
 import { sql } from "drizzle-orm";

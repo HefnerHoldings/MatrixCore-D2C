@@ -60,8 +60,8 @@
 - **Markato** — LeadEasys WhatsApp Business Solution Provider (Tech Provider). Eier selve Twilio/WhatsApp-relasjonen og kommunikasjonsmarginen.
 
 **Konsernets egne brands (alle på MatrixCore):**
-- **Vita Pura** (paraplymerke for kosttilskudd, 5 sub-merker):
-  - Royal Tan (beta-karoten)
+- **Ditt Selskap** (paraplymerke for kosttilskudd, 5 sub-merker):
+  - Ditt Produkt (beta-karoten)
   - Royal Burner (vekttap)
   - OptiSleep (søvn)
   - Alpha Man (menn)
@@ -91,7 +91,7 @@
 <a id="3-merkeporteføljen"></a>
 ## 3. Konsernets merkeportefølje (kjørende på MatrixCore)
 
-### 3.1 Vita Pura — paraply-modell
+### 3.1 Ditt Selskap — paraply-modell
 
 Fem sub-merker som deler:
 - **Felles checkout** (Vipps, Klarna, Stripe, Kustom, BNPL).
@@ -686,7 +686,7 @@ Like viktig som å beskrive det som finnes, er å være tydelig på hva som *ikk
 
 ## Oppsummering — én side
 
-MatrixCore er en multi-front D2C-plattform i produksjon, med tung AI-integrasjon (Orb AI, Creative Studio, Visibility Dashboard, Brain), full fraud-engine, abonnement-styring, multi-PSP-checkout, multi-carrier-frakt, regnskaps-grade finansmodul, iPaaS workflow-bygger, og admin-redigerbart kommunikasjons-malverk med audit. Det driver konsernets egne brands (Vita Pura paraply med 5 sub-merker, Virena NO+SE, jerngryter.no) og åpner for eksterne PaaS-kunder.
+MatrixCore er en multi-front D2C-plattform i produksjon, med tung AI-integrasjon (Orb AI, Creative Studio, Visibility Dashboard, Brain), full fraud-engine, abonnement-styring, multi-PSP-checkout, multi-carrier-frakt, regnskaps-grade finansmodul, iPaaS workflow-bygger, og admin-redigerbart kommunikasjons-malverk med audit. Det driver konsernets egne brands (Ditt Selskap paraply med 5 sub-merker, Virena NO+SE, jerngryter.no) og åpner for eksterne PaaS-kunder.
 
 Invoyo og LeadEasy er separate produkter med egne kundebaser, men deler grunnfjellet: Identity Graph for kunde-id på tvers, AI-brain for modell-tilgang og kostnadskontroll, og en planlagt felles comms-bus.
 

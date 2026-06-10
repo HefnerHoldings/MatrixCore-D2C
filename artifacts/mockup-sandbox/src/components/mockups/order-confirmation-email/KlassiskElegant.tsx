@@ -13,14 +13,14 @@ export function KlassiskElegant() {
             </h1>
             <div style={{ width: "40px", height: "1px", background: "linear-gradient(to left, transparent, #D4AF37)" }} />
           </div>
-          <p style={{ color: "#777", margin: 0, fontSize: "10px", letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+          <p style={{ color: "#777", margin: 0, fontSize: "10px", letterSpacing: "0.3em", textTransform: "uppercase" }}>by Ditt Selskap</p>
         </div>
 
         {/* Hero Image */}
         <div style={{ width: "100%", height: "200px", overflow: "hidden" }}>
           <img 
             src="/__mockup/images/email-hero-poolside.png" 
-            alt="Royal Tan Lifestyle" 
+            alt="Ditt Produkt Lifestyle" 
             style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
           />
         </div>
@@ -42,10 +42,10 @@ export function KlassiskElegant() {
             
             <div style={{ display: "flex", gap: "16px", marginTop: "24px", alignItems: "center" }}>
               <div style={{ width: "80px", height: "80px", backgroundColor: "#f9f9f9", borderRadius: "8px", padding: "8px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+                <img src="/__mockup/images/rt-bottle-box.png" alt="Ditt Produkt" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
               </div>
               <div style={{ flex: 1 }}>
-                <h4 style={{ margin: "0 0 4px", fontSize: "15px", color: "#1C1C1C", fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 600 }}>Royal Tan — 30 dagers forbruk</h4>
+                <h4 style={{ margin: "0 0 4px", fontSize: "15px", color: "#1C1C1C", fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 600 }}>Ditt Produkt — 30 dagers forbruk</h4>
                 <p style={{ margin: "0 0 8px", fontSize: "13px", color: "#666" }}>Velkomstpakke</p>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ fontSize: "13px", color: "#666" }}>kr 179,- + frakt 49 kr</span>
@@ -88,7 +88,7 @@ export function KlassiskElegant() {
           </div>
           
           <p style={{ margin: "24px 0 0", fontSize: "10px", color: "#555" }}>
-            © 2026 Royal Tan — Vita Pura AS
+            © 2026 Ditt Produkt — Ditt Selskap AS
           </p>
         </div>
 

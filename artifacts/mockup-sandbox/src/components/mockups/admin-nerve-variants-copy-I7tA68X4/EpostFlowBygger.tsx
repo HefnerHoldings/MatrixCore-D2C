@@ -103,7 +103,7 @@ export default function EpostFlowBygger() {
             <label className="text-[10px] tracking-wider text-slate-500 uppercase">Emne</label>
             <input
               type="text"
-              defaultValue="Velkommen til Royal Tan, Anna ★"
+              defaultValue="Velkommen til Ditt Produkt, Anna ★"
               className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
               data-testid="input-emne"
             />

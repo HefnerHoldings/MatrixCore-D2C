@@ -318,7 +318,7 @@ export default function AnnonseDna() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Merkevare", "Annonse-DNA"]}
       pageTitle="Annonse-DNA"

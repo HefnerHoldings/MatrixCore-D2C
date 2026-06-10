@@ -252,7 +252,7 @@ async function hydrateExpressOrderFromVippsUserInfo(
           customerEmail: orderRow.email,
           firstName: orderRow.firstName,
           orderNumber,
-          productName: "Royal Tan",
+          productName: "Ditt Produkt",
           productDescription: "Express-kjøp",
           productPrice: orderRow.orderValue ?? 0,
           shippingPrice: 0,

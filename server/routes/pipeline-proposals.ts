@@ -310,8 +310,8 @@ export function registerPipelineProposalRoutes(app: Express) {
             headline: generated.metaTitle || generated.title,
             description: generated.metaDescription,
             keywords: generated.keywords,
-            author: { "@type": "Organization", name: "Royal Tan" },
-            publisher: { "@type": "Organization", name: "Royal Tan", url: "https://betakaroten.plus" },
+            author: { "@type": "Organization", name: "Ditt Produkt" },
+            publisher: { "@type": "Organization", name: "Ditt Produkt", url: "https://betakaroten.plus" },
             ...(generated.shortAnswer && { abstract: generated.shortAnswer }),
             ...(generated.citations && generated.citations.length > 0 && {
               citation: generated.citations.map((c: Record<string, string>) => ({

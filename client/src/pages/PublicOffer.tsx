@@ -180,7 +180,7 @@ export default function PublicOffer() {
     <div className="min-h-screen bg-stone-100 py-12 px-4" data-testid="page-public-offer">
       <div className="max-w-2xl mx-auto bg-white rounded-xl shadow-sm overflow-hidden border border-stone-200">
         <div className="bg-[#1C1C1C] px-8 py-6 text-center">
-          <p className="text-xs uppercase tracking-[0.3em] text-stone-400 mb-1">by Vita Pura</p>
+          <p className="text-xs uppercase tracking-[0.3em] text-stone-400 mb-1">by Ditt Selskap</p>
           <h1 className="text-2xl font-serif tracking-widest">
             <span className="text-[#D4AF37]">ROYAL</span>{" "}
             <span className="text-white">TAN</span>
@@ -312,7 +312,7 @@ export default function PublicOffer() {
           </div>
         ) : null}
       </div>
-      <p className="text-center text-xs text-stone-400 mt-6">© 2026 Royal Tan — Vita Pura AS</p>
+      <p className="text-center text-xs text-stone-400 mt-6">© 2026 Ditt Produkt — Ditt Selskap AS</p>
     </div>
   );
 }

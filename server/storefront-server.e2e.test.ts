@@ -10,7 +10,7 @@
 // poenget med oppgaven er ødelagt.
 //
 // Denne testen lukker det gapet ved å:
-//   1. Bygge Royal Tan én gang via `vite build` til en temp dist-katalog
+//   1. Bygge Ditt Produkt én gang via `vite build` til en temp dist-katalog
 //   2. Starte `createStorefrontApp` mot den dist-en med admin "https://a.example"
 //   3. Hente `/`, plukke ut runtime-config-snippeten, verifisere baseUrl
 //   4. Stoppe serveren, starte en ny instans mot SAMME dist med "https://b.example"

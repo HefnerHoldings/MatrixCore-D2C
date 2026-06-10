@@ -169,7 +169,7 @@ export default function AbTestOppsetter() {
     <>
       <NerveShell
         activeHub="innhold"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="MATRIX"
         pageCrumbs={["Innhold & SEO", "A/B-test-oppsetter"]}
         pageTitle="A/B-test-oppsetter"

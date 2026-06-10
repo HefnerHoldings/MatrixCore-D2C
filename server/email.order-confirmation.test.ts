@@ -166,7 +166,7 @@ function setupResendFetchMock() {
         : input.url;
     if (url.includes("connectors.test.invalid")) {
       return new Response(JSON.stringify({
-        items: [{ settings: { api_key: "re_test_123", from_email: "Royal Tan <test@example.com>" } }],
+        items: [{ settings: { api_key: "re_test_123", from_email: "Ditt Produkt <test@example.com>" } }],
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     if (url.includes("api.resend.com") || url.includes("resend.com/emails")) {
@@ -203,7 +203,7 @@ const ORDER_BASE = {
   customerEmail: "kunde@example.com",
   firstName: "Ola",
   orderNumber: "RT-1234",
-  productName: "Royal Tan",
+  productName: "Ditt Produkt",
   productDescription: "Velkomstpakke",
   productPrice: 179,
   shippingPrice: 49,

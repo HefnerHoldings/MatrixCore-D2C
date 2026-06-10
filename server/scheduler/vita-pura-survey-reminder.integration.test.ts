@@ -1,4 +1,4 @@
-// Task #854 — Integrasjonstest for Vita Pura tilfredshets-påminnelses-jobben.
+// Task #854 — Integrasjonstest for Ditt Selskap tilfredshets-påminnelses-jobben.
 //
 // Beskytter de tre kritiske invariantene fra Task #850:
 //   1) Idempotens — samme invitasjon skal aldri få to påminnelser, selv om

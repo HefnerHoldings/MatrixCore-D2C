@@ -1,5 +1,5 @@
 // AR-lett "Se på meg"-modal: bruker kan laste opp bilde eller ta bilde
-// via kamera, velge en Royal Tan-nyanse, samtykke (GDPR), og se før/etter
+// via kamera, velge en Ditt Produkt-nyanse, samtykke (GDPR), og se før/etter
 // med en slider når serveren er ferdig med generering.
 
 import { useEffect, useRef, useState } from "react";
@@ -231,7 +231,7 @@ export function TryOnModal({
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <h2 id="try-on-title" data-testid="text-try-on-title" style={{ margin: 0, fontSize: 20 }}>
-            Se på meg — Royal Tan
+            Se på meg — Ditt Produkt
           </h2>
           <button
             type="button"

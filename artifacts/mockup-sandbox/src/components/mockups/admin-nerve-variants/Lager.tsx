@@ -52,7 +52,7 @@ export default function Lager() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lager"]}
       pageTitle="Lager"

@@ -4,7 +4,7 @@
 // alle Min side-kall mot `/api/customer-portal/*` (og andre konto-ruter
 // som `/api/account/*`) MÅ gå gjennom denne wrapperen slik at
 // `credentials: "include"` og tenant-headeren `x-front-slug` settes
-// konsekvent. Royal Tan kjører på et eget subdomene fra admin, så uten
+// konsekvent. Ditt Produkt kjører på et eget subdomene fra admin, så uten
 // `credentials: "include"` mister vi sesjon-cookien og uten
 // `x-front-slug` vet ikke `frontMiddleware` hvilken front kallet
 // tilhører.

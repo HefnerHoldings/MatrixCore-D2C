@@ -14,7 +14,7 @@ export function ReviewEmail() {
             </h1>
             <div style={{ width: 40, height: 1, background: "linear-gradient(to left, transparent, #D4AF37)" }} />
           </div>
-          <p style={{ color: "#777", margin: 0, fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+          <p style={{ color: "#777", margin: 0, fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Ditt Selskap</p>
         </div>
 
         <div style={{ position: "relative", width: "100%", height: 200, overflow: "hidden" }}>
@@ -31,7 +31,7 @@ export function ReviewEmail() {
             Hei Kristine!
           </h2>
           <p style={{ color: "#666", lineHeight: 1.7, margin: "0 0 24px", fontSize: 14 }}>
-            Du har nå brukt Royal Tan en stund, og vi er nysgjerrige — hvordan går det med gløden? Din ærlige tilbakemelding betyr utrolig mye for oss, uansett om den er positiv eller negativ.
+            Du har nå brukt Ditt Produkt en stund, og vi er nysgjerrige — hvordan går det med gløden? Din ærlige tilbakemelding betyr utrolig mye for oss, uansett om den er positiv eller negativ.
           </p>
 
           <div style={{ background: "#fff", borderRadius: 12, padding: "28px", border: "1px solid #e8e4de", marginBottom: 20 }}>
@@ -41,7 +41,7 @@ export function ReviewEmail() {
               ))}
             </div>
             <h3 style={{ color: "#1C1C1C", margin: "0 0 6px", fontSize: 20, fontWeight: 600, textAlign: "center", fontFamily: "'Playfair Display', Georgia, serif" }}>
-              Hvordan liker du Royal Tan?
+              Hvordan liker du Ditt Produkt?
             </h3>
             <p style={{ color: "#999", margin: "0 0 20px", fontSize: 13, textAlign: "center" }}>
               Det tar bare 2-3 minutter
@@ -84,7 +84,7 @@ export function ReviewEmail() {
             </div>
 
             <p style={{ color: "#666", margin: "14px 0 0", fontSize: 11, textAlign: "center", lineHeight: 1.5 }}>
-              *Eller 1 års gratis forbruk av valgfritt Vita Pura / Virena-produkt
+              *Eller 1 års gratis forbruk av valgfritt Ditt Selskap / Virena-produkt
             </p>
           </div>
         </div>
@@ -105,7 +105,7 @@ export function ReviewEmail() {
 
           <div style={{ borderTop: "1px solid #2a2a2a", paddingTop: 14, textAlign: "center" }}>
             <p style={{ color: "#555", fontSize: 11, margin: "0 0 8px" }}>
-              Denne e-posten ble sendt fordi du er kunde hos Royal Tan.
+              Denne e-posten ble sendt fordi du er kunde hos Ditt Produkt.
             </p>
             <div style={{ display: "flex", justifyContent: "center", gap: 16, marginBottom: 10 }}>
               <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Personvern</a>
@@ -114,7 +114,7 @@ export function ReviewEmail() {
               <span style={{ color: "#333" }}>·</span>
               <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Avmeld</a>
             </div>
-            <p style={{ color: "#444", fontSize: 10, margin: 0 }}>© 2026 Royal Tan™ — Vita Pura AS</p>
+            <p style={{ color: "#444", fontSize: 10, margin: 0 }}>© 2026 Ditt Produkt™ — Ditt Selskap AS</p>
           </div>
         </div>
       </div>

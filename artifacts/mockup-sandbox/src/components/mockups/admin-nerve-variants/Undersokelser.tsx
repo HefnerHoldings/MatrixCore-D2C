@@ -40,8 +40,8 @@ interface ProductsListResponse {
 
 const FRONT_LABELS: Record<FrontKey, string> = {
   "alle": "Alle fronter",
-  "vita-pura": "Vita Pura",
-  "royal-tan": "Royal Tan",
+  "vita-pura": "Ditt Selskap",
+  "royal-tan": "Ditt Produkt",
   "nordic-glow": "Nordic Glow",
 };
 
@@ -455,7 +455,7 @@ export default function Undersokelser() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Vita Pura"
+      brand="Ditt Selskap"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Undersøkelser"]}
       pageTitle="Tilfredshets-undersøkelser"

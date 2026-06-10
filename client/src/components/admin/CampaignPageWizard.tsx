@@ -321,11 +321,11 @@ export function CampaignPageWizard() {
     campaignId: "",
     adCopyText: "",
     productProfile: {
-      name: "Royal Tan",
-      description: "Norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra.",
-      ingredients: "Betakaroten 20mg, Kollagen 300mg, Vitamin C 200mg, Kobber 1mg, Piperin 1.5mg",
-      price: "349,- (intro 179,-)",
-      usp: "Den eneste betakaroten-formelen med kollagen og svart gulrot for dyp, gylden brunfarge",
+      name: "Ditt Produkt",
+      description: "En kort beskrivelse av ditt premium produkt og dets hovedfordeler.",
+      ingredients: "Viktigste ingredienser eller materialer",
+      price: "349,-",
+      usp: "Hovedårsaken til at kundene velger akkurat dette produktet fremfor konkurrentene",
     },
   });
 

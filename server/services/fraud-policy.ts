@@ -118,7 +118,7 @@ const DEFAULT_RULES: FraudRule[] = [
   { id: "vipps_risk_api", label: "Risiko-API", sub: "Sanntids risiko-score fra Vipps", enabled: true, category: "vipps" },
   { id: "vipps_refund_flag", label: "Refusjon-flagg", sub: "Auto-flagg ordre fra refusjon-historikk", enabled: false, category: "vipps" },
   { id: "klarna_risk_suite", label: "Klarna Risk Suite", sub: "ML-basert svindel-deteksjon", enabled: true, category: "klarna" },
-  { id: "klarna_auto_decline", label: "Auto-decline-regler", sub: "12 aktive regler · 6 fra Royal Tan", enabled: true, category: "klarna" },
+  { id: "klarna_auto_decline", label: "Auto-decline-regler", sub: "12 aktive regler · 6 fra Ditt Produkt", enabled: true, category: "klarna" },
   { id: "klarna_manual_review", label: "Manual review-kø", sub: "Ordre med score 60-80 til manuell sjekk", enabled: true, category: "klarna" },
   { id: "klarna_invoice_fraud", label: "Faktura-svindel-deteksjon", sub: "Identitets-verifisering for faktura", enabled: false, category: "klarna" },
 ];

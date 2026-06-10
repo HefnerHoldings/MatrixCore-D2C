@@ -411,7 +411,7 @@ export default function RebestillingsInvitasjoner() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Abonnementer", "Re-bestillings-invitasjoner"]}
       pageTitle="Re-bestillings-invitasjoner"

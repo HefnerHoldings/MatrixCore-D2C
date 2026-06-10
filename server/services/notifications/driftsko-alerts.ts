@@ -728,8 +728,8 @@ export type AlertKind =
   | "dns_provision_failed"
   | "dns_provision_mismatch"
   // Task #2254 — aktiv front uten egen email-sender-profil. `resolveFrontBrand`
-  // faller stille tilbake til Royal Tan-avsender, så fronten begynner å sende
-  // som "Royal Tan". Drift må koble en sender før utgående e-post går ut med
+  // faller stille tilbake til Ditt Produkt-avsender, så fronten begynner å sende
+  // som "Ditt Produkt". Drift må koble en sender før utgående e-post går ut med
   // feil avsender.
   | "front_brand_fallback"
   // Task #2384 — andelen feilede synker (channel_sync_jobs + woo_sync_log)
@@ -809,7 +809,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   front_checkout_stale: "Front uten vellykket checkout",
   dns_provision_failed: "Auto-DNS feilet",
   dns_provision_mismatch: "Auto-DNS peker feil",
-  front_brand_fallback: "Front uten egen avsender (faller til Royal Tan)",
+  front_brand_fallback: "Front uten egen avsender (faller til Ditt Produkt)",
   sync_failure_rate_high: "Sync-feilrate over terskel",
   product_margin_negative: "Produkt taper penger",
   fulfillment_split_backlog: "Vendor-split hoper seg opp",

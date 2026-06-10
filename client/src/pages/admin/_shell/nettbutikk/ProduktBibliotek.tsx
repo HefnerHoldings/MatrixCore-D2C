@@ -106,7 +106,7 @@ export default function ProduktBibliotek() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["Nettbutikk", "Bilde-bibliotek (DAM)"]}
       pageTitle="Bilde-bibliotek"

@@ -132,7 +132,7 @@ export function addBundleToCart(b: {
 
 // Enkel én-produkt-tillegg (ingen bundle). Brukes bl.a. fra try-on-modal
 // når kunden trykker "Legg i kurv" etter en generering. Vi tagger linjen
-// med en valgfri `note` (f.eks. "Royal Tan — Medium") slik at fronten
+// med en valgfri `note` (f.eks. "Ditt Produkt — Medium") slik at fronten
 // kan vise konteksten i mini-kurven.
 export function addProductToCart(p: {
   productId: string;

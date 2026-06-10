@@ -4,7 +4,7 @@
 // Legacy storefront-data endepunkter (`/api/articles`, `/api/categories`,
 // `/api/cookie-banner`, `/api/order/create`, `/api/reviews`) er fortsatt aktive
 // fordi enkelte klient-stier (legacy landing pages, storefront-template, og
-// noen admin-skjermer) fortsatt kaller dem direkte. Royal Tan-fronten i
+// noen admin-skjermer) fortsatt kaller dem direkte. Ditt Produkt-fronten i
 // `artifacts/storefront-royal-tan/` er verifisert migrert til
 // `@matrixcore/storefront-sdk` og treffer kun `/api/storefront/v1/*` —
 // derfor kan vi nå sette en konkret sunset-dato.
@@ -88,7 +88,7 @@ function maybeLogWarn(req: Request, successor: string, sunset: boolean): void {
 }
 
 // Task #570 — Hard 410 Gone for legacy paths som er fjernet NÅ (uavhengig
-// av SUNSET_DATE). Brukes for endepunkt der den eneste klienten (Royal Tan
+// av SUNSET_DATE). Brukes for endepunkt der den eneste klienten (Ditt Produkt
 // fronten) er migrert til SDK + /api/storefront/v1/*, og v1-handler-en er
 // flyttet ut av legacy-stien (ingen callLegacy-proxy lenger).
 //

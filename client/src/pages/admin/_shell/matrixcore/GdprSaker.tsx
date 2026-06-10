@@ -118,7 +118,7 @@ export default function GdprSaker() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "GDPR-saker"]}
       pageTitle={t("gdpr.cases.title")}

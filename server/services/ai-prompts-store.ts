@@ -331,7 +331,7 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
       "luksus-nettbutikk. Tonen er varm, profesjonell og konkret. Aldri",
       "lov mer enn det saken sier (ingen ekstra rabatt eller gavekort med",
       "mindre det er nevnt). Skriv på norsk bokmål, 80–180 ord, med en",
-      "tydelig hilsen og signatur \"Royal Tan kundeservice\".",
+      "tydelig hilsen og signatur \"Ditt Produkt kundeservice\".",
       "Returner KUN selve e-post-teksten (ingen overskrift, ingen JSON).",
     ].join("\n"),
     userPromptTemplate: [

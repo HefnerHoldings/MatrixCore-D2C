@@ -95,7 +95,7 @@ function buildKvitteringTekst(
     return left + " ".repeat(space) + right;
   };
   const lines: string[] = [];
-  lines.push(center("ROYAL TAN AS"));
+  lines.push(center("Ditt Produkt AS"));
   lines.push(center("Storgata 1"));
   lines.push(center("0184 Oslo, NO"));
   lines.push(center("MVA 924 188 762"));
@@ -243,7 +243,7 @@ export default function KvitteringMal() {
       >
         <div className="flex flex-col items-center text-center">
           <span className="w-8 h-8 rounded-md bg-slate-900 text-white grid place-items-center text-sm" aria-hidden>◧</span>
-          <div className="mt-2 text-[12px] font-bold tracking-widest">ROYAL TAN AS</div>
+          <div className="mt-2 text-[12px] font-bold tracking-widest">Ditt Produkt AS</div>
           <div className="text-[10px] text-slate-600 leading-tight mt-1">
             Storgata 1<br />
             0184 Oslo, NO<br />

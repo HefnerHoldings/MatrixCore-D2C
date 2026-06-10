@@ -20,7 +20,7 @@ export function Footer() {
               <h3 className="text-2xl font-serif tracking-wider">
                 <span className="text-[#D4AF37]">ROYAL</span> <span className="text-white">TAN</span>
               </h3>
-              <p className="text-[10px] text-gray-500 uppercase tracking-[0.3em] mt-1">by Vita Pura</p>
+              <p className="text-[10px] text-gray-500 uppercase tracking-[0.3em] mt-1">by Ditt Selskap</p>
             </div>
             <p className="text-gray-400 text-sm leading-relaxed max-w-xs">Solbrun sommerglød – innenfra. En helhetlig skjønnhetsformel, ikke bare Norges mest potente betakarotentilskudd. 21 virkestoffer for naturlig glød, sterkere hud, hår og negler.</p>
             <a 
@@ -79,7 +79,7 @@ export function Footer() {
               </li>
               <li className="flex items-start gap-3">
                 <MapPin size={16} className="text-[#D4AF37] mt-0.5" />
-                <span>Vita Pura AS<br/>Bjørumsvegen 15<br/>4820 Froland</span>
+                <span>Ditt Selskap AS<br/>Bjørumsvegen 15<br/>4820 Froland</span>
               </li>
             </ul>
           </div>
@@ -109,7 +109,7 @@ export function Footer() {
         <div className="container mx-auto px-4 py-6">
           <div className="flex flex-col md:flex-row justify-between items-center gap-4">
             <p className="text-xs text-gray-600">
-              © {new Date().getFullYear()} Vita Pura AS. Alle rettigheter reservert.
+              © {new Date().getFullYear()} Ditt Selskap AS. Alle rettigheter reservert.
             </p>
             <div className="flex flex-wrap justify-center gap-6 text-xs text-gray-500">
               <a href="/integritetspolicy" className="hover:text-[#D4AF37] transition-colors">Personvern</a>

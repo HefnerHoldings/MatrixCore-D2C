@@ -1102,7 +1102,7 @@ export default function McpKlienter() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MATRIXCORE", "MCP-klienter"]}
       pageTitle="MCP-klienter (AI)"

@@ -1,4 +1,4 @@
-// End-to-end-test for Vita Pura kunde-tilfredshets-undersøkelse 2026.
+// End-to-end-test for Ditt Selskap kunde-tilfredshets-undersøkelse 2026.
 // Krever DATABASE_URL + at `npm run db:push` har kjørt (run-tests.sh gjør dette).
 
 import { test, before, after } from "node:test";
@@ -45,7 +45,7 @@ if (!HAS_DB) {
     setFrontFeaturesBulk = (await import("../services/front-features")).setFrontFeaturesBulk;
     evaluatePath = (await import("../services/surveys-graph")).evaluatePath;
 
-    // Sjekk om noen Vita Pura-front finnes; hvis ikke, lag "vitapura". Vi
+    // Sjekk om noen Ditt Selskap-front finnes; hvis ikke, lag "vitapura". Vi
     // rydder kun opp den vi selv opprettet (createdFrontId).
     const { inArray } = await import("drizzle-orm");
     const existing = await db
@@ -58,7 +58,7 @@ if (!HAS_DB) {
     } else {
       const [front] = await db.insert(schema.fronts).values({
         slug: "vitapura",
-        name: "Vita Pura E2E",
+        name: "Ditt Selskap E2E",
         domain: `vitapura-e2e-${Date.now()}.test`,
       }).returning();
       testFrontId = front.id;
@@ -121,7 +121,7 @@ if (!HAS_DB) {
 
   test("seed: idempotent + biblioteket har alle 6 (nye) kategorier", async () => {
     const r1 = await seedFn();
-    assert.ok(r1.fronts >= 1, "Forventet minst 1 Vita Pura-front");
+    assert.ok(r1.fronts >= 1, "Forventet minst 1 Ditt Selskap-front");
     const r2 = await seedFn();
     assert.equal(r2.questionsInserted, 0, "Andre seed-kjøring skal ikke sette inn nye spørsmål");
 
@@ -313,11 +313,11 @@ if (!HAS_DB) {
     }).returning();
     createdOrderIds.push(order.id);
     await db.insert(schema.orderItems).values({
-      orderId: order.id, productName: "Royal Tan 30", productSlug: "royal-tan-30",
+      orderId: order.id, productName: "Ditt Produkt 30", productSlug: "royal-tan-30",
       sku: "RT-001", quantity: 1, unitPrice: 499,
     });
 
-    // (b) Ordre uten Vita Pura-SKU
+    // (b) Ordre uten Ditt Selskap-SKU
     const [skipOrder] = await db.insert(schema.orders).values({
       frontId: testFrontId, firstName: "Skip", lastName: "Test",
       email: skipEmail, phone: "+4700000001",
@@ -344,7 +344,7 @@ if (!HAS_DB) {
     }).returning();
     createdOrderIds.push(refundedOrderTrigger.id);
     await db.insert(schema.orderItems).values({
-      orderId: refundedOrderTrigger.id, productName: "Royal Tan", productSlug: "royal-tan",
+      orderId: refundedOrderTrigger.id, productName: "Ditt Produkt", productSlug: "royal-tan",
       sku: "RT-002", quantity: 1, unitPrice: 499,
     });
 
@@ -357,7 +357,7 @@ if (!HAS_DB) {
     createdInvitationIds.push(inv1[0].id);
 
     const inv2 = await db.select().from(schema.surveyInvitations).where(eq(schema.surveyInvitations.customerEmail, skipEmail));
-    assert.equal(inv2.length, 0, "Ordre uten Vita Pura-SKU skal ikke trigge invitasjon");
+    assert.equal(inv2.length, 0, "Ordre uten Ditt Selskap-SKU skal ikke trigge invitasjon");
 
     const inv3 = await db.select().from(schema.surveyInvitations).where(eq(schema.surveyInvitations.customerEmail, refundedEmail));
     assert.equal(inv3.length, 0, "Kunde med refundert ordre skal hoppes over");

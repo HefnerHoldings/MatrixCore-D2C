@@ -37,7 +37,7 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Last opp filer</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Mediebibliotek — Royal Tan — maks 100 MB per fil</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Mediebibliotek — Ditt Produkt — maks 100 MB per fil</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>

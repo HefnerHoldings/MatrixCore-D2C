@@ -179,7 +179,7 @@ export function GamifiedProgress() {
               </div>
 
               <div>
-                <label className="block text-sm text-stone-300 mb-3">Hva var det <span className="text-[#D4AF37] italic font-['Playfair_Display']">beste</span> med Royal Tan?</label>
+                <label className="block text-sm text-stone-300 mb-3">Hva var det <span className="text-[#D4AF37] italic font-['Playfair_Display']">beste</span> med Ditt Produkt?</label>
                 <textarea 
                   value={besteMedRoyalTan}
                   onChange={(e) => setBesteMedRoyalTan(e.target.value)}
@@ -227,7 +227,7 @@ export function GamifiedProgress() {
               </div>
 
               <div className="bg-stone-900 p-5 rounded-2xl flex items-center justify-between border border-stone-800">
-                <span className="text-sm text-stone-300 w-2/3">Ville du anbefalt Royal Tan til en venn?</span>
+                <span className="text-sm text-stone-300 w-2/3">Ville du anbefalt Ditt Produkt til en venn?</span>
                 <div className="flex bg-black rounded-lg p-1 border border-stone-800">
                   <button 
                     onClick={() => setWouldRecommend(true)}
@@ -376,7 +376,7 @@ export function GamifiedProgress() {
                     </button>
                   </div>
                   
-                  <p className="text-xs text-stone-400 mb-4">Kunne du tenke deg å delta i et intervju med VG om din opplevelse med Royal Tan? Velg mellom 5000 kr gavekort eller et årsforbruk.</p>
+                  <p className="text-xs text-stone-400 mb-4">Kunne du tenke deg å delta i et intervju med VG om din opplevelse med Ditt Produkt? Velg mellom 5000 kr gavekort eller et årsforbruk.</p>
 
                   {wantsVgInterview && (
                     <div className="mt-4 pt-4 border-t border-stone-800 animate-in fade-in slide-in-from-top-2 space-y-4">
@@ -459,7 +459,7 @@ export function GamifiedProgress() {
               Send inn anmeldelse
             </button>
             <p className="text-center text-[10px] text-stone-500 mt-4 leading-relaxed">
-              Gavekortet er gyldig hos Vita Pura og Virena. <br/>
+              Gavekortet er gyldig hos Ditt Selskap og Virena. <br/>
               Alle anmeldelser og videoer vurderes av AI for en upartisk gjennomgang.
             </p>
           </div>

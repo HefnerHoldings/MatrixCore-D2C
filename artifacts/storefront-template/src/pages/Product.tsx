@@ -335,7 +335,7 @@ export default function Product() {
               productId: product.id,
               name: product.name,
               unitPriceMinor: product.priceMinor,
-              note: `Royal Tan — ${shade.label}`,
+              note: `Ditt Produkt — ${shade.label}`,
             });
             void track({
               eventName: "add_to_cart",
@@ -908,7 +908,7 @@ function PurchaseTypeAndAddToCart({
     "one_time",
   );
   // Task #1623 — Fornyelses-intervall (uker). Default 4 — det er den
-  // mest brukte kadensen for Royal Tan-abonnementer i dag og matcher
+  // mest brukte kadensen for Ditt Produkt-abonnementer i dag og matcher
   // hva tidligere flyt sendte serveren implisitt. Velgeren vises kun
   // når kunden har valgt "Abonnement"; engangs-ordre lagrer ingen
   // intervall i kurv-linjen.
@@ -1594,7 +1594,7 @@ function ExpressCheckoutButtons({
         },
       ];
       const details: PaymentDetailsInit = {
-        total: { label: "Royal Tan", amount: { currency: draft.currency, value: totalKr } },
+        total: { label: "Ditt Produkt", amount: { currency: draft.currency, value: totalKr } },
       };
       const pr = new window.PaymentRequest(methods, details, {
         requestPayerName: true,

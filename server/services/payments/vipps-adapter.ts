@@ -375,7 +375,7 @@ export class VippsAdapter implements PaymentProvider {
 
   async createSubscription(args: CreateSubscriptionArgs): Promise<CreateSubscriptionResult> {
     // planRef-format: "<intervalUnit>:<intervalCount>:<priceOere>:<productName>"
-    // f.eks. "MONTH:1:39900:Royal Tan Premium"
+    // f.eks. "MONTH:1:39900:Ditt Produkt Premium"
     const [unit, countStr, priceStr, ...nameParts] = args.planRef.split(":");
     const intervalCount = Number.parseInt(countStr ?? "1", 10);
     const price = Number.parseInt(priceStr ?? "0", 10);

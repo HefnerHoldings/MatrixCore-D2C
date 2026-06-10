@@ -499,7 +499,7 @@ export default function StorefrontDeploy() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Multi-front", "Storefront-deploy"]}
       pageTitle="Storefront deployment-konfig"

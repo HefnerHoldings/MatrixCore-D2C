@@ -172,7 +172,7 @@ export default function Automatiseringer() {
     <>
       <NerveShell
         activeHub="matrixcore"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="MATRIXCORE"
         pageCrumbs={["MatrixCore", "Automatiseringer"]}
         pageTitle="Automatiseringer"

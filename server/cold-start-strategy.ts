@@ -100,7 +100,7 @@ export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> =
       "Ingrediens-/virkestoff-seksjon med spesifikke fordeler",
       "Dosering og bruksveiledning",
       "Sosialt bevis — kundehistorier, antall brukere, testimonials",
-      "Mini-sammenligningstabell (Royal Tan vs standard tilskudd)",
+      "Mini-sammenligningstabell (Ditt Produkt vs standard tilskudd)",
       "Prisinfo med rabatt og abonnementsmulighet",
     ],
     ctaPlacements: [
@@ -343,7 +343,7 @@ function inferIntentFromKeyword(keyword: string): SearchIntent {
   const commercialPatterns = /\b(beste|vs|sammenlign|anmeldelse|test|erfaring|anbefal|topp|rangering)\b/;
   if (commercialPatterns.test(lower)) return "commercial";
 
-  const navigationalPatterns = /\b(royal tan|betakaroten\.pro|logg inn|min side)\b/;
+  const navigationalPatterns = /\b(Ditt Produkt|betakaroten\.pro|logg inn|min side)\b/;
   if (navigationalPatterns.test(lower)) return "navigational";
 
   return "informational";
@@ -373,7 +373,7 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
 - Hver H2-seksjon skal kunne stå alene som svar på et delspørsmål
 - Bruk accordion-widget for FAQ-seksjonen
 - Definer alle fagtermer ved første bruk
-- **VIKTIG — PRODUKTREGEL:** Royal Tan kan nevnes MAKSIMALT 1 gang, og kun etter 60% av innholdet. Nevnelsen MÅ være som ett av flere alternativer — aldri eneste anbefaling. Artikkelens verdi skal bestå uavhengig av produktet.
+- **VIKTIG — PRODUKTREGEL:** Ditt Produkt kan nevnes MAKSIMALT 1 gang, og kun etter 60% av innholdet. Nevnelsen MÅ være som ett av flere alternativer — aldri eneste anbefaling. Artikkelens verdi skal bestå uavhengig av produktet.
 - Fokus: Gi leseren komplett, verdifull informasjon. Ingen salgsspråk. Leseren skal føle at de lærte noe uavhengig av om de kjøper.
 - Internlenking: Lenk til 2-3 andre verdiartikler OG 1 konverteringsartikkel naturlig\n`;
       break;
@@ -381,7 +381,7 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
     case "commercial_comparison":
       instructions += `\n**SPESIFIKKE INSTRUKSJONER FOR SAMMENLIGNING:**
 - Sammenligningstabell er OBLIGATORISK — minimum 5 rader, kolonner: Produkt, Nøkkelingrediens, Dosering, Pris, Vår vurdering
-- Vær objektiv i sammenligningen, men fremhev Royal Tans unike fordeler
+- Vær objektiv i sammenligningen, men fremhev Ditt Produkts unike fordeler
 - Inkluder "Slik valgte vi" eller "Kjøpskriterier"-seksjon
 - Bruk ⭐-rating eller scoring der relevant
 - Avslutt med klar anbefaling og begrunnelse
@@ -425,13 +425,13 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
   - Vitamin C: 80mg — kollagenproduksjon
   - Sink: 10mg — cellefornyelse
 - Sosialt bevis er OBLIGATORISK:
-  - "Over 50 000 nordmenn har valgt Royal Tan"
+  - "Over 50 000 nordmenn har valgt Ditt Produkt"
   - Minimum 1 kundehistorie/sitat
   - Stjernerating om relevant
 - Prisframing: "179,- første måned (ordinær 299,-) — 40% velkomstrabatt"
-- Sammenligningstabell: Royal Tan (21 virkestoffer) vs Standard (3-6 virkestoffer)
+- Sammenligningstabell: Ditt Produkt (21 virkestoffer) vs Standard (3-6 virkestoffer)
 - CTAs skal være DIREKTE og benefit-spesifikke:
-  - Etter smertepunkt: "Prøv Royal Tan — kjenn forskjellen på 4 uker"
+  - Etter smertepunkt: "Prøv Ditt Produkt — kjenn forskjellen på 4 uker"
   - Etter ingredienser: "Start i dag — 179,- første måned"
   - Etter bevis: "Bli med 50 000+ fornøyde nordmenn"
   - Avslutning: "Bestill nå med 40% rabatt — fri frakt"
@@ -449,8 +449,8 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
 - Vitenskapelig grunnlag: Koble sesongbehovet til betakarotens rolle
 - Tips-seksjon (3-5 praktiske råd):
   - Hvert tips er actionable og spesifikt
-  - Royal Tan plasseres som ETT av tipsene (ikke det første!)
-  - Eksempel: "3. Støtt huden innenfra — et betakarotentilskudd som Royal Tan gir..."
+  - Ditt Produkt plasseres som ETT av tipsene (ikke det første!)
+  - Eksempel: "3. Støtt huden innenfra — et betakarotentilskudd som Ditt Produkt gir..."
 - Kort FAQ (3 spørsmål typisk for sesongen)
 - CTA med sesongframing:
   - Sommer: "Forbered huden før ferieturen"

@@ -163,7 +163,7 @@ export default function FraudSignatures() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Signaturer"]}
       pageTitle="Adferds-signaturer"

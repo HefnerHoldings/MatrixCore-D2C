@@ -113,7 +113,7 @@ Direkte canvas-prop-mutering (eller å snakke direkte til `OrbCanvas`) omgår de
 
 ## Multi-tenant — utvidede detaljer (Task #2294)
 
-**Bootstrap**: `ensureMultiTenantBootstrap()` kjøres ved oppstart (etter `ensureDefaultFront`). Idempotent — oppretter Hefner Holdings tenant + Vita Pura AS org + Vita Pura/Royal Tan brands, lenker eksisterende fronter, backfiller `products.brand_id`/`tenant_id`, `customers.tenant_id`, `orders.tenant_id` (replacer literal `'matrixcore'`-default). **`ensureMultiTenantColumns()` MÅ kjøre FØR `ensureDefaultFront`** ellers krasjer Drizzle-select på de nye kolonnene.
+**Bootstrap**: `ensureMultiTenantBootstrap()` kjøres ved oppstart (etter `ensureDefaultFront`). Idempotent — oppretter Hefner Holdings tenant + Ditt Selskap AS org + Ditt Selskap/Ditt Produkt brands, lenker eksisterende fronter, backfiller `products.brand_id`/`tenant_id`, `customers.tenant_id`, `orders.tenant_id` (replacer literal `'matrixcore'`-default). **`ensureMultiTenantColumns()` MÅ kjøre FØR `ensureDefaultFront`** ellers krasjer Drizzle-select på de nye kolonnene.
 
 **Datadeling**: Styres av `tenant_data_sharing_policy` (én rad pr. tenant + domene). `customers` og `fraud_signals` er hardcodet `always-shared` på tenant-nivå (cross-org svindel-graf). Andre domener defaulter til `isolated` inntil tenant_owner åpner dem. `accounting` skal aldri deles.
 

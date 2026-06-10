@@ -85,7 +85,7 @@ export default function MalBibliotek() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Mal-bibliotek"]}
       pageTitle="Mal-bibliotek"

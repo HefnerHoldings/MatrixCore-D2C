@@ -129,7 +129,7 @@ export default function InkassoOversikt() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Inkasso"]}
       pageTitle={"Inkasso-oversikt"}

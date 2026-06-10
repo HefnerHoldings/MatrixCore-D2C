@@ -11,19 +11,19 @@ const HEADER = `<div style="background:#1C1C1C;padding:32px 40px 24px;text-align
     <table cellpadding="0" cellspacing="0" border="0"><tr>
       <td style="width:40px;height:1px;background:linear-gradient(to right,transparent,#D4AF37)"></td>
       <td style="padding:0 12px">
-        <h1 style="margin:0;font-size:22px;letter-spacing:0.15em;font-weight:400;font-family:Georgia,serif">
-          <span style="color:#D4AF37">ROYAL</span> <span style="color:#fff">TAN</span>
+        <h1 style="margin:0;font-size:22px;letter-spacing:0.15em;font-weight:400;font-family:Georgia,serif;color:#fff">
+          {{brandName}}
         </h1>
       </td>
       <td style="width:40px;height:1px;background:linear-gradient(to left,transparent,#D4AF37)"></td>
     </tr></table>
   </td></tr></table>
-  <p style="color:#777;margin:6px 0 0;font-size:9px;letter-spacing:0.3em;text-transform:uppercase">by Vita Pura</p>
+  <p style="color:#777;margin:6px 0 0;font-size:9px;letter-spacing:0.3em;text-transform:uppercase">by {{companyName}}</p>
 </div>`;
 
 const FOOTER_CUSTOMER = `<div style="background:#1C1C1C;padding:20px 40px 24px;text-align:center">
-  <p style="color:#555;font-size:11px;margin:0 0 6px">{{brandName}} — Betakaroten for en naturlig, gylden glød</p>
-  <p style="color:#444;font-size:10px;margin:0">&copy; 2026 {{brandName}} — Vita Pura AS</p>
+  <p style="color:#555;font-size:11px;margin:0 0 6px">{{brandName}}</p>
+  <p style="color:#444;font-size:10px;margin:0">&copy; 2026 {{brandName}} — {{companyName}}</p>
 </div>`;
 
 const FOOTER_ADMIN = `<div style="background:#1C1C1C;padding:18px 40px 22px;text-align:center">
@@ -52,7 +52,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     <p style="color:#555;margin:0;font-size:13px;line-height:1.6">Etter at du har prøvd produktet, kan du dele din erfaring og motta en rabattkode på <strong style="color:#C9A432">100 kr</strong>.</p>
   </div>
   <div style="background:#1C1C1C;border-radius:8px;padding:18px 24px;text-align:center">
-    <p style="color:#aaa;margin:0;font-size:12px">Spørsmål? <a href="mailto:support@vitapura.com" style="color:#D4AF37;text-decoration:none">support@vitapura.com</a></p>
+    <p style="color:#aaa;margin:0;font-size:12px">Spørsmål? <a href="mailto:support@ditt-domene.no" style="color:#D4AF37;text-decoration:none">support@ditt-domene.no</a></p>
   </div>
 </div>`),
   },
@@ -69,15 +69,15 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
           <table cellpadding="0" cellspacing="0" border="0"><tr>
             <td style="width:40px;height:1px;background:linear-gradient(to right,transparent,#D4AF37)"></td>
             <td style="padding:0 12px">
-              <h1 style="margin:0;font-size:22px;letter-spacing:0.15em;font-weight:400;font-family:Georgia,serif">
-                <span style="color:#D4AF37">ROYAL</span> <span style="color:#fff">TAN</span>
+              <h1 style="margin:0;font-size:22px;letter-spacing:0.15em;font-weight:400;font-family:Georgia,serif;color:#fff">
+                {{brandName}}
               </h1>
             </td>
             <td style="width:40px;height:1px;background:linear-gradient(to left,transparent,#D4AF37)"></td>
           </tr></table>
         </td>
       </tr></table>
-      <p style="color:#777;margin:6px 0 0;font-size:9px;letter-spacing:0.3em;text-transform:uppercase">by Vita Pura</p>
+      <p style="color:#777;margin:6px 0 0;font-size:9px;letter-spacing:0.3em;text-transform:uppercase">by {{companyName}}</p>
     </div>
     <div style="padding:0 40px 30px;text-align:center">
       <h2 style="font-family:Georgia,serif;font-size:28px;margin:0 0 8px;font-weight:400;color:#fff">Takk for din bestilling</h2>
@@ -119,7 +119,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
       <div style="text-align:center">
         <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:12px 28px;border-radius:6px">Logg inn på Min side</a>
       </div>
-      <p style="margin:14px 0 0;font-size:11px;color:#999;text-align:center;word-break:break-all">betakaroten.plus/min-side</p>
+      <p style="margin:14px 0 0;font-size:11px;color:#999;text-align:center;word-break:break-all">ditt-domene.no/min-side</p>
     </div>
     <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:22px 24px;margin-bottom:20px">
       <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Inviter en venn — 100 kr til dere begge</p>
@@ -134,11 +134,11 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     </div>
     <div style="background:#1C1C1C;color:#fff;border-radius:8px;padding:24px;text-align:center">
       <h3 style="margin:0 0 12px;font-size:16px;font-family:Georgia,serif;font-weight:400;color:#D4AF37">Trenger du hjelp?</h3>
-      <p style="margin:0;font-size:13px;color:#aaa">support@vitapura.com | Tlf: 37 00 59 23</p>
+      <p style="margin:0;font-size:13px;color:#aaa">support@ditt-domene.no | Tlf: 37 00 59 23</p>
     </div>
   </div>
   <div style="background:#FAF8F5;padding:24px 40px;text-align:center;border-top:1px solid #e8e4de">
-    <p style="color:#999;font-size:10px;margin:0">&copy; 2026 {{brandName}} — Vita Pura AS</p>
+    <p style="color:#999;font-size:10px;margin:0">&copy; 2026 {{brandName}} — {{companyName}}</p>
   </div>
 </div>`,
   },
@@ -167,7 +167,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   <div style="text-align:center;margin-bottom:8px">
     <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:12px 28px;border-radius:6px">Se gavekortet på Min side</a>
   </div>
-  <p style="color:#999;font-size:11px;margin:18px 0 0;text-align:center;line-height:1.5">Du har bedt om denne kvitteringen fra Min side. Hvis du ikke gjorde det, kontakt support@vitapura.com.</p>
+  <p style="color:#999;font-size:11px;margin:18px 0 0;text-align:center;line-height:1.5">Du har bedt om denne kvitteringen fra Min side. Hvis du ikke gjorde det, kontakt support@ditt-domene.no.</p>
 </div>`),
   },
   {
@@ -233,7 +233,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   </p>
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:12px;padding:28px 24px;text-align:center;margin-bottom:20px">
     <p style="color:#D4AF37;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Din handlekurv</p>
-    <h3 style="color:#1C1C1C;margin:0 0 18px;font-size:18px;font-weight:600;font-family:Georgia,serif">{{brandName}} — Beta-karoten</h3>
+    <h3 style="color:#1C1C1C;margin:0 0 18px;font-size:18px;font-weight:600;font-family:Georgia,serif">{{brandName}} — Ditt Produkt</h3>
     <a href="{{recoveryLink}}" style="display:inline-block;background:linear-gradient(135deg,#D4AF37,#E5C76B,#D4AF37);color:#1C1C1C;padding:14px 36px;border-radius:50px;text-decoration:none;font-weight:700;font-size:14px;letter-spacing:0.05em">Fullfør bestillingen →</a>
   </div>
   <p style="color:#999;font-size:12px;margin:0;text-align:center">Hvis du ikke startet en bestilling hos oss, kan du se bort fra denne e-posten.</p>
@@ -361,7 +361,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     <div style="background:#2a2a2a;border-radius:8px;padding:12px 20px;display:inline-block;margin-bottom:12px">
       <p style="color:#D4AF37;margin:0;font-size:18px;font-weight:700;letter-spacing:0.15em;font-family:Menlo,monospace">{{giftCardCode}}</p>
     </div>
-    <p style="color:#999;margin:0;font-size:12px;line-height:1.5">Bruk koden ved neste bestilling på vitapura.com</p>
+    <p style="color:#999;margin:0;font-size:12px;line-height:1.5">Bruk koden ved neste bestilling på ditt-domene.no</p>
   </div>
 </div>`),
   },
@@ -1052,16 +1052,16 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
-// Task #845 — Vita Pura tilfredshets-undersøkelse 2026.
+// Task #845 — Ditt Selskap tilfredshets-undersøkelse 2026.
 DEFAULT_TEMPLATES.push({
   type: "survey_invitation_satisfaction",
-    name: "Vita Pura — Tilfredshets-undersøkelse 2026 (invitasjon)",
+    name: "Ditt Selskap — Tilfredshets-undersøkelse 2026 (invitasjon)",
     subject: "Hei {{firstName}}, vi vil gjerne høre din mening 🌿",
     variables: ["firstName", "surveyTitle", "surveyUrl", "rewardDescription"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
-    Vi i Vita Pura jobber kontinuerlig for å bli bedre, og vi setter veldig pris på om du vil dele din erfaring med produktene du har prøvd. Det tar bare 2-3 minutter.
+    Vi i Ditt Selskap jobber kontinuerlig for å bli bedre, og vi setter veldig pris på om du vil dele din erfaring med produktene du har prøvd. Det tar bare 2-3 minutter.
   </p>
   <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:18px 22px;margin-bottom:24px">
     <p style="color:#D4AF37;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase">Som takk</p>
@@ -1071,20 +1071,20 @@ DEFAULT_TEMPLATES.push({
     <a href="{{surveyUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase">Start undersøkelsen</a>
   </div>
   <p style="color:#888;font-size:12px;line-height:1.6;margin:0 0 8px">
-    Lenken er personlig og kan kun brukes én gang. Du kan se vilkårene for undersøkelsen <a href="https://vitapura.com/vilkar/tilfredshets-undersokelse" style="color:#C9A432">her</a>.
+    Lenken er personlig og kan kun brukes én gang. Du kan se vilkårene for undersøkelsen <a href="https://ditt-domene.no/vilkar/tilfredshets-undersokelse" style="color:#C9A432">her</a>.
   </p>
-  <p style="color:#888;font-size:12px;margin:0">Spørsmål? Svar på denne e-posten eller kontakt <a href="mailto:support@vitapura.com" style="color:#C9A432">support@vitapura.com</a>.</p>
+  <p style="color:#888;font-size:12px;margin:0">Spørsmål? Svar på denne e-posten eller kontakt <a href="mailto:support@ditt-domene.no" style="color:#C9A432">support@ditt-domene.no</a>.</p>
 </div>`),
   },
   {
     type: "survey_thank_you_satisfaction",
-    name: "Vita Pura — Takk for undersøkelsen + 100 kr gavekort",
+    name: "Ditt Selskap — Takk for undersøkelsen + 100 kr gavekort",
     subject: "Takk! Her er ditt 100 kr gavekort 🎁",
     variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
   <p style="color:#555;line-height:1.7;margin:0 0 20px;font-size:14px">
-    Svaret ditt hjelper oss å forbedre Vita Pura. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong> som kan brukes på alle våre fronter (vitapura.com, virena.no og jerngryter.no).
+    Svaret ditt hjelper oss å forbedre Ditt Selskap. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong> som kan brukes på alle våre fronter (ditt-domene.no, virena.no og jerngryter.no).
   </p>
   <div style="background:#fff;border:2px dashed #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:24px">
     <p style="color:#888;margin:0 0 8px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Din gavekort-kode</p>
@@ -1100,7 +1100,7 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_followup_negative",
-    name: "Vita Pura — Oppfølging ved negativt svar",
+    name: "Ditt Selskap — Oppfølging ved negativt svar",
     subject: "Vi vil gjerne hjelpe — kan vi ringe deg?",
     variables: ["firstName", "supportPhone", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
@@ -1115,7 +1115,7 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_reminder_satisfaction",
-    name: "Vita Pura — Påminnelse: tilfredshets-undersøkelsen venter",
+    name: "Ditt Selskap — Påminnelse: tilfredshets-undersøkelsen venter",
     subject: "Vi venter fortsatt på din mening, {{firstName}} 🌿",
     variables: ["firstName", "surveyUrl", "rewardDescription"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
@@ -1131,13 +1131,13 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_offer_step2_image",
-    name: "Vita Pura — Tilbud: Del bilde og få 300 kr",
+    name: "Ditt Selskap — Tilbud: Del bilde og få 300 kr",
     subject: "Del et bilde — få 300 kr i gavekort 📸",
     variables: ["firstName", "resumeUrl", "expiresAt"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
   <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
-    Vil du dele et bilde av resultatene dine med Vita Pura? Vi gir deg <strong>300 kr i gavekort</strong> for ett godkjent bilde som vi kan bruke i markedsføring (etter din godkjenning).
+    Vil du dele et bilde av resultatene dine med Ditt Selskap? Vi gir deg <strong>300 kr i gavekort</strong> for ett godkjent bilde som vi kan bruke i markedsføring (etter din godkjenning).
   </p>
   <div style="text-align:center;margin:24px 0">
     <a href="{{resumeUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Last opp bilde</a>
@@ -1147,13 +1147,13 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_offer_step2_video",
-    name: "Vita Pura — Tilbud: Del video og få 500 kr",
+    name: "Ditt Selskap — Tilbud: Del video og få 500 kr",
     subject: "Del en kort video — få 500 kr i gavekort 🎬",
     variables: ["firstName", "resumeUrl", "expiresAt"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
-    En kort video (15-60 sek) av din erfaring med Vita Pura gir deg <strong>500 kr i gavekort</strong>. Behøver ikke være polert — det viktigste er at det er ekte.
+    En kort video (15-60 sek) av din erfaring med Ditt Selskap gir deg <strong>500 kr i gavekort</strong>. Behøver ikke være polert — det viktigste er at det er ekte.
   </p>
   <div style="text-align:center;margin:24px 0">
     <a href="{{resumeUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Last opp video</a>
@@ -1163,13 +1163,13 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_offer_step3_interview",
-    name: "Vita Pura — Tilbud: Intervju (5 000 kr/årsforbruk)",
+    name: "Ditt Selskap — Tilbud: Intervju (5 000 kr/årsforbruk)",
     subject: "Vi vil intervjue deg — gavekort tilsvarende ett års forbruk",
     variables: ["firstName", "resumeUrl", "expiresAt"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
-    Vi vil gjerne intervjue deg (ca. 30 min, video) om din erfaring med Vita Pura. Som takk gir vi deg et gavekort på <strong>5 000 kr eller ett års forbruk</strong> av ditt favorittprodukt — du velger.
+    Vi vil gjerne intervjue deg (ca. 30 min, video) om din erfaring med Ditt Selskap. Som takk gir vi deg et gavekort på <strong>5 000 kr eller ett års forbruk</strong> av ditt favorittprodukt — du velger.
   </p>
   <div style="text-align:center;margin:24px 0">
     <a href="{{resumeUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Meld interesse</a>
@@ -1179,13 +1179,13 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_ugc_image_approved",
-    name: "Vita Pura — Bilde godkjent (300 kr utstedt)",
+    name: "Ditt Selskap — Bilde godkjent (300 kr utstedt)",
     subject: "Tusen takk! 300 kr gavekort for bilde-bidraget 📸",
     variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
   <p style="color:#555;line-height:1.7;margin:0 0 20px;font-size:14px">
-    Bildet ditt er godkjent og kan brukes i Vita Puras markedsføring. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong>.
+    Bildet ditt er godkjent og kan brukes i Ditt Selskaps markedsføring. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong>.
   </p>
   <div style="background:#fff;border:2px dashed #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:24px">
     <p style="color:#888;margin:0 0 8px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Din gavekort-kode</p>
@@ -1198,7 +1198,7 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_ugc_image_rejected",
-    name: "Vita Pura — Bilde ikke godkjent",
+    name: "Ditt Selskap — Bilde ikke godkjent",
     subject: "Bildet ditt — vi måtte dessverre takke nei",
     variables: ["firstName", "rejectionReason", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
@@ -1214,13 +1214,13 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_ugc_video_approved",
-    name: "Vita Pura — Video godkjent (500 kr utstedt)",
+    name: "Ditt Selskap — Video godkjent (500 kr utstedt)",
     subject: "Tusen takk! 500 kr gavekort for video-bidraget 🎬",
     variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
   <p style="color:#555;line-height:1.7;margin:0 0 20px;font-size:14px">
-    Videoen din er godkjent og kan brukes i Vita Puras markedsføring. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong>.
+    Videoen din er godkjent og kan brukes i Ditt Selskaps markedsføring. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong>.
   </p>
   <div style="background:#fff;border:2px dashed #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:24px">
     <p style="color:#888;margin:0 0 8px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Din gavekort-kode</p>
@@ -1233,7 +1233,7 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_ugc_video_rejected",
-    name: "Vita Pura — Video ikke godkjent",
+    name: "Ditt Selskap — Video ikke godkjent",
     subject: "Videoen din — vi måtte dessverre takke nei",
     variables: ["firstName", "rejectionReason", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
@@ -1249,7 +1249,7 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_reminder_satisfaction_14d",
-    name: "Vita Pura — Påminnelse 14 dager (siste sjanse nærmer seg)",
+    name: "Ditt Selskap — Påminnelse 14 dager (siste sjanse nærmer seg)",
     subject: "Vi har ikke hørt fra deg, {{firstName}} — 7 dager igjen",
     variables: ["firstName", "surveyUrl", "rewardDescription"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
@@ -1264,7 +1264,7 @@ DEFAULT_TEMPLATES.push({
   },
   {
     type: "survey_interview_thank_you",
-    name: "Vita Pura — Takk for intervjuet (5 000 kr utstedt)",
+    name: "Ditt Selskap — Takk for intervjuet (5 000 kr utstedt)",
     subject: "Tusen takk for intervjuet — her er ditt gavekort 🎁",
     variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
@@ -1724,21 +1724,21 @@ export function interpolateTemplate(template: string, variables: Record<string, 
 // `SAMPLE_AMOUNT_MAP_MINOR` i samme rute-fil.
 export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   order_pending: { firstName: "Ola", totalPriceFormatted: "" },
-  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "{{brandName}} 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", productPriceFormatted: "kr 399", shippingPriceFormatted: "kr 0", totalPriceFormatted: "kr 399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side", referralCode: "OLA-7K2P", referralUrl: "https://betakaroten.plus/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
+  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "{{brandName}} 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", productPriceFormatted: "kr 399", shippingPriceFormatted: "kr 0", totalPriceFormatted: "kr 399", subscriptionInfo: "", minSideUrl: "https://ditt-domene.no/min-side", referralCode: "OLA-7K2P", referralUrl: "https://ditt-domene.no/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
   fraud_alert: { orderId: "RT-9999", firstName: "Test", lastName: "Bruker", phone: "+47 123 45 678", email: "test@example.com", orderValue: "1599", fraudScore: "85", fraudFlags: "<li style='color:#ccc;margin:4px 0'>Mismatch mellom IP og leveringsadresse</li><li style='color:#ccc;margin:4px 0'>Nylig opprettet e-postadresse</li>" },
-  abandoned_cart: { firstName: "Kari", recoveryLink: "https://betakaroten.plus/bestill?recover=abc123" },
-  review_request: { firstName: "Ola", reviewUrl: "https://betakaroten.plus/anmeldelse?token=abc123", videoReviewUrl: "https://betakaroten.plus/videoanmeldelse?token=abc123" },
-  winback_step1: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Daily Glow Multivitamin — kr 379</p>" },
-  winback_step2: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
-  winback_step3: { firstName: "Ola", discountAmount: "200", discountCode: "VELKOMMEN-TILBAKE", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1&kode=VELKOMMEN-TILBAKE", minSideUrl: "https://betakaroten.plus/min-side", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
-  article_review: { articleTitle: "5 fordeler med betakaroten", articleExcerpt: "Betakaroten er et kraftig antioksidant som kan gi huden en naturlig gylden glød...", publishDate: "2026-04-20", sectionCount: "5", magicLinkUrl: "https://betakaroten.plus/admin/review/abc123" },
-  content_plan: { monthName: "Mai", year: "2026", itemCount: "8", pillarCount: "3", researchCount: "2", adminUrl: "https://betakaroten.plus/admin?tab=autopilot" },
+  abandoned_cart: { firstName: "Kari", recoveryLink: "https://ditt-domene.no/bestill?recover=abc123" },
+  review_request: { firstName: "Ola", reviewUrl: "https://ditt-domene.no/anmeldelse?token=abc123", videoReviewUrl: "https://ditt-domene.no/videoanmeldelse?token=abc123" },
+  winback_step1: { firstName: "Ola", minSideUrl: "https://ditt-domene.no/min-side", reactivateUrl: "https://ditt-domene.no/min-side/abonnement?reaktiver=1", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Daily Glow Multivitamin — kr 379</p>" },
+  winback_step2: { firstName: "Ola", minSideUrl: "https://ditt-domene.no/min-side", reactivateUrl: "https://ditt-domene.no/min-side/abonnement?reaktiver=1", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
+  winback_step3: { firstName: "Ola", discountAmount: "200", discountCode: "VELKOMMEN-TILBAKE", reactivateUrl: "https://ditt-domene.no/min-side/abonnement?reaktiver=1&kode=VELKOMMEN-TILBAKE", minSideUrl: "https://ditt-domene.no/min-side", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
+  article_review: { articleTitle: "5 fordeler med betakaroten", articleExcerpt: "Betakaroten er et kraftig antioksidant som kan gi huden en naturlig gylden glød...", publishDate: "2026-04-20", sectionCount: "5", magicLinkUrl: "https://ditt-domene.no/admin/review/abc123" },
+  content_plan: { monthName: "Mai", year: "2026", itemCount: "8", pillarCount: "3", researchCount: "2", adminUrl: "https://ditt-domene.no/admin?tab=autopilot" },
   portal_alert: { campaignName: "Sommer-kampanje 2026", kpiType: "CPA", actualValue: "285", threshold: "200", operatorLabel: "over", alertLabel: "ADVARSEL", alertColor: "#f59e0b" },
   ad_sync_error: { platform: "Facebook", errorMsg: "Error: Invalid access token (expires_at: 2026-04-15T12:00:00Z)", consecutiveErrors: "3" },
   video_approved: { firstName: "Kari", giftCardCode: "RT-GAVE-500-XYZ" },
-  abandoned_cart_sms: { firstName: "Ola", recoveryUrl: "https://betakaroten.plus/bestill?recover=abc" },
+  abandoned_cart_sms: { firstName: "Ola", recoveryUrl: "https://ditt-domene.no/bestill?recover=abc" },
   portal_login_code: { firstName: "Ola", code: "482913" },
-  b2b_invitation: { inviterName: "Kari Hansen", companyName: "Eksempel AS", roleLabel: "Innkjøper", acceptUrl: "https://betakaroten.plus/b2b/invitasjon?token=abc123", expiresAt: "26. mai 2026" },
+  b2b_invitation: { inviterName: "Kari Hansen", companyName: "Eksempel AS", roleLabel: "Innkjøper", acceptUrl: "https://ditt-domene.no/b2b/invitasjon?token=abc123", expiresAt: "26. mai 2026" },
   b2b_invitation_reminder: { inviterName: "Kari Hansen", companyName: "Eksempel AS", roleLabel: "Innkjøper", expiresAt: "26. mai 2026" },
   subscription_date_changed: { firstName: "Ola", newDate: "20. mai 2026" },
   subscription_skip_next: { firstName: "Ola", newDate: "15. juni 2026" },
@@ -1753,31 +1753,31 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   subscription_card_expiring_30d: { firstName: "Ola", expiryMonth: "06", expiryYear: "2026" },
   subscription_pause_ending_7d: { firstName: "Ola", newDate: "16. mai 2026" },
   customer_address_changed: { firstName: "Ola", address: "Karl Johans gate 1", zipCode: "0154", city: "Oslo", fullAddress: "Karl Johans gate 1, 0154 Oslo" },
-  shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  return_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-RET-123", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-RET-123", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side", trackingSection: "" },
-  withdrawal_received_inspecting: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", supportEmail: "support@vitapura.com" },
-  withdrawal_expired: { firstName: "Ola", orderNumber: "RT-1234", approvedAt: "10. april 2026", supportEmail: "support@vitapura.com", statusUrl: "https://betakaroten.plus/retur/status/eyJ" },
-  withdrawal_method_printable_label: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", deadlineDate: "1. juni 2026", carrierName: "PostNord", supportEmail: "support@vitapura.com" },
-  withdrawal_method_dropoff_qr: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", deadlineDate: "1. juni 2026", carrierName: "PostNord", qrUrl: "https://betakaroten.plus/retur/qr/eyJ", supportEmail: "support@vitapura.com" },
-  withdrawal_method_pickup_at_home: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", pickupDateLine: "Vi henter pakken hos deg torsdag 14. mai mellom kl. 09–17.", carrierName: "Bring", supportEmail: "support@vitapura.com" },
-  withdrawal_method_mail_to_address: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", deadlineDate: "1. juni 2026", returnAddressBlock: "Vita Pura AS<br>Returavdeling<br>Karl Johans gate 1<br>0154 Oslo", supportEmail: "support@vitapura.com" },
-  withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
-  withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
-  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundBreakdownHtml: "", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
-  refund_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
-  refund_rejected: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", rejectionReason: "Returen kom utenfor 14-dagers fristen.", supportEmail: "support@vitapura.com" },
-  refund_received: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
-  reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://betakaroten.plus/rebestill/abc123def456" },
-  replenishment_prediction: { firstName: "Ola", productName: "{{brandName}} 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://betakaroten.plus/forhandsfyll/abc123def456" },
-  shipment_out_for_delivery: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  shipment_delivered: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  gift_card_receipt: { firstName: "Ola", maskedCode: "GC-1234-••••-••••", currentBalanceFormatted: "kr 350,00", initialBalanceFormatted: "kr 500,00", txCount: "3", minSideUrl: "https://betakaroten.plus/min-side" },
-  order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "{{brandName}} Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Daily Glow Multivitamin — kr 379</p>" },
-  reminder_1: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. april 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "", invoicePdfDownloadBlock: "" },
-  inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "644,00", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "https://example.com/signed/F-2026-000123.pdf", invoicePdfDownloadBlock: `<div style="text-align:center;margin:0 0 18px"><a href="https://example.com/signed/F-2026-000123.pdf" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>` },
+  shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  return_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-RET-123", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-RET-123", carrierName: "PostNord", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://ditt-domene.no/min-side", trackingSection: "" },
+  withdrawal_received_inspecting: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://ditt-domene.no/retur/status/eyJ", supportEmail: "support@ditt-domene.no" },
+  withdrawal_expired: { firstName: "Ola", orderNumber: "RT-1234", approvedAt: "10. april 2026", supportEmail: "support@ditt-domene.no", statusUrl: "https://ditt-domene.no/retur/status/eyJ" },
+  withdrawal_method_printable_label: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://ditt-domene.no/retur/status/eyJ", deadlineDate: "1. juni 2026", carrierName: "PostNord", supportEmail: "support@ditt-domene.no" },
+  withdrawal_method_dropoff_qr: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://ditt-domene.no/retur/status/eyJ", deadlineDate: "1. juni 2026", carrierName: "PostNord", qrUrl: "https://ditt-domene.no/retur/qr/eyJ", supportEmail: "support@ditt-domene.no" },
+  withdrawal_method_pickup_at_home: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://ditt-domene.no/retur/status/eyJ", pickupDateLine: "Vi henter pakken hos deg torsdag 14. mai mellom kl. 09–17.", carrierName: "Bring", supportEmail: "support@ditt-domene.no" },
+  withdrawal_method_mail_to_address: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://ditt-domene.no/retur/status/eyJ", deadlineDate: "1. juni 2026", returnAddressBlock: "Ditt Selskap AS<br>Returavdeling<br>Karl Johans gate 1<br>0154 Oslo", supportEmail: "support@ditt-domene.no" },
+  withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://ditt-domene.no/min-side" },
+  withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@ditt-domene.no" },
+  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundBreakdownHtml: "", refundReference: "REF-2026-000123", minSideUrl: "https://ditt-domene.no/min-side" },
+  refund_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://ditt-domene.no/min-side" },
+  refund_rejected: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", rejectionReason: "Returen kom utenfor 14-dagers fristen.", supportEmail: "support@ditt-domene.no" },
+  refund_received: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://ditt-domene.no/min-side" },
+  reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://ditt-domene.no/rebestill/abc123def456" },
+  replenishment_prediction: { firstName: "Ola", productName: "{{brandName}} 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://ditt-domene.no/forhandsfyll/abc123def456" },
+  shipment_out_for_delivery: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  shipment_delivered: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  gift_card_receipt: { firstName: "Ola", maskedCode: "GC-1234-••••-••••", currentBalanceFormatted: "kr 350,00", initialBalanceFormatted: "kr 500,00", txCount: "3", minSideUrl: "https://ditt-domene.no/min-side" },
+  order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "{{brandName}} Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side" },
+  subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://ditt-domene.no/min-side/abonnement?reaktiver=1", minSideUrl: "https://ditt-domene.no/min-side", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Daily Glow Multivitamin — kr 379</p>" },
+  reminder_1: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. april 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side", invoicePdfUrl: "", invoicePdfDownloadBlock: "" },
+  inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "644,00", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@ditt-domene.no", minSideUrl: "https://ditt-domene.no/min-side", invoicePdfUrl: "https://example.com/signed/F-2026-000123.pdf", invoicePdfDownloadBlock: `<div style="text-align:center;margin:0 0 18px"><a href="https://example.com/signed/F-2026-000123.pdf" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>` },
 };

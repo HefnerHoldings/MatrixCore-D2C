@@ -242,7 +242,7 @@ export default function Fronts() {
     queryFn: () => fetchJson<FrontHealthSummary>("/api/admin/fronts/health-summary"),
   });
   // Task #2251 — Avsenderprofil-helse per front (advarer når en
-  // ikke-default-front faller tilbake til Royal Tan-avsender).
+  // ikke-default-front faller tilbake til Ditt Produkt-avsender).
   const brandHealth = useQuery<FrontBrandHealth>({
     queryKey: ["/api/admin/health/front-brand"],
     queryFn: () => fetchJson<FrontBrandHealth>("/api/admin/health/front-brand"),
@@ -315,7 +315,7 @@ export default function Fronts() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Fronter"]}
       pageTitle="Fronter"
@@ -816,7 +816,7 @@ function FrontEditorModal(props: EditorProps) {
                 <div className="flex-1">
                   <div className="font-medium">Drifts-varsel vil utløses ved lagring</div>
                   <div className="mt-0.5">
-                    Denne fronten vil sende e-post som Royal Tan til en avsender er valgt.{" "}
+                    Denne fronten vil sende e-post som Ditt Produkt til en avsender er valgt.{" "}
                     <a
                       href="#front-email-sender-field"
                       className="underline font-medium"
@@ -1703,7 +1703,7 @@ function FrontBrandHealthCard(props: {
   }
 
   // Bare aktive ikke-default-fronter trigger advarsel — default-fronten
-  // er per definisjon Royal Tan-avsenderen.
+  // er per definisjon Ditt Produkt-avsenderen.
   const missing = data.fronts.filter((r) => r.isActive && !r.isDefault && !r.hasOwnSender);
   const bindingRow = bindingFrontId ? missing.find((r) => r.frontId === bindingFrontId) ?? null : null;
   const snoozingRow = snoozingFrontId ? missing.find((r) => r.frontId === snoozingFrontId) ?? null : null;
@@ -1791,7 +1791,7 @@ function FrontBrandHealthCard(props: {
     return (
       <Card title="Avsenderprofil per front" subtitle="Alle aktive fronter har egen e-postavsender">
         <div className="text-[12px] text-emerald-700" data-testid="text-brand-health-ok">
-          Ingen fronter faller tilbake til Royal Tan-avsenderen.
+          Ingen fronter faller tilbake til Ditt Produkt-avsenderen.
         </div>
         {historySection}
       </Card>
@@ -1799,14 +1799,14 @@ function FrontBrandHealthCard(props: {
   }
   return (
     <>
-      <Card title="Avsenderprofil per front" subtitle="Fronter som faller tilbake til Royal Tan-avsenderen">
+      <Card title="Avsenderprofil per front" subtitle="Fronter som faller tilbake til Ditt Produkt-avsenderen">
         {activeMissing.length === 0 ? (
           <div className="text-[12px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded p-2 mb-3" data-testid="text-brand-health-all-snoozed">
             Alle {missing.length} fallback-front(er) er snoozet av drift. Drifts-varselet er undertrykt til snoozen utløper.
           </div>
         ) : (
           <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-3" data-testid="text-brand-health-warning">
-            {activeMissing.length} aktive front(er) mangler egen avsenderprofil og sender e-post som Royal Tan. Koble en avsenderprofil til hver front for å unngå at kunder mottar feil avsender-navn.
+            {activeMissing.length} aktive front(er) mangler egen avsenderprofil og sender e-post som Ditt Produkt. Koble en avsenderprofil til hver front for å unngå at kunder mottar feil avsender-navn.
           </div>
         )}
         <ul className="space-y-2" data-testid="list-brand-health-missing">
@@ -1917,7 +1917,7 @@ function FrontBrandHealthCard(props: {
             <div className="p-4 space-y-3">
               <div className="text-[12px] text-slate-600">
                 Drift slipper hourly-varselet for <span className="font-mono">{snoozingRow.slug}</span> i valgt periode.
-                Selve fallbacken til Royal Tan-avsenderen fortsetter — bruk dette kun når fronten bevisst skal sende uten egen avsender.
+                Selve fallbacken til Ditt Produkt-avsenderen fortsetter — bruk dette kun når fronten bevisst skal sende uten egen avsender.
               </div>
               <label className="block text-[12px] text-slate-700">
                 <span className="block mb-1">Varighet</span>
@@ -1940,7 +1940,7 @@ function FrontBrandHealthCard(props: {
                   onChange={(e) => setSnoozeReason(e.target.value)}
                   rows={2}
                   maxLength={500}
-                  placeholder="F.eks. white-label-pilot — sender bevisst som Royal Tan."
+                  placeholder="F.eks. white-label-pilot — sender bevisst som Ditt Produkt."
                   className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
                   data-testid="input-snooze-reason"
                   disabled={snoozeMut.isPending}

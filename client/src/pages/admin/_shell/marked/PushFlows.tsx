@@ -29,7 +29,7 @@ export default function PushFlows() {
   const status = useMarketingPushStatus();
   const flowsQ = useMarketingFlows({ channel: "push" });
 
-  const [testTitle, setTestTitle] = useState("Hei fra Royal Tan");
+  const [testTitle, setTestTitle] = useState("Hei fra Ditt Produkt");
   const [testBody, setTestBody] = useState("Bestillingen din er sendt ✦");
   const [sending, setSending] = useState(false);
   const [subBusy, setSubBusy] = useState(false);
@@ -94,7 +94,7 @@ export default function PushFlows() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Marked", "Push-flows"]}
       pageTitle="Push-flows"

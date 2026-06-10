@@ -238,7 +238,7 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
         <div className="bg-white border border-stone-200 p-12 text-center">
           <Bot size={40} className="mx-auto text-stone-300 mb-4" />
           <p className="text-stone-600 font-medium">{"Ingen AI-synlighetsdata ennå"}</p>
-          <p className="text-sm text-stone-500 mt-2">{"Kjør en full sjekk for å se hvordan Royal Tan synligheten er på tvers av AI-modeller"}</p>
+          <p className="text-sm text-stone-500 mt-2">{"Kjør en full sjekk for å se hvordan Ditt Produkt synligheten er på tvers av AI-modeller"}</p>
           <button
             onClick={() => runMutation.mutate()}
             disabled={runMutation.isPending}

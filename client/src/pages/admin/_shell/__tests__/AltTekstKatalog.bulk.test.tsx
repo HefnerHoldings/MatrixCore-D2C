@@ -92,9 +92,9 @@ describe("AltTekstKatalog – bulk-handlinger", () => {
     toastMock.mockReset();
     imagesData = {
       images: [
-        makeImage("img-a1", "prod-a", "Royal Tan Solid", "royal-tan-solid"),
-        makeImage("img-a2", "prod-a", "Royal Tan Solid", "royal-tan-solid"),
-        makeImage("img-b1", "prod-b", "Vita Pura Glow", "vita-pura-glow"),
+        makeImage("img-a1", "prod-a", "Ditt Produkt Solid", "royal-tan-solid"),
+        makeImage("img-a2", "prod-a", "Ditt Produkt Solid", "royal-tan-solid"),
+        makeImage("img-b1", "prod-b", "Ditt Selskap Glow", "vita-pura-glow"),
       ],
       coverage: { total: 3, withAlt: 0, missing: 3 },
       page: { limit: 200, offset: 0, returned: 3 },

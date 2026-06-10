@@ -75,7 +75,7 @@ export async function sendOfferEmail(offerId: string): Promise<SendOfferEmailRes
 
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || "Royal Tan <noreply@betakaroten.plus>";
+    const from = fromEmail || "Ditt Produkt <noreply@betakaroten.plus>";
     if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
       logger.info(TAG, "Outbound blocked (dev) — skipping offer email", {
         offerId,

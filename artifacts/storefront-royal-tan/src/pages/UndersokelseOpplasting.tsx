@@ -182,7 +182,7 @@ export default function UndersokelseOpplasting(): JSX.Element {
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
             />{" "}
-            Jeg samtykker til at Royal Tan kan bruke denne {offer.offerType === "image" ? "bildet" : "videoen"} i markedsføring og at gavekortet kun utstedes etter godkjenning.
+            Jeg samtykker til at Ditt Produkt kan bruke denne {offer.offerType === "image" ? "bildet" : "videoen"} i markedsføring og at gavekortet kun utstedes etter godkjenning.
           </label>
           <button
             type="button"

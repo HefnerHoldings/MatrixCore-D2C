@@ -49,15 +49,15 @@ const standardRecord: ArtikkelRecord = {
 };
 
 const standardAvsnitt = [
-  "Self-Tan Mousse Light er bygget for nordisk hud — den lyseste sjatteringen i Royal Tan-serien. Mange tror at jo mørkere produkt, jo bedre resultat. Sannheten er det motsatte: starter du med Light, bygger du fargen i kontrollerte lag og unngår striper og oransje toner.",
+  "Self-Tan Mousse Light er bygget for nordisk hud — den lyseste sjatteringen i Ditt Produkt-serien. Mange tror at jo mørkere produkt, jo bedre resultat. Sannheten er det motsatte: starter du med Light, bygger du fargen i kontrollerte lag og unngår striper og oransje toner.",
   "Slik finner du riktig sjattering: kjenner du på huden din etter en uke i sola? Hvis den blir rosa først, er du Type I–II — og bør holde deg til Light. Blir den brun raskt, er du Type III–IV, og kan trygt gå opp til Bronze Glow Drops eller Express Bronze Tan.",
-  "Vi anbefaler alltid å starte med en testflekk på innsiden av albuen 4 timer før første full påføring. Da ser du både hvordan fargen utvikler seg og om huden tåler formuleringen — selv om Royal Tan er parfymefri og dermatologisk testet.",
+  "Vi anbefaler alltid å starte med en testflekk på innsiden av albuen 4 timer før første full påføring. Da ser du både hvordan fargen utvikler seg og om huden tåler formuleringen — selv om Ditt Produkt er parfymefri og dermatologisk testet.",
 ];
 
 const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   "0": {
     avsnitt: [
-      "Self-tan handler ikke om mørkest mulig farge — det handler om riktig sjattering for din hudtype. Royal Tan deler hudtoner inn i fire grupper: lys nordisk (I), medium nordisk (II), olivenmedium (III) og mørk (IV).",
+      "Self-tan handler ikke om mørkest mulig farge — det handler om riktig sjattering for din hudtype. Ditt Produkt deler hudtoner inn i fire grupper: lys nordisk (I), medium nordisk (II), olivenmedium (III) og mørk (IV).",
       "Lys hud (Type I–II) bør starte med Self-Tan Mousse Light eller Express Bronze Tan i lyseste sjattering. Bygg fargen over to-tre dager — én pumpe pr. ben, halv pumpe pr. arm.",
       "Medium og mørk hud (III–IV) tåler Bronze Glow Drops dråpe-i-krem og kan også bruke Express Bronze Tan i mellom- eller mørk sjattering. Husk å eksfoliere før påføring og holde knokler og ankler mer fuktige.",
       "Uansett type: tørket hud = striper. Bruk After-Sun Balm 12 timer før selvbruning.",
@@ -577,7 +577,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       </div>
 
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
-        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? "Solveig Eide"}</div>
+        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Ditt Produkt — Innhold & SEO — Sist redigert av {r.forfatter ?? "Solveig Eide"}</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
           <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>

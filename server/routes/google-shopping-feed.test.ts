@@ -61,20 +61,20 @@ describe("renderGoogleShoppingXml — Google Shopping RSS-feed (Task #2457)", ()
       [
         {
           id: "royal-tan",
-          title: "Royal Tan Self-Tan",
-          description: "Selvbruning fra Royal Tan",
+          title: "Ditt Produkt Self-Tan",
+          description: "Selvbruning fra Ditt Produkt",
           link: "https://royaltan.no/produkter/royal-tan",
           imageLink: "https://royaltan.no/img/royal-tan.jpg",
           availability: "in stock",
           priceMinor: 24900, // 249,00 NOK
           currency: "NOK",
-          brand: "Royal Tan",
+          brand: "Ditt Produkt",
           condition: "new",
           gtin: "1234567890123",
         },
         {
           id: "vita-c",
-          title: "Vita Pura C-vitamin",
+          title: "Ditt Selskap C-vitamin",
           description: "Med <b>høy</b> styrke & 100% naturlig",
           link: "https://vitapura.no/produkter/vita-c",
           availability: "out of stock",
@@ -92,11 +92,11 @@ describe("renderGoogleShoppingXml — Google Shopping RSS-feed (Task #2457)", ()
 
     // Item 1 — verifiser ØRE → kr-formattering, brand, gtin, availability.
     assert.match(xml, /<g:id>royal-tan<\/g:id>/);
-    assert.match(xml, /<g:title>Royal Tan Self-Tan<\/g:title>/);
+    assert.match(xml, /<g:title>Ditt Produkt Self-Tan<\/g:title>/);
     assert.match(xml, /<g:price>249\.00 NOK<\/g:price>/);
     assert.match(xml, /<g:availability>in stock<\/g:availability>/);
     assert.match(xml, /<g:condition>new<\/g:condition>/);
-    assert.match(xml, /<g:brand>Royal Tan<\/g:brand>/);
+    assert.match(xml, /<g:brand>Ditt Produkt<\/g:brand>/);
     assert.match(xml, /<g:gtin>1234567890123<\/g:gtin>/);
     assert.match(xml, /<g:image_link>https:\/\/royaltan\.no\/img\/royal-tan\.jpg<\/g:image_link>/);
 

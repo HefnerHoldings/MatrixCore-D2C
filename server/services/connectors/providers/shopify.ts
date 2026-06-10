@@ -280,6 +280,54 @@ export async function pushOrderStatus(
   }
 }
 
+export async function pushProductUpdate(
+  ctx: ConnectorContext,
+  args: { productId: string; title?: string; bodyHtml?: string; seoTitle?: string; seoDescription?: string; fetchImpl?: typeof fetch },
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const shop = String(ctx.config.shop_domain ?? "").trim();
+  const token = ctx.secrets.access_token;
+  if (!shop || !token) return { ok: false, errorMessage: "Mangler shop_domain/access_token." };
+  const apiVer = String(ctx.config.api_version ?? "2024-10");
+  const fetchFn = args.fetchImpl ?? fetch;
+  
+  // Shopify GraphQL API mutation for productUpdate
+  const query = `
+    mutation productUpdate($input: ProductInput!) {
+      productUpdate(input: $input) {
+        product { id title }
+        userErrors { field message }
+      }
+    }
+  `;
+  
+  const input: Record<string, unknown> = {
+    id: `gid://shopify/Product/${args.productId}`
+  };
+  if (args.title) input.title = args.title;
+  if (args.bodyHtml) input.bodyHtml = args.bodyHtml;
+  if (args.seoTitle || args.seoDescription) {
+    input.seo = {};
+    if (args.seoTitle) (input.seo as any).title = args.seoTitle;
+    if (args.seoDescription) (input.seo as any).description = args.seoDescription;
+  }
+
+  try {
+    const res = await fetchFn(`https://${shop}/admin/api/${apiVer}/graphql.json`, {
+      method: "POST",
+      headers: { "X-Shopify-Access-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify({ query, variables: { input } }),
+    });
+    if (!res.ok) return { ok: false, errorMessage: `HTTP ${res.status}` };
+    const json = await res.json() as any;
+    if (json.data?.productUpdate?.userErrors?.length > 0) {
+      return { ok: false, errorMessage: json.data.productUpdate.userErrors[0].message };
+    }
+    return { ok: true };
+  } catch (err: unknown) {
+    return { ok: false, errorMessage: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 // ---------- Action-katalog ----------
 
 export const shopifyActions: ConnectorAction[] = [
@@ -351,6 +399,22 @@ export const shopifyActions: ConnectorAction[] = [
       { key: "trackingNumber", label: "Sporings-nummer", type: "text", required: false },
     ],
   },
+  {
+    id: "shopify.push_product_update",
+    connectorKind: "data",
+    connectorProvider: SHOPIFY_PROVIDER_ID,
+    displayName: "AI: Oppdater Shopify Produkt",
+    description: "La MatrixCore AI skrive produkttekst og SEO-data tilbake til Shopify via GraphQL.",
+    category: "AI Gateway",
+    kind: "step",
+    inputs: [
+      { key: "productId", label: "Shopify Produkt ID", type: "text", required: true },
+      { key: "title", label: "Tittel", type: "text", required: false },
+      { key: "bodyHtml", label: "Beskrivelse (HTML)", type: "text", required: false },
+      { key: "seoTitle", label: "SEO Tittel", type: "text", required: false },
+      { key: "seoDescription", label: "SEO Beskrivelse", type: "text", required: false },
+    ],
+  },
 ];
 
 /** Action.id → runtime-handler. Importeres av providers/index.ts og
@@ -388,6 +452,16 @@ export const shopifyHandlers: Record<string, ActionHandler> = {
       orderId: String(inputs.orderId),
       status: inputs.status as "fulfilled" | "cancelled",
       trackingNumber: inputs.trackingNumber as string | undefined,
+    });
+    return r.ok ? { ok: true, output: {} } : { ok: false, errorMessage: r.errorMessage };
+  },
+  "shopify.push_product_update": async (ctx, inputs) => {
+    const r = await pushProductUpdate(ctx, {
+      productId: String(inputs.productId),
+      title: inputs.title as string | undefined,
+      bodyHtml: inputs.bodyHtml as string | undefined,
+      seoTitle: inputs.seoTitle as string | undefined,
+      seoDescription: inputs.seoDescription as string | undefined,
     });
     return r.ok ? { ok: true, output: {} } : { ok: false, errorMessage: r.errorMessage };
   },

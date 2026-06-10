@@ -1,6 +1,6 @@
 # 14 — Front vs admin (Task #487 + Task #539)
 
-> Status: kontrakt-laget v1 etablert (Task #487). Royal Tan-fronten har
+> Status: kontrakt-laget v1 etablert (Task #487). Ditt Produkt-fronten har
 > en egen Vite-build (`dist/royal-tan/`) og en egen runtime
 > (`dist/storefront-royal-tan.cjs`) som kan deployes uavhengig av
 > admin (Task #539). Eksisterende public-API beholdes som "legacy"
@@ -21,7 +21,7 @@ forskjellig livssyklus:
 
 Tidligere blandet vi disse i samme React-app og tabellene lå om hverandre.
 Det betyr at en frontend-endring i admin kunne tatt ned kassen til
-Royal Tan, og motsatt. Task #487 fikser dette ved å:
+Ditt Produkt, og motsatt. Task #487 fikser dette ved å:
 
 1. Etablere én eksplisitt **kontrakt** mellom front og admin.
 2. Legge inn **per-front feature toggling** så ny funksjonalitet kan
@@ -165,8 +165,8 @@ gjort i denne første runden, slik at du kan plukke det opp senere:
 
 | Drift / TODO                                                                              | Begrunnelse                                                              | Anbefalt neste-steg                                                |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `client/src/` (Royal Tan-fronten) er ikke fysisk flyttet ut                                | 100+ sider, dypt integrert; flytt vil kreve en egen multi-dag-oppgave    | Lag `artifacts/storefront-royal-tan/` som faktisk Vite-app i T2    |
-| Eksisterende public-endepunkter (`/api/articles`, `/api/categories`, `/api/cookie-banner`, `/api/order/create`, `/api/reviews`) er **deprecated** (Task #527) med konkret sunset **2027-06-30T23:59:59Z** (Task #542). Før sunset: 200 + `Deprecation: true` + `Sunset` + `Link: rel="successor-version"` + throttlet warning. Etter sunset: **410 Gone** + JSON-body `{ error: "endpoint_sunset", successor, sunset }` + `Cache-Control: no-store`. | Royal Tan-fronten i `artifacts/storefront-royal-tan/` er verifisert migrert til SDK-en og treffer kun `/api/storefront/v1/*`. Gjenstår: `client/src/components/landing/OrderSection.tsx` (POST /api/order/create), `client/src/components/ReviewSection.tsx` (POST /api/reviews), `artifacts/storefront-template/src/pages/Checkout.tsx` (submit), og admin-skjermer som leser via GET /api/articles og /api/categories. | Migrer gjenværende kallere før 2027-06-30; juster `SUNSET_DATE` i `server/middleware/deprecation.ts` om nødvendig |
+| `client/src/` (Ditt Produkt-fronten) er ikke fysisk flyttet ut                                | 100+ sider, dypt integrert; flytt vil kreve en egen multi-dag-oppgave    | Lag `artifacts/storefront-royal-tan/` som faktisk Vite-app i T2    |
+| Eksisterende public-endepunkter (`/api/articles`, `/api/categories`, `/api/cookie-banner`, `/api/order/create`, `/api/reviews`) er **deprecated** (Task #527) med konkret sunset **2027-06-30T23:59:59Z** (Task #542). Før sunset: 200 + `Deprecation: true` + `Sunset` + `Link: rel="successor-version"` + throttlet warning. Etter sunset: **410 Gone** + JSON-body `{ error: "endpoint_sunset", successor, sunset }` + `Cache-Control: no-store`. | Ditt Produkt-fronten i `artifacts/storefront-royal-tan/` er verifisert migrert til SDK-en og treffer kun `/api/storefront/v1/*`. Gjenstår: `client/src/components/landing/OrderSection.tsx` (POST /api/order/create), `client/src/components/ReviewSection.tsx` (POST /api/reviews), `artifacts/storefront-template/src/pages/Checkout.tsx` (submit), og admin-skjermer som leser via GET /api/articles og /api/categories. | Migrer gjenværende kallere før 2027-06-30; juster `SUNSET_DATE` i `server/middleware/deprecation.ts` om nødvendig |
 | `/api/storefront/v1/products`-ruten returnerer tom liste                                   | Det finnes ingen "publisert produkt-katalog" i admin (kun intelligence)  | Definer "katalog"-tabellen og fyll på i en senere task             |
 | Admin-skjermer for tracking-events fra v1-ruten                                            | Vi godtar event nå (204), men lagrer dem ikke                            | Pek inn i `fb_event_logs` eller dedikert `tracking_events`-tabell  |
 | `POST /checkout/submit` (v1) er en tynn proxy over `/api/order/create`                     | Forwarder via internt re-dispatch så vi gjenbruker fraud/session/Woo-pipelinen | Når legacy fjernes, flytt selve order-handler-funksjonen hit       |
@@ -180,7 +180,7 @@ Audit-rapporten finnes også i commit-meldingen for Task #487.
 > svarer ekte data. Forwardingsstrategien er dokumentert i
 > `server/routes/storefront-v1.ts` (`callLegacy`-helper).
 
-## 8. Royal Tan kjører som egen deployment (Task #539)
+## 8. Ditt Produkt kjører som egen deployment (Task #539)
 
 Tidligere serverte admin-prosessen (`server/index.ts`) både admin-shellet
 fra `dist/public/` OG var det eneste som kunne servere fronten. Task #539
@@ -195,13 +195,13 @@ ikke kan ta ned kassen, og motsatt.
 | --------------------------------- | ------------------------------------------------------- | ----------------- |
 | `dist/public/`                    | Admin-shellets statiske bundle                          | Admin             |
 | `dist/index.cjs`                  | Admin-Express (alt API + `/api/storefront/v1/*`)        | Admin             |
-| `dist/royal-tan/`                 | Royal Tan-fronten (Vite-build fra `artifacts/storefront-royal-tan/`) | Royal Tan |
-| `dist/storefront-royal-tan.cjs`   | Tynn Express som KUN serverer `dist/royal-tan/`         | Royal Tan         |
+| `dist/royal-tan/`                 | Ditt Produkt-fronten (Vite-build fra `artifacts/storefront-royal-tan/`) | Ditt Produkt |
+| `dist/storefront-royal-tan.cjs`   | Tynn Express som KUN serverer `dist/royal-tan/`         | Ditt Produkt         |
 
 De to deployments deler ingen prosess, ingen sessions og ingen
 node_modules — kun TCP/HTTPS via `/api/storefront/v1/*`.
 
-### 8.2 Slik kjøres Royal Tan-deploymenten
+### 8.2 Slik kjøres Ditt Produkt-deploymenten
 
 ```sh
 # Bygg én gang
@@ -309,12 +309,12 @@ har derfor en eksplisitt CORS-håndterer på `/api/storefront/v1/*`:
 
 Admin-prosessens `serveStatic` i `server/static.ts` peker fortsatt på
 `dist/public/` — admin-shellet. Den HAR aldri visst om
-`dist/royal-tan/` og det forblir slik. Hele Royal Tan-bundlen
+`dist/royal-tan/` og det forblir slik. Hele Ditt Produkt-bundlen
 ekistererer nå utelukkende som artefakt for storefront-deploymenten.
 
 ### 8.5 Operasjonelle gevinster
 
-- **Independent rollback.** Royal Tan kan rulles tilbake på domenet sitt
+- **Independent rollback.** Ditt Produkt kan rulles tilbake på domenet sitt
   uten å røre admin-instansen, og motsatt.
 - **Mindre blast radius.** En migrasjon eller restart i admin gir ikke
   503 i kassen — kun kortvarig API-feil som SDK-en kan vise tomtilstand

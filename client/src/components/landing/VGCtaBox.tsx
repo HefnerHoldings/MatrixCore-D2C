@@ -15,7 +15,7 @@ interface VGCtaBoxProps {
 
 const DEFAULT_CTA_TEXTS: Record<string, string> = {
   a: "Kom i gang nå",
-  b: "Kjøp Royal Tan her",
+  b: "Kjøp Ditt Produkt her",
   c: "Bestill i dag — fri frakt",
 };
 
@@ -62,13 +62,13 @@ export function VGCtaBox({ ctaId, position, forceText, scrollTargetId, href, hea
       <div className="flex flex-col sm:flex-row items-center gap-6">
         <img
           src={bottleImage}
-          alt="Royal Tan"
+          alt="Ditt Produkt"
           className="w-24 h-24 sm:w-32 sm:h-32 object-contain shrink-0"
           loading="lazy"
         />
         <div className="flex-1 text-center sm:text-left">
           <p className="text-xs font-bold uppercase tracking-widest text-stone-500 mb-2">
-            Over 50 000 nordmenn har valgt Royal Tan
+            Over 50 000 nordmenn har valgt Ditt Produkt
           </p>
           {heading && (
             <h3 className="text-lg md:text-xl font-serif text-[#1C1C1C] mb-3 leading-snug">

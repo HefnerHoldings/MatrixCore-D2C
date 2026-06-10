@@ -8,14 +8,14 @@ export function MinimalModerne() {
           <h1 style={{ margin: 0, fontSize: 18, letterSpacing: "0.2em", fontWeight: 400, color: "#1C1C1C", textTransform: "uppercase" }}>
             <span style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>ROYAL</span> TAN
           </h1>
-          <p style={{ color: "#999999", margin: "8px 0 0", fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+          <p style={{ color: "#999999", margin: "8px 0 0", fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Ditt Selskap</p>
         </div>
 
         {/* Hero Image */}
         <div style={{ marginBottom: 40, width: "100%", height: 300, overflow: "hidden" }}>
           <img 
             src="/__mockup/images/email-hero-poolside.png" 
-            alt="Royal Tan Lifestyle" 
+            alt="Ditt Produkt Lifestyle" 
             style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
           />
         </div>
@@ -41,12 +41,12 @@ export function MinimalModerne() {
             <div style={{ width: 80, height: 80, flexShrink: 0 }}>
               <img 
                 src="/__mockup/images/rt-bottle-box.png" 
-                alt="Royal Tan Product" 
+                alt="Ditt Produkt Product" 
                 style={{ width: "100%", height: "100%", objectFit: "contain" }}
               />
             </div>
             <div style={{ flex: 1 }}>
-              <h3 style={{ margin: "0 0 4px", fontSize: 15, color: "#1C1C1C", fontWeight: 500 }}>Royal Tan — 30 dagers forbruk</h3>
+              <h3 style={{ margin: "0 0 4px", fontSize: 15, color: "#1C1C1C", fontWeight: 500 }}>Ditt Produkt — 30 dagers forbruk</h3>
               <p style={{ margin: "0", fontSize: 13, color: "#666666" }}>Velkomstpakke</p>
             </div>
             <div style={{ textAlign: "right" }}>
@@ -87,7 +87,7 @@ export function MinimalModerne() {
             <span style={{ color: "#999999", fontWeight: 400 }}>Mandag-torsdag 09-15</span>
           </p>
           <p style={{ margin: 0, fontSize: 10, color: "#999999", letterSpacing: "0.05em" }}>
-            © 2026 ROYAL TAN — VITA PURA AS
+            © 2026 Ditt Produkt — Ditt Selskap AS
           </p>
         </div>
 

@@ -537,7 +537,7 @@ export default function WebhookReplay() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Betalinger", "Webhook-replay"]}
       pageTitle="Webhook-replay"

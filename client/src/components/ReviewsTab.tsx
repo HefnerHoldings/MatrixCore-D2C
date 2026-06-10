@@ -232,12 +232,12 @@ function VideoStoryModal({
               </div>
               <div className="flex-1">
                 <p className="text-white font-medium text-sm">{currentVideo.firstName} {currentVideo.lastName}</p>
-                <p className="text-white/60 text-xs">Royal Tan</p>
+                <p className="text-white/60 text-xs">Ditt Produkt</p>
               </div>
             </div>
             <div className="mt-3 flex items-center justify-between bg-white/10 backdrop-blur rounded-lg p-2">
               <div>
-                <p className="text-white font-medium text-sm">Royal Tan Betakaroten</p>
+                <p className="text-white font-medium text-sm">Ditt Produkt Betakaroten</p>
                 <p className="text-[#D4AF37] text-sm">kr 399,-</p>
               </div>
               <Button size="sm" className="bg-[#D4AF37] hover:bg-[#C9A432] text-black font-medium">

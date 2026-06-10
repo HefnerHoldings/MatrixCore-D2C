@@ -423,7 +423,7 @@ async function executeReportTool(name: string, args: Record<string, unknown>): P
   }
 }
 
-const REPORT_SYSTEM_PROMPT = `Du er en profesjonell rapportgenerator for Royal Tan (betakaroten.plus), en norsk e-handel for betakaroten-kosttilskudd.
+const REPORT_SYSTEM_PROMPT = `Du er en profesjonell rapportgenerator for Ditt Produkt (betakaroten.plus), en norsk e-handel for betakaroten-kosttilskudd.
 
 DIN OPPGAVE:
 1. Motta brukerens rapportforespørsel

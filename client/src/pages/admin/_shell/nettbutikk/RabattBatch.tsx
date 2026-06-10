@@ -107,7 +107,7 @@ export default function RabattBatch() {
 
   return (
     <NerveShell
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Batch-generering"]}
       pageTitle="Rabatt-koder — batch"

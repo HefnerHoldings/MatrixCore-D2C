@@ -21,7 +21,7 @@ export default function SporingsSnippets() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Infrastruktur", "Sporings-snippets"]}
       pageTitle="Sporings-snippets"

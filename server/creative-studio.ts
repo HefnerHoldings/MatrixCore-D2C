@@ -4,7 +4,9 @@ import { objectStorageClient } from "./replit_integrations/object_storage/object
 import { PLATFORM_FORMATS, type PlatformFormat } from "@shared/schema";
 import crypto from "crypto";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY || "missing",
+});
 
 function getBucketAndPrefix(): { bucketName: string; prefix: string } | null {
   const publicPaths = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";

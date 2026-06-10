@@ -340,9 +340,9 @@ export async function generateAdImage(params: {
   };
 
   const stylePrompts: Record<string, string> = {
-    product: "Premium product photography of Royal Tan supplement bottle on a warm gradient background with golden light. Elegant, clean, minimalist product shot. Warm amber and gold tones.",
+    product: "Premium product photography of Ditt Produkt supplement bottle on a warm gradient background with golden light. Elegant, clean, minimalist product shot. Warm amber and gold tones.",
     lifestyle: "Lifestyle photo of a happy Scandinavian woman outdoors in natural daylight, glowing healthy skin, holding a supplement bottle. Natural, authentic, sun-kissed look. No text.",
-    minimalist: "Minimalist flat lay with Royal Tan supplement bottle, fresh orange slices, carrots and small golden capsules on a clean white surface. Warm golden light.",
+    minimalist: "Minimalist flat lay with Ditt Produkt supplement bottle, fresh orange slices, carrots and small golden capsules on a clean white surface. Warm golden light.",
     ugc: "Authentic selfie-style photo of a woman showing glowing skin, candid and natural, warm lighting. No filters, genuine look.",
   };
 

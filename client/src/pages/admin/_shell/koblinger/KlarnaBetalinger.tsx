@@ -273,7 +273,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm"
                 value={form.accountLabel}
                 onChange={(e) => setForm({ ...form, accountLabel: e.target.value })}
-                placeholder="f.eks. Royal Tan AS Klarna NO"
+                placeholder="f.eks. Ditt Produkt AS Klarna NO"
                 data-testid="input-account-label"
               />
             </Field>
@@ -534,7 +534,7 @@ export default function KlarnaBetalinger() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Betalinger", "Klarna"]}
       pageTitle="Betalinger (Klarna)"

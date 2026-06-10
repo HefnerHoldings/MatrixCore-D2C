@@ -143,7 +143,7 @@ async function suggestInternalLinksForKeyword(keyword: string, categoryId: strin
 
 async function generateAngleAlternatives(keyword: string, audience: string | null, intent: string, funnel: string): Promise<BlueprintAngleAlternative[]> {
   try {
-    const prompt = `Du er en SEO-strateg for Royal Tan (premium betakaroten-kosttilskudd).
+    const prompt = `Du er en SEO-strateg for Ditt Produkt (premium betakaroten-kosttilskudd).
 Generer 3 ulike redaksjonelle vinklinger for en artikkel om "${keyword}".
 
 Kontekst:
@@ -178,7 +178,7 @@ Returner kun JSON-array med 3 objekter:
 
 async function generateImageConcepts(keyword: string, angle: string): Promise<BlueprintImageConcept[]> {
   try {
-    const prompt = `Du er en visuell direktør for Royal Tan (premium betakaroten — nordisk minimalisme, varm gyllen tone).
+    const prompt = `Du er en visuell direktør for Ditt Produkt (premium betakaroten — nordisk minimalisme, varm gyllen tone).
 Foreslå 3 ulike bilde-konsept for forsidebildet til en artikkel.
 
 Søkeord: "${keyword}"
@@ -247,7 +247,7 @@ async function generateOutline(args: {
   const { keyword, angleTitle, angleHook, audience, funnelStage, intentType, clusterRole, clusterName } = args;
   const funnel = funnelStage || "MOFU";
   try {
-    const prompt = `Du er en SEO-redaktør for Royal Tan (premium betakaroten-kosttilskudd, nordisk minimalisme).
+    const prompt = `Du er en SEO-redaktør for Ditt Produkt (premium betakaroten-kosttilskudd, nordisk minimalisme).
 Lag et H2/H3-skjelett (5-8 seksjoner totalt) for en artikkel.
 
 Søkeord: "${keyword}"

@@ -105,7 +105,7 @@ export default function Gavekort() {
 
   return (
     <NerveShell
-      activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX"
+      activeHub="nettbutikk" brand="Ditt Produkt" productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Gavekort-design"]}
       pageTitle="Gavekort-design" pageSubtitle={"Design-katalog og innstillinger for digitale gavekort"}
       nav={nav} accent={accent}
@@ -164,7 +164,7 @@ export default function Gavekort() {
               {designs.map((d) => (
                 <div key={d.id} className={`relative rounded-md border ${d.isActive ? "border-slate-200" : "border-dashed border-slate-300 opacity-70"} overflow-hidden`} data-testid={`card-design-${d.id}`}>
                   <div className="aspect-[7/4] p-3 text-white text-[11px] flex flex-col justify-between" style={{ background: d.gradient }}>
-                    <span className="font-semibold tracking-wider text-[10px] uppercase">Royal Tan</span>
+                    <span className="font-semibold tracking-wider text-[10px] uppercase">Ditt Produkt</span>
                     <span className="text-[9px] opacity-80">{d.name}</span>
                     {d.isDefault && <span className="absolute top-1.5 right-1.5 text-[9px] bg-white/95 text-slate-800 px-1.5 py-0.5 rounded font-semibold">Standard</span>}
                   </div>

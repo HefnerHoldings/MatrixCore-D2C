@@ -15,7 +15,7 @@ export function WarmConversationDesktop() {
   // Step 2 State
   const [overallRating, setOverallRating] = useState<number>(5);
   const [reviewTitle, setReviewTitle] = useState<string>("Fantastisk naturlig glød");
-  const [reviewContent, setReviewContent] = useState<string>("Jeg har brukt Royal Tan i snart to måneder nå, og resultatet er utrolig. Huden ser sunn og frisk ut, og jeg føler meg så mye mer vel.");
+  const [reviewContent, setReviewContent] = useState<string>("Jeg har brukt Ditt Produkt i snart to måneder nå, og resultatet er utrolig. Huden ser sunn og frisk ut, og jeg føler meg så mye mer vel.");
   const [recommend, setRecommend] = useState<boolean | null>(true);
 
   // Step 3 State
@@ -132,7 +132,7 @@ export function WarmConversationDesktop() {
       <div className="space-y-4">
         <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Hei! Så koselig å se deg her.</h2>
         <p className="text-stone-500 font-light text-lg leading-relaxed max-w-xl">
-          Vi vil gjerne høre om din opplevelse med Royal Tan. Alle tilbakemeldinger setter vi stor pris på — og som takk gir vi deg noe tilbake.
+          Vi vil gjerne høre om din opplevelse med Ditt Produkt. Alle tilbakemeldinger setter vi stor pris på — og som takk gir vi deg noe tilbake.
         </p>
       </div>
 
@@ -170,7 +170,7 @@ export function WarmConversationDesktop() {
               </div>
               <div>
                 <p className="text-white font-medium">Stille til intervju</p>
-                <p className="text-stone-400 text-sm">Velg mellom <span className="text-[#D4AF37] font-semibold">1 år gratis</span> Vita Pura/Virena-produkt eller gavekort på <span className="text-[#D4AF37] font-semibold">5 000 kr</span></p>
+                <p className="text-stone-400 text-sm">Velg mellom <span className="text-[#D4AF37] font-semibold">1 år gratis</span> Ditt Selskap/Virena-produkt eller gavekort på <span className="text-[#D4AF37] font-semibold">5 000 kr</span></p>
               </div>
             </div>
           </div>
@@ -260,7 +260,7 @@ export function WarmConversationDesktop() {
 
         <div className="space-y-4">
           <label className="block text-xl font-['Playfair_Display'] text-[#1C1C1C]">
-            Hva var det BESTE med Royal Tan for deg?
+            Hva var det BESTE med Ditt Produkt for deg?
           </label>
           <textarea 
             data-testid="textarea-best-thing"
@@ -280,7 +280,7 @@ export function WarmConversationDesktop() {
       <div className="space-y-4">
         <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Nå til selve produktet.</h2>
         <p className="text-stone-500 font-light text-lg leading-relaxed max-w-xl">
-          Takk for tilbakemeldingen om tjenesten! Nå handler det kun om Royal Tan — hvordan liker du produktet? Denne anmeldelsen kan bli delt med andre.
+          Takk for tilbakemeldingen om tjenesten! Nå handler det kun om Ditt Produkt — hvordan liker du produktet? Denne anmeldelsen kan bli delt med andre.
         </p>
       </div>
 
@@ -321,7 +321,7 @@ export function WarmConversationDesktop() {
         <div className="grid grid-cols-2 gap-10">
           <div className="space-y-4">
             <label className="block text-[#1C1C1C] text-xl font-['Playfair_Display']">
-              Ville du anbefalt Royal Tan til en venn?
+              Ville du anbefalt Ditt Produkt til en venn?
             </label>
             <div className="flex gap-4 pt-2">
               <button 
@@ -456,7 +456,7 @@ export function WarmConversationDesktop() {
             </div>
             
             <p className="text-stone-300 font-light leading-relaxed text-lg mt-2">
-              Spill inn en kort video (30-120 sek) hvor du forteller om din opplevelse med Royal Tan. Du får gavekortet som kan brukes hos Vita Pura & Virena.
+              Spill inn en kort video (30-120 sek) hvor du forteller om din opplevelse med Ditt Produkt. Du får gavekortet som kan brukes hos Ditt Selskap & Virena.
             </p>
             
             <div className="mt-auto pt-8 w-full">
@@ -656,7 +656,7 @@ export function WarmConversationDesktop() {
           >
             <img 
               src={src} 
-              alt="Royal Tan Lifestyle" 
+              alt="Ditt Produkt Lifestyle" 
               className="w-full h-full object-cover object-center"
             />
             {/* Elegant overlay for text readability if needed, or just a subtle vignette */}
@@ -669,7 +669,7 @@ export function WarmConversationDesktop() {
             Din mening betyr alt.
           </h1>
           <p className="text-white/80 font-light text-lg max-w-sm drop-shadow-sm">
-            Hjelp oss å gjøre Royal Tan enda bedre. Din erfaring inspirerer andre til å finne sin glød.
+            Hjelp oss å gjøre Ditt Produkt enda bedre. Din erfaring inspirerer andre til å finne sin glød.
           </p>
         </div>
       </div>
@@ -726,7 +726,7 @@ export function WarmConversationDesktop() {
             <button 
               className="flex items-center gap-2 bg-[#1C1C1C] text-white px-10 py-4 rounded-full text-lg font-medium hover:bg-[#D4AF37] hover:text-[#1C1C1C] transition-all duration-300 shadow-lg"
             >
-              Tilbake til Royal Tan
+              Tilbake til Ditt Produkt
             </button>
           ) : (
             <button 

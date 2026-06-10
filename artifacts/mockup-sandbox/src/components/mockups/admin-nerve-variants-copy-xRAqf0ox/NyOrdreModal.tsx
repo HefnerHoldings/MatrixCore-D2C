@@ -44,7 +44,7 @@ export function NyOrdreModalOverlay({ onClose }: { onClose: () => void }) {
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900" data-testid="text-modal-tittel">Ny ordre</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Manuell registrering — ordren opprettes på Royal Tan AS</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Manuell registrering — ordren opprettes på Ditt Produkt AS</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>

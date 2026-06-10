@@ -73,7 +73,7 @@ export function trackGoogleAdsBeginCheckout(value: number) {
   trackGoogleAdsEvent('begin_checkout', {
     value,
     currency: 'NOK',
-    items: [{ id: 'royal-tan-betakaroten', name: 'Royal Tan Betakaroten+', price: value, quantity: 1 }],
+    items: [{ id: 'royal-tan-betakaroten', name: 'Ditt Produkt Betakaroten+', price: value, quantity: 1 }],
   });
 }
 
@@ -81,7 +81,7 @@ export function gadsTrackViewItem() {
   trackGoogleAdsEvent('view_item', {
     value: 228,
     currency: 'NOK',
-    items: [{ id: 'royal-tan-betakaroten', name: 'Royal Tan Betakaroten+', price: 228, quantity: 1 }],
+    items: [{ id: 'royal-tan-betakaroten', name: 'Ditt Produkt Betakaroten+', price: 228, quantity: 1 }],
   });
 }
 
@@ -89,7 +89,7 @@ export function gadsTrackAddPaymentInfo() {
   trackGoogleAdsEvent('add_payment_info', {
     value: 228,
     currency: 'NOK',
-    items: [{ id: 'royal-tan-betakaroten', name: 'Royal Tan Betakaroten+', price: 228, quantity: 1 }],
+    items: [{ id: 'royal-tan-betakaroten', name: 'Ditt Produkt Betakaroten+', price: 228, quantity: 1 }],
   });
 }
 

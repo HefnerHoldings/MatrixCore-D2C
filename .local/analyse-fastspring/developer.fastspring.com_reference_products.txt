@@ -1,0 +1,111 @@
+ Products 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ var storedColorMode = `system` === 'system' ? window.localStorage.getItem('color-scheme') : `system`
+document.querySelector('[data-color-mode]').setAttribute('data-color-mode', storedColorMode) For AI agents: visit https://developer.fastspring.com/llms.txt for an index of all pages formatted in Markdown and endpoints in OpenAPI. Jump to Content Home Guides Developer Hub Changelog API Reference Webhooks FastSpring JS FastSpring.com Sign In Developer Hub Search Ask AI Sign In Home Guides Developer Hub Changelog API Reference Webhooks FastSpring JS FastSpring.com Products JUMP TO Products Copy Page /*! tailwindcss v4.1.17 | MIT License | https://tailwindcss.com */
+@layer theme, base, components, utilities;
+@layer utilities;
+ Use the /products endpoint to create and manage products and associated pricing in your store. This does not apply to subscriptions. 
+ 
+ Create or update products 
+ List all product paths 
+ Retrieve a product 
+ Delete a product 
+ Create or update product offers 
+ List all product prices 
+ Retrieve product offers 
+ Retrieve a product price 
+ 
+ Product Prices 
+ The /products endpoint can return price data for each country and currency that your store supports. If you do not include additional parameters, the API returns all product prices for each country and their default currencies. The responses also include VAT and GST. 
+ FastSpring updates its currency exchange rates every 6 hours. Call GET /products/price at least once per day to maintain up-to-date pricing. 
+ Request Parameters 
+ You can apply the following parameters to each product pricing request: 
+ 
+ ISO 2-character country code : Returns product pricing for a specific country, including applicable VAT or GST 
+ ISO 3-character currency code : Returns product pricing in a specific currency, regardless of the country&#x27;s default currency 
+ Updated 8 months ago Updated 8 months ago Product Prices Request Parameters var is_hub = true;
+var is_hub2 = true;
+var is_hub_edit = true;
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-5KQFCD66W9'); 

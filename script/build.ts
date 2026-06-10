@@ -95,7 +95,7 @@ async function buildServer() {
 
 async function buildStorefrontServer() {
   // Task #539 — egen, minimal Express-prosess som KUN serverer
-  // `dist/royal-tan/`. Bundles separat slik at Royal Tan-deploymenten
+  // `dist/royal-tan/`. Bundles separat slik at Ditt Produkt-deploymenten
   // ikke trenger admin-koden for å kunne servere statiske filer.
   console.log("building storefront server (dist/storefront-royal-tan.cjs)...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
@@ -173,7 +173,7 @@ async function buildAll() {
 
   // Server-bundlene har ingen avhengigheter til hverandre — bygges parallelt.
   // - dist/index.cjs            → admin-deploymenten
-  // - dist/storefront-royal-tan.cjs → Royal Tan-deploymenten (Task #539)
+  // - dist/storefront-royal-tan.cjs → Ditt Produkt-deploymenten (Task #539)
   await Promise.all([buildServer(), buildStorefrontServer()]);
 
   await writeBuildInfoArtifact();

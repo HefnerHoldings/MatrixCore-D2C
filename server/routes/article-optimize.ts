@@ -450,7 +450,7 @@ Returner KUN alt-teksten, ingen annen tekst eller anførsels\u00ADtegn.`;
             continue;
           }
 
-          const prompt = `Du er en ekspert innholdsredaktør for Royal Tan (norsk kosttilskuddselskap).
+          const prompt = `Du er en ekspert innholdsredaktør for Ditt Produkt (norsk kosttilskuddselskap).
 
 Utfør denne forbedringen:
 **Instruksjon:** ${instruction}

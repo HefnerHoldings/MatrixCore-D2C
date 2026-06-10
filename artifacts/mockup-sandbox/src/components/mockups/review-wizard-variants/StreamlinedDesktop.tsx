@@ -133,7 +133,7 @@ export function StreamlinedDesktop() {
                 <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                   <div className="mb-10">
                     <h1 className="text-3xl font-['Playfair_Display'] text-[#1C1C1C] mb-3">Produktopplevelse</h1>
-                    <p className="text-gray-500 text-lg">Hva synes du om resultatene med Royal Tan?</p>
+                    <p className="text-gray-500 text-lg">Hva synes du om resultatene med Ditt Produkt?</p>
                   </div>
 
                   <div className="space-y-8">
@@ -167,7 +167,7 @@ export function StreamlinedDesktop() {
                     </div>
 
                     <div className="space-y-4">
-                      <label className="block text-base font-medium text-gray-800">Hva var det BESTE med Royal Tan?</label>
+                      <label className="block text-base font-medium text-gray-800">Hva var det BESTE med Ditt Produkt?</label>
                       <textarea 
                         className="w-full bg-white border border-gray-200 focus:border-[#1C1C1C] focus:ring-1 focus:ring-[#1C1C1C] rounded-xl p-5 text-base min-h-[140px] transition-all resize-none shadow-sm"
                         placeholder="Del din opplevelse her..."
@@ -184,7 +184,7 @@ export function StreamlinedDesktop() {
                   <div className="flex gap-8 mb-10">
                     <div className="flex-1">
                       <h1 className="text-3xl font-['Playfair_Display'] text-[#1C1C1C] mb-3">Din totalvurdering</h1>
-                      <p className="text-gray-500 text-lg">Oppsummer din opplevelse med Royal Tan.</p>
+                      <p className="text-gray-500 text-lg">Oppsummer din opplevelse med Ditt Produkt.</p>
                     </div>
                     <img 
                       src="/__mockup/images/golden-skin-closeup.png" 
@@ -224,7 +224,7 @@ export function StreamlinedDesktop() {
 
                     <div className="flex items-center gap-8 bg-gray-50/80 rounded-2xl p-6 border border-gray-100">
                       <div className="flex-1">
-                        <span className="text-base font-medium text-gray-800 block">Ville du anbefalt Royal Tan til en venn?</span>
+                        <span className="text-base font-medium text-gray-800 block">Ville du anbefalt Ditt Produkt til en venn?</span>
                       </div>
                       <div className="flex bg-gray-200 rounded-full p-1.5 shrink-0">
                         <button 
@@ -307,7 +307,7 @@ export function StreamlinedDesktop() {
                       <div className="relative z-10">
                         <span className="text-sm font-bold text-[#D4AF37] uppercase tracking-widest mb-2 block">Allerede opptjent</span>
                         <h3 className="text-3xl font-['Playfair_Display'] font-bold mb-2">100 kr gavekort</h3>
-                        <p className="text-base text-gray-400">For din skriftlige anmeldelse. Gyldig hos Vita Pura & Virena.</p>
+                        <p className="text-base text-gray-400">For din skriftlige anmeldelse. Gyldig hos Ditt Selskap & Virena.</p>
                       </div>
                       
                       <div className="relative z-10 bg-white/10 p-4 rounded-full backdrop-blur-sm">
@@ -368,7 +368,7 @@ export function StreamlinedDesktop() {
                               5000 kr / Årsforbruk
                             </div>
                             <p className="text-base text-gray-600 leading-relaxed">
-                              Del din historie og resultater med Royal Tan i en stor artikkel i Norges største avis.
+                              Del din historie og resultater med Ditt Produkt i en stor artikkel i Norges største avis.
                             </p>
                           </div>
 

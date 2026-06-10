@@ -101,7 +101,7 @@ export function NewsletterSignup({
         <h3 className="font-semibold text-lg">Få eksklusive tips og tilbud</h3>
       </div>
       <p className="text-cream/80 text-sm">
-        Meld deg på vårt nyhetsbrev for å motta tips om hudpleie, eksklusive tilbud og nyheter om Royal Tan.
+        Meld deg på vårt nyhetsbrev for å motta tips om hudpleie, eksklusive tilbud og nyheter om Ditt Produkt.
       </p>
       
       <form onSubmit={handleSubmit} autoComplete="on" className="space-y-3">
@@ -146,7 +146,7 @@ export function NewsletterSignup({
       )}
       
       <p className="text-cream/50 text-xs">
-        Ved å melde deg på samtykker du til å motta nyhetsbrev fra Royal Tan. 
+        Ved å melde deg på samtykker du til å motta nyhetsbrev fra Ditt Produkt. 
         Du kan når som helst melde deg av.
       </p>
     </div>

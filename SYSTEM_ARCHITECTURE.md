@@ -1,4 +1,4 @@
-# Royal Tan (betakaroten.plus) — Complete System Architecture
+# Ditt Produkt (betakaroten.plus) — Complete System Architecture
 
 > **Formål**: Denne dokumentasjonen gir en fullstendig oversikt over hele systemet slik at en LLM, utvikler eller arkitekt kan forstå hver komponent, dataflyt, integrasjon og beslutning i prosjektet.
 
@@ -6,14 +6,14 @@
 
 ## 1. Prosjektoversikt
 
-**Royal Tan** er en norsk luksus e-handelsplattform som selger betakaroten-tilskuddet "Royal Tan" via abonnement. Plattformen består av:
+**Ditt Produkt** er en norsk luksus e-handelsplattform som selger betakaroten-tilskuddet "Ditt Produkt" via abonnement. Plattformen består av:
 
 - **Offentlig nettside** — Konverteringsfokusert produktside med luksus dark/gold-estetikk
 - **MatrixCORE** — Komplett admin-panel for alle forretningsoperasjoner
-- **Vita Pura Ads Portal** — Partnerportal for eksterne annonsepartnere
+- **Ditt Selskap Ads Portal** — Partnerportal for eksterne annonsepartnere
 - **Mobilportal** — Forenklet admin-grensesnitt på `/app/`
 
-**Merkevareprofil (Royal Tan)**:
+**Merkevareprofil (Ditt Produkt)**:
 - Bakgrunn: `#1C1C1C` / `#0C0C0C`
 - Gull: `#D4AF37` / `#E5C76B` / `#C9A432`
 - Font: Playfair Display (serif)
@@ -117,7 +117,7 @@ betakaroten.plus/
 │       ├── pages/
 │       │   ├── admin/               # Admin-panel (MatrixCORE)
 │       │   ├── landing/             # Landingssider (7 varianter)
-│       │   ├── partner/             # Vita Pura partnerportal
+│       │   ├── partner/             # Ditt Selskap partnerportal
 │       │   ├── portal/              # Mobilportal
 │       │   ├── home.tsx             # Forside
 │       │   ├── bestill.tsx          # Bestillingsside
@@ -598,7 +598,7 @@ Genererte ressurser (bilder, video) for prosjekter.
 ### 4.5 Systemtabeller (`shared/schema/system.ts`)
 
 #### `partners`
-Eksterne annonsepartnere (Vita Pura-portalen).
+Eksterne annonsepartnere (Ditt Selskap-portalen).
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
 | id | serial PK | |
@@ -839,9 +839,9 @@ Alle med spesialtilpassede konverteringsflyter:
 | **System** | Drift, Innstillinger, Portal |
 | **Content Review** | Direkte gjennomgangsgrensesnitt |
 
-### 6.4 Partnerportal (Vita Pura) — `/partner`
+### 6.4 Partnerportal (Ditt Selskap) — `/partner`
 
-Mørk `#0C0C0C` bakgrunn med gull-aksenter. Vita Pura-merkevare (IKKE Royal Tan).
+Mørk `#0C0C0C` bakgrunn med gull-aksenter. Ditt Selskap-merkevare (IKKE Ditt Produkt).
 
 | Seksjon | Beskrivelse |
 |---|---|
@@ -1230,8 +1230,8 @@ Alle motorer ligger i `server/engines/`. De deles i tre kategorier: **AI-prosess
 
 | Motor | Fil | Kategori | Tier | Beskrivelse |
 |---|---|---|---|---|
-| **Product Engine** | `product-engine.ts` | CRUD | — | DB-operasjoner for produkter og produktprofiler. Bygger strukturerte profiler fra rå produktdata (USP-er, målgrupper, innvendinger, kjøpsdrivere). Seed-funksjon for Royal Tan. Kaller ikke LLM. |
-| **Brandbook Engine** | `brandbook-engine.ts` | CRUD | — | DB-operasjoner for brandbooks og merkevareregler. Parser regler i kategorier: `tone`, `visual`, `layout`, `logo`. Seed-funksjon for Royal Tan-brandbook. Kaller ikke LLM. |
+| **Product Engine** | `product-engine.ts` | CRUD | — | DB-operasjoner for produkter og produktprofiler. Bygger strukturerte profiler fra rå produktdata (USP-er, målgrupper, innvendinger, kjøpsdrivere). Seed-funksjon for Ditt Produkt. Kaller ikke LLM. |
+| **Brandbook Engine** | `brandbook-engine.ts` | CRUD | — | DB-operasjoner for brandbooks og merkevareregler. Parser regler i kategorier: `tone`, `visual`, `layout`, `logo`. Seed-funksjon for Ditt Produkt-brandbook. Kaller ikke LLM. |
 | **Strategy Engine** | `strategy-engine.ts` | Hybrid | — | CRUD for strategi-briefs og hypoteser + regelbasert brief-generering basert på produktprofil, brandregler og playbook. Velger primærhook, testvariabler og anbefalte formater per funnel-steg. Kaller ikke LLM direkte. |
 | **Angle Engine** | `angle-engine.ts` | AI | `reasoning` | Genererer 7 strategiske markedsføringsvinklinger via Claude. Scorer og klassifiserer etter hook-kategori, emosjonell trigger, plattform og målgruppematch. |
 | **Copy Engine** | `copy-engine.ts` | AI | `fast` | Genererer plattformtilpasset annonsetekst (6 plattformer) via Claude. Validerer tegngrenser. Støtter rewrite og komprimering av eksisterende tekst. |
@@ -1336,7 +1336,7 @@ For HVER valgt vinkel:
   ├── selectHeroAsset() → Velger fra mediebibliotek (tag-matching)
   ├── buildScenePlan() → Mood, belysning, bakgrunn, produktplassering
   ├── buildLayoutPlan() → Produktposisjon, tekstposisjon, CTA-posisjon
-  └── productTopEnforced: true (alltid for Royal Tan)
+  └── productTopEnforced: true (alltid for Ditt Produkt)
 
   STEG 4: COMPLIANCE PHASE
   ├── runClaimsCheck() → 9 regex-mønstre (EFSA)
@@ -1579,7 +1579,7 @@ Skjemaet er fordelt over to filer. Tabeller brukt av **Orchestrator/Pipeline** e
 | GET | `/api/creative-intelligence/profiles/:productId` | Profil per produkt |
 | POST | `/api/creative-intelligence/profiles` | Opprett profil |
 | PUT | `/api/creative-intelligence/profiles/:id` | Oppdater profil |
-| POST | `/api/creative-intelligence/seed-royal-tan` | Seed Royal Tan data |
+| POST | `/api/creative-intelligence/seed-royal-tan` | Seed Ditt Produkt data |
 
 #### Brandbook & Regler
 | Metode | Endpoint | Beskrivelse |
@@ -1754,7 +1754,7 @@ AI ANALYSE
 └── 15-minutters cache
 ```
 
-### Partnerportal (Vita Pura — `/partner`)
+### Partnerportal (Ditt Selskap — `/partner`)
 
 ```
 Innlogging: e-post + passord → /api/partner/login
@@ -1852,7 +1852,7 @@ Kringkaster live-hendelser:
 4. **Logger-signatur**: `logger.warn/info/error(tag, message, context?)` — TRE separate argumenter
 5. **Produktbilder**: AI genererer ALDRI produktet. Ekte produktbilder overlegges AI-scener
 6. **Admin-design**: Ingen rounded-xl/lg/2xl/full, ingen skygger, stone-palett, flate KPI-kort
-7. **Partnerportal**: Vita Pura-merkevare, IKKE Royal Tan
+7. **Partnerportal**: Ditt Selskap-merkevare, IKKE Ditt Produkt
 8. **EFSA-compliance**: Annonsegenerering overholder europeisk matsikkerhetsmyndighet-regler
 
 ---

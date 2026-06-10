@@ -53,7 +53,7 @@ den vil.
 
 ## 2. Anbefalt default: Replit Deployments redeploy API
 
-Royal Tan-storefronten kjøres som en egen Replit Deployment. Replit
+Ditt Produkt-storefronten kjøres som en egen Replit Deployment. Replit
 eksponerer en redeploy-webhook per deployment (se
 [Replit Deployments-docs](https://docs.replit.com/deployments)). Drift
 oppretter en deploy-hook for `storefront-royal-tan`-deploymenten og
@@ -209,7 +209,7 @@ Eksempel som systemd-unit (`/etc/systemd/system/restart-hook-receiver.service`):
 
 ```ini
 [Unit]
-Description=Royal Tan storefront restart hook receiver
+Description=Ditt Produkt storefront restart hook receiver
 After=network.target
 
 [Service]

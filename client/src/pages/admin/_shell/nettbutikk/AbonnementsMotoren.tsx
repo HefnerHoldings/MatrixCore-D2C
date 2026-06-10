@@ -1932,7 +1932,7 @@ export default function AbonnementsMotoren() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={[t("abonnement.engine.crumbShop", "Nettbutikk"), t("abonnement.engine.crumbSubs", "Abonnementer"), t("abonnement.engine.crumbCustomers", "Kunder")]}
       pageTitle={t("abonnement.engine.pageTitle", "Abonnements-motoren")}

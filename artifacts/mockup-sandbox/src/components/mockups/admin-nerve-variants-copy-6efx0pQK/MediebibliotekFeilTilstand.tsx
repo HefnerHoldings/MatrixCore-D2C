@@ -9,7 +9,7 @@ export default function MediebibliotekFeilTilstand() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Mediebibliotek"]}
       pageTitle="Mediebibliotek"

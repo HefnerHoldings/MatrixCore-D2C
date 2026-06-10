@@ -393,7 +393,7 @@ export default function NettbutikkRapport() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rapporter"]}
       pageTitle={"Salgs-rapport"}

@@ -1,6 +1,6 @@
 # @matrixcore/storefront-sdk
 
-Internt SDK for storefront-fronter (Royal Tan, Vita Pura, Nova Dea, …)
+Internt SDK for storefront-fronter (Ditt Produkt, Ditt Selskap, Nova Dea, …)
 som snakker med MatrixCORE-admin via kontrakten under
 `/api/storefront/v1/*`. Pakken eier ingen forretningslogikk og inneholder
 ikke UI — bare en typed `fetch`-wrapper.

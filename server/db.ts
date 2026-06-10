@@ -4,6 +4,7 @@ import * as schema from "@shared/schema";
 
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  password: "postgres"
 });
 
 pool.on('error', (err) => {

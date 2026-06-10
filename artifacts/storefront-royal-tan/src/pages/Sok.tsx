@@ -1,4 +1,4 @@
-// Task #2012 (SS-2) — Royal Tan: full søke-side på /sok?q=…
+// Task #2012 (SS-2) — Ditt Produkt: full søke-side på /sok?q=…
 //
 // Kaller `sdk.search` direkte (royal-tan har ingen useTracking-hook —
 // vi bruker `sdk.trackEvent` i stedet, samme mønster som Article.tsx).
@@ -205,7 +205,7 @@ export default function Sok() {
             className="rt-button"
             data-testid="link-search-orb"
           >
-            Spør Royal Tan-rådgiveren
+            Spør Ditt Produkt-rådgiveren
           </Link>
         </div>
       )}

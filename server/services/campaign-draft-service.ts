@@ -74,14 +74,14 @@ export async function generateCampaignDraftFromArticle(
       .filter(Boolean)
       .join("\n");
 
-    const anglesPrompt = `Du er en kreativ strateg for Royal Tan, et norsk premium betakarotentilskudd.
+    const anglesPrompt = `Du er en kreativ strateg for Ditt Produkt, et norsk premium betakarotentilskudd.
 
 En ny artikkel er publisert og vi trenger annonservinklinger basert på innholdet.
 
 **ARTIKKEL:**
 ${articleContext}
 
-Generer 3 strategiske annonservinklinger som er direkte inspirert av artikkelen. Hver vinkling skal koble artikkelen til produktet Royal Tan.
+Generer 3 strategiske annonservinklinger som er direkte inspirert av artikkelen. Hver vinkling skal koble artikkelen til produktet Ditt Produkt.
 
 VIKTIG: Ingen medisinske påstander. Følg EFSA-regler.
 

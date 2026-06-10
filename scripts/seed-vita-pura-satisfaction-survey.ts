@@ -1,4 +1,4 @@
-// Seed Vita Pura kunde-tilfredshets-undersøkelse 2026 (idempotent).
+// Seed Ditt Selskap kunde-tilfredshets-undersøkelse 2026 (idempotent).
 //
 // Kjøres manuelt: `npx tsx scripts/seed-vita-pura-satisfaction-survey.ts`
 
@@ -31,7 +31,7 @@ const USE_CASES: Record<VitaPuraCategory, string[]> = {
 };
 
 const SURVEY_SLUG = "tilfredshets-undersokelse-2026";
-const SURVEY_TITLE = "Vita Pura tilfredshets-undersøkelse 2026";
+const SURVEY_TITLE = "Ditt Selskap tilfredshets-undersøkelse 2026";
 
 interface QLibSeed {
   category: string;
@@ -154,7 +154,7 @@ function buildGraph() {
         kind: "question",
         position: { x: 200, y: 0 },
         questionType: "star",
-        questionText: "Hvor fornøyd er du totalt med Vita Pura?",
+        questionText: "Hvor fornøyd er du totalt med Ditt Selskap?",
         required: true,
       },
       {
@@ -187,7 +187,7 @@ function buildGraph() {
         kind: "question",
         position: { x: 1000, y: 0 },
         questionType: "single_choice",
-        questionText: "Vil du fortsette å bruke Vita Pura?",
+        questionText: "Vil du fortsette å bruke Ditt Selskap?",
         questionOptions: ["Ja", "Sannsynligvis", "Usikker", "Nei"],
         required: true,
       },
@@ -299,7 +299,7 @@ function buildAndValidateGraph() {
   const v = validateSurveyGraph(graph);
   if (!v.ok) {
     const detail = v.issues.map((i) => `[${i.severity}] ${i.nodeId ?? "-"}: ${i.message}`).join("; ");
-    throw new Error(`Vita Pura survey-graf er ugyldig: ${detail}`);
+    throw new Error(`Ditt Selskap survey-graf er ugyldig: ${detail}`);
   }
   return graph;
 }
@@ -329,7 +329,7 @@ async function publishSurveyForFront(frontId: string): Promise<{ surveyId: strin
         frontId,
         slug: SURVEY_SLUG,
         title: SURVEY_TITLE,
-        description: "Vita Pura kunde-tilfredshets-undersøkelse 2026",
+        description: "Ditt Selskap kunde-tilfredshets-undersøkelse 2026",
         status: "published",
       })
       .returning({ id: surveys.id });
@@ -396,10 +396,10 @@ export async function seedVitaPuraSatisfactionSurvey(): Promise<{
     .from(fronts)
     .where(inArrayOp(fronts.slug, [...VITA_PURA_FRONT_SLUGS]));
   if (vitaPuraFronts.length === 0) {
-    logger.warn("SeedVitaPuraSurvey", `Ingen Vita Pura-fronter funnet (forventet en av: ${VITA_PURA_FRONT_SLUGS.join(", ")}). Hopp over publisering.`);
+    logger.warn("SeedVitaPuraSurvey", `Ingen Ditt Selskap-fronter funnet (forventet en av: ${VITA_PURA_FRONT_SLUGS.join(", ")}). Hopp over publisering.`);
   } else {
     const found = vitaPuraFronts.map((f) => f.slug).sort().join(", ");
-    logger.info("SeedVitaPuraSurvey", `Fant ${vitaPuraFronts.length} Vita Pura-front(er): ${found}`);
+    logger.info("SeedVitaPuraSurvey", `Fant ${vitaPuraFronts.length} Ditt Selskap-front(er): ${found}`);
   }
 
   const out: Array<{ frontId: string; surveyId: string; created: boolean }> = [];

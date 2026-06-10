@@ -189,7 +189,7 @@ export default function EpostOutbox() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Utboks"]}
       pageTitle="E-post-utboks"

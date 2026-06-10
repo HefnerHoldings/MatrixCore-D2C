@@ -495,14 +495,14 @@ export async function generateLlmsTxt(baseUrl: string): Promise<string> {
   } catch {}
 
   const lines = [
-    `# Royal Tan — Betakaroten+`,
+    `# Ditt Produkt — Betakaroten+`,
     `> Premium betakarotentilskudd for naturlig solbrun glød, sunn hud og hår. Norsk nettbutikk med abonnement og engangskjøp.`,
     ``,
     `## Om oss`,
-    `Royal Tan tilbyr forskningsbaserte betakarotentilskudd med patentert absorpsjonsformel. Produktet gir naturlig gyllen hudtone uten sol, og støtter hudkvalitet, hår og negler fra innsiden.`,
+    `Ditt Produkt tilbyr forskningsbaserte betakarotentilskudd med patentert absorpsjonsformel. Produktet gir naturlig gyllen hudtone uten sol, og støtter hudkvalitet, hår og negler fra innsiden.`,
     ``,
     `## Produktinformasjon`,
-    `Royal Tan Betakaroten+ er et premium kosttilskudd med 21 aktive ingredienser:`,
+    `Ditt Produkt Betakaroten+ er et premium kosttilskudd med 21 aktive ingredienser:`,
     `- **Betakaroten (naturlig)**: Hovedingrediens for naturlig gyllen hudtone`,
     `- **Black Carrot-ekstrakt**: Antioksidantrik sort gulrot for hudstøtte`,
     `- **Astaxanthin**: Kraftig karotenoid for hudbeskyttelse`,

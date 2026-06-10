@@ -566,7 +566,7 @@ export function registerAdminSurveysRoutes(app: Express): void {
     }
   });
 
-  // Task #852 — Vita Pura tilfredshets-undersøkelse: per-uke status
+  // Task #852 — Ditt Selskap tilfredshets-undersøkelse: per-uke status
   // (invitasjoner sendt, påminnelser sendt, svar inn, før/etter
   // påminnelse). Brukes av admin-siden Marked → Undersøkelses-status.
   app.get("/api/admin/surveys/satisfaction-stats", requireAdmin, async (req: Request, res: Response) => {

@@ -193,8 +193,8 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
           const { VITA_PURA_OFFER_TEMPLATES } = await import("../services/survey-offers-service");
           await sendOfferConfirmationEmails({
             offers: result.created,
-            surveyTitle: s?.title ?? "Royal Tan-undersøkelse",
-            // Bare Vita Pura-grafen får kampanje-spesifikke maler;
+            surveyTitle: s?.title ?? "Ditt Produkt-undersøkelse",
+            // Bare Ditt Selskap-grafen får kampanje-spesifikke maler;
             // andre surveys faller tilbake til generic invitasjons-mal.
             templateByOfferType: isVitaPura ? VITA_PURA_OFFER_TEMPLATES : undefined,
           });

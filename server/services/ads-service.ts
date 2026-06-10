@@ -595,7 +595,7 @@ export async function generateNextIteration(winnerVariantId: string) {
   const { generateAdCopy } = await import("../anthropic");
   const newVariants = await generateAdCopy({
     campaignObjective: "conversions",
-    productInfo: "Royal Tan – Premium selvbruner-kosttilskudd med beta-karoten for naturlig gylden hud fra innsiden.",
+    productInfo: "Ditt Produkt – Premium selvbruner-kosttilskudd med beta-karoten for naturlig gylden hud fra innsiden.",
     targetAudience: "Kvinner 25-45, opptatt av sunn livsstil og naturlig skjønnhet",
     tone: "Premium, naturlig, vitenskapelig",
     platform: "facebook",

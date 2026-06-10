@@ -365,7 +365,7 @@ export async function trackPurchase(
       value, 
       currency: 'NOK', 
       orderId,
-      contentName: 'Royal Tan Betakaroten',
+      contentName: 'Ditt Produkt Betakaroten',
       contentCategory: 'kosttilskudd',
       ...utmData,
     },

@@ -330,7 +330,7 @@ export default function MatrixCorePanel() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Start"]}
       pageTitle="MatrixCore-panel"

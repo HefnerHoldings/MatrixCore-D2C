@@ -120,7 +120,7 @@ function offerPayload(overrides: Record<string, unknown> = {}): Record<string, u
     paymentTerms: "net14",
     notes: `RUN_MARKER:${RUN_ID}`,
     lines: [
-      { productName: "Royal Tan 30-pack", qty: 1, unitPriceExVat: 49900, vatRate: 25 },
+      { productName: "Ditt Produkt 30-pack", qty: 1, unitPriceExVat: 49900, vatRate: 25 },
     ],
     ...overrides,
   };

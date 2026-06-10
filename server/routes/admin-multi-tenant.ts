@@ -98,7 +98,7 @@ async function assertOrgInScope(
 }
 
 /** Slår opp frontens org og krever scope mot org. */
-async function assertFrontInScope(
+export async function assertFrontInScope(
   ctx: TenantContext | undefined,
   frontId: string,
   permission: CrossOrgPermission | null,

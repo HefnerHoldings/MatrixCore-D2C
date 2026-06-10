@@ -1,4 +1,4 @@
-// Task #2012 (SS-2) — Royal Tan /sok: pagination + queryId-tracking.
+// Task #2012 (SS-2) — Ditt Produkt /sok: pagination + queryId-tracking.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";

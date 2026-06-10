@@ -121,7 +121,7 @@ export default function NetworkAdmin() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Multi-front", "Nettverk-admin"]}
       pageTitle="Nettverk-admin"

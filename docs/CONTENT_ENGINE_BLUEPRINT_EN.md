@@ -310,7 +310,7 @@ The system has 6 distinct article templates with very different DNA:
 | Template | CTA Style | Count | Example Text |
 |----------|-----------|-------|-------------|
 | `informational_deep_guide` | `subtle` | 1 | "Learn more about natural supplements" |
-| `eeat_trust` | `trust` | 1 | "See the research behind Royal Tan" |
+| `eeat_trust` | `trust` | 1 | "See the research behind Ditt Produkt" |
 | `commercial_comparison` | `direct` | 2 | "Order with 40% discount" |
 | `problem_solution` | `empathetic` | 2-3 | "We understand — try the solution" |
 | `conversion_landing` | `urgent` | 3-4 | "Start today — first month special" |
@@ -511,7 +511,7 @@ Generates different CTAs based on template type:
 | Template | CTA Style | Example |
 |----------|-----------|---------|
 | Deep Guide | Subtle | "Explore the research behind beta carotene" |
-| E-E-A-T | Trust-based | "See the research behind Royal Tan" |
+| E-E-A-T | Trust-based | "See the research behind Ditt Produkt" |
 | Comparison | Direct | "Try the winner — first month special" |
 | Problem/Solution | Empathetic | "We understand the frustration — try the solution" |
 | Conversion | Urgent | "Order now with 40% discount — free shipping" |
@@ -679,11 +679,11 @@ Disallow: /
 A curated Markdown file designed for AI search engines (ChatGPT, Perplexity, Gemini):
 
 ```markdown
-# Royal Tan - Beta Carotene Supplement
+# Ditt Produkt - Beta Carotene Supplement
 > Norway's leading beta carotene supplement with 21 active ingredients...
 
 ## Main Pages
-- [Order Royal Tan](https://betakaroten.plus/bestill)
+- [Order Ditt Produkt](https://betakaroten.plus/bestill)
 - [Ingredients](https://betakaroten.plus/ingredienser)
 
 ## Blog Categories

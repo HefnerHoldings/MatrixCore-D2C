@@ -1,4 +1,4 @@
-// Task #2006 (RR-4) — Kunde-vendt retur-status-side på Royal Tan.
+// Task #2006 (RR-4) — Kunde-vendt retur-status-side på Ditt Produkt.
 
 import { useEffect, useState } from "react";
 import { useRoute } from "wouter";

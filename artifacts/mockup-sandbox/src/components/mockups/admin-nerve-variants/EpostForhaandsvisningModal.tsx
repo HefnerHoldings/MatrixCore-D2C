@@ -31,7 +31,7 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Forhåndsvisning: Velkomstmail-flow / Steg 2</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Royal Tan — 1 248 mottakere matcher segmentet «Nye kunder, 0 ordre»</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Ditt Produkt — 1 248 mottakere matcher segmentet «Nye kunder, 0 ordre»</div>
             </div>
             <div className="flex items-center gap-3">
               <div className="flex border border-slate-200 rounded-md overflow-hidden">
@@ -46,13 +46,13 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
           <div className="px-6 py-5 bg-slate-100">
             <div className="rounded-lg bg-white border border-slate-200 shadow-sm overflow-hidden max-w-2xl mx-auto" data-testid="card-epost">
               <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 text-[12px] space-y-1">
-                <div className="flex gap-2"><span className="text-slate-500 w-16">Emne:</span><span className="font-semibold text-slate-900" data-testid="text-emne">Velkommen til Royal Tan, Anna ★</span></div>
-                <div className="flex gap-2"><span className="text-slate-500 w-16">Fra:</span><span className="text-slate-700">Royal Tan &lt;hei@royal-tan.no&gt;</span></div>
+                <div className="flex gap-2"><span className="text-slate-500 w-16">Emne:</span><span className="font-semibold text-slate-900" data-testid="text-emne">Velkommen til Ditt Produkt, Anna ★</span></div>
+                <div className="flex gap-2"><span className="text-slate-500 w-16">Fra:</span><span className="text-slate-700">Ditt Produkt &lt;hei@royal-tan.no&gt;</span></div>
                 <div className="flex gap-2"><span className="text-slate-500 w-16">Til:</span><span className="text-slate-700">anna.b@example.no</span></div>
               </div>
 
               <div className="bg-zinc-900 px-6 py-5 text-center">
-                <div className="text-[10px] tracking-[0.3em] text-amber-300 font-semibold">ROYAL TAN</div>
+                <div className="text-[10px] tracking-[0.3em] text-amber-300 font-semibold">Ditt Produkt</div>
                 <div className="text-[18px] font-serif text-white mt-1 italic">Den naturlige bronsen, hjemme.</div>
                 <div className="mx-auto mt-2 h-px w-12 bg-amber-400" />
               </div>
@@ -61,7 +61,7 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
                 <div className="text-[15px] font-semibold text-slate-900">Hei Anna,</div>
                 <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
                   Tusen takk for at du har meldt deg på! Jeg heter Silje Larsen og jeg er daglig leder
-                  i Royal Tan. Vi laget denne serien for at du skal kunne få en jevn, varm bronse
+                  i Ditt Produkt. Vi laget denne serien for at du skal kunne få en jevn, varm bronse
                   uten sol — formulert i Norge, testet på nordisk hud.
                 </p>
                 <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
@@ -90,12 +90,12 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
 
                 <div className="text-[11px] text-slate-500 mt-6">
                   Med vennlig hilsen,<br />
-                  Silje Larsen — Daglig leder, Royal Tan AS
+                  Silje Larsen — Daglig leder, Ditt Produkt AS
                 </div>
               </div>
 
               <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 text-[10px] text-slate-500 leading-relaxed text-center">
-                <div>Royal Tan AS — Storgata 12, 0184 Oslo — org.nr 928 142 502</div>
+                <div>Ditt Produkt AS — Storgata 12, 0184 Oslo — org.nr 928 142 502</div>
                 <div className="mt-1.5">
                   Du får denne e-posten fordi du meldte deg på vårt nyhetsbrev. <a className="underline" data-testid="link-avmelding">Meld av</a>.
                 </div>

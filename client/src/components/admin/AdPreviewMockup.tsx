@@ -73,7 +73,7 @@ function FacebookPreview({ data }: { data: AdPreviewData }) {
           <span className="text-xs font-bold text-white">RT</span>
         </div>
         <div>
-          <p className="text-xs font-semibold text-stone-900">Royal Tan Norge</p>
+          <p className="text-xs font-semibold text-stone-900">Ditt Produkt Norge</p>
           <p className="text-[10px] text-stone-400">{t("adsManager.preview.sponsored", "Sponset")} · <span className="text-stone-400">🌐</span></p>
         </div>
       </div>

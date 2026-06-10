@@ -584,7 +584,7 @@ Filer: `server/routes/webhooks-marketplace.ts`, `server/services/channels/bambus
 
 ## Risiko + åpne valg
 
-1. **Amazon SP-API kompleksitet**: krever Seller Central-konto, brand-registry, kategori-godkjenning per ASIN, og `restricted-data-token` for PII. *Tiltak*: pilotere med én tenant (Vita Pura) først, holde adapter i sandbox-modus 4 uker før prod.
+1. **Amazon SP-API kompleksitet**: krever Seller Central-konto, brand-registry, kategori-godkjenning per ASIN, og `restricted-data-token` for PII. *Tiltak*: pilotere med én tenant (Ditt Selskap) først, holde adapter i sandbox-modus 4 uker før prod.
 2. **Lager-konflikt på siste enhet**: to kanaler selger samme SKU samtidig. *Tiltak*: sentral `inventory-reservation.ts` med Postgres row-lock + buffer-prosent per kanal (default 5 %). Bruk `SELECT ... FOR UPDATE` i samme transaksjon som decrement.
 3. **Pris-strategi per kanal**: skal pris være lik over alt (MAP-policy) eller kanal-spesifikt? *Tiltak*: `productChannelAssignments.priceOverrideOre` (nullable) — null = arve fra unified pricing-resolver. UI gjør valget eksplisitt per produkt.
 4. **POS-hardware-sertifisering**: Stripe Terminal er trygt, men ESC/POS-printere finnes i 30+ varianter. *Tiltak*: støtte Star, Epson, Zebra ut av boksen; resten via "generic ESC/POS"-driver med advarsel. Vipps QR fungerer som universal-fallback.

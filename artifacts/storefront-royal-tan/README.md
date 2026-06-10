@@ -1,6 +1,6 @@
-# Royal Tan storefront
+# Ditt Produkt storefront
 
-> Status: **Flyttet ut av admin (Task #528).** Royal Tan-fronten er nå en
+> Status: **Flyttet ut av admin (Task #528).** Ditt Produkt-fronten er nå en
 > egen Vite-app under denne mappen. Den deler ingen Vite-config, ingen
 > entry-point, ingen tailwind, ingen shadcn-komponenter med admin-shellet.
 > Eneste broen er `@matrixcore/storefront-sdk` + den delte
@@ -18,7 +18,7 @@ artifacts/storefront-royal-tan/
 └── src/
     ├── main.tsx
     ├── App.tsx             # wouter-router for hele fronten
-    ├── theme.css           # Royal Tan-paletten (eier sin egen styling)
+    ├── theme.css           # Ditt Produkt-paletten (eier sin egen styling)
     ├── lib/
     │   └── sdk.ts          # eneste tillatte SDK-instans
     └── pages/              # alle SDK-drevne sider
@@ -46,13 +46,13 @@ admin-shellet. Det betydde:
 
 - Admin-bundlen var 6.6 MB med alt — public-sidene utgjorde mesteparten.
 - Endringer i en admin-komponent kunne utilsiktet ødelegge butikken.
-- Royal Tan kunne ikke deployes uavhengig av MatrixCORE-admin.
+- Ditt Produkt kunne ikke deployes uavhengig av MatrixCORE-admin.
 
 Etter flyttingen:
 
 - `dist/public/` (admin-bundlen) er kuttet ned.
-- `dist/royal-tan/` (Royal Tan) er en helt egen artefakt på ~390 KB.
-- Royal Tan deployes på egen container/CDN; admin har ikke lenger
+- `dist/royal-tan/` (Ditt Produkt) er en helt egen artefakt på ~390 KB.
+- Ditt Produkt deployes på egen container/CDN; admin har ikke lenger
   publikum-vendte ruter.
 - SDK-en er bevist tilstrekkelig for en ekte front (ingen `/api/*`-fetch
   smugler seg inn — verifisert med `rg "fetch.*api" src/`).

@@ -316,7 +316,7 @@ describe("buildWeeklyAggregateCsv / buildWeeklyAggregateFilename", () => {
     assert.equal(buildWeeklyAggregateFilename(null, 26), "satisfaction-weekly-alle-26uker.csv");
     assert.equal(buildWeeklyAggregateFilename("", 4), "satisfaction-weekly-alle-4uker.csv");
     // Sanitize: ingen path-traversal eller andre tegn enn a-z/0-9/-.
-    assert.equal(buildWeeklyAggregateFilename("Royal Tan / NO", 12), "satisfaction-weekly-royal-tan-no-12uker.csv");
+    assert.equal(buildWeeklyAggregateFilename("Ditt Produkt / NO", 12), "satisfaction-weekly-royal-tan-no-12uker.csv");
   });
 });
 

@@ -41,7 +41,7 @@ Forventet payload (purchase.completed):
       "total": 599.0,
       "currency": "NOK",
       "customer": { "email": "k@x.no", "first_name": "Kari", "last_name": "Nordmann", "phone": "+4799999999" },
-      "products": [{ "ref": "royal-tan", "quantity": 2, "price": 299.5, "title": "Royal Tan" }]
+      "products": [{ "ref": "royal-tan", "quantity": 2, "price": 299.5, "title": "Ditt Produkt" }]
     }
   }
 }

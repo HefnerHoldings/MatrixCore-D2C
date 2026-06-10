@@ -81,7 +81,7 @@ Tenanter kan også hente forhåndsbygd JSON via `GET /api/admin/mobile/applinks/
 
 ## Sikkerhet og personvern
 
-- Push-token er unik pr `(tenant, push_token)` — samme device kan registrere seg på flere tenants (Royal Tan + Vita Pura), men hver tenant ser kun sine egne tokens.
+- Push-token er unik pr `(tenant, push_token)` — samme device kan registrere seg på flere tenants (Ditt Produkt + Ditt Selskap), men hver tenant ser kun sine egne tokens.
 - Soft-delete (`unregistered_at`) ved bruker-avregistrering — ingen hard delete (audit/historikk).
 - Auto-unregister når FCM/APNS/web-push svarer 404/410 ⇒ token og rad merkes som ugyldig.
 - Per-tenant push-credentials via `connectors_installed` (kind=`notification`, provider `fcm`/`apns`/`web_push`) + `connector_secrets`. Faller til env-default hvis ikke satt.

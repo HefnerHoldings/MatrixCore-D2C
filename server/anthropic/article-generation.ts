@@ -18,7 +18,7 @@ export async function generateArticle(request: ArticleGenerationRequest): Promis
 
   const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
 
-  const prompt = `Du er en ekspert SEO-innholdsskribent for et norsk kosttilskuddselskap som selger betakaroten-produkter under merket "Royal Tan". 
+  const prompt = `Du er en ekspert SEO-innholdsskribent for et norsk kosttilskuddselskap som selger betakaroten-produkter under merket "Ditt Produkt". 
 
 Skriv en høykvalitets, SEO-optimalisert artikkel på norsk basert på følgende:
 
@@ -93,7 +93,7 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
 }
 
 export async function generateKeywordSuggestions(topic: string, count: number = 10): Promise<string[]> {
-  const prompt = `Du er en SEO-ekspert som hjelper et norsk betakaroten-kosttilskuddselskap (Royal Tan) med å finne søkeord.
+  const prompt = `Du er en SEO-ekspert som hjelper et norsk betakaroten-kosttilskuddselskap (Ditt Produkt) med å finne søkeord.
 
 Generer ${count} søkeordforslag relatert til: "${topic}"
 
@@ -159,13 +159,13 @@ export async function generateArticleCTA(articleTitle: string, articleExcerpt: s
     case 'eeat_trust':
       styleInstructions = `**CTA-STIL: TILLITSBASERT (kun 1 CTA, etter 80% av innholdet)**
 - Referer til forskningen/kildene i artikkelen
-- Eksempel: "Se forskningen bak Royal Tan" / "Les mer om ingrediensene"
+- Eksempel: "Se forskningen bak Ditt Produkt" / "Les mer om ingrediensene"
 - Ingen urgency, ingen pris — kun tillit og troverdighet`;
       toneGuidance = 'Akademisk, troverdig, ydmyk';
       break;
     case 'commercial_comparison':
       styleInstructions = `**CTA-STIL: DIREKTE (2 CTAs)**
-- FØRSTE CTA (etter sammenligning): Knytt til resultatet. "Se hvorfor Royal Tan scorer høyest"
+- FØRSTE CTA (etter sammenligning): Knytt til resultatet. "Se hvorfor Ditt Produkt scorer høyest"
 - ANDRE CTA (avslutning): Pris og tilbud. "Prøv vinneren — 179,- første måned med 40% rabatt"
 - Kan nevne spesifikke fordeler fra sammenligningen`;
       toneGuidance = 'Selvsikker, faktabasert, handlingsrettet';
@@ -179,7 +179,7 @@ export async function generateArticleCTA(articleTitle: string, articleExcerpt: s
       break;
     case 'conversion_landing':
       styleInstructions = `**CTA-STIL: URGENT (3-4 CTAs, aggressiv plassering)**
-- CTA 1 (20%): "Prøv Royal Tan — kjenn forskjellen på 4 uker"
+- CTA 1 (20%): "Prøv Ditt Produkt — kjenn forskjellen på 4 uker"
 - CTA 2 (45%): "Start i dag — 179,- første måned (40% rabatt)"
 - CTA 3 (70%): "Bli med 50 000+ fornøyde nordmenn — bestill nå"
 - CTA 4 (95%): "Bestill nå med 40% rabatt — fri frakt på abonnement"
@@ -196,8 +196,8 @@ export async function generateArticleCTA(articleTitle: string, articleExcerpt: s
       break;
     case 'geo_hub':
       styleInstructions = `**CTA-STIL: AUTORITATIV (2 CTAs i hub-format)**
-- CTA 1 (40%): Etter sammenligningstabell. "Se hvorfor Royal Tan er Norges mest populære betakaroten-tilskudd"
-- CTA 2 (80%): Etter kalkulator/data. "Prøv Royal Tan — 179,- første måned med 40% rabatt"
+- CTA 1 (40%): Etter sammenligningstabell. "Se hvorfor Ditt Produkt er Norges mest populære betakaroten-tilskudd"
+- CTA 2 (80%): Etter kalkulator/data. "Prøv Ditt Produkt — 179,- første måned med 40% rabatt"
 - Hub-artikler er autoritative referansesider. CTAene skal føles som naturlige konklusjoner fra dataen.
 
 **HUB-SPESIFIKKE INNHOLDSREGLER:**
@@ -212,14 +212,14 @@ export async function generateArticleCTA(articleTitle: string, articleExcerpt: s
       break;
     default:
       styleInstructions = `**CTA-STIL: STANDARD**
-- Lag en naturlig kobling mellom artikkelens tema og Royal Tan
+- Lag en naturlig kobling mellom artikkelens tema og Ditt Produkt
 - Inkluder 40% velkomstrabatt som motivasjon
 - Pris: 179,- (intro) / 299,- (vanlig)`;
       toneGuidance = 'Overbevisende men ikke pushy';
       break;
   }
 
-  const prompt = `Du er en ekspert copywriter for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
+  const prompt = `Du er en ekspert copywriter for Ditt Produkt, et norsk betakaroten-kosttilskuddselskap.
 
 Analyser følgende bloggartikkel og lag oppfordring til handling (CTA) som passer artikkeltypen.
 
@@ -253,7 +253,7 @@ Returner kun JSON (ingen markdown):
   if (!jsonMatch) {
     return {
       headline: "Klar for naturlig glød?",
-      subheadline: "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling.",
+      subheadline: "Prøv Ditt Produkt og få 40% velkomstrabatt på din første bestilling.",
       callToAction: "Fyll inn mobilnummeret ditt under for å bestille"
     };
   }
@@ -267,7 +267,7 @@ export async function generateTopicProposals(
   existingTitles: string[],
   count: number = 5
 ): Promise<TopicProposal[]> {
-  const prompt = `Du er en strategisk SEO-innholdsplanlegger for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
+  const prompt = `Du er en strategisk SEO-innholdsplanlegger for Ditt Produkt, et norsk betakaroten-kosttilskuddselskap.
 
 Generer ${count} unike artikkelforslag som bygger tematisk autoritet og driver organisk trafikk.
 
@@ -338,7 +338,7 @@ export async function generateArticleOutline(
 
   const memoryContext = await getAiMemoryContext();
 
-  const prompt = `Du er en SEO-innholdsarkitekt for Royal Tan (norsk betakaroten-kosttilskudd).
+  const prompt = `Du er en SEO-innholdsarkitekt for Ditt Produkt (norsk betakaroten-kosttilskudd).
 
 Lag en detaljert artikkelstruktur for:
 **Søkeord:** ${keyword}

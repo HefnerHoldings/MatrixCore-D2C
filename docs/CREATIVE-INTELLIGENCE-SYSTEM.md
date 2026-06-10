@@ -1,6 +1,6 @@
 # Creative Intelligence & Performance Analytics — Komplett Systemdokumentasjon
 
-> **Formål**: Denne dokumentasjonen er den autoritative referansen for hele Creative Intelligence-laget i Royal Tan-plattformen. Den dekker arkitektur, datamodeller, API-er, arbeidsflyter, motorlogikk, læringsloop og reimplementeringsguide.
+> **Formål**: Denne dokumentasjonen er den autoritative referansen for hele Creative Intelligence-laget i Ditt Produkt-plattformen. Den dekker arkitektur, datamodeller, API-er, arbeidsflyter, motorlogikk, læringsloop og reimplementeringsguide.
 
 > **Sist oppdatert**: April 2026
 
@@ -265,7 +265,7 @@ buildCreativeDNA(angle, copySet, complianceResult, criticResult, platform, tone,
 ```typescript
 interface PipelineInput {
   productProfile: {
-    name: string;        // "Royal Tan"
+    name: string;        // "Ditt Produkt"
     description: string; // Produktbeskrivelse
     ingredients: string; // Ingrediensliste
     price: string;       // "349,- (intro 179,-)"
@@ -278,7 +278,7 @@ interface PipelineInput {
     primaryColor: string;      // "#D4AF37" (gull)
     secondaryColor: string;    // "#1C1C1C"
     fontFamily: string;        // "Inter, sans-serif"
-    productTopRule: boolean;   // true (alltid for Royal Tan)
+    productTopRule: boolean;   // true (alltid for Ditt Produkt)
   };
   strategyBrief: {
     objective: string;      // Kampanjemål
@@ -330,7 +330,7 @@ For HVER valgt vinkel:
   │   Fallback: needsGeneration=true hvis mediebibliotek er tomt
   ├── buildScenePlan() → mood, belysning, bakgrunn, produktplassering, generationPrompt
   ├── buildLayoutPlan() → produktposisjon, tekstposisjon, overlay-opacity, CTA-posisjon
-  └── productTopEnforced: true (alltid for Royal Tan)
+  └── productTopEnforced: true (alltid for Ditt Produkt)
 
   STEG 4: COMPLIANCE PHASE (hybrid: regex + LLM)
   ├── runClaimsCheck() → 9 regex-mønstre (se seksjon 8)
@@ -809,7 +809,7 @@ Alle endepunkter krever admin-autentisering (`requireAdmin` middleware).
 | GET | `/api/creative-intelligence/profiles/:productId` | Hent profil for produkt |
 | POST | `/api/creative-intelligence/profiles` | Opprett profil |
 | PUT | `/api/creative-intelligence/profiles/:id` | Oppdater profil |
-| POST | `/api/creative-intelligence/seed-royal-tan` | Seed Royal Tan produkt + profil + brandbook |
+| POST | `/api/creative-intelligence/seed-royal-tan` | Seed Ditt Produkt produkt + profil + brandbook |
 
 ### 13.2 Brandbook & Regler
 
@@ -1036,15 +1036,15 @@ Creative Intelligence er tilgjengelig via MatrixCORE admin-panelet med følgende
 3. **Modellkonfig** — Se aktiv modellkonfigurasjon
 4. **Oversikt** — Systemtellere
 
-### Seed Royal Tan
+### Seed Ditt Produkt
 
-For å initialisere systemet med Royal Tan-data:
+For å initialisere systemet med Ditt Produkt-data:
 
 ```
 POST /api/creative-intelligence/seed-royal-tan
 
 Oppretter:
-1. Product: "Royal Tan" (slug: "royal-tan")
+1. Product: "Ditt Produkt" (slug: "royal-tan")
 2. ProductProfile med:
    - USP-er, godkjente/forbudte påstander
    - Målgrupper, innvendinger, kjøpsdrivere
@@ -1059,7 +1059,7 @@ Oppretter:
 
 ## 16. Partner Portal
 
-Partners i Vita Pura-portalen har **ikke direkte tilgang** til Creative Intelligence-funksjonalitet. Partners jobber med ferdige kampanjer og varianter som er opprettet via Creative Intelligence i admin-panelet.
+Partners i Ditt Selskap-portalen har **ikke direkte tilgang** til Creative Intelligence-funksjonalitet. Partners jobber med ferdige kampanjer og varianter som er opprettet via Creative Intelligence i admin-panelet.
 
 Partnerenes arbeidsflyt er:
 1. Admin oppretter kampanjer via Creative Intelligence pipeline
@@ -1144,7 +1144,7 @@ Følgende funksjoner er beskrevet i systemarkitekturen men ikke fullstendig impl
 
 - **Automatisert test-styring:** Systemet analyserer og anbefaler, men implementerer ikke automatisk skaler/stopp/iterer-handlinger
 - **Playbook-til-pipeline-kobling:** Playbook-data kan mates inn som `performancePatterns` i pipeline, men denne koblingen er manuell
-- **Multi-produkt-støtte:** Systemet er designet for flere produkter, men kun Royal Tan er seedet
+- **Multi-produkt-støtte:** Systemet er designet for flere produkter, men kun Ditt Produkt er seedet
 - **Visuell produksjon:** Visual Engine bygger planer, men faktisk bildeproduksjon (AI-scenegenerering + produktoverlegg) håndteres av Kreativt Verksted, ikke Creative Intelligence
 - **Audience Sync-automatisering:** Segment Service støtter Meta/Google sync, men krever manuelle API-nøkler og konfigurering
 

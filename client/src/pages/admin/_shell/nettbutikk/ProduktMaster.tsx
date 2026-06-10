@@ -85,7 +85,7 @@ export default function ProduktMaster() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["Nettbutikk", "Produkt-master"]}
       pageTitle="Produkt-master"

@@ -362,7 +362,7 @@ export default function InnholdsAutomatikk() {
 
   return (
     <NerveShell
-      activeHub="innhold" brand="Royal Tan" productName="MATRIX"
+      activeHub="innhold" brand="Ditt Produkt" productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Innholds-automatikk"]}
       pageTitle="Innholds-automatikk"
       pageSubtitle={"AI-pipelines fra trigger til publisert — kalender, kø og kvalitetsporten"}

@@ -1,6 +1,6 @@
 // Task #575 — Admin-API for "Storefront deployment-konfig".
 //
-// Lar drift bytte hvilken admin-URL Royal Tan-fronten prater med, hvilken
+// Lar drift bytte hvilken admin-URL Ditt Produkt-fronten prater med, hvilken
 // front-slug instansen serverer, og hvilken `distDir` den leser fra — uten
 // å SSH-e inn i deployment-targetet for å redigere env-variabler. Verdiene
 // lagres i `system_settings` (`storefront_deploy_config`-nøkkelen) slik at

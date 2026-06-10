@@ -461,7 +461,7 @@ export function registerReviewRoutes(app: Express) {
   });
 
 
-  // Task #570 — Legacy POST /api/reviews er fjernet. Royal Tan-fronten er
+  // Task #570 — Legacy POST /api/reviews er fjernet. Ditt Produkt-fronten er
   // migrert til SDK + /api/storefront/v1/reviews; v1-handler-en kaller
   // `handleStorefrontReviewSubmit` direkte. Den gamle URL-en mountes som
   // hard 410 Gone i server/routes.ts via `legacyGone`-middleware.

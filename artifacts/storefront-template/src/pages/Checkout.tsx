@@ -940,7 +940,7 @@ function CheckoutExpressBlock() {
         },
       ];
       const details: PaymentDetailsInit = {
-        total: { label: "Royal Tan", amount: { currency: draft.currency, value: totalKr } },
+        total: { label: "Ditt Produkt", amount: { currency: draft.currency, value: totalKr } },
       };
       const pr = new window.PaymentRequest(methods, details, {
         requestPayerName: true,

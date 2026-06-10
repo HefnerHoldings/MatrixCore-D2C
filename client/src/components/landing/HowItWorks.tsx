@@ -24,7 +24,7 @@ export function HowItWorks() {
           className="text-center max-w-2xl mx-auto mb-16"
         >
           <h2 className="text-3xl md:text-5xl font-serif text-white mb-4">
-            Slik fungerer Royal Tan
+            Slik fungerer Ditt Produkt
           </h2>
           <p className="text-white/70 text-lg">Ta 2 tabletter daglig og se resultater innen få uker</p>
         </motion.div>

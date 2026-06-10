@@ -135,7 +135,7 @@ export default function BankImportMatching() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Avstemming", "Bank-matching"]}
       pageTitle={t("accounting.bankImport.title")}

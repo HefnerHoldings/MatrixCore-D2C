@@ -1,6 +1,6 @@
 # MatrixCORE
 
-MatrixCORE er en multi-tenant e-handels- og innholdsplattform. Plattformen drifter Hefner Holdings sine egne sider (Royal Tan, Vita Pura, fremtidige selskaper) og kan tilbys som SaaS til eksterne kunder. Hierarki: **Tenant → Organization → Brand → Front (side)**.
+MatrixCORE er en multi-tenant e-handels- og innholdsplattform. Plattformen drifter Hefner Holdings sine egne sider (Ditt Produkt, Ditt Selskap, fremtidige selskaper) og kan tilbys som SaaS til eksterne kunder. Hierarki: **Tenant → Organization → Brand → Front (side)**.
 
 Se `docs/multi-tenant-arkitektur.md` for full arkitektur. Plattform-superadmin: `andre@hefnerholdings.com`.
 
@@ -49,7 +49,7 @@ Tripletex/TikTok env-vars er KUN fallback — primær i `accounting_connectors.c
 ## Architecture decisions
 
 - **Multi-Front**: Flere kunde-frontstores deler ett admin-backend, delt kunde-graf og cross-front svindel-deteksjon.
-- **Decoupled Storefront**: Royal Tan-storefront er en separat Vite-app, deployet uavhengig, kommuniserer via `/api/storefront/v1`.
+- **Decoupled Storefront**: Ditt Produkt-storefront er en separat Vite-app, deployet uavhengig, kommuniserer via `/api/storefront/v1`.
 - **AI-First**: Dyp Claude/GPT-4o-integrasjon på tvers av innhold, annonser, kundestøtte (Orb AI) og analytics, med fall-back-mekanismer.
 - **Sequential Checkout Pipeline**: Bot-beskyttelse → Zod-validering → identitet-graph-scoring → svindel-deteksjon → SMS-verifisering → kreditt-policy → tracking-firewall.
 - **Shared Cache Abstraction**: Pluggbar transport (Postgres LISTEN/NOTIFY) for cross-process cache-invalidering og horisontal skalering.

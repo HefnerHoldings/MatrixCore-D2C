@@ -231,7 +231,7 @@ describe("SIGNAL_CATALOG evaluators (db-stub)", () => {
 
     it("scorer 95 / alert ved minst ett utsolgt produkt", async () => {
       nextRows = [
-        { product_name: "Royal Tan", sku: "RT-1", low_stock_threshold: 10 },
+        { product_name: "Ditt Produkt", sku: "RT-1", low_stock_threshold: 10 },
         { product_name: "Royal Glow", sku: "RG-1", low_stock_threshold: 5 },
       ];
       const c = await evaluator("stock_out").evaluate(ctxOf());
@@ -240,7 +240,7 @@ describe("SIGNAL_CATALOG evaluators (db-stub)", () => {
       assert.equal(c.severity, "alert");
       assert.equal(c.actionHub, "nettbutikk");
       assert.equal((c.signalData as { outOfStockCount: number }).outOfStockCount, 2);
-      assert.match(c.title, /Royal Tan/);
+      assert.match(c.title, /Ditt Produkt/);
     });
   });
 
@@ -257,7 +257,7 @@ describe("SIGNAL_CATALOG evaluators (db-stub)", () => {
       // SQL filtrerer stock_quantity > 0, men hvis vi sender quantity=0
       // så blir ratio=0 og score = round(80 - 0*30) = 80. Tester ren
       // formel uten å avhenge av SQL-filteret.
-      nextRows = [{ product_name: "Royal Tan", sku: "RT-1", stock_quantity: 0, low_stock_threshold: 10 }];
+      nextRows = [{ product_name: "Ditt Produkt", sku: "RT-1", stock_quantity: 0, low_stock_threshold: 10 }];
       const c = await evaluator("stock_low").evaluate(ctxOf());
       assert.ok(c);
       assert.equal(c.score, 80);

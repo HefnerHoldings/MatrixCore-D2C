@@ -66,7 +66,7 @@ export function processWidgets(html: string): string {
         </div>
         <p style="font-size: 0.9375rem; color: ${isPrimary ? '#57534e' : '#a8a29e'}; margin: 0 0 1.25rem 0; line-height: 1.6;">${description}</p>
         <a href="${buttonUrl}" style="display: inline-block; padding: 0.625rem 1.5rem; background: #D4AF37; color: #1C1C1C; font-weight: 600; font-size: 0.875rem; text-decoration: none; letter-spacing: 0.025em;">${buttonText}</a>
-        <p style="font-size: 0.6875rem; color: ${isPrimary ? '#a8a29e' : '#78716c'}; margin: 0.75rem 0 0 0;">Over 50 000 nordmenn har valgt Royal Tan</p>
+        <p style="font-size: 0.6875rem; color: ${isPrimary ? '#a8a29e' : '#78716c'}; margin: 0.75rem 0 0 0;">Over 50 000 nordmenn har valgt Ditt Produkt</p>
       </div>`;
     }
   );

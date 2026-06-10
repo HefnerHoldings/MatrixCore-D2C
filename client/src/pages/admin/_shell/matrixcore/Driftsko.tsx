@@ -784,7 +784,7 @@ export default function Driftsko() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Driftskø"]}
       pageTitle={"Driftskø"}

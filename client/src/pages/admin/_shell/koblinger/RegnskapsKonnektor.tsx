@@ -275,7 +275,7 @@ export default function RegnskapsKonnektor() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="KOBLINGER"
       pageCrumbs={["Koblinger", "Infrastruktur", "Regnskaps-system"]}
       pageTitle={t("accounting.connectors.title")}

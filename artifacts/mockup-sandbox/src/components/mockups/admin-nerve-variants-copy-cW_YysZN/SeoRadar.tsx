@@ -103,7 +103,7 @@ export default function SeoRadar() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "SEO-radar"]}
       pageTitle="SEO-radar"

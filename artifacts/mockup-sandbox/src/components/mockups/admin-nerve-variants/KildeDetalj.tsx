@@ -76,7 +76,7 @@ export default function KildeDetalj() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Kilder", "Shopify"]}
       pageTitle="Shopify — royal-tan.no"

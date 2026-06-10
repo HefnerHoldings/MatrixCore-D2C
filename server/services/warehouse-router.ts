@@ -274,7 +274,7 @@ export async function getShipFromAddressForWarehouse(
   email: string | null; phone: string | null;
 }> {
   const env = {
-    name: (process.env.SHIPPING_FROM_NAME ?? "Royal Tan AS").trim(),
+    name: (process.env.SHIPPING_FROM_NAME ?? "Ditt Produkt AS").trim(),
     street: (process.env.SHIPPING_FROM_STREET ?? "Lager 1").trim(),
     zip: (process.env.SHIPPING_FROM_ZIP ?? "0150").trim(),
     city: (process.env.SHIPPING_FROM_CITY ?? "Oslo").trim(),

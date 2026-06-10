@@ -201,8 +201,8 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
 
   // ===== Task #M-2 — Plan-maler (templates) =====
     // Mal = oppskrift (faser, lojalitet, frekvens-default, maks-pause for streak).
-    // Kan brukes pa flere plan-instanser (Royal Tan-mal -> 1 instans;
-    // Vita Pura-mal -> 6 instanser, ein per produkt).
+    // Kan brukes pa flere plan-instanser (Ditt Produkt-mal -> 1 instans;
+    // Ditt Selskap-mal -> 6 instanser, ein per produkt).
 
     app.get("/api/admin/subscription-plan-templates", requireAdmin, asyncHandler(async (_req, res) => {
       const templates = await subStorage.listSubscriptionPlanTemplates();

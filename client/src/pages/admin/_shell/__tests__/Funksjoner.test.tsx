@@ -632,8 +632,8 @@ function renderProfiler({
 
 const ROYAL_PRESET: PresetFix = {
   id: "royal-tan-standard",
-  label: "Royal Tan standard",
-  description: "Standardprofil for Royal Tan-fronter.",
+  label: "Ditt Produkt standard",
+  description: "Standardprofil for Ditt Produkt-fronter.",
   summary: "Skrur på basis-hubs og storefront-checkout.",
   toggles: [
     { scope: "admin_module", key: "hub:nettbutikk", mode: "on" },
@@ -654,7 +654,7 @@ const B2B_PRESET: PresetFix = {
 };
 
 const FRONTS: FrontFix[] = [
-  { id: "front-royal", name: "Royal Tan", slug: "royal", isDefault: true },
+  { id: "front-royal", name: "Ditt Produkt", slug: "royal", isDefault: true },
   { id: "front-b2b", name: "B2B Portal", slug: "b2b", isDefault: false },
 ];
 
@@ -681,9 +681,9 @@ describe("Funksjoner — profiler-fane: rendering + apply-preset", () => {
     renderProfiler({ presets: [ROYAL_PRESET, B2B_PRESET], fronts: FRONTS });
 
     const royal = screen.getByTestId("card-preset-royal-tan-standard");
-    expect(royal).toHaveTextContent("Royal Tan standard");
+    expect(royal).toHaveTextContent("Ditt Produkt standard");
     expect(royal).toHaveTextContent(
-      "Standardprofil for Royal Tan-fronter.",
+      "Standardprofil for Ditt Produkt-fronter.",
     );
     expect(royal).toHaveTextContent("3 toggles");
 
@@ -705,7 +705,7 @@ describe("Funksjoner — profiler-fane: rendering + apply-preset", () => {
     const select = screen.getByTestId(
       "select-preset-target-front",
     ) as HTMLSelectElement;
-    // Royal Tan er markert isDefault: true.
+    // Ditt Produkt er markert isDefault: true.
     expect(select.value).toBe("front-royal");
   });
 
@@ -719,7 +719,7 @@ describe("Funksjoner — profiler-fane: rendering + apply-preset", () => {
 
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     // Dialogen nevner profilens label slik at admin ser hva de bekrefter.
-    expect(confirmSpy.mock.calls[0][0]).toContain("Royal Tan standard");
+    expect(confirmSpy.mock.calls[0][0]).toContain("Ditt Produkt standard");
     expect(apiRequestMock).not.toHaveBeenCalled();
   });
 

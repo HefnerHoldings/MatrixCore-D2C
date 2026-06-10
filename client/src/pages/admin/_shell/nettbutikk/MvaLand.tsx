@@ -149,7 +149,7 @@ export default function MvaLand() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "MVA per land"]}
       pageTitle="MVA per land"

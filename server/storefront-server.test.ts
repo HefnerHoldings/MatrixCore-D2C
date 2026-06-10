@@ -23,7 +23,7 @@ import {
   injectRuntimeConfig,
 } from "./storefront-server";
 
-function makeFixtureDist(indexHtml = '<!doctype html><html><head><title>Royal Tan</title></head><body><div id="root"></div></body></html>'): string {
+function makeFixtureDist(indexHtml = '<!doctype html><html><head><title>Ditt Produkt</title></head><body><div id="root"></div></body></html>'): string {
   const dir = mkdtempSync(path.join(tmpdir(), "royal-tan-test-"));
   writeFileSync(path.join(dir, "index.html"), indexHtml);
   mkdirSync(path.join(dir, "assets"), { recursive: true });
@@ -76,7 +76,7 @@ test("serves index.html with no-cache headers", async () => {
       const cache = res.headers.get("cache-control") ?? "";
       assert.match(cache, /no-cache/);
       const body = await res.text();
-      assert.match(body, /Royal Tan/);
+      assert.match(body, /Ditt Produkt/);
     });
   } finally {
     rmSync(dist, { recursive: true, force: true });
@@ -105,7 +105,7 @@ test("unknown paths fall back to index.html (SPA)", async () => {
       const res = await fetch(`${origin}/products/some-deep-link`);
       assert.equal(res.status, 200);
       const body = await res.text();
-      assert.match(body, /Royal Tan/);
+      assert.match(body, /Ditt Produkt/);
     });
   } finally {
     rmSync(dist, { recursive: true, force: true });

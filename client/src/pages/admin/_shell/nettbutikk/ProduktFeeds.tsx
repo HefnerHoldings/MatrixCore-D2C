@@ -88,7 +88,7 @@ export default function ProduktFeeds() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["Nettbutikk", "Produkt-feeds"]}
       pageTitle="Produkt-feeds"

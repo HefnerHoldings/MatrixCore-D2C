@@ -74,7 +74,7 @@ function VideoPreviewMockup({ platform, videoUrl, format, data }: {
               <span className="text-[7px] font-bold text-white">RT</span>
             </div>
             <div>
-              <p className="text-[10px] font-semibold text-stone-800">Royal Tan Norge</p>
+              <p className="text-[10px] font-semibold text-stone-800">Ditt Produkt Norge</p>
               <p className="text-[8px] text-stone-400">Sponset</p>
             </div>
           </div>

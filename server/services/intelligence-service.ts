@@ -374,7 +374,7 @@ export async function generateCustomerInsights() {
     maxTokens: 800,
     messages: [{
       role: "user",
-      content: `Du er en e-handelsanalytiker for Royal Tan (norsk kosttilskudd). Gi en kort kundeanalyse på norsk (maks 200 ord).
+      content: `Du er en e-handelsanalytiker for Ditt Produkt (norsk kosttilskudd). Gi en kort kundeanalyse på norsk (maks 200 ord).
 
 Data:
 - Totalt: ${stats.total} kunder
@@ -411,7 +411,7 @@ export async function generateFraudInsights() {
     maxTokens: 800,
     messages: [{
       role: "user",
-      content: `Du er en svindelanalytiker for Royal Tan (norsk kosttilskudd, faktura-betaling). Gi en svindelanalyse på norsk (maks 200 ord).
+      content: `Du er en svindelanalytiker for Ditt Produkt (norsk kosttilskudd, faktura-betaling). Gi en svindelanalyse på norsk (maks 200 ord).
 
 Data:
 - ${totalProfiles} svindelprofiler, ${activeCount} aktive
@@ -446,7 +446,7 @@ export async function generateFraudAssessment(order: any, customerOrders: any[])
     maxTokens: 1000,
     messages: [{
       role: "user",
-      content: `Du er en svindelanalytiker for Royal Tan (norsk betakaroten-kosttilskudd, faktura-betaling, 228 kr/mnd).
+      content: `Du er en svindelanalytiker for Ditt Produkt (norsk betakaroten-kosttilskudd, faktura-betaling, 228 kr/mnd).
 
 Analyser denne spesifikke ordren og kundens historikk. Svar ALLTID med dette JSON-formatet (ingen annen tekst):
 {

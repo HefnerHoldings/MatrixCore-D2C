@@ -60,7 +60,7 @@ export default function DomenerLokaler() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Domener & lokaler"]}
       pageTitle="Domener & lokaler"

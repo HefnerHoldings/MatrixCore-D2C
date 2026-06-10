@@ -61,7 +61,7 @@ export default function LtvSegments() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "LTV-segmenter"]}
       pageTitle="LTV-segmenter"

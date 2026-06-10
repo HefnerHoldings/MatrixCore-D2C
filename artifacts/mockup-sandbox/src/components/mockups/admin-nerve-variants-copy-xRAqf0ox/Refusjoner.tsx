@@ -72,7 +72,7 @@ export default function Refusjoner() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Refusjoner"]}
       pageTitle="Refusjoner & returer"

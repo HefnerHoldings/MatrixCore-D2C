@@ -193,7 +193,7 @@ async function firePurchaseEvent(pending: {
       value: pending.orderValue,
       currency: pending.currency || 'NOK',
       orderId: pending.wooOrderId || pending.orderId || undefined,
-      contentName: 'Royal Tan Betakaroten',
+      contentName: 'Ditt Produkt Betakaroten',
       contentCategory: 'kosttilskudd',
       utmSource: pending.utmSource || undefined,
       utmMedium: pending.utmMedium || undefined,

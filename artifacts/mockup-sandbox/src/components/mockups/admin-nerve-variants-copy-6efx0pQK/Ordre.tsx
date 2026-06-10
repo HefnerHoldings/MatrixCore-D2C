@@ -114,7 +114,7 @@ export default function Ordre() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Ordre"]}
       pageTitle="Ordre"

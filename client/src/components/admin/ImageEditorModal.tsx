@@ -325,7 +325,7 @@ export default function ImageEditorModal({
               strokeWidth: 2,
             }}
             Text={{
-              text: "Royal Tan",
+              text: "Ditt Produkt",
               fontFamily: "Playfair Display",
               fontSize: 28,
               fill: "#D4AF37",

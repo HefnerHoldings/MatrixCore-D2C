@@ -331,7 +331,7 @@ export default function Setup() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Setup", ...(activeStep ? [activeStep.label] : [])]}
       pageTitle="Setup-wizard"

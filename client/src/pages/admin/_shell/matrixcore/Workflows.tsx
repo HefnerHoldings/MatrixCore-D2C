@@ -75,7 +75,7 @@ export default function Workflows() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Workflows"]}
       pageTitle="Workflows"

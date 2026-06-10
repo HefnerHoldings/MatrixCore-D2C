@@ -182,7 +182,7 @@ export default function SsoKonfig() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "SSO og pålogging"]}
       pageTitle={t("security.sso.title")}

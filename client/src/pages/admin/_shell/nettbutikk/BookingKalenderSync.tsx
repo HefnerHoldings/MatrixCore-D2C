@@ -181,7 +181,7 @@ export default function BookingKalenderSync() {
   }
 
   return (
-    <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Kalender-sync"]} pageTitle="Kalender-sync for ansatte" pageSubtitle="" accent={accent} nav={nav}>
+    <NerveShell activeHub="nettbutikk" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["Nettbutikk", "Kalender-sync"]} pageTitle="Kalender-sync for ansatte" pageSubtitle="" accent={accent} nav={nav}>
       <Card
         title="Slik fungerer det"
         accent={accent}

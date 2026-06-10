@@ -138,7 +138,7 @@ export default function GlobalSok() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", t("globalSearch.crumb")]}
       pageTitle={t("globalSearch.pageTitle")}

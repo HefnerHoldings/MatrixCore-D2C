@@ -11,7 +11,7 @@ import { articles, orders, pageViews } from '@shared/schema';
 import { eq, and, desc, gte, count, sql } from 'drizzle-orm';
 
 export async function copilotChat(request: CopilotRequest): Promise<CopilotResponse> {
-  const systemPrompt = `Du er en ekspert skriveassistent for Royal Tan, et norsk betakaroten-kosttilskuddselskap. 
+  const systemPrompt = `Du er en ekspert skriveassistent for Ditt Produkt, et norsk betakaroten-kosttilskuddselskap. 
 Du hjelper innholdsskapere med å skrive og forbedre bloggartikler på norsk.
 
 Artikkelkontekst:
@@ -81,7 +81,7 @@ export async function reviseArticleSection(
 ): Promise<string> {
   const memoryContext = await getAiMemoryContext();
 
-  const prompt = `Du er en ekspert innholdsredaktør for Royal Tan (norsk betakaroten-kosttilskudd).
+  const prompt = `Du er en ekspert innholdsredaktør for Ditt Produkt (norsk betakaroten-kosttilskudd).
 
 En seksjon i artikkelen "${articleTitle}" har fått tilbakemelding fra redaktøren og trenger revisjon.
 
@@ -123,7 +123,7 @@ export async function generateArticleRefresh(params: {
 }): Promise<ArticleRefreshResult> {
   const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
 
-  const prompt = `Du er en ekspert SEO-innholdsredaktør for Royal Tan (norsk betakaroten-kosttilskudd).
+  const prompt = `Du er en ekspert SEO-innholdsredaktør for Ditt Produkt (norsk betakaroten-kosttilskudd).
 
 Du skal oppdatere og forbedre en eksisterende artikkel. Behold artikkelens grunnleggende vinkling, slug og struktur, men forbedre kvaliteten basert på identifiserte svakheter.
 
@@ -312,7 +312,7 @@ export async function generatePerformanceInsights(): Promise<PerformanceInsight[
     )
     .join("\n\n");
 
-  const prompt = `Du er en innholdsanalytiker for Royal Tan (norsk betakaroten-kosttilskuddselskap).
+  const prompt = `Du er en innholdsanalytiker for Ditt Produkt (norsk betakaroten-kosttilskuddselskap).
 
 Analyser følgende toppresterende artikler og identifiser 3–5 konkrete mønstre som gjør innholdet vellykket.
 

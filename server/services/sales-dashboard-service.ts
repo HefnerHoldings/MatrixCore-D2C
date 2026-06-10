@@ -86,7 +86,7 @@ export async function seedProductEconomics() {
     const [existing] = await db.select().from(productEconomics).where(eq(productEconomics.productSlug, "royal-tan"));
     if (!existing) {
       await db.insert(productEconomics).values({
-        productName: "Royal Tan",
+        productName: "Ditt Produkt",
         productSlug: "royal-tan",
         introPrice: 179,
         monthlyPrice: 299,
@@ -95,13 +95,13 @@ export async function seedProductEconomics() {
         cogsPerUnit: 45,
         platformFeePercent: 3.5,
         expectedRetentionMonths: 5,
-        notes: "Standard Royal Tan abonnement. Intro-tilbud 179kr + 49kr frakt, deretter 299kr/mnd fri frakt.",
+        notes: "Standard Ditt Produkt abonnement. Intro-tilbud 179kr + 49kr frakt, deretter 299kr/mnd fri frakt.",
       });
       // Task #1901 — productEconomics inngår i storefront-list-joinen,
       // så bump cachen etter at seed-raden er på plass. Idempotent
       // seed → kun første kall faktisk muterer.
       invalidateStorefrontProductsCache();
-      console.log("[Seed] Royal Tan product economics seeded");
+      console.log("[Seed] Ditt Produkt product economics seeded");
     }
   } catch (error) {
     console.error("[Seed] Product economics seed error:", error);

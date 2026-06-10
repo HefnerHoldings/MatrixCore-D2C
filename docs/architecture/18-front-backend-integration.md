@@ -59,7 +59,7 @@ fem tingene være på plass:
 Minst én front i `system_settings.default_front_id` må peke på en
 "fallback"-front. Hvis Host-headeren ikke matcher noe, bruker admin den
 default-fronten — *ikke* en feilside. Konsekvensen er at en glemt
-`host_aliases` typisk ser ut som «min nye front viser Royal Tan-content».
+`host_aliases` typisk ser ut som «min nye front viser Ditt Produkt-content».
 
 ---
 
@@ -242,7 +242,7 @@ før det rendrer den tilhørende blokken.
 | `quiz_conversion_funnel`             | Auto-rabatt-kode + e-post når quiz-svar treffer regel                      | av      |
 | `survey_builder`                     | Undersøkelse-bygger med signerte engangs-lenker rendret av storefronten    | av      |
 | `survey_ai_assistant`                | AI-assistent + sentiment-evaluator i undersøkelse-bygger (admin-side)      | av      |
-| `vita_pura_satisfaction_survey_2026` | Aktiverer Vita Pura kunde-tilfredshets-undersøkelse 2026                   | av      |
+| `vita_pura_satisfaction_survey_2026` | Aktiverer Ditt Selskap kunde-tilfredshets-undersøkelse 2026                   | av      |
 | `gift_card_balance_system`           | Saldo-baserte gavekort på tvers av fronter (kasse + portal)                | av      |
 | `min_side_gift_cards`                | Vis kundens gavekort med saldo + utløp på `/min-side`                      | av      |
 | `invoice_verification`               | Krev SMS-kode + nummer-oppslag før faktura-kjøp slipper gjennom            | av      |

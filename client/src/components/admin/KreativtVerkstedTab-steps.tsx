@@ -32,7 +32,7 @@ export function Step1Brief({
             type="text"
             value={brief.campaignName}
             onChange={(e) => setBrief(p => ({ ...p, campaignName: e.target.value }))}
-            placeholder="f.eks. Sommer 2026 — Royal Tan"
+            placeholder="f.eks. Sommer 2026 — Ditt Produkt"
             className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
             data-testid="input-campaign-name"
           />

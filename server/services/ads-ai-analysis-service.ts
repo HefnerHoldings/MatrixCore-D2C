@@ -4,7 +4,10 @@ import { adCampaigns } from "@shared/schema";
 import { inArray } from "drizzle-orm";
 import { getFullReport, type ReportFilters } from "./ads-partner-report-service";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+let openai: OpenAI | null = null;
+if (process.env.OPENAI_API_KEY) {
+  openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+}
 
 interface CachedAnalysis {
   result: AdsAIAnalysisResult;
@@ -87,6 +90,10 @@ export async function runAIAnalysis(filters: ReportFilters): Promise<AdsAIAnalys
   const hasCost = report.overview.cost > 0 || campaigns.some(c => c.totalSpend > 0);
 
   const prompt = buildAnalysisPrompt(report, campaigns, hasCost, filters);
+
+  if (!openai) {
+    throw new Error("Missing OPENAI_API_KEY. Cannot run AI analysis.");
+  }
 
   const response = await openai.chat.completions.create({
     model: "gpt-4o-mini",

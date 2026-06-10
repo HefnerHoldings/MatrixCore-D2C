@@ -1958,7 +1958,7 @@ export function registerStorefrontV1Routes(app: Express): void {
     // Task #570 — Vi kaller `handleStorefrontOrderCreate` (eks-`/api/order/create`-
     // handler-en, eksportert fra orders.ts) DIREKTE med en oversatt body.
     // Tidligere gikk vi gjennom callLegacy + URL-mountet legacy-rute, men siden
-    // Royal Tan kun bruker SDK + v1 har vi droppet legacy-URL-en helt og 410-
+    // Ditt Produkt kun bruker SDK + v1 har vi droppet legacy-URL-en helt og 410-
     // mountet den. Logikken i `handleStorefrontOrderCreate` er identisk; vi
     // bygger samme legacy-shape body og ser på `{ localOrderId, fraudHeld,
     // status, ... }` for å fylle ut kontrakt-feltene (orderNumber, totalMinor,

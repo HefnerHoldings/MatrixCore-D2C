@@ -52,7 +52,7 @@ export default function NettbutikkInnstillinger() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Innstillinger"]}
       pageTitle={"Nettbutikk-innstillinger"}

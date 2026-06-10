@@ -1,6 +1,6 @@
-// Sentral SDK-instans for Royal Tan. Ikke instansier andre steder.
+// Sentral SDK-instans for Ditt Produkt. Ikke instansier andre steder.
 //
-// Royal Tan har ÉN måte å snakke med admin på: gjennom denne klienten.
+// Ditt Produkt har ÉN måte å snakke med admin på: gjennom denne klienten.
 // Hvis noe i UI-en trenger data som SDK-en ikke eksponerer, så er det en
 // indikator om at kontrakten i `shared/contracts/storefront-v1.ts` skal
 // utvides — IKKE at man skal sneake inn et `fetch("/api/...")`-kall.

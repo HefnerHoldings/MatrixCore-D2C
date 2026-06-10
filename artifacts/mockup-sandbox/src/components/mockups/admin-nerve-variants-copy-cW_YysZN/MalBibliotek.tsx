@@ -81,7 +81,7 @@ export default function MalBibliotek() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Mal-bibliotek"]}
       pageTitle="Mal-bibliotek"
@@ -130,7 +130,7 @@ export default function MalBibliotek() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: tilpassede > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassede > 0 ? `${tilpassede} maler tilpasset for Royal Tan-stemme` : "Ingen maler tilpasset — bruk gjerne standard-bibliotek som start", sub: "Tilpassede maler følger merkets retningslinjer for tone og terminologi." },
+            { tone: tilpassede > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassede > 0 ? `${tilpassede} maler tilpasset for Ditt Produkt-stemme` : "Ingen maler tilpasset — bruk gjerne standard-bibliotek som start", sub: "Tilpassede maler følger merkets retningslinjer for tone og terminologi." },
             { tone: utkast > 0 ? "advarsel" : "mulighet", label: "STANDARD-MALER", text: utkast > 0 ? `${utkast} maler bruker fortsatt standard-versjon` : "Alle maler er enten tilpasset eller pauset", sub: utkast > 0 ? "Vurder å skrive om de mest brukte for å reflektere brand-stemme." : "Bra dekning — fortsett å oppdatere når kampanjer endres." },
           ]}
         />

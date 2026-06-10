@@ -115,7 +115,7 @@ export default function MarkedsPlassen() {
     <>
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsplass", "Hovedoversikt"]}
       pageTitle="Markedsplassen"

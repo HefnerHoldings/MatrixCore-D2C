@@ -200,7 +200,7 @@ export default function Refusjoner() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={[t("refunds.crumbStore"), t("refunds.crumbOrders"), t("refunds.crumbRefundsReturns")]}
       pageTitle={t("refunds.pageTitle")}

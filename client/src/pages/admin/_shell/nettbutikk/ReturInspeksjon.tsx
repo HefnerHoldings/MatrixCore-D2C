@@ -109,7 +109,7 @@ export default function ReturInspeksjon() {
   const [tab, setTab] = useState<"queue" | "policies">("queue");
 
   return (
-    <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Retur-inspeksjon"]} pageTitle="Retur-inspeksjon" pageSubtitle="Tilstandskontroll og kreditering-gate" nav={nav} accent={accent}>
+    <NerveShell activeHub="nettbutikk" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["Nettbutikk", "Retur-inspeksjon"]} pageTitle="Retur-inspeksjon" pageSubtitle="Tilstandskontroll og kreditering-gate" nav={nav} accent={accent}>
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>

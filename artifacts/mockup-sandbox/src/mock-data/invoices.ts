@@ -40,8 +40,8 @@ export type FakturaBetalingsInfo = {
   bank: string;
 };
 
-// Avsender (MatrixCore som SaaS-leverandør) og mottaker (Royal Tan AS som
-// kunde) er felles for hele faktura-historikken i denne mocken — Royal Tan
+// Avsender (MatrixCore som SaaS-leverandør) og mottaker (Ditt Produkt AS som
+// kunde) er felles for hele faktura-historikken i denne mocken — Ditt Produkt
 // har ett MatrixCore-abonnement.
 export const fakturaAvsender: FakturaPart = {
   navn: "MATRIXCORE AS",
@@ -51,7 +51,7 @@ export const fakturaAvsender: FakturaPart = {
 };
 
 export const fakturaMottaker: FakturaPart = {
-  navn: "Royal Tan AS",
+  navn: "Ditt Produkt AS",
   adresse1: "Storgata 1",
   adresse2: "0184 Oslo",
   orgnr: "Org.nr 923 456 789 MVA",
@@ -62,7 +62,7 @@ export const fakturaBetaling: FakturaBetalingsInfo = {
   bank: "Sparebank 1",
 };
 
-// Faktura-historikken for Royal Tan AS sitt MatrixCore-abonnement.
+// Faktura-historikken for Ditt Produkt AS sitt MatrixCore-abonnement.
 // Speiler `mock-api/invoices.json` så lister og enkelt-oppslag har
 // samme tall. Drawer-en henter enkelt-record via mock-API når
 // tilgjengelig — listen her brukes synkront for tabell-rendering.

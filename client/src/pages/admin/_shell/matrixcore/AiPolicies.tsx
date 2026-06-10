@@ -115,7 +115,7 @@ export default function AiPolicies() {
     <>
       <NerveShell
         activeHub="matrixcore"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="MATRIXCORE"
         pageCrumbs={["MatrixCore", "Innstillinger", "AI-policies"]}
         pageTitle={t("aiPolicies.page.title")}

@@ -194,7 +194,7 @@ export default function Publiseringsplan() {
   return (
     <NerveShell
       activeHub={hub}
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={[HUB_CRUMB[hub], "Publiseringsplan"]}
       pageTitle="Publiseringsplan"

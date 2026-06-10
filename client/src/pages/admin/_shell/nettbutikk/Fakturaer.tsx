@@ -150,7 +150,7 @@ export default function Fakturaer() {
   };
 
   return (
-    <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Fakturaer"]} pageTitle={t("invoices.list.title")} pageSubtitle={t("invoices.list.subtitle")} nav={nav} accent={accent}>
+    <NerveShell activeHub="nettbutikk" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["Nettbutikk", "Fakturaer"]} pageTitle={t("invoices.list.title")} pageSubtitle={t("invoices.list.subtitle")} nav={nav} accent={accent}>
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label={t("adminPages.fakturaer.kpiIssued")} value={String(stats.totalIssued)} accent={accent} testId="kpi-issued" />
         <KpiCard label={t("adminPages.fakturaer.kpiOpen")} value={`kr ${formatNok(stats.totalOpen)}`} accent={accent} testId="kpi-open" />

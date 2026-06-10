@@ -328,7 +328,7 @@ const KIND_DEFAULTS: Record<BlockKind, Record<string, string>> = {
     ctaLabel: "Se produktet",
   },
   usp: {
-    heading: "Hvorfor Royal Tan?",
+    heading: "Hvorfor Ditt Produkt?",
     item1: "USP 1",
     item2: "USP 2",
     item3: "USP 3",
@@ -745,7 +745,7 @@ export default function LandingsBygger() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Landingsside-bygger"]}
       pageTitle="Landingsside-bygger"

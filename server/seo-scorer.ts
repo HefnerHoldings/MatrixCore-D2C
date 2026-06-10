@@ -503,7 +503,7 @@ export function calculateConversionScore(content: string): { score: number; deta
 
 function detectArticleType(content: string): 'value' | 'conversion' | 'mixed' {
   const plainLower = stripHtml(content).toLowerCase();
-  const productMentions = (plainLower.match(/(royal tan|betakaroten\.plus|bestill|kjøp|abonner|179|299|rabatt|tilbud)/gi) || []).length;
+  const productMentions = (plainLower.match(/(Ditt Produkt|betakaroten\.plus|bestill|kjøp|abonner|179|299|rabatt|tilbud)/gi) || []).length;
   const wordCount = countWords(stripHtml(content));
   const density = wordCount > 0 ? (productMentions / wordCount) * 100 : 0;
 

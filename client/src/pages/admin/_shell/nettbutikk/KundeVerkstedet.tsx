@@ -416,7 +416,7 @@ export default function KundeVerkstedet() {
     <>
       <NerveShell
         activeHub="nettbutikk"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="MATRIX"
         pageCrumbs={["Kunde-verksted", "Oversikt"]}
         pageTitle="Kunder"

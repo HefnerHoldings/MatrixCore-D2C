@@ -74,7 +74,7 @@ export default function AiPrompts(): JSX.Element {
 
   if (list.isLoading) {
     return (
-      <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle="" accent={accent} nav={matrixcoreNav("ai-prompts")}>
+      <NerveShell activeHub="matrixcore" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle="" accent={accent} nav={matrixcoreNav("ai-prompts")}>
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
         <LoadingPanel label={t("adminPages.aiPrompts.loading")} />
       </NerveShell>
@@ -82,7 +82,7 @@ export default function AiPrompts(): JSX.Element {
   }
   if (list.error || !list.data) {
     return (
-      <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle="" accent={accent} nav={matrixcoreNav("ai-prompts")}>
+      <NerveShell activeHub="matrixcore" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle="" accent={accent} nav={matrixcoreNav("ai-prompts")}>
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
         <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
       </NerveShell>
@@ -91,7 +91,7 @@ export default function AiPrompts(): JSX.Element {
   const templates = list.data.templates;
 
   return (
-    <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle={"Rediger system+user-prompts for survey-AI-assistenten"} accent={accent} nav={matrixcoreNav("ai-prompts")}>
+    <NerveShell activeHub="matrixcore" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["MatrixCore", "AI-prompts"]} pageTitle="AI-prompts" pageSubtitle={"Rediger system+user-prompts for survey-AI-assistenten"} accent={accent} nav={matrixcoreNav("ai-prompts")}>
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
       <SuggestionLatencyPanel />
       <HelpdeskEvalPanel />
@@ -611,7 +611,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
         <div className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Test mot OpenAI</div>
         <label className="block text-[12px] mb-2">
           Variabler (JSON)
-          <textarea value={testVarsRaw} onChange={(e) => setTestVarsRaw(e.target.value)} className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px] font-mono h-20" placeholder='{ "productCategory": "Royal Tan" }' data-testid="input-test-vars" />
+          <textarea value={testVarsRaw} onChange={(e) => setTestVarsRaw(e.target.value)} className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px] font-mono h-20" placeholder='{ "productCategory": "Ditt Produkt" }' data-testid="input-test-vars" />
         </label>
         <button type="button" onClick={() => test.mutate()} disabled={test.isPending} className="text-[12px] bg-violet-700 text-white px-3 py-1.5 disabled:opacity-50" data-testid="btn-test-prompt">
           {test.isPending ? "Kjører…" : "Kjør test"}

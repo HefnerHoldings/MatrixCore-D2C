@@ -36,7 +36,7 @@ function seedSubscriptionCart(opts?: { intervalWeeks?: number }) {
         productId: "11111111-1111-4111-8111-111111111111",
         qty: 1,
         unitPriceMinor: 22800,
-        name: "Royal Tan Betakaroten+ — abonnement",
+        name: "Ditt Produkt Betakaroten+ — abonnement",
         fromBundleSku: null,
         fromBundleId: null,
         fromBundleInstanceId: null,

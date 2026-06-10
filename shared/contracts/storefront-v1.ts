@@ -1,6 +1,6 @@
 // Task #487 — Storefront-kontrakt v1.
 //
-// Dette er DEN ENESTE måten en storefront-front (Royal Tan, Vita Pura,
+// Dette er DEN ENESTE måten en storefront-front (Ditt Produkt, Ditt Selskap,
 // Nova Dea, OptiSleep, hvilken som helst kunde) snakker med MatrixCORE-
 // admin på. Alt er Zod-typet så både SDK-en og server-routene deler én
 // felles sannhet. Hvis du legger til et nytt felt: gjør det her, så
@@ -520,7 +520,7 @@ export const orderConfirmationResponse = z.object({
   // Task #284 — fronten ordren tilhører. Lar takkesiden tilpasse
   // branding (navn, primærfarge, logo, hjem-lenke) per facade slik at
   // en ordre fra en annen front enn den lokalt-rendrede storefront-
-  // appen får riktig visning i stedet for hardkodet Royal Tan-ramme.
+  // appen får riktig visning i stedet for hardkodet Ditt Produkt-ramme.
   // `confirmationContent` er valgfri facade-driven konfig som styrer
   // hero-bilde, FAQ-seksjon, kryss-salgs-produkter og frakt-/betalings-
   // logoer på selve takkesiden. Lagres i `fronts.brandingExtra.

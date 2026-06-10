@@ -4,7 +4,7 @@ import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 
 // Task #845 — vilkår-siden støtter nå et valgfritt `:kind`-segment slik at
 // vi kan publisere dedikerte vilkår per flyt (foreløpig kun
-// `tilfredshets-undersokelse` for Vita Pura-undersøkelsen 2026, men
+// `tilfredshets-undersokelse` for Ditt Selskap-undersøkelsen 2026, men
 // strukturen er åpen for senere typer som /vilkar/abonnement osv.).
 
 export default function Vilkar() {
@@ -36,7 +36,7 @@ export default function Vilkar() {
           Vilkår — Tilfredshets-undersøkelse <span style={{ color: "#7A5B00", fontSize: "0.6em", verticalAlign: "middle" }}>(UTKAST)</span>
         </h1>
         <p data-testid="text-vilkar-intro">
-          Disse vilkårene gjelder Vita Puras tilfredshets-undersøkelse 2026
+          Disse vilkårene gjelder Ditt Selskaps tilfredshets-undersøkelse 2026
           og tilbudene som kan utløses fra den (gavekort, billed- og
           videohonorar, samt 5&nbsp;000&nbsp;kr-årsforbruks-tilbud for
           ettårs-intervju).
@@ -45,7 +45,7 @@ export default function Vilkar() {
         <h2>1. Hvem kan delta</h2>
         <p>
           Undersøkelsen sendes som en personlig, signert engangslenke til
-          kunder som har bestilt minst ett Vita Pura-produkt for ca. 30
+          kunder som har bestilt minst ett Ditt Selskap-produkt for ca. 30
           dager siden. Lenken kan kun brukes én gang og er gyldig i 21
           dager fra utsendelse.
         </p>
@@ -79,7 +79,7 @@ export default function Vilkar() {
         <h2>3. Bruk av svar</h2>
         <p>
           Svar brukes til produkt- og kommunikasjons-forbedring. Bilder,
-          videoer og sitater kan brukes i Vita Puras markedsføring kun med
+          videoer og sitater kan brukes i Ditt Selskaps markedsføring kun med
           eksplisitt godkjenning, som du gir som del av bidraget. Du kan når
           som helst trekke samtykket ved å kontakte
           {" "}
@@ -97,7 +97,7 @@ export default function Vilkar() {
 
         <h2>5. Ekskludering og misbruk</h2>
         <p>
-          Vita Pura forbeholder seg retten til å ekskludere bidrag som er
+          Ditt Selskap forbeholder seg retten til å ekskludere bidrag som er
           falske, plagiat, krenkende eller bryter åndsverkloven. I slike
           tilfeller utstedes ikke honorar og eventuelle utstedte gavekort
           kan trekkes tilbake.

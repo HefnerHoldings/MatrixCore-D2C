@@ -185,7 +185,7 @@ export async function loadOpenOfferByTokenId(tokenId: string): Promise<
   }
   if (offer.status === "cancelled") return { ok: false, status: 410, error: "Tilbudet er avbrutt" };
   const [survey] = await db.select().from(surveys).where(eq(surveys.id, offer.surveyId)).limit(1);
-  return { ok: true, offer, surveyTitle: survey?.title ?? "Royal Tan-undersøkelse" };
+  return { ok: true, offer, surveyTitle: survey?.title ?? "Ditt Produkt-undersøkelse" };
 }
 
 /** Konverterer en åpen UGC-innsending til en kø-rad (idempotent). */
@@ -265,7 +265,7 @@ export async function listOffersForCustomer(args: {
   const modByOffer = new Map(ugcList.map((u) => [u.offerId, u.moderationStatus as "pending" | "approved" | "rejected"]));
   return rows.map((r) => ({
     ...r,
-    surveyTitle: surveyTitles.get(r.surveyId) ?? "Royal Tan-undersøkelse",
+    surveyTitle: surveyTitles.get(r.surveyId) ?? "Ditt Produkt-undersøkelse",
     resumeToken: r.status === "open" ? reconstructResumeToken(r.tokenId) : null,
     moderationStatus: modByOffer.get(r.id) ?? null,
   }));
@@ -280,7 +280,7 @@ export async function sendOfferConfirmationEmails(opts: {
   surveyTitle: string;
   // Optional per-offerType template-override. Når satt, brukes
   // den spesifiserte templaten i stedet for den generiske
-  // "survey_offer_invitation". Brukes f.eks. av Vita Pura-flyten
+  // "survey_offer_invitation". Brukes f.eks. av Ditt Selskap-flyten
   // for å sende kampanje-spesifikke maler — andre surveys får
   // fortsatt den generiske invitasjonen.
   templateByOfferType?: Record<string, string>;
@@ -315,10 +315,10 @@ function deriveFirstName(email: string): string {
   return local.replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-// Vita Pura-spesifikke offer-templates: image=300 kr, video=500 kr,
+// Ditt Selskap-spesifikke offer-templates: image=300 kr, video=500 kr,
 // interview=intent-registrering (ingen automatisk gavekort). Eksportert
 // så submit-route-en kan velge å bruke dem kun når graf-en signaliserer
-// Vita Pura-flyt (graphMeta.campaign === "vita_pura_satisfaction_2026").
+// Ditt Selskap-flyt (graphMeta.campaign === "vita_pura_satisfaction_2026").
 export const VITA_PURA_OFFER_TEMPLATES: Record<string, string> = {
   image: "survey_offer_step2_image",
   video: "survey_offer_step2_video",
@@ -329,7 +329,7 @@ export const VITA_PURA_OFFER_TEMPLATES: Record<string, string> = {
  * Task #845 — Auto-utstedelse av "umiddelbar" gavekort-belønning når
  * en respons treffer en action-node med
  * `actionPayload.autoIssueOre: number`. Brukes for 100 kr-takk-kortet i
- * Vita Pura-undersøkelsen. Idempotent på (issueSource, sourceId) der
+ * Ditt Selskap-undersøkelsen. Idempotent på (issueSource, sourceId) der
  * sourceId = `<responseId>:<nodeId>`.
  */
 export async function issueAutoRewardsForResponse(args: {

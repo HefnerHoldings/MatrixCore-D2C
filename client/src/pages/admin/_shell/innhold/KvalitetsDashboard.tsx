@@ -433,7 +433,7 @@ export default function KvalitetsDashboard() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Kvalitets-dashboard"]}
       pageTitle="Kvalitets-dashboard"

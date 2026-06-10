@@ -946,7 +946,7 @@ export default function Bundles() {
     <>
       <NerveShell
         activeHub="nettbutikk"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="MATRIX"
         pageCrumbs={["Nettbutikk", "Bundles & kit"]}
         pageTitle={t("inventory.bundles.title")}

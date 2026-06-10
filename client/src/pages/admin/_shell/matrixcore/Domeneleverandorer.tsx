@@ -112,7 +112,7 @@ export default function Domeneleverandorer() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Domeneleverandører"]}
       pageTitle="Domeneleverandører"

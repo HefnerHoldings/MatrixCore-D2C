@@ -223,7 +223,7 @@ async function getResendCredentials(): Promise<ResendCredentials> {
   }
   const apiKey = settings.api_key;
   if (!apiKey) throw new EmailDispatcherError("Resend not connected", "no_resend");
-  cachedResend = { apiKey, fromEmail: settings.from_email ?? "Royal Tan <noreply@betakaroten.plus>" };
+  cachedResend = { apiKey, fromEmail: settings.from_email ?? "Ditt Produkt <noreply@betakaroten.plus>" };
   return cachedResend;
 }
 
@@ -302,7 +302,7 @@ function buildVariableSet(args: {
   // hentes nedenfor om ctx mangler. (Synkron her — vi henter fra
   // FRONT_BRAND_FALLBACK.brandName for å unngå async i denne hjelperen.)
   out.brandName = args.ctx?.front.name ?? FRONT_BRAND_FALLBACK.brandName;
-  out.companyName = args.ctx?.company?.name ?? "Vita Pura AS";
+  out.companyName = args.ctx?.company?.name ?? "Ditt Selskap AS";
   out.companyOrgNumber = args.ctx?.company?.orgNumber ?? "";
   out.supportEmail = args.ctx?.emailSender?.replyToEmail ?? args.ctx?.company?.email ?? "support@vitapura.com";
   out.minSideUrl = `${baseUrl}/min-side`;

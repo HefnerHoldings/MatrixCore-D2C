@@ -173,7 +173,7 @@ export default function Anmeldelser() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Anmeldelser"]}
       pageTitle={t("reviews.page.title")}

@@ -343,7 +343,7 @@ export function buildOrderConfirmationEmailParams(
     customerEmail: ctx.orderData.email,
     firstName: ctx.orderData.firstName,
     orderNumber: `RT-${wooOrderId}`,
-    productName: "Royal Tan — 30 dagers forbruk",
+    productName: "Ditt Produkt — 30 dagers forbruk",
     productDescription: "Velkomstpakke",
     productPrice: 179,
     shippingPrice: 49,

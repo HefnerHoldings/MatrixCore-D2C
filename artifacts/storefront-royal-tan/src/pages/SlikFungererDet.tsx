@@ -1,9 +1,9 @@
 export default function SlikFungererDet() {
   return (
     <article className="rt-article-prose" data-testid="page-slik-fungerer-det">
-      <h1>Slik fungerer Royal Tan</h1>
+      <h1>Slik fungerer Ditt Produkt</h1>
       <p>
-        Royal Tan er en moderne selvbruning som gir deg en naturlig solbrun
+        Ditt Produkt er en moderne selvbruning som gir deg en naturlig solbrun
         farge på 6–8 timer. Den aktive ingrediensen DHA reagerer med det
         ytterste laget av huden og danner pigment akkurat som sollys gjør —
         bare uten UV-strålene.

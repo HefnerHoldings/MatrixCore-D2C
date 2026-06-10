@@ -6,7 +6,7 @@ import { webSearch } from "./web-search-helper";
 import { logger } from "./logger";
 import { createAdminNotification } from "./notifications";
 
-const BRAND_VARIANTS = ["Royal Tan", "betakaroten.plus", "betakaroten+", "Betakaroten Plus"];
+const BRAND_VARIANTS = ["Ditt Produkt", "betakaroten.plus", "betakaroten+", "Betakaroten Plus"];
 const OWN_DOMAINS = ["betakaroten.plus"];
 
 const SEED_COMPETITORS = [
@@ -429,7 +429,7 @@ export async function checkBrandMentions(): Promise<number> {
 export async function classifyMentionSentiment(mentionId: string, snippet: string): Promise<string> {
   try {
     const result = await callAI({
-      messages: [{ role: "user", content: `Klassifiser sentimentet i denne teksten om Royal Tan / betakaroten som enten "positive", "neutral", eller "negative". Svar KUN med ett ord.\n\nTekst: "${snippet}"` }],
+      messages: [{ role: "user", content: `Klassifiser sentimentet i denne teksten om Ditt Produkt / betakaroten som enten "positive", "neutral", eller "negative". Svar KUN med ett ord.\n\nTekst: "${snippet}"` }],
       maxTokens: 10,
       temperature: 0,
     });
@@ -752,7 +752,7 @@ export async function generateAISummary(): Promise<string> {
   try {
     const result = await callAI({
       system: "Du er en norsk SEO-ekspert. Analyser dataene og gi en kort ukentlig oppsummering med nøkkelinnsikter, forbedringer, nedganger, konkurrenttrusler og anbefalte tiltak. Svar på norsk. Maks 500 ord.",
-      messages: [{ role: "user", content: `Her er Royal Tan sin AI-synlighetsdata:\n${dataContext}` }],
+      messages: [{ role: "user", content: `Her er Ditt Produkt sin AI-synlighetsdata:\n${dataContext}` }],
       maxTokens: 800,
       temperature: 0.5,
     });

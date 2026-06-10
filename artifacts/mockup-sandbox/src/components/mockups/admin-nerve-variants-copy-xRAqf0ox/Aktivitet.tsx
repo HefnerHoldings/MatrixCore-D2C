@@ -118,7 +118,7 @@ export default function Aktivitet() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Aktivitets-strøm"]}
       pageTitle="Aktivitets-strøm"

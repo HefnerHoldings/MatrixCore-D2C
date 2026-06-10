@@ -1,4 +1,4 @@
-// Task #623 — Royal Tan landings-side per kampanje-slug.
+// Task #623 — Ditt Produkt landings-side per kampanje-slug.
 //
 // Henter `landing/:slug` fra storefront-V1 via SDK og rendrer hver
 // blokk via `LandingBlocks`. Blokk-typer som ikke gjenkjennes ignoreres

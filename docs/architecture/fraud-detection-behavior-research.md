@@ -1,6 +1,6 @@
 # Svindeloppdaging: adferd på siden + tiltak ved checkout
 
-Forskningsnotat for matrixCORE / Royal Tan
+Forskningsnotat for matrixCORE / Ditt Produkt
 Sist oppdatert: 29. april 2026
 
 ---

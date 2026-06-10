@@ -170,7 +170,7 @@ export default function BundlesInnsikt() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Bundles & kit", "Innsikt"]}
       pageTitle="Bundle-innsikt"

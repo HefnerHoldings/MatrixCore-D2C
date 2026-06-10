@@ -25,9 +25,9 @@ function AttributeBarometer({ label, value, max = 5 }: { label: string; value: n
 }
 
 const MOCK_REVIEWS = [
-  { id: "1", customerName: "Kristine S.", rating: 5, title: "Fantastisk resultat!", content: "Etter 3 uker med Royal Tan merker jeg en tydelig forskjell. Huden har fått en naturlig, gylden glød som ser sunn og fin ut. Anbefaler sterkt!", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 4, opplevdVerdi: 5, helpfulCount: 12, createdAt: "2026-03-15", hasVideo: false },
+  { id: "1", customerName: "Kristine S.", rating: 5, title: "Fantastisk resultat!", content: "Etter 3 uker med Ditt Produkt merker jeg en tydelig forskjell. Huden har fått en naturlig, gylden glød som ser sunn og fin ut. Anbefaler sterkt!", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 4, opplevdVerdi: 5, helpfulCount: 12, createdAt: "2026-03-15", hasVideo: false },
   { id: "2", customerName: "Thomas M.", rating: 4, title: "God start", content: "Har brukt produktet i to uker nå. Merker at huden ser sunnere ut, men gløden har ikke kommet helt ennå. Gir det litt mer tid.", verifiedPurchase: true, gyllenGlod: 3, hudkvalitet: 4, opplevdVerdi: 4, helpfulCount: 5, createdAt: "2026-03-20", hasVideo: true },
-  { id: "3", customerName: "Ida K.", rating: 5, title: "Beste tilskuddet!", content: "Har prøvd mange betakarotentilskudd, men Royal Tan er det beste. Magen tåler det godt og resultatet kommer raskt.", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 5, opplevdVerdi: 4, helpfulCount: 8, createdAt: "2026-03-28", hasVideo: false },
+  { id: "3", customerName: "Ida K.", rating: 5, title: "Beste tilskuddet!", content: "Har prøvd mange betakarotentilskudd, men Ditt Produkt er det beste. Magen tåler det godt og resultatet kommer raskt.", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 5, opplevdVerdi: 4, helpfulCount: 8, createdAt: "2026-03-28", hasVideo: false },
 ];
 
 export function ReviewPage() {
@@ -73,7 +73,7 @@ export function ReviewPage() {
               <span className="text-[#D4AF37]">ROYAL</span>{" "}
               <span className="text-[#1C1C1C]">TAN</span>
             </span>
-            <span className="text-[8px] text-stone-400 uppercase tracking-[0.2em] mt-2">by Vita Pura</span>
+            <span className="text-[8px] text-stone-400 uppercase tracking-[0.2em] mt-2">by Ditt Selskap</span>
           </div>
           <nav className="hidden md:flex items-center gap-6 text-sm text-stone-500">
             <span className="hover:text-[#1C1C1C] cursor-pointer">Hjem</span>
@@ -90,7 +90,7 @@ export function ReviewPage() {
           <img src="/__mockup/images/review-hero-sunbathing.png" alt="Summer lifestyle" className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-[#FAF8F5]" />
           <div className="absolute bottom-4 right-8 w-[140px] h-[190px] z-10 hidden md:block">
-            <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan" className="w-full h-full object-contain drop-shadow-2xl" />
+            <img src="/__mockup/images/rt-bottle-box.png" alt="Ditt Produkt" className="w-full h-full object-contain drop-shadow-2xl" />
           </div>
           <div className="absolute inset-0 flex items-center justify-center z-10">
             <div className="text-center">
@@ -98,7 +98,7 @@ export function ReviewPage() {
                 Ekte <span className="text-[#E5C76B]">erfaringer</span>
               </h1>
               <p className="text-white/80 text-lg drop-shadow-md max-w-xl mx-auto">
-                Del din opplevelse med Royal Tan
+                Del din opplevelse med Ditt Produkt
               </p>
             </div>
           </div>
@@ -110,7 +110,7 @@ export function ReviewPage() {
         {showForm && (
           <div className="mb-16 max-w-5xl mx-auto relative">
             <div className="absolute -right-4 top-16 w-[280px] h-[380px] z-10 hidden lg:block">
-              <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan" className="w-full h-full object-contain drop-shadow-[0_12px_40px_rgba(0,0,0,0.2)]" />
+              <img src="/__mockup/images/rt-bottle-box.png" alt="Ditt Produkt" className="w-full h-full object-contain drop-shadow-[0_12px_40px_rgba(0,0,0,0.2)]" />
             </div>
             <div className="bg-white rounded-2xl border border-stone-200 shadow-lg shadow-stone-200/50 overflow-hidden max-w-2xl">
               <div className="bg-gradient-to-r from-[#1C1C1C] to-[#2a2a2a] px-8 py-5">
@@ -159,7 +159,7 @@ export function ReviewPage() {
 
                 <div className="mb-4">
                   <label className="block text-sm text-stone-600 mb-1.5 font-medium">Din erfaring *</label>
-                  <textarea rows={4} value="Har brukt Royal Tan i ca. 3 uker nå og merker tydelig forskjell på hudtonen. Fin naturlig glød uten å se kunstig ut." className="w-full bg-white border border-stone-200 rounded-xl px-4 py-3 text-[#1C1C1C] placeholder-stone-400 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/20 transition-all resize-none" placeholder="Fortell oss om din opplevelse med Royal Tan..." readOnly />
+                  <textarea rows={4} value="Har brukt Ditt Produkt i ca. 3 uker nå og merker tydelig forskjell på hudtonen. Fin naturlig glød uten å se kunstig ut." className="w-full bg-white border border-stone-200 rounded-xl px-4 py-3 text-[#1C1C1C] placeholder-stone-400 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/20 transition-all resize-none" placeholder="Fortell oss om din opplevelse med Ditt Produkt..." readOnly />
                 </div>
 
                 <div className="mb-6">
@@ -183,7 +183,7 @@ export function ReviewPage() {
                           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${includeVideo ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-[#D4AF37]/10 text-[#D4AF37]"}`}>500 kr gavekort</span>
                         </div>
                         <p className={`text-xs leading-relaxed ${includeVideo ? "text-stone-400" : "text-stone-500"}`}>
-                          Del en kort video (30-120 sek) der du forteller om din opplevelse. Ved godkjent video mottar du et gavekort på <strong className={includeVideo ? "text-[#D4AF37]" : "text-[#D4AF37]"}>500 kr</strong> som kan brukes hos Vita Pura og Virena.
+                          Del en kort video (30-120 sek) der du forteller om din opplevelse. Ved godkjent video mottar du et gavekort på <strong className={includeVideo ? "text-[#D4AF37]" : "text-[#D4AF37]"}>500 kr</strong> som kan brukes hos Ditt Selskap og Virena.
                         </p>
                       </div>
                       <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 mt-1 ${includeVideo ? "border-[#D4AF37] bg-[#D4AF37]" : "border-stone-300"}`}>
@@ -209,7 +209,7 @@ export function ReviewPage() {
                 </div>
 
                 <div className="flex items-center justify-between py-3 px-1 mb-4">
-                  <span className="text-stone-400 text-sm">Ville du anbefalt Royal Tan til en venn?</span>
+                  <span className="text-stone-400 text-sm">Ville du anbefalt Ditt Produkt til en venn?</span>
                   <div className="flex items-center gap-2">
                     <button onClick={() => setVilleAnbefalt(true)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${villeAnbefalt ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-stone-100 text-stone-400 hover:bg-stone-200"}`}>Ja</button>
                     <button onClick={() => setVilleAnbefalt(false)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${!villeAnbefalt ? "bg-stone-600 text-white" : "bg-stone-100 text-stone-400 hover:bg-stone-200"}`}>Nei</button>
@@ -223,7 +223,7 @@ export function ReviewPage() {
                       <strong className="text-[#1C1C1C]">Tekstanmeldelse:</strong> Rabattkode på <strong className="text-[#D4AF37]">100 kr</strong> — uansett positiv eller negativ.
                     </p>
                     <p className="text-stone-600 text-sm leading-relaxed mt-1">
-                      <strong className="text-[#1C1C1C]">Videoanmeldelse:</strong> Gavekort på <strong className="text-[#D4AF37]">500 kr</strong> hos Vita Pura & Virena ved godkjent video.
+                      <strong className="text-[#1C1C1C]">Videoanmeldelse:</strong> Gavekort på <strong className="text-[#D4AF37]">500 kr</strong> hos Ditt Selskap & Virena ved godkjent video.
                     </p>
                     <p className="text-stone-400 text-xs mt-2">Alle anmeldelser vurderes av AI for en upartisk og saklig gjennomgang.</p>
                   </div>
@@ -348,7 +348,7 @@ export function ReviewPage() {
         <div className="text-center mt-16 mb-8">
           <a href="#" className="inline-flex items-center gap-2 px-8 py-3.5 bg-gradient-to-r from-[#D4AF37] via-[#E5C76B] to-[#D4AF37] text-[#1C1C1C] font-bold rounded-full shadow-lg shadow-[#D4AF37]/25 hover:shadow-[#D4AF37]/40 transition-all">
             <ShoppingCart size={18} />
-            Bestill Royal Tan
+            Bestill Ditt Produkt
           </a>
         </div>
       </div>
@@ -369,7 +369,7 @@ export function ReviewPage() {
             ))}
           </div>
           <div className="text-center border-t border-stone-800 pt-6">
-            <p className="text-stone-500 text-sm">© 2026 Royal Tan™ — Vita Pura AS</p>
+            <p className="text-stone-500 text-sm">© 2026 Ditt Produkt™ — Ditt Selskap AS</p>
           </div>
         </div>
       </div>

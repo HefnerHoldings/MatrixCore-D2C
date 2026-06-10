@@ -17,7 +17,7 @@ test("buildRefundBreakdownHtml: NOK→EUR rendrer linje + total i begge valutaer
     orderNumber: "RT-1234",
     refundReference: "REF-2026-000123",
     lines: [
-      { productName: "Royal Tan 60 kapsler", quantity: 2, lineAmountOre: 69800 },
+      { productName: "Ditt Produkt 60 kapsler", quantity: 2, lineAmountOre: 69800 },
     ],
     totalAmountOre: 69800,
     baseCurrency: "NOK",
@@ -25,7 +25,7 @@ test("buildRefundBreakdownHtml: NOK→EUR rendrer linje + total i begge valutaer
     rateAtOrderDate: 0.087,
     locale: "nb-NO",
   });
-  assert.match(html, /Royal Tan 60 kapsler/);
+  assert.match(html, /Ditt Produkt 60 kapsler/);
   assert.match(html, /× 2/);
   // Bokført sum i NOK skal være første beløp.
   assert.match(html, /kr/);
@@ -39,7 +39,7 @@ test("buildRefundBreakdownHtml: samme valuta → tom streng", () => {
   const html = buildRefundBreakdownHtml({
     orderNumber: "RT-1234",
     refundReference: null,
-    lines: [{ productName: "Royal Tan 60 kapsler", quantity: 1, lineAmountOre: 39900 }],
+    lines: [{ productName: "Ditt Produkt 60 kapsler", quantity: 1, lineAmountOre: 39900 }],
     totalAmountOre: 39900,
     baseCurrency: "NOK",
     displayCurrency: "NOK",
@@ -93,7 +93,7 @@ test("generateRefundReceiptPdf: produserer en gyldig PDF-buffer", async () => {
   const buf = await generateRefundReceiptPdf({
     orderNumber: "RT-1234",
     refundReference: "REF-1",
-    lines: [{ productName: "Royal Tan", quantity: 1, lineAmountOre: 39900 }],
+    lines: [{ productName: "Ditt Produkt", quantity: 1, lineAmountOre: 39900 }],
     totalAmountOre: 39900,
     baseCurrency: "NOK",
     displayCurrency: "EUR",

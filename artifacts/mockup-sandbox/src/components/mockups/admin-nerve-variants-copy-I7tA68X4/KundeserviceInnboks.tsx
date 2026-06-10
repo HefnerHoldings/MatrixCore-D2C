@@ -127,7 +127,7 @@ export default function KundeserviceInnboks() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Kundeservice-innboks"]}
       pageTitle="Kundeservice-innboks"

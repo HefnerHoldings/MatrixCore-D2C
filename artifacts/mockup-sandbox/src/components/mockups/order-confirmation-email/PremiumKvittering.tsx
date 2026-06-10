@@ -15,7 +15,7 @@ export function PremiumKvittering() {
               </h1>
               <div style={{ width: 40, height: 1, background: "linear-gradient(to left, transparent, #D4AF37)" }} />
             </div>
-            <p style={{ color: "#777", margin: 0, fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+            <p style={{ color: "#777", margin: 0, fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Ditt Selskap</p>
           </div>
 
           <div style={{ position: "relative", width: "100%", height: 180, overflow: "hidden" }}>
@@ -80,11 +80,11 @@ export function PremiumKvittering() {
             
             <div style={{ display: "flex", gap: 20, marginBottom: 20 }}>
               <div style={{ width: 60, height: 80, background: "#fff", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #f0ebe3" }}>
-                <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan" style={{ width: "80%", height: "auto" }} />
+                <img src="/__mockup/images/rt-bottle-box.png" alt="Ditt Produkt" style={{ width: "80%", height: "auto" }} />
               </div>
               <div style={{ flex: 1 }}>
                 <p style={{ margin: "0 0 4px", fontSize: 15, fontWeight: 600, color: "#1C1C1C", fontFamily: "'Playfair Display', Georgia, serif" }}>
-                  Royal Tan — 30 dagers forbruk
+                  Ditt Produkt — 30 dagers forbruk
                 </p>
                 <p style={{ margin: "0 0 8px", fontSize: 13, color: "#666" }}>Velkomstpakke</p>
                 <p style={{ margin: 0, fontSize: 14, color: "#1C1C1C" }}>kr 179,-</p>
@@ -145,7 +145,7 @@ export function PremiumKvittering() {
         {/* Footer */}
         <div style={{ background: "#FAF8F5", padding: "24px 40px", textAlign: "center", borderTop: "1px solid #e8e4de" }}>
           <p style={{ color: "#999", fontSize: 11, margin: "0 0 8px", lineHeight: 1.5 }}>
-            Denne e-posten ble sendt til deg i forbindelse med din bestilling hos Royal Tan.
+            Denne e-posten ble sendt til deg i forbindelse med din bestilling hos Ditt Produkt.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 16, marginBottom: 12 }}>
             <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Kjøpsbetingelser</a>
@@ -155,7 +155,7 @@ export function PremiumKvittering() {
             <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Angrerett</a>
           </div>
           <p style={{ color: "#999", fontSize: 10, margin: 0, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-            © 2026 Royal Tan — Vita Pura AS
+            © 2026 Ditt Produkt — Ditt Selskap AS
           </p>
         </div>
 

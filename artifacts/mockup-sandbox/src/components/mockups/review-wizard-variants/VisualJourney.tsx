@@ -13,7 +13,7 @@ export function VisualJourney() {
   // Step 2 Data
   const [totalVurdering, setTotalVurdering] = useState(5);
   const [tittel, setTittel] = useState("Fantastisk glød på kort tid!");
-  const [anmeldelse, setAnmeldelse] = useState("Jeg har prøvd mange forskjellige betakaroten-produkter, men Royal Tan er uten tvil det beste. Magen tåler det kjempegodt, og fargen er utrolig fin og naturlig.");
+  const [anmeldelse, setAnmeldelse] = useState("Jeg har prøvd mange forskjellige betakaroten-produkter, men Ditt Produkt er uten tvil det beste. Magen tåler det kjempegodt, og fargen er utrolig fin og naturlig.");
   const [anbefale, setAnbefale] = useState<boolean | null>(true);
   const [bilder, setBilder] = useState<string[]>([]);
 
@@ -120,7 +120,7 @@ export function VisualJourney() {
           <div className="animate-in fade-in slide-in-from-right-4 duration-500">
             <div className="text-center mb-8">
               <h2 className="text-2xl font-['Playfair_Display'] font-semibold mb-2">Din produktopplevelse</h2>
-              <p className="text-sm text-stone-500">Hva likte du best med Royal Tan?</p>
+              <p className="text-sm text-stone-500">Hva likte du best med Ditt Produkt?</p>
             </div>
 
             <div className="space-y-8">
@@ -155,7 +155,7 @@ export function VisualJourney() {
               </div>
 
               <div className="bg-white p-6 rounded-2xl shadow-sm border border-[#D4AF37]/30 bg-gradient-to-b from-white to-[#D4AF37]/5">
-                <label className="block text-sm font-medium mb-2">Hva var det BESTE med Royal Tan?</label>
+                <label className="block text-sm font-medium mb-2">Hva var det BESTE med Ditt Produkt?</label>
                 <textarea
                   value={besteTing}
                   onChange={(e) => setBesteTing(e.target.value)}
@@ -173,7 +173,7 @@ export function VisualJourney() {
             <div className="text-center mb-6 relative">
               <div className="w-20 h-20 mx-auto mb-4 relative">
                 <div className="absolute inset-0 bg-[#D4AF37]/20 rounded-full blur-xl" />
-                <img src="/__mockup/images/bottle.png" alt="Royal Tan Bottle" className="w-full h-full object-contain relative z-10" />
+                <img src="/__mockup/images/bottle.png" alt="Ditt Produkt Bottle" className="w-full h-full object-contain relative z-10" />
               </div>
               <h2 className="text-2xl font-['Playfair_Display'] font-semibold mb-2">Din totalvurdering</h2>
               <p className="text-sm text-stone-500">Nå som du har tenkt på det beste, hva er helhetsinntrykket ditt?</p>
@@ -207,7 +207,7 @@ export function VisualJourney() {
                 </div>
 
                 <div className="bg-stone-50 rounded-xl p-5 border border-stone-200">
-                  <p className="text-sm font-medium mb-3 text-center">Ville du anbefalt Royal Tan til en venn?</p>
+                  <p className="text-sm font-medium mb-3 text-center">Ville du anbefalt Ditt Produkt til en venn?</p>
                   <div className="flex gap-3">
                     <button
                       onClick={() => setAnbefale(true)}

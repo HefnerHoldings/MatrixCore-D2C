@@ -470,10 +470,10 @@ export function getAnmeldelseDrawerData(record: AnmeldelseRecord): AnmeldelseDra
   }
 
   const aiUtkast = record.ai === "Banneord"
-    ? `Hei ${fornavn}! Takk for at du tok deg tid. Vi forstår at opplevelsen ikke ble som forventet og vil gjerne høre mer — vårt team tar kontakt direkte. Mvh Royal Tan`
+    ? `Hei ${fornavn}! Takk for at du tok deg tid. Vi forstår at opplevelsen ikke ble som forventet og vil gjerne høre mer — vårt team tar kontakt direkte. Mvh Ditt Produkt`
     : record.ai === "Sjekk"
-    ? `Hei ${fornavn}! Takk for tilbakemeldingen — vi setter pris på at du delte opplevelsen din. Vi tar punktene med oss og kommer tilbake hvis vi trenger mer info. Mvh Royal Tan`
-    : `Hei ${fornavn}! Tusen takk for tilbakemeldingen — så fint å høre at du er fornøyd. Vi setter stor pris på at du tok deg tid til å dele opplevelsen. Mvh Royal Tan`;
+    ? `Hei ${fornavn}! Takk for tilbakemeldingen — vi setter pris på at du delte opplevelsen din. Vi tar punktene med oss og kommer tilbake hvis vi trenger mer info. Mvh Ditt Produkt`
+    : `Hei ${fornavn}! Tusen takk for tilbakemeldingen — så fint å høre at du er fornøyd. Vi setter stor pris på at du tok deg tid til å dele opplevelsen. Mvh Ditt Produkt`;
 
   return {
     kunde: { status, ordre: ordreAntall, snittRating: `${snittRating} ★` },
@@ -515,19 +515,19 @@ function aiUtkastForSak(record: SakRecord, rng: () => number): string {
   const fornavn = (record.navn ?? "").split(" ")[0];
   switch (record.tag) {
     case "Frakt":
-      return `Hei ${fornavn}! Sporings-link ble dessverre ikke sendt automatisk. Pakken din (${record.id}) er nå hos Posten — link: postnord.no/spor/${genererSporingsNr(rng)}. Den leveres tirsdag 28. apr. Beklager bryderiet! Mvh Royal Tan`;
+      return `Hei ${fornavn}! Sporings-link ble dessverre ikke sendt automatisk. Pakken din (${record.id}) er nå hos Posten — link: postnord.no/spor/${genererSporingsNr(rng)}. Den leveres tirsdag 28. apr. Beklager bryderiet! Mvh Ditt Produkt`;
     case "Ordre":
-      return `Hei ${fornavn}! Vi har sett på ordren din (${record.id}) og kan bekrefte at endringen er registrert. Den nye leveringen sendes innen 24 t. Si fra om du trenger noe mer! Mvh Royal Tan`;
+      return `Hei ${fornavn}! Vi har sett på ordren din (${record.id}) og kan bekrefte at endringen er registrert. Den nye leveringen sendes innen 24 t. Si fra om du trenger noe mer! Mvh Ditt Produkt`;
     case "Refusjon":
-      return `Hei ${fornavn}! Beklager forsinkelsen — refusjonen din ble manuelt frigitt nå og skal være på kontoen innen 1–2 virkedager. Vi har lagt på 100 kr i kompensasjon som vil komme på neste ordre. Mvh Royal Tan`;
+      return `Hei ${fornavn}! Beklager forsinkelsen — refusjonen din ble manuelt frigitt nå og skal være på kontoen innen 1–2 virkedager. Vi har lagt på 100 kr i kompensasjon som vil komme på neste ordre. Mvh Ditt Produkt`;
     case "Abonnement":
-      return `Hei ${fornavn}! Abonnementet ditt er nå pauset frem til du selv velger å gjenåpne det fra "Min konto". Ingen flere leveranser belastes. Si fra om vi kan hjelpe med noe annet! Mvh Royal Tan`;
+      return `Hei ${fornavn}! Abonnementet ditt er nå pauset frem til du selv velger å gjenåpne det fra "Min konto". Ingen flere leveranser belastes. Si fra om vi kan hjelpe med noe annet! Mvh Ditt Produkt`;
     case "Produkt":
-      return `Hei ${fornavn}! Godt spørsmål — produktet er trygt å bruke som beskrevet, og du finner full bruksanvisning på produktsiden. Vi har sendt deg en lenke på e-post med ekstra tips. Mvh Royal Tan`;
+      return `Hei ${fornavn}! Godt spørsmål — produktet er trygt å bruke som beskrevet, og du finner full bruksanvisning på produktsiden. Vi har sendt deg en lenke på e-post med ekstra tips. Mvh Ditt Produkt`;
     case "Gavekort":
-      return `Hei ${fornavn}! Gavekortet ditt er fortsatt gyldig og har full saldo. Det ble sjekket nå og kan brukes ved neste kjøp på royaltan.no. Mvh Royal Tan`;
+      return `Hei ${fornavn}! Gavekortet ditt er fortsatt gyldig og har full saldo. Det ble sjekket nå og kan brukes ved neste kjøp på royaltan.no. Mvh Ditt Produkt`;
     default:
-      return `Hei ${fornavn}! Takk for at du tok kontakt — vi har sett på saken din (${record.id}) og kommer tilbake med en oppdatering innen kort tid. Mvh Royal Tan`;
+      return `Hei ${fornavn}! Takk for at du tok kontakt — vi har sett på saken din (${record.id}) og kommer tilbake med en oppdatering innen kort tid. Mvh Ditt Produkt`;
   }
 }
 

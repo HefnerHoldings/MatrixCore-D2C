@@ -487,10 +487,10 @@ export function getAnmeldelseDrawerData(record: AnmeldelseRecord): AnmeldelseDra
   }
 
   const aiUtkast = record.ai === "Banneord"
-    ? `Hei ${fornavn}! Takk for at du tok deg tid. Vi forstår at opplevelsen ikke ble som forventet og vil gjerne høre mer — vårt team tar kontakt direkte. Mvh Royal Tan`
+    ? `Hei ${fornavn}! Takk for at du tok deg tid. Vi forstår at opplevelsen ikke ble som forventet og vil gjerne høre mer — vårt team tar kontakt direkte. Mvh Ditt Produkt`
     : record.ai === "Sjekk"
-    ? `Hei ${fornavn}! Takk for tilbakemeldingen — vi setter pris på at du delte opplevelsen din. Vi tar punktene med oss og kommer tilbake hvis vi trenger mer info. Mvh Royal Tan`
-    : `Hei ${fornavn}! Tusen takk for tilbakemeldingen — så fint å høre at du er fornøyd. Vi setter stor pris på at du tok deg tid til å dele opplevelsen. Mvh Royal Tan`;
+    ? `Hei ${fornavn}! Takk for tilbakemeldingen — vi setter pris på at du delte opplevelsen din. Vi tar punktene med oss og kommer tilbake hvis vi trenger mer info. Mvh Ditt Produkt`
+    : `Hei ${fornavn}! Tusen takk for tilbakemeldingen — så fint å høre at du er fornøyd. Vi setter stor pris på at du tok deg tid til å dele opplevelsen. Mvh Ditt Produkt`;
 
   return {
     kunde: { status, ordre: ordreAntall, snittRating: `${snittRating} ★` },

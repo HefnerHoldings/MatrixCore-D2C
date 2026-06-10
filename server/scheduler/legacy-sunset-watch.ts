@@ -2,7 +2,7 @@
 // (`/api/order/create`, `/api/reviews`, `/api/consent`) fortsatt blir
 // truffet av en klient etter at de ble hard 410 Gone.
 //
-// Royal Tan-fronten skal ikke lenger treffe disse — telleren bør ligge
+// Ditt Produkt-fronten skal ikke lenger treffe disse — telleren bør ligge
 // flatt på 0. Hvis vi plutselig ser trafikk er det enten en tredjeparts-
 // integrasjon vi ikke visste om, en cachet bot eller en regress i en
 // nyutrullet klient. I så fall vil vi bli pinget med en gang.
@@ -26,7 +26,7 @@ import { snapshotLegacySunsetHits, type LegacySunsetEndpointSnapshot } from "../
 const TAG = "LegacySunsetWatch";
 
 // Terskel for når 24t-trafikken på en legacy-sti regnes som "noen
-// sitter fast på gammelt API". Royal Tan-fronten skal ligge på 0 hits;
+// sitter fast på gammelt API". Ditt Produkt-fronten skal ligge på 0 hits;
 // 10/24t fanger en cachet klient eller bot uten å bråke på enkelt-
 // nysgjerrighet (curl, manuell test).
 export const LEGACY_SUNSET_ALERT_THRESHOLD = 10;

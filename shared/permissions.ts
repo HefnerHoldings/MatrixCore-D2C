@@ -9,7 +9,7 @@
 //      for permission-sjekker som "kan se kunder på tvers av selskap".
 //
 // En bruker kan ha begge: f.eks. UI-rolle "admin" + tenant-rolle "org_admin"
-// scopet til Vita Pura AS.
+// scopet til Ditt Selskap AS.
 
 export type UserRole = "superadmin" | "admin" | "editor" | "marketer" | "viewer";
 

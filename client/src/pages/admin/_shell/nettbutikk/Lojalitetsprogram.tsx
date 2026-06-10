@@ -463,10 +463,10 @@ export default function Lojalitetsprogram() {
   return (
     <>
     <NerveShell
-      activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX"
+      activeHub="nettbutikk" brand="Ditt Produkt" productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lojalitetsprogram"]}
       pageTitle="Lojalitetsprogram"
-      pageSubtitle={"Royal Tan Club — poeng, nivåer og medlems-fordeler"}
+      pageSubtitle={"Ditt Produkt Club — poeng, nivåer og medlems-fordeler"}
       nav={nav} accent={accent}
       headerActions={
         <>
@@ -488,7 +488,7 @@ export default function Lojalitetsprogram() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Royal Tan Club</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Ditt Produkt Club</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {stats ? `${totalActive} aktive medlemmer · ${stats.champions} VIP · ${stats.loyal} Gull` : "Henter kunde-statistikk…"}
         </div>

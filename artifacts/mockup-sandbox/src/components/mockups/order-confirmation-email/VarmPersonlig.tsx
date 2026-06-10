@@ -15,7 +15,7 @@ export function VarmPersonlig() {
             </h1>
             <div style={{ width: 40, height: 1, background: "linear-gradient(to left, transparent, #D4AF37)" }} />
           </div>
-          <p style={{ color: "#777", margin: 0, fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+          <p style={{ color: "#777", margin: 0, fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Ditt Selskap</p>
         </div>
 
         {/* Hero Image */}
@@ -35,7 +35,7 @@ export function VarmPersonlig() {
           </h2>
           
           <p style={{ color: "#4A4A4A", fontSize: 15, lineHeight: 1.8, margin: "0 0 24px", textAlign: "center" }}>
-            Vi setter utrolig stor pris på at du har valgt Royal Tan. Din bestilling er nå registrert hos oss, og vi gleder oss til å sende din velkomstpakke. Du vil snarlig motta en formell ordrebekreftelse på e-post.
+            Vi setter utrolig stor pris på at du har valgt Ditt Produkt. Din bestilling er nå registrert hos oss, og vi gleder oss til å sende din velkomstpakke. Du vil snarlig motta en formell ordrebekreftelse på e-post.
           </p>
 
           <div style={{ borderTop: "1px solid #F0EBE1", borderBottom: "1px solid #F0EBE1", padding: "24px 0", margin: "32px 0" }}>
@@ -44,9 +44,9 @@ export function VarmPersonlig() {
             </p>
             
             <div style={{ display: "flex", alignItems: "center", gap: 20, backgroundColor: "#FAF8F5", padding: "20px", borderRadius: 8 }}>
-              <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan Produkt" style={{ width: 60, height: "auto", objectFit: "contain" }} />
+              <img src="/__mockup/images/rt-bottle-box.png" alt="Ditt Produkt Produkt" style={{ width: 60, height: "auto", objectFit: "contain" }} />
               <div style={{ flex: 1 }}>
-                <p style={{ margin: "0 0 4px", fontSize: 15, color: "#1C1C1C", fontWeight: 500 }}>Royal Tan velkomstpakke</p>
+                <p style={{ margin: "0 0 4px", fontSize: 15, color: "#1C1C1C", fontWeight: 500 }}>Ditt Produkt velkomstpakke</p>
                 <p style={{ margin: "0 0 8px", fontSize: 13, color: "#666" }}>30 dagers forbruk</p>
                 <p style={{ margin: 0, fontSize: 14, color: "#1C1C1C" }}>kr 179,- <span style={{ color: "#888", fontSize: 12 }}>+ frakt 49 kr</span></p>
               </div>
@@ -75,7 +75,7 @@ export function VarmPersonlig() {
 
           <div style={{ textAlign: "center" }}>
             <p style={{ color: "#1C1C1C", fontSize: 15, margin: "0 0 24px", fontFamily: "'Playfair Display', Georgia, serif", fontStyle: "italic" }}>
-              Med varm hilsen,<br />Teamet i Vita Pura
+              Med varm hilsen,<br />Teamet i Ditt Selskap
             </p>
           </div>
         </div>
@@ -93,7 +93,7 @@ export function VarmPersonlig() {
           
           <div style={{ borderTop: "1px solid #333", paddingTop: 20 }}>
             <p style={{ margin: "0", fontSize: 10 }}>
-              © 2026 Vita Pura AS. Alle rettigheter reservert.
+              © 2026 Ditt Selskap AS. Alle rettigheter reservert.
             </p>
           </div>
         </div>

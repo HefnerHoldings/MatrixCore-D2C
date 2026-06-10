@@ -10,6 +10,7 @@ import {
 } from "../action-catalog";
 
 import { shopifyConnector, shopifyActions, shopifyHandlers } from "./shopify";
+import { woocommerceConnector, woocommerceActions, woocommerceHandlers } from "./woocommerce";
 import { hubspotConnector, hubspotActions, hubspotHandlers } from "./hubspot";
 import { klaviyoConnector, klaviyoActions, klaviyoHandlers } from "./klaviyo";
 import { slackConnector, slackActions, slackHandlers } from "./slack";
@@ -25,6 +26,7 @@ interface ProviderBundle {
 
 const PROVIDERS: ProviderBundle[] = [
   { connector: shopifyConnector, actions: shopifyActions, handlers: shopifyHandlers },
+  { connector: woocommerceConnector, actions: woocommerceActions, handlers: woocommerceHandlers },
   { connector: hubspotConnector, actions: hubspotActions, handlers: hubspotHandlers },
   { connector: klaviyoConnector, actions: klaviyoActions, handlers: klaviyoHandlers },
   { connector: slackConnector, actions: slackActions, handlers: slackHandlers },

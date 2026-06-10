@@ -693,7 +693,7 @@ export default function EngineTenants() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="KOBLINGER"
       pageCrumbs={["MatrixCore", "Koblinger", "Engine-tenants"]}
       pageTitle="Engine-tenants"

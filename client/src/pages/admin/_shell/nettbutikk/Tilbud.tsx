@@ -191,7 +191,7 @@ export default function Tilbud() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Tilbud"]}
       pageTitle="Tilbud / Drafts"

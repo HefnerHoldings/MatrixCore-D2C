@@ -167,7 +167,7 @@ function VideoStoryModal({
               className="flex items-center justify-center gap-2 w-full py-3 bg-gradient-to-r from-[#D4AF37] to-[#C9A432] hover:from-[#C9A432] hover:to-[#B89D2B] text-black font-semibold rounded-lg transition-all"
             >
               <ShoppingCart size={18} />
-              Bestill Royal Tan
+              Bestill Ditt Produkt
             </a>
           </div>
         </div>
@@ -489,7 +489,7 @@ function ReviewForm({ onSuccess }: { onSuccess: () => void }) {
           required
           rows={4}
           className="w-full bg-stone-800 border border-stone-700 rounded-lg px-4 py-2.5 text-white placeholder-stone-500 focus:outline-none focus:border-[#D4AF37] transition-colors resize-none"
-          placeholder="Fortell oss om din opplevelse med Royal Tan..."
+          placeholder="Fortell oss om din opplevelse med Ditt Produkt..."
           data-testid="input-review-content"
         />
       </div>
@@ -640,7 +640,7 @@ export function ReviewSection() {
           className="text-center mb-12"
         >
           <h2 className="text-3xl md:text-4xl font-serif text-white mb-4">
-            Hva kundene sier om <span className="text-[#D4AF37]">Royal Tan</span>
+            Hva kundene sier om <span className="text-[#D4AF37]">Ditt Produkt</span>
           </h2>
           <p className="text-stone-400 max-w-2xl mx-auto mb-6">
             Ekte anmeldelser fra fornøyde kunder som har opplevd fordelene med betakaroten

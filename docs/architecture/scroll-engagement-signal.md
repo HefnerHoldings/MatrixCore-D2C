@@ -17,7 +17,7 @@ signalet:
 | Funksjon | Hva den gjør |
 | --- | --- |
 | `getDeepReadProductSlugs(visitorId, threshold)` | Finner produkt-slug-er der `MAX(scroll_depth_max) >= threshold`. Pages plukkes via regex `/produkt/<slug>` slik at andre sider (kvittering, blogg) ikke teller. |
-| `getDeepReadCategories(visitorId, threshold)` | Mapper slug-er til Vita Pura-kategorier (`royal_tan`, `alpha_man`, …) via `categoryForProduct`. |
+| `getDeepReadCategories(visitorId, threshold)` | Mapper slug-er til Ditt Selskap-kategorier (`royal_tan`, `alpha_man`, …) via `categoryForProduct`. |
 | `hasReachedScrollThreshold(visitorId, threshold)` | Boolsk: passerte besøkende terskelen på minst én produkt-side? |
 
 Standard-tersklene er **50%** ("engasjert leser") og **90%** ("dyptlesende

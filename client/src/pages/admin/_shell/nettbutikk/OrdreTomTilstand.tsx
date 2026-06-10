@@ -16,7 +16,7 @@ export default function OrdreTomTilstand() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={[t("orders.crumbStore"), t("orders.crumbOrders")]}
       pageTitle={t("orders.pageTitle")}

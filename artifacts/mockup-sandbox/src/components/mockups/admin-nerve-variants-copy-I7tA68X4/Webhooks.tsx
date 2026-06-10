@@ -396,7 +396,7 @@ export default function Webhooks() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Webhooks"]}
       pageTitle="Webhooks"

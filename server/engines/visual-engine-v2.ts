@@ -191,7 +191,7 @@ export async function buildBrandContext(): Promise<BrandContext> {
     styleDirective = settings?.imageStyleDirective || "";
   } catch {}
 
-  let productName = "Royal Tan";
+  let productName = "Ditt Produkt";
   let productSummary = "Naturlig betakaroten-kosttilskudd for sunn hud og solbrunhet.";
   let visualPriorityRule: string | null = null;
   let audiences: string[] = ["Norske kvinner 25-55"];

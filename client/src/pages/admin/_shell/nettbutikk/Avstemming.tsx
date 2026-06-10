@@ -220,7 +220,7 @@ export default function Avstemming() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Avstemming", "PSP-avstemming"]}
       pageTitle={t("accounting.reconciliation.title")}

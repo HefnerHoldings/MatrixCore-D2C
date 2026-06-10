@@ -1,6 +1,6 @@
-# Royal Tan — betakaroten.plus
+# Ditt Produkt — betakaroten.plus
 
-> Norwegian luxury e-commerce platform for the Royal Tan beta-carotene supplement, with a full-suite AI-powered admin panel (MatrixCORE), partner portal, and automated content/marketing pipeline.
+> Norwegian luxury e-commerce platform for the Ditt Produkt beta-carotene supplement, with a full-suite AI-powered admin panel (MatrixCORE), partner portal, and automated content/marketing pipeline.
 
 ---
 
@@ -26,13 +26,13 @@ npm run build && npm run start
 
 ## What This Is
 
-Royal Tan is a single-product subscription e-commerce platform selling a beta-carotene supplement in Norway. The platform has four main surfaces:
+Ditt Produkt is a single-product subscription e-commerce platform selling a beta-carotene supplement in Norway. The platform has four main surfaces:
 
 | Surface | URL | Purpose |
 |---|---|---|
 | **Public Website** | `/` | Conversion-focused product pages, blog, landing pages |
 | **MatrixCORE (Admin)** | `/admin` | Full business operations dashboard |
-| **Vita Pura Ads Portal** | `/partner` | External ad partner management portal |
+| **Ditt Selskap Ads Portal** | `/partner` | External ad partner management portal |
 | **Mobile Portal** | `/app/` | Simplified mobile admin interface |
 
 ---
@@ -63,7 +63,7 @@ Royal Tan is a single-product subscription e-commerce platform selling a beta-ca
 │       ├── pages/
 │       │   ├── admin/          # MatrixCORE admin panel
 │       │   ├── landing/        # 7 landing page variants
-│       │   ├── partner/        # Vita Pura partner portal
+│       │   ├── partner/        # Ditt Selskap partner portal
 │       │   ├── portal/         # Mobile admin portal
 │       │   ├── home.tsx        # Main product page
 │       │   ├── bestill.tsx     # Checkout
@@ -203,7 +203,7 @@ Complete partner advertising ecosystem:
 - URL Builder for tracking links and pixel snippets
 - Reports with AI analysis
 
-**Partner portal** (`/partner`, Vita Pura branding):
+**Partner portal** (`/partner`, Ditt Selskap branding):
 - Login with email/password, sees only assigned campaigns
 - Read/write access per campaign via `campaignAccess` JSONB
 - 6 sections: Overview, Campaigns, Ads Builder, URL Builder, Reports, AI Analysis
@@ -333,7 +333,7 @@ Resend and Twilio use Replit Connectors.
 
 ## Design System
 
-### Public Pages (Royal Tan brand)
+### Public Pages (Ditt Produkt brand)
 - Background: `#1C1C1C` / `#0C0C0C`
 - Gold accents: `#D4AF37` / `#E5C76B` / `#C9A432`
 - Font: Playfair Display (serif)
@@ -345,10 +345,10 @@ Resend and Twilio use Replit Connectors.
 - Flat KPI cards
 - Dark `#1C1C1C` only for Orb widget and notifications
 
-### Partner Portal (Vita Pura)
+### Partner Portal (Ditt Selskap)
 - Background: `#0C0C0C`
 - Gold accents (same palette)
-- Vita Pura logo (NOT Royal Tan branding)
+- Ditt Selskap logo (NOT Ditt Produkt branding)
 
 ---
 

@@ -19,7 +19,7 @@ export const blockPatterns: BlockPattern[] = [
         type: "ctaWidget",
         attrs: {
           title: "Klar til å starte?",
-          description: "Bestill Royal Tan med 40% velkomstrabatt.",
+          description: "Bestill Ditt Produkt med 40% velkomstrabatt.",
           buttonText: "Kom i gang",
           buttonUrl: "/bestill",
           style: "primary",
@@ -72,7 +72,7 @@ export const blockPatterns: BlockPattern[] = [
           type: "tableRow",
           content: [
             { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Funksjon" }] }] },
-            { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Royal Tan" }] }] },
+            { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Ditt Produkt" }] }] },
             { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Konkurrent" }] }] },
           ],
         },
@@ -109,7 +109,7 @@ export const blockPatterns: BlockPattern[] = [
     description: "Kundesitat med uthevet stil",
     category: "marketing",
     content: [
-      { type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "\"Etter bare 3 uker med Royal Tan merket jeg en tydelig forskjell. Huden min har fått en naturlig, sunn glød som jeg aldri har oppnådd med selvbruning.\"" }] }] },
+      { type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "\"Etter bare 3 uker med Ditt Produkt merket jeg en tydelig forskjell. Huden min har fått en naturlig, sunn glød som jeg aldri har oppnådd med selvbruning.\"" }] }] },
       { type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: "— Maria K., 34 år, Oslo" }] },
     ],
   },
@@ -140,7 +140,7 @@ export const blockPatterns: BlockPattern[] = [
     content: {
       type: "ctaWidget",
       attrs: {
-        title: "Bestill Royal Tan",
+        title: "Bestill Ditt Produkt",
         description: "Første måned kun 179 kr. Fri frakt, ingen bindingstid.",
         buttonText: "Bestill nå",
         buttonUrl: "/bestill",
@@ -196,7 +196,7 @@ export const blockPatterns: BlockPattern[] = [
     content: {
       type: "testimonialWidget",
       attrs: {
-        quote: "Etter bare 3 uker med Royal Tan merket jeg en tydelig forskjell. Huden min har fått en naturlig, sunn glød!",
+        quote: "Etter bare 3 uker med Ditt Produkt merket jeg en tydelig forskjell. Huden min har fått en naturlig, sunn glød!",
         name: "Maria K.",
         role: "34 år, Oslo",
         imageUrl: "",

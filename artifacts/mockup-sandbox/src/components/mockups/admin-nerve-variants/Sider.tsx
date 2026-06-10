@@ -27,7 +27,7 @@ type PageRow = {
 
 const sider: PageRow[] = [
   { tittel: "Forsiden",                     slug: "/",                  type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "24 820", spark: [18,22,26,28,32,38,42], konv: "4,2 %", endret: "i går" },
-  { tittel: "Om Royal Tan",                 slug: "/om",                type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "8 480",  spark: [12,14,16,18,20,22,24], konv: "2,1 %", endret: "for 2 dager" },
+  { tittel: "Om Ditt Produkt",                 slug: "/om",                type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "8 480",  spark: [12,14,16,18,20,22,24], konv: "2,1 %", endret: "for 2 dager" },
   { tittel: "Slik fungerer det",            slug: "/slik-fungerer-det", type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "12 240", spark: [10,14,18,22,26,30,34], konv: "3,8 %", endret: "for 3 dager" },
   { tittel: "Sommer 2026 — Bronze Glow",    slug: "/sommer-2026",       type: "Landingsside", status: "Publisert", statusTone: "ok",      visn: "18 480", spark: [22,28,34,40,48,52,58], konv: "7,2 %", endret: "for 4 t", abFlag: true },
   { tittel: "VIP-klubb innmelding",         slug: "/vip",               type: "Landingsside", status: "Publisert", statusTone: "ok",      visn: "6 240",  spark: [14,18,22,24,26,30,32], konv: "5,4 %", endret: "i går", abFlag: true },
@@ -72,7 +72,7 @@ export default function Sider() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Sider"]}
       pageTitle="Sider"

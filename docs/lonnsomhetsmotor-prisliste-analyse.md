@@ -368,7 +368,7 @@ recomputeProductSnapshots(): void       // nattlig scheduler-jobb
 
 → Pris-kalkulator: velg produkt, scenario `b2b_contract`, kvantum 200 → returnerer floor-pris og foreslått pris for 20 % margin
 
-> "Kan jeg kjøre 30 % rabatt-kampanje på Royal Tan-serien?"
+> "Kan jeg kjøre 30 % rabatt-kampanje på Ditt Produkt-serien?"
 
 → Kampanje-builder: viser hvilke produkter som tåler det, hvilke som blir ulønnsomme
 

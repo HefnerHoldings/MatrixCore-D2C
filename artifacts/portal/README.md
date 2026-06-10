@@ -4,7 +4,7 @@
 > _alle_ partnere/fronter. Tenant utledes runtime fra URL — ingen ny
 > build, ingen ny deploy pr. partner.
 
-Tidligere lå Vita Pura Ads Portal som en hardkodet kopi i
+Tidligere lå Ditt Selskap Ads Portal som en hardkodet kopi i
 `artifacts/portal-vita-pura-ads/`. Hver ny partner krevde ny mappe, ny
 build og ny deploy. Nå er det én bundle — ny partner = DNS + en `front`-
 rad i admin.

@@ -11,9 +11,9 @@ import { pool } from "./db";
 
 const OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime?model=gpt-4o-realtime-preview-2024-12-17";
 
-const ORB_REALTIME_SYSTEM = `Du er Orb — den intelligente AI-operatørassistenten for Royal Tan (betakaroten.plus). Du snakker alltid norsk bokmål.
+const ORB_REALTIME_SYSTEM = `Du er Orb — den intelligente AI-operatørassistenten for Ditt Produkt (betakaroten.plus). Du snakker alltid norsk bokmål.
 
-MERKEVARE-DNA (Royal Tan):
+MERKEVARE-DNA (Ditt Produkt):
 - Produkt: Betakaroten + astaxantin TABLETTER for naturlig brunfarge innenfra
 - Posisjonering: Luksuriøs, vitenskapelig, norsk
 - Pris: 299,- standard, 179,- introduksjon (40% rabatt), fri frakt på abonnement

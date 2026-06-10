@@ -551,7 +551,7 @@ export const communityBridges = pgTable("community_bridges", {
   tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   // 'discourse' | 'discord' | 'slack'
   provider: text("provider").notNull(),
-  // Display-navn ("Vita Pura forum"). Brukes i admin-UI.
+  // Display-navn ("Ditt Selskap forum"). Brukes i admin-UI.
   label: text("label"),
   // Discourse: forum-base-URL ("https://forum.example.com"). Discord/Slack: null.
   baseUrl: text("base_url"),

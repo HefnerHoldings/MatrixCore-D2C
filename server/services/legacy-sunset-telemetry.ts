@@ -2,7 +2,7 @@
 // 410 Gone via `legacyGone`-middleware (`/api/order/create`,
 // `/api/reviews`, `/api/consent`).
 //
-// Royal Tan-fronten skal ikke lenger treffe disse, men vi vil vite om
+// Ditt Produkt-fronten skal ikke lenger treffe disse, men vi vil vite om
 // en tredjeparts-integrasjon eller cachet bot-trafikk fortsatt prøver.
 // Vi holder en rullerende 24-timers serie (24 timesbøtter) per legacy-
 // sti og en monoton totalteller siden prosess-start. State er per

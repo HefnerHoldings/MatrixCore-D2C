@@ -53,7 +53,7 @@ Tabell `payment_providers`:
 | `secretKey` | server-side; krypteres ved hvile, maskeres i admin-respons |
 | `webhookSecret` | for signaturverifisering |
 | `markets` | tekstliste — markeder denne konnektoren tilbys for; tom = alle |
-| `accountLabel` | menneskelig beskrivelse (f.eks. "Royal Tan AS – test") |
+| `accountLabel` | menneskelig beskrivelse (f.eks. "Ditt Produkt AS – test") |
 | `isActive` | bool |
 
 `PaymentProviderRegistry.resolve(frontId, provider)` velger raden som

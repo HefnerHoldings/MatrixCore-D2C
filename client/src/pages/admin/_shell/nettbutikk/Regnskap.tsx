@@ -129,7 +129,7 @@ export default function Regnskap() {
   const months = ["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des"];
 
   return (
-    <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Regnskap"]} pageTitle="Regnskap" pageSubtitle="NS 4102 · perioder · bank-import" nav={nav} accent={accent}>
+    <NerveShell activeHub="nettbutikk" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["Nettbutikk", "Regnskap"]} pageTitle="Regnskap" pageSubtitle="NS 4102 · perioder · bank-import" nav={nav} accent={accent}>
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label={t("adminPages.regnskap.kpiAccounts")} value={String(accounts.length)} accent={accent} testId="kpi-accounts" />
         <KpiCard label={t("adminPages.regnskap.kpiPeriods")} value={String(periods.length)} accent={accent} testId="kpi-periods" />

@@ -27,7 +27,7 @@ export function LifestyleCTA() {
               
               <img 
                 src={lifestyleImage} 
-                alt="Sharing Royal Tan" 
+                alt="Sharing Ditt Produkt" 
                 loading="lazy"
                 decoding="async"
                 className="w-full h-full object-cover object-top transition-transform duration-1000 group-hover:scale-105"
@@ -39,7 +39,7 @@ export function LifestyleCTA() {
                   "Min favoritt for en sunn og naturlig glød året rundt."
                 </p>
                 <p className="text-[#D4AF37] text-xs font-bold tracking-widest uppercase text-center mt-3">
-                  – Mira, Royal Tan ambassadør
+                  – Mira, Ditt Produkt ambassadør
                 </p>
               </div>
             </div>
@@ -65,7 +65,7 @@ export function LifestyleCTA() {
               Oppdag hemmeligheten bak <span className="italic text-[#D4AF37]">gløden</span>
             </h2>
             
-            <p className="text-stone-600 text-lg mb-10 leading-relaxed">Over 50 tusen nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - Royal Tan er der for deg.</p>
+            <p className="text-stone-600 text-lg mb-10 leading-relaxed">Over 50 tusen nordmenn har allerede oppdaget effekten av Ditt Produkt. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - Ditt Produkt er der for deg.</p>
             
             <div className="space-y-5 mb-12">
               <div className="group flex gap-5 p-5 rounded-xl bg-white border border-stone-100 hover:border-[#D4AF37]/30 hover:shadow-lg hover:shadow-[#D4AF37]/10 transition-all duration-300">

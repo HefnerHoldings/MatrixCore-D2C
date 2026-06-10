@@ -123,7 +123,7 @@ export default function Marketplace() {
   const [tab, setTab] = useState<TabId>(initial.tab);
   const initialVendor = initial.vendor;
   return (
-    <NerveShell activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX" pageCrumbs={["Nettbutikk", "Marketplace"]} pageTitle="Marketplace" pageSubtitle="" nav={nav} accent={accent}>
+    <NerveShell activeHub="nettbutikk" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["Nettbutikk", "Marketplace"]} pageTitle="Marketplace" pageSubtitle="" nav={nav} accent={accent}>
       <div className="flex flex-col gap-4">
         <div className="flex gap-1 border-b border-white/10" data-testid="tabs-marketplace">
           {TABS.map((t) => (

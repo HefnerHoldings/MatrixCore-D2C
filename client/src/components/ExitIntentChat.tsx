@@ -75,7 +75,7 @@ export function ExitIntentChat() {
       setIsOpen(true);
       setMessages([{
         role: "assistant",
-        content: "Hei! Har du spørsmål om Royal Tan? Jeg hjelper gjerne 😊",
+        content: "Hei! Har du spørsmål om Ditt Produkt? Jeg hjelper gjerne 😊",
         timestamp: new Date().toISOString(),
       }]);
     };
@@ -192,7 +192,7 @@ export function ExitIntentChat() {
             backgroundColor: "#4ade80",
           }} />
           <span style={{ fontFamily: "serif", fontWeight: 600, fontSize: "15px" }}>
-            Royal Tan Hjelp
+            Ditt Produkt Hjelp
           </span>
         </div>
         <button

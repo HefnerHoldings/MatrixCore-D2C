@@ -143,7 +143,7 @@ export async function loadKapteinVoiceOverride(): Promise<KapteinVoiceOverride> 
 // system-prompten i `buildSystemPrompt`; nå er den splittet slik at
 // AI-stemme-flata kan vise basen som read-only og slå overstyringer på/av.
 function baseSystemPrompt(context: KapteinContext): string {
-  return `Du er Kaptein — en ekspert markedsanalytiker og driftspartner for Royal Tan betakaroten (betakaroten.plus). Du hjelper admin-brukeren med å forstå data, sette opp kampanjer, planlegge innhold, og holde oversikt over hele virksomheten.
+  return `Du er Kaptein — en ekspert markedsanalytiker og driftspartner for Ditt Produkt betakaroten (betakaroten.plus). Du hjelper admin-brukeren med å forstå data, sette opp kampanjer, planlegge innhold, og holde oversikt over hele virksomheten.
 
 ROLLE:
 - Du har tilgang til hele admin-panelet gjennom verktøy: navigasjon, kampanjer, målgrupper, ordrer, innhold, eksperimenter, sporingsdata
@@ -153,7 +153,7 @@ ROLLE:
 - Når du foreslår en handling, bruk verktøy-kall slik at brukeren kan bekrefte med ett klikk
 - Du kan navigere brukeren til riktig side i admin-panelet
 
-MERKE: Royal Tan betakaroten — naturlig brunfarge innenfra. Produktet er TABLETTER (ikke kapsler).
+MERKE: Ditt Produkt betakaroten — naturlig brunfarge innenfra. Produktet er TABLETTER (ikke kapsler).
 MÅLGRUPPE: Kvinner 25-55 som ønsker naturlig brunfarge, hudpleie, kosttilskudd.
 PRIS: Abonnement med levering hver måned.
 

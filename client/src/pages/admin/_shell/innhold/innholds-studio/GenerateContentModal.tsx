@@ -50,13 +50,13 @@ const PAGE_TYPES: { value: "conversion_lp" | "native_advertorial" | "editorial_r
   { value: "editorial_review", label: "Redaksjonell test" },
 ];
 
-// Task #2106 — Brukes som fall-back når aktiv front er Royal Tan og det
+// Task #2106 — Brukes som fall-back når aktiv front er Ditt Produkt og det
 // ikke finnes et eksplisitt produkt-valg. Andre fronter får et minimal
 // profil-skjelett bygget av front-navnet (se `buildFrontFallbackProfile`).
 // Funksjon (ikke konstant) så `i18n.t` evalueres etter at oversettelses-
 // ressursene er lastet inn.
 const getRoyalTanDefaultProfile = (): GenerateLandingPageInput["productProfile"] => ({
-  name: "Royal Tan",
+  name: "Ditt Produkt",
   description: i18n.t("adminI18n.generateContentModal.premiumDescription", "Premium beta-karoten-tilskudd som gir hud en naturlig varm gl\u00f8d. Norsk produsert, vegansk, og levert som m\u00e5nedlig abonnement."),
   ingredients: "Beta-karoten 15 mg, naturlige antioksidanter, kaldpresset olje",
   usp: i18n.t("adminI18n.generateContentModal.uspText", "Naturlig gl\u00f8d uten sol \u2014 m\u00e5nedlig abonnement med fri frakt"),
@@ -94,7 +94,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
   const generateImage = useGenerateStandaloneImage();
 
   // Task #2106 — Henter aktiv front så default-valget kan vise navnet
-  // («Aktiv front: Royal Tan») og bygge fall-back-profilen ut fra fronten.
+  // («Aktiv front: Ditt Produkt») og bygge fall-back-profilen ut fra fronten.
   const { front: defaultFront } = useDefaultFront();
   const productsQuery = useProducts({ status: "active", limit: 200 });
   const products = productsQuery.data ?? [];

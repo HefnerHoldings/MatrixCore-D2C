@@ -153,7 +153,7 @@ export default function BlokkGalleri() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Blokker", "Galleri"]}
       pageTitle="Blokk-galleri"

@@ -76,3 +76,9 @@ export * from "./schema/revenue-actions";
 
 // Task #2981 — Resend inbound e-post staging-tabell
 export * from "./schema/resend-inbound";
+
+// Task #3500 — WaaS Hosting & Margin Management
+export * from "./schema/tenant-hosting";
+
+// Epic 5 — Eksterne markedsplasser (Amazon / eBay)
+export * from "./schema/external-channels";

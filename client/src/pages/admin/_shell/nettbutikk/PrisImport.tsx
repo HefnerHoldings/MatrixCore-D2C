@@ -108,7 +108,7 @@ export default function PrisImport() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lager", "Pris-import"]}
       pageTitle={t("inventory.priceImport.title")}

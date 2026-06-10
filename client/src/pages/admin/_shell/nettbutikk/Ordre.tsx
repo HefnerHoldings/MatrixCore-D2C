@@ -69,7 +69,7 @@ const CANCELLED_STATUSES = new Set(["cancelled", "refunded", "fraud_held", "fail
 
 // Task #1864 — SLA-konfig: pakke-frist i timer fra ordre opprettet for
 // pendende/processing-statuser. Konstant fram til per-front-config kommer
-// (se docs/architecture/05-3pl-integration.md). 24 t er Royal Tan-default.
+// (se docs/architecture/05-3pl-integration.md). 24 t er Ditt Produkt-default.
 const SLA_PACK_HOURS = 24;
 
 type StatusLabelKey = "new" | "processing" | "shipped" | "delivered" | "partiallyRefunded" | "returned" | "cancelled";
@@ -846,7 +846,7 @@ export default function Ordre() {
     <>
       <NerveShell
         activeHub="nettbutikk"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="MATRIX"
         pageCrumbs={[t("orders.crumbStore"), t("orders.crumbOrders")]}
         pageTitle={t("orders.pageTitle")}

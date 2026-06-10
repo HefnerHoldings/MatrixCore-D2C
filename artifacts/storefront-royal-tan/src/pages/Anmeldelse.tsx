@@ -206,7 +206,7 @@ export default function Anmeldelse() {
   return (
     <section data-testid="page-anmeldelse">
       <h1>Skriv en anmeldelse</h1>
-      <p className="rt-muted">Hjelp andre med ærlige tilbakemeldinger om Royal Tan.</p>
+      <p className="rt-muted">Hjelp andre med ærlige tilbakemeldinger om Ditt Produkt.</p>
 
       <div className="rt-card" style={{ marginBottom: 16, display: "flex", gap: 8 }} data-testid="group-mode-toggle">
         <button
@@ -343,7 +343,7 @@ export default function Anmeldelse() {
               <input id="video-consent" type="checkbox" checked={videoConsent}
                 onChange={(e) => setVideoConsent(e.target.checked)} data-testid="checkbox-video-consent" />
               <label htmlFor="video-consent" style={{ fontSize: 14 }}>
-                Jeg gir Royal Tan tillatelse til å bruke videoen i markedsføring og på nettsiden.
+                Jeg gir Ditt Produkt tillatelse til å bruke videoen i markedsføring og på nettsiden.
               </label>
             </div>
             <div className="rt-form-row" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>

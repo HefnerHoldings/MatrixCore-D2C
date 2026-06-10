@@ -33,7 +33,7 @@ export function CommandCenter() {
                 <span className="text-black font-serif font-bold text-lg">V</span>
               </div>
               <div className="flex flex-col">
-                <span className="text-white font-semibold leading-none tracking-tight">Vita Pura</span>
+                <span className="text-white font-semibold leading-none tracking-tight">Ditt Selskap</span>
                 <span className="text-[10px] text-[#D4AF37] font-medium tracking-widest uppercase leading-none mt-1">Ads Portal</span>
               </div>
             </div>
@@ -71,7 +71,7 @@ export function CommandCenter() {
                   VM
                 </div>
                 <div className="hidden lg:flex flex-col">
-                  <span className="text-sm font-medium text-white leading-none">Vita Pura Media AS</span>
+                  <span className="text-sm font-medium text-white leading-none">Ditt Selskap Media AS</span>
                   <span className="text-xs text-stone-500 leading-none mt-1">Partner ID: #8492</span>
                 </div>
                 <ChevronDown className="h-4 w-4 text-stone-500 ml-1" />

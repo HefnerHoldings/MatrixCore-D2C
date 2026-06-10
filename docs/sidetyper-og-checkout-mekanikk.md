@@ -39,11 +39,11 @@ Alle sider bygges av samme capability-byggeklosser. "Type" er bare en navngitt f
 
 ### Eksempler
 
-- **Royal Tan kampanje-landing-sol** → `landing_single` (kun Royal Tan-solkrem, skjema-bestilling, post-checkout-oppsalg av andre Vita-Pura-produkter)
-- **Royal Tan multi-landing** → `landing_multi` (flere Royal Tan-produkter, fortsatt skjema, ingen handlekurv)
-- **Vita Pura nettbutikk** → `webshop` (full katalog, handlekurv, checkout, abonnement)
+- **Ditt Produkt kampanje-landing-sol** → `landing_single` (kun Ditt Produkt-solkrem, skjema-bestilling, post-checkout-oppsalg av andre Vita-Pura-produkter)
+- **Ditt Produkt multi-landing** → `landing_multi` (flere Ditt Produkt-produkter, fortsatt skjema, ingen handlekurv)
+- **Ditt Selskap nettbutikk** → `webshop` (full katalog, handlekurv, checkout, abonnement)
 - **Hefner Holdings konsern-side** → `website` (om oss, ledige stillinger, blogg — ingen salg)
-- **Royal Tan brand-side** → `website` med `blog`, `catalog` og lenke videre til kjøp på nettbutikken
+- **Ditt Produkt brand-side** → `website` med `blog`, `catalog` og lenke videre til kjøp på nettbutikken
 
 ---
 

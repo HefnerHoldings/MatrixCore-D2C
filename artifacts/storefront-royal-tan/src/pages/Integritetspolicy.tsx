@@ -21,7 +21,7 @@ export default function Integritetspolicy() {
     <article className="rt-article-prose" data-testid="page-integritetspolicy-fallback">
       <h1>Personvernerklæring</h1>
       <p>
-        Royal Tan er behandlingsansvarlig for personopplysningene som
+        Ditt Produkt er behandlingsansvarlig for personopplysningene som
         samles inn på dette nettstedet. Vi behandler dine data i tråd med
         GDPR og norsk personopplysningslov.
       </p>

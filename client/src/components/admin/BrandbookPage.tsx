@@ -950,7 +950,7 @@ export default function BrandbookPage({ brandbookId }: BrandbookPageProps = {}) 
         <div className="bg-white border border-stone-200 p-8 text-center">
           <BookOpen size={32} className="mx-auto text-stone-300 mb-3" />
           <p className="text-sm text-stone-500">{t("content.brandbook.empty.title", "Ingen brandbook opprettet ennå.")}</p>
-          <p className="text-xs text-stone-400 mt-1">{t("content.brandbook.empty.hint", "Gå til Kreativ Intelligens → Produktprofiler og kjør «Seed Royal Tan» for å opprette en.")}</p>
+          <p className="text-xs text-stone-400 mt-1">{t("content.brandbook.empty.hint", "Gå til Kreativ Intelligens → Produktprofiler og kjør «Seed Ditt Produkt» for å opprette en.")}</p>
         </div>
       ) : isLoading ? (
         <div className="flex items-center justify-center py-12"><Loader2 size={20} className="animate-spin text-stone-400" /></div>

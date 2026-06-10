@@ -160,7 +160,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
   const [loadingTrend, setLoadingTrend] = useState(false);
 
   // Hent listen av undersøkelser. Foretrekker en med slug som inneholder
-  // "tilfredshet" eller "vita" — det er Vita Pura-undersøkelsen 2026 som
+  // "tilfredshet" eller "vita" — det er Ditt Selskap-undersøkelsen 2026 som
   // dette dashbordet ble bygget for. Faller ellers tilbake til den senest
   // oppdaterte.
   useEffect(() => {
@@ -254,7 +254,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Innsikt", "Tilfredshet", "Oppsett"]}
       pageTitle={t("reports.satisfaction.title")}

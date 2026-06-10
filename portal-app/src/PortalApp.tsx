@@ -149,7 +149,7 @@ function PortalLogin({ onLogin }: { onLogin: (modules: PortalModule[]) => void }
     <div className="min-h-screen bg-[#0d0d0d] flex items-center justify-center px-4" data-testid="portal-login">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-serif text-[#D4AF37] tracking-wider">Royal Tan</h1>
+          <h1 className="text-2xl font-serif text-[#D4AF37] tracking-wider">Ditt Produkt</h1>
           <p className="text-zinc-500 text-sm mt-1">Mobilportal</p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -230,7 +230,7 @@ function KampanjerView() {
   }, []);
 
   const generatePixel = useCallback((campaign: Campaign) => {
-    const tag = `<!-- Royal Tan Pixel - ${campaign.name} -->\n<img src="https://betakaroten.plus/api/pixel?c=${campaign.id}&src=${campaign.platform}" width="1" height="1" style="display:none" />\n<script>!function(){var p=new URLSearchParams(location.search);if(p.get('utm_campaign')){fetch('/api/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campaign:'${campaign.id}',source:p.get('utm_source'),event:'pageview'})})}}();</script>`;
+    const tag = `<!-- Ditt Produkt Pixel - ${campaign.name} -->\n<img src="https://betakaroten.plus/api/pixel?c=${campaign.id}&src=${campaign.platform}" width="1" height="1" style="display:none" />\n<script>!function(){var p=new URLSearchParams(location.search);if(p.get('utm_campaign')){fetch('/api/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campaign:'${campaign.id}',source:p.get('utm_source'),event:'pageview'})})}}();</script>`;
     setPixelTag(tag);
   }, []);
 
@@ -1064,7 +1064,7 @@ export default function PortalApp() {
     <div className="min-h-screen bg-[#0d0d0d]" data-testid="portal-app">
       <header className="sticky top-0 z-30 bg-[#0d0d0d]/95 backdrop-blur border-b border-zinc-800 px-4 py-3 flex items-center justify-between">
         <div>
-          <h1 className="text-[#D4AF37] font-serif text-base tracking-wider">Royal Tan</h1>
+          <h1 className="text-[#D4AF37] font-serif text-base tracking-wider">Ditt Produkt</h1>
           <p className="text-zinc-600 text-[10px]">Portal</p>
         </div>
         <button

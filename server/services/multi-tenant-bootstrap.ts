@@ -3,17 +3,17 @@
 // Idempotent oppsett som kjøres ved oppstart (etter `ensureDefaultFront`).
 // Garanterer at:
 //   1. Hefner Holdings tenant finnes.
-//   2. Vita Pura AS organization finnes under den.
-//   3. Brands "Vita Pura" og "Royal Tan" finnes under selskapet.
-//   4. Alle eksisterende fronter har `organization_id` satt til Vita Pura AS.
-//   5. `primary_brand_id` er satt for fronter (royal-tan→Royal Tan,
-//      ellers→Vita Pura) hvor det fortsatt er NULL.
+//   2. Ditt Selskap AS organization finnes under den.
+//   3. Brands "Ditt Selskap" og "Ditt Produkt" finnes under selskapet.
+//   4. Alle eksisterende fronter har `organization_id` satt til Ditt Selskap AS.
+//   5. `primary_brand_id` er satt for fronter (royal-tan→Ditt Produkt,
+//      ellers→Ditt Selskap) hvor det fortsatt er NULL.
 //   6. `front_brand_assortment` har en rad pr. (front, brand) som fronten
 //      skal kunne selge fra.
 //   7. Default sharing-policy er installert pr. tenant (customers og
 //      fraud_signals = always-shared).
 //   8. Backfill av denormaliserte felter:
-//        products.brand_id/tenant_id/organization_id (default Vita Pura)
+//        products.brand_id/tenant_id/organization_id (default Ditt Selskap)
 //        customers.tenant_id (Hefner Holdings)
 //        orders.tenant_id (Hefner Holdings — replacer "matrixcore"-default)
 //
@@ -32,10 +32,10 @@ import {
 } from "@shared/schema";
 import { logger } from "../logger";
 
-const HEFNER_TENANT_SLUG = "hefner-holdings";
-const VITA_PURA_ORG_SLUG = "vita-pura-as";
-const VITA_PURA_BRAND_SLUG = "vita-pura";
-const ROYAL_TAN_BRAND_SLUG = "royal-tan";
+const HEFNER_TENANT_SLUG = "hovedkonto";
+const VITA_PURA_ORG_SLUG = "standard-selskap";
+const VITA_PURA_BRAND_SLUG = "hovedmerkevare";
+const ROYAL_TAN_BRAND_SLUG = "produkt-1";
 
 export interface MultiTenantBootstrapResult {
   tenantId: string;
@@ -80,7 +80,7 @@ async function getOrInsertTenant(): Promise<{ id: string; created: boolean }> {
     .insert(tenants)
     .values({
       slug: HEFNER_TENANT_SLUG,
-      name: "Hefner Holdings",
+      name: "Hovedkonto",
       plan: "internal",
       status: "active",
       primaryDomain: null,
@@ -102,8 +102,8 @@ async function getOrInsertOrg(tenantId: string): Promise<{ id: string; created: 
     .values({
       tenantId,
       slug: VITA_PURA_ORG_SLUG,
-      name: "Vita Pura AS",
-      legalName: "Vita Pura AS",
+      name: "Standard Selskap AS",
+      legalName: "Standard Selskap AS",
       countryCode: "NO",
       isActive: true,
     })
@@ -152,10 +152,10 @@ export async function ensureMultiTenantBootstrap(): Promise<MultiTenantBootstrap
 
   const tenant = await getOrInsertTenant();
   const org = await getOrInsertOrg(tenant.id);
-  const vitaPura = await getOrInsertBrand(org.id, VITA_PURA_BRAND_SLUG, "Vita Pura");
-  const royalTan = await getOrInsertBrand(org.id, ROYAL_TAN_BRAND_SLUG, "Royal Tan");
+  const vitaPura = await getOrInsertBrand(org.id, VITA_PURA_BRAND_SLUG, "Hovedmerkevare");
+  const royalTan = await getOrInsertBrand(org.id, ROYAL_TAN_BRAND_SLUG, "Produkt 1");
 
-  // 1. Link alle eksisterende fronter til Vita Pura AS hvor organization_id
+  // 1. Link alle eksisterende fronter til Ditt Selskap AS hvor organization_id
   //    er NULL. Trygt: vi overskriver aldri en allerede-satt verdi.
   const linked = await db.execute(sql`
     UPDATE fronts SET organization_id = ${org.id}
@@ -164,8 +164,8 @@ export async function ensureMultiTenantBootstrap(): Promise<MultiTenantBootstrap
   const frontsLinked = (linked as unknown as { rowCount?: number }).rowCount ?? 0;
 
   // 2. Sett primary_brand_id basert på slug-matching for fronter som
-  //    fortsatt er NULL. Royal Tan-fronter (slug ~ '%royal%' eller
-  //    '%royaltan%') → Royal Tan; alle andre → Vita Pura.
+  //    fortsatt er NULL. Ditt Produkt-fronter (slug ~ '%royal%' eller
+  //    '%royaltan%') → Ditt Produkt; alle andre → Ditt Selskap.
   await db.execute(sql`
     UPDATE fronts SET primary_brand_id = ${royalTan.id}
     WHERE primary_brand_id IS NULL AND (slug ILIKE '%royal%' OR slug ILIKE '%royaltan%')
@@ -175,9 +175,9 @@ export async function ensureMultiTenantBootstrap(): Promise<MultiTenantBootstrap
     WHERE primary_brand_id IS NULL
   `);
 
-  // 3. front_brand_assortment: én rad pr. (front, primary_brand). Royal Tan-
-  //    fronter får i tillegg en assortment-rad for Vita Pura så de kan vise
-  //    cross-brand bundler hvis ønsket. Vita Pura-fronter får begge.
+  // 3. front_brand_assortment: én rad pr. (front, primary_brand). Ditt Produkt-
+  //    fronter får i tillegg en assortment-rad for Ditt Selskap så de kan vise
+  //    cross-brand bundler hvis ønsket. Ditt Selskap-fronter får begge.
   //    ON CONFLICT DO NOTHING via unique-index.
   const assortmentInsert = await db.execute(sql`
     INSERT INTO front_brand_assortment (front_id, brand_id, status)
@@ -190,7 +190,7 @@ export async function ensureMultiTenantBootstrap(): Promise<MultiTenantBootstrap
   // 4. Sharing-policies (innebygde defaults).
   const policiesInstalled = await ensureSharingPolicies(tenant.id);
 
-  // 5. Backfill produkter — sett brand til Vita Pura som default. Brand kan
+  // 5. Backfill produkter — sett brand til Ditt Selskap som default. Brand kan
   //    re-tildeles per produkt fra admin senere. tenant_id/organization_id
   //    følger brand.
   const productsRes = await db.execute(sql`

@@ -118,7 +118,7 @@ export function buildScenePlan(input: VisualInput): ScenePlan {
 
   const generationPrompt = `Create a marketing scene for ${input.angle.title}. 
 Mood: ${settings.mood}. Lighting: ${settings.lighting}. Background: ${settings.background}.
-Product (Royal Tan bottle) ${productPlacement}.
+Product (Ditt Produkt bottle) ${productPlacement}.
 Style: premium supplement brand photography, Norwegian aesthetic.
 No text overlays in the generated image.`;
 

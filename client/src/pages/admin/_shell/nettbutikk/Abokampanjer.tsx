@@ -419,7 +419,7 @@ export default function Abokampanjer() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Abonnementer", "Abo-kampanjer"]}
       pageTitle={"Abo-kampanjer"}

@@ -392,7 +392,7 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
         customer: customer ?? null,
         company: ctx?.company ?? null,
         terms: withdrawalTerms,
-        brandName: ctx?.front.name ?? "Royal Tan",
+        brandName: ctx?.front.name ?? "Ditt Produkt",
         supportEmail: ctx?.emailSender?.replyToEmail ?? ctx?.company?.email ?? "support@vitapura.com",
       });
 

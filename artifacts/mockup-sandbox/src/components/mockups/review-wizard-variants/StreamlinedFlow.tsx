@@ -128,7 +128,7 @@ export function StreamlinedFlow() {
               </div>
 
               <div className="space-y-3">
-                <label className="block text-sm font-medium text-gray-700">Hva var det BESTE med Royal Tan?</label>
+                <label className="block text-sm font-medium text-gray-700">Hva var det BESTE med Ditt Produkt?</label>
                 <textarea 
                   className="w-full bg-gray-50 border-transparent focus:bg-white focus:border-[#1C1C1C] focus:ring-0 rounded-xl p-4 text-sm min-h-[100px] transition-all"
                   placeholder="Skriv noen ord..."
@@ -178,7 +178,7 @@ export function StreamlinedFlow() {
               </div>
 
               <div className="bg-gray-50 rounded-2xl p-5 border border-gray-100 flex items-center justify-between">
-                <span className="text-sm font-medium text-gray-700">Ville du anbefalt Royal Tan til en venn?</span>
+                <span className="text-sm font-medium text-gray-700">Ville du anbefalt Ditt Produkt til en venn?</span>
                 <div className="flex bg-gray-200 rounded-full p-1">
                   <button 
                     onClick={() => setWouldRecommend(true)}
@@ -258,7 +258,7 @@ export function StreamlinedFlow() {
                 <div className="relative z-10 flex flex-col gap-1">
                   <span className="text-xs font-semibold text-[#D4AF37] uppercase tracking-wider">Opptjent belønning</span>
                   <h3 className="text-2xl font-bold">100 kr gavekort</h3>
-                  <p className="text-sm text-gray-400 mt-2">For din tekstanmeldelse. Kan brukes hos Vita Pura & Virena.</p>
+                  <p className="text-sm text-gray-400 mt-2">For din tekstanmeldelse. Kan brukes hos Ditt Selskap & Virena.</p>
                 </div>
               </div>
 

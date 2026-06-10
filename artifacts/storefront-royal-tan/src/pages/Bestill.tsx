@@ -320,7 +320,7 @@ export default function Bestill() {
 
   return (
     <section data-testid="page-bestill">
-      <h1>Bestill Royal Tan</h1>
+      <h1>Bestill Ditt Produkt</h1>
 
       <form onSubmit={handleSubmit}>
         <div className="rt-card">

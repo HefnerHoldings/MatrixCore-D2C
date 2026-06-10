@@ -45,7 +45,7 @@ export const channels = pgTable("channels", {
   // POS-terminal mot én bestemt nettbutikk.
   frontId: varchar("front_id"),
   type: text("type").notNull(),                 // CHANNEL_TYPES
-  name: text("name").notNull(),                 // "Royal Tan – Google Shopping NO"
+  name: text("name").notNull(),                 // "Ditt Produkt – Google Shopping NO"
   status: text("status").notNull().default("pending_setup"),
   // Ikke-hemmelig konfig (merchant_id, marketplace_id, region, kategori-
   // mappinger, default lager, prislister, …). Hemmeligheter (API-keys,

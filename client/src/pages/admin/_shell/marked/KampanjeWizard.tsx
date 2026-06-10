@@ -102,7 +102,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
   // til /api/admin/ads/campaigns og lukker modalen ved suksess.
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [valgtType, setValgtType] = useState<string>("konv");
-  const [navn, setNavn] = useState<string>("Royal Tan — ny kampanje");
+  const [navn, setNavn] = useState<string>("Ditt Produkt — ny kampanje");
   const [plattform, setPlattform] = useState<typeof PLATTFORM_VALG[number]["value"]>("meta");
   const [budget, setBudget] = useState<string>("5000");
   const [objektiv, setObjektiv] = useState<typeof OBJEKTIV_VALG[number]["value"]>("conversions");
@@ -176,7 +176,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900" data-testid="text-step-title">{`Ny kampanje — Steg ${step} av 4`}</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Royal Tan — Kanal velges i steg 2</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Ditt Produkt — Kanal velges i steg 2</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>

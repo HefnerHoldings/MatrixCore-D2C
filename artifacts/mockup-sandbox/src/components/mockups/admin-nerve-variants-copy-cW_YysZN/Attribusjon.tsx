@@ -48,7 +48,7 @@ export default function Attribusjon() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Attribusjon"]}
       pageTitle="Attribusjon"

@@ -86,7 +86,7 @@ export default function AiAssistent() {
   return (
     <NerveShell
       activeHub={hub}
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "AI-assistent"]}
       pageTitle="AI-assistent"

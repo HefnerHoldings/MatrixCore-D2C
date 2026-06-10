@@ -813,7 +813,7 @@ export const DEFAULT_FRONT_LOW_STOCK_ALERT: FrontLowStockAlert = {
 // hver facade kan overstyre takkesidens ramme-innhold (hero-bilde, FAQ,
 // kryss-salgs-produkter og frakt-/betalings-logoer) uten ny migrasjon
 // eller ny build. Storefront-takkesiden bruker default-rammen sin når
-// dette feltet ikke er satt — slik at Royal Tan-flyten er visuelt
+// dette feltet ikke er satt — slik at Ditt Produkt-flyten er visuelt
 // uendret inntil admin legger inn en konfig.
 export const frontConfirmationFaqItemSchema = z.object({
   question: z.string().min(1).max(240),
@@ -1326,6 +1326,7 @@ export const frontThemeOverrides = pgTable("front_theme_overrides", {
   themeId: varchar("theme_id").notNull(),
   overrides: jsonb("overrides").notNull().default(sql`'{}'::jsonb`),
   blockOverrides: jsonb("block_overrides").notNull().default(sql`'{}'::jsonb`),
+  customBlocks: jsonb("custom_blocks").notNull().default(sql`'{}'::jsonb`),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("front_theme_overrides_front_uq").on(table.frontId),
@@ -1458,7 +1459,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "survey_builder",       // Undersøkelse-bygger med storefront-renderer
   "gift_card_balance_system", // Multi-front gavekort-saldo
   "survey_ai_assistant",  // AI-assistent + sentiment-evaluator i undersøkelse-byggeren (Task #843)
-  "vita_pura_satisfaction_survey_2026", // Aktiverer Vita Pura kunde-tilfredshets-undersøkelse 2026 (Task #845)
+  "vita_pura_satisfaction_survey_2026", // Aktiverer Ditt Selskap kunde-tilfredshets-undersøkelse 2026 (Task #845)
   "invoice_verification", // Krev SMS-kode + nummer-oppslag før fakturakjøp slipper gjennom (Task #225 utvidelse)
   "min_side_gift_cards",  // Vis kundens gavekort med saldo + utløp på Min side (Task #945)
 ] as const;
@@ -1509,7 +1510,7 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "exit_intent",           label: "Exit-intent-tilbud",  description: "Popup ved utgang (mouse-leave / scroll-up / tilbake-knapp) med rabatt eller AI-handler.", defaultEnabled: false, severity: "optional" },
   { key: "segment_personalization", label: "Segment-personalisering", description: "Hero-varianter per segment (anonym / returnerende / abonnent).", defaultEnabled: false, severity: "optional" },
   { key: "quiz",                  label: "Produktquiz",          description: "Quiz-flyt med 3-7 steg som lagrer svar mot kunden.",            defaultEnabled: false, severity: "optional" },
-  { key: "try_on",                label: "AR-lett «Se på meg»",  description: "Generativ før-/etter-overlay for fargevalg på Royal Tan-produkter.", defaultEnabled: false, severity: "optional" },
+  { key: "try_on",                label: "AR-lett «Se på meg»",  description: "Generativ før-/etter-overlay for fargevalg på Ditt Produkt-produkter.", defaultEnabled: false, severity: "optional" },
   { key: "bnpl_methods",          label: "Delbetaling og senere", description: "Klarna pay_later/pay_over_time og Vipps Senere som betalingsvalg i kassen.", defaultEnabled: false, severity: "recommended" },
   { key: "live_shopping",         label: "Live-shopping",        description: "Live-sendinger med produktoverlay og ett-klikks-kjøp via Vipps/Apple Pay. Krever minst én Vipps- eller Apple Pay-konfigurert PSP.", defaultEnabled: false, severity: "optional" },
   { key: "replenishment_prediction", label: "Tomt-snart-prognose",  description: "Proaktive ~7-dagers-før-tomt varsler (e-post/SMS) med ferdig handlekurv-lenke.", defaultEnabled: false, severity: "optional" },
@@ -1520,8 +1521,8 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   // Task #843 — AI-assistent + sentiment-evaluator i undersøkelse-byggeren.
   // Av som default; krever survey_builder for å være meningsfull.
   { key: "survey_ai_assistant", label: "Undersøkelser: AI-assistent", description: "Foreslå spørsmål, generer hele flyter og analyser sentiment i fritekst-svar via AI.", defaultEnabled: false, severity: "optional" },
-  // Task #845 — Vita Pura tilfredshets-undersøkelse 2026.
-  { key: "vita_pura_satisfaction_survey_2026", label: "Vita Pura tilfredshets-undersøkelse 2026", description: "Aktiverer den publiserte Vita Pura kunde-tilfredshets-undersøkelsen og 30-dagers post-purchase-trigger.", defaultEnabled: false, severity: "optional" },
+  // Task #845 — Ditt Selskap tilfredshets-undersøkelse 2026.
+  { key: "vita_pura_satisfaction_survey_2026", label: "Ditt Selskap tilfredshets-undersøkelse 2026", description: "Aktiverer den publiserte Ditt Selskap kunde-tilfredshets-undersøkelsen og 30-dagers post-purchase-trigger.", defaultEnabled: false, severity: "optional" },
   // Krev SMS-kode + nummer-oppslag på fakturakjøp for å hindre svindel.
   // Når på: 2-stegs checkout — kunden taster tlf, vi gjør parallell oppslag
   // (1881/Bring/Twilio Lookup) og sender SMS-kode. Side 2 forhåndsutfylles

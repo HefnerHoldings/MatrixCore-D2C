@@ -283,7 +283,7 @@ export default function CookieBannerEditor() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold", "Cookie-banner"]}
       pageTitle="Cookie-banner"

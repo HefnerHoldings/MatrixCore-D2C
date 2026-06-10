@@ -78,7 +78,7 @@ export default function TilgangsLogg() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Sikkerhet", "Tilgangs-logg"]}
       pageTitle={t("security.accessLog.title")}

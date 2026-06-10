@@ -43,7 +43,7 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Ny kampanje — Steg 1 av 4</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Royal Tan — Eier: Solveig Eide — Kanal velges i steg 2</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Ditt Produkt — Eier: Solveig Eide — Kanal velges i steg 2</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>

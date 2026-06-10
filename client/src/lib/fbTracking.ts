@@ -125,7 +125,7 @@ export async function fbTrackPurchase(value: number, orderId: string, userData?:
       currency: 'NOK',
       content_type: 'product',
       content_ids: ['royal-tan-betakaroten'],
-      content_name: 'Royal Tan Betakaroten',
+      content_name: 'Ditt Produkt Betakaroten',
       content_category: 'kosttilskudd',
       order_id: orderId,
     }, { eventID: eventId });

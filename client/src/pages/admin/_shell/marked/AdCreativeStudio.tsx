@@ -176,7 +176,7 @@ export default function AdCreativeStudio() {
     <>
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Ad-creative-studio"]}
       pageTitle="Ad-creative-studio"

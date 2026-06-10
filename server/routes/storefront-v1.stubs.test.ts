@@ -214,7 +214,7 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
         id: "11111111-1111-1111-1111-111111111111",
         slug: "betakaroten",
         name: "Betakaroten",
-        description: "Royal Tan-helt",
+        description: "Ditt Produkt-helt",
         status: "active",
         priceMinor: 24900,
         comparePriceMinor: 39900,
@@ -314,7 +314,7 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     setStorage("getStorefrontProductBySlug", async (slug: string) => ({
       id: "33333333-3333-3333-3333-333333333333",
       slug,
-      name: "Royal Tan",
+      name: "Ditt Produkt",
       description: "Den ekte selvbruning",
       status: "active",
       priceMinor: 49900,
@@ -345,7 +345,7 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     setStorage("getStorefrontProductBySlug", async (slug: string) => ({
       id: "44444444-4444-4444-4444-444444444444",
       slug,
-      name: "Royal Tan",
+      name: "Ditt Produkt",
       description: null,
       status: "active",
       priceMinor: 49900,
@@ -388,12 +388,12 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
   it("GET /landing/:slug returnerer hero-blokk og SEO bygd fra kampanjen", async () => {
     setStorage("getStorefrontLandingPageBySlug", async (slug: string) => ({
       slug,
-      title: "Royal Tan – sommerkampanje",
+      title: "Ditt Produkt – sommerkampanje",
       blocks: [
         {
           kind: "hero",
           props: {
-            title: "Royal Tan – sommerkampanje",
+            title: "Ditt Produkt – sommerkampanje",
             subtitle: "Få bronsen i 7 dager",
             ctaLabel: "Bestill nå",
             priceText: "199 kr/mnd",
@@ -405,7 +405,7 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
         },
       ],
       seo: {
-        metaTitle: "Royal Tan – sommerkampanje",
+        metaTitle: "Ditt Produkt – sommerkampanje",
         metaDescription: "Få bronsen i 7 dager",
         ogImage: null,
       },
@@ -417,7 +417,7 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
     assert.equal(parsed.data.slug, "royal-tan");
     assert.equal(parsed.data.blocks[0].kind, "hero");
-    assert.equal((parsed.data.blocks[0].props as { title: string }).title, "Royal Tan – sommerkampanje");
+    assert.equal((parsed.data.blocks[0].props as { title: string }).title, "Ditt Produkt – sommerkampanje");
     assert.equal(parsed.data.seo.metaDescription, "Få bronsen i 7 dager");
   });
 
@@ -427,16 +427,16 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     // skal speile dedikerte meta-kolonner — ikke heroTitle/heroSubtitle.
     setStorage("getStorefrontLandingPageBySlug", async (slug: string) => ({
       slug,
-      title: "Royal Tan – sommerkampanje",
+      title: "Ditt Produkt – sommerkampanje",
       blocks: [
         {
           kind: "hero",
-          props: { title: "Royal Tan – Sommer", ctaLabel: "Bestill", ctaHref: "/bestill" },
+          props: { title: "Ditt Produkt – Sommer", ctaLabel: "Bestill", ctaHref: "/bestill" },
         },
         {
           kind: "features",
           props: {
-            heading: "Derfor Royal Tan",
+            heading: "Derfor Ditt Produkt",
             items: [
               { title: "Naturlig", body: "COSMOS-sertifisert" },
               { title: "Rask effekt", body: "Synlig på 7 dager" },
@@ -456,7 +456,7 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
         },
       ],
       seo: {
-        metaTitle: "Royal Tan sommerkampanje – COSMOS-sertifisert selvbruning",
+        metaTitle: "Ditt Produkt sommerkampanje – COSMOS-sertifisert selvbruning",
         metaDescription: "Få bronsen på 7 dager. Bestill abonnement og spar 30%.",
         ogImage: "https://cdn.example.com/og/royal-tan-sommer.jpg",
       },
@@ -470,9 +470,9 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     assert.deepEqual(parsed.data.blocks.map((b) => b.kind), ["hero", "features", "faq", "cta"]);
     assert.equal(
       (parsed.data.blocks[1].props as { heading: string }).heading,
-      "Derfor Royal Tan",
+      "Derfor Ditt Produkt",
     );
-    assert.equal(parsed.data.seo.metaTitle, "Royal Tan sommerkampanje – COSMOS-sertifisert selvbruning");
+    assert.equal(parsed.data.seo.metaTitle, "Ditt Produkt sommerkampanje – COSMOS-sertifisert selvbruning");
     assert.equal(parsed.data.seo.ogImage, "https://cdn.example.com/og/royal-tan-sommer.jpg");
   });
 

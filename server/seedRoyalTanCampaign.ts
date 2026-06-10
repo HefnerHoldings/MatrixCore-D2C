@@ -1,5 +1,5 @@
 /**
- * Seed script: Royal Tan Native Ads april 2026
+ * Seed script: Ditt Produkt Native Ads april 2026
  * Uploads the 8 campaign images to Object Storage and updates/creates
  * the campaign with 8 ad creative variants, each with correct utm_id, image, and headline.
  * Run once via: npx tsx server/seedRoyalTanCampaign.ts
@@ -66,7 +66,7 @@ async function uploadImage(localPath: string, name: string): Promise<string> {
   return `/objects/uploads/royaltan-2026/${name}`;
 }
 
-const CAMPAIGN_NAME = "Royal Tan Native Ads april 2026";
+const CAMPAIGN_NAME = "Ditt Produkt Native Ads april 2026";
 
 const VARIANTS = [
   {
@@ -128,7 +128,7 @@ const VARIANTS = [
 ];
 
 async function main() {
-  console.log("=== Royal Tan Seed Script (update mode) ===");
+  console.log("=== Ditt Produkt Seed Script (update mode) ===");
 
   // Upload all images first
   console.log("\n1. Uploading images to Object Storage…");
@@ -205,7 +205,7 @@ async function main() {
     .values({
       id: randomUUID(),
       campaignId: campaign.id,
-      name: "Royal Tan Schibsted Native",
+      name: "Ditt Produkt Schibsted Native",
       status: "active",
       callToAction: "SHOP_NOW",
       landingPageUrl: "https://betakaroten.plus",

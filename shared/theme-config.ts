@@ -14,12 +14,12 @@ export const themeConfig = {
     sans: "'DM Sans', sans-serif",
   },
   brand: {
-    siteName: "Royal Tan",
-    tagline: "Solbrun sommerglød – innenfra",
-    companyName: "Vita Pura AS",
+    siteName: "Din Nettbutikk",
+    tagline: "Salg og vekst – innenfra",
+    companyName: "Ditt Selskap AS",
     logoUrl: null as string | null,
     faviconUrl: "/favicon.png",
-    baseUrl: "https://betakaroten.plus",
+    baseUrl: "https://ditt-domene.no",
   },
   social: {
     facebook: "https://www.facebook.com/royaltan",
@@ -36,9 +36,9 @@ export const themeConfig = {
     country: "NO",
   },
   seo: {
-    defaultMetaTitle: "Betakaroten | Norges beste kosttilskudd for solbrun hud | betakaroten.plus",
-    defaultMetaDescription: "Oppdag Norges mest effektive betakaroten-tilskudd. Naturlig gylden brunfarge, styrket hud og hår. 21 aktive ingredienser inkludert Black Carrot.",
-    defaultKeywords: "betakaroten, beste betakaroten, betakaroten kosttilskudd, naturlig betakaroten, Royal Tan",
+    defaultMetaTitle: "Kjøp høykvalitets produkter | Din Nettbutikk",
+    defaultMetaDescription: "Oppdag våre kvalitetsprodukter.",
+    defaultKeywords: "nettbutikk, produkter, din nettbutikk",
     ogImage: "/og-image.png",
   },
 };

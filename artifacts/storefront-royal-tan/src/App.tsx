@@ -43,7 +43,7 @@ export default function App() {
       {/* Task #2445 — Helpdesk MVP-1. */}
       <ChatBubble />
       <header className="rt-header">
-        <Link href="/" className="rt-brand">ROYAL TAN</Link>
+        <Link href="/" className="rt-brand">Ditt Produkt</Link>
         <nav className="rt-nav">
           <Link href="/slik-fungerer-det">Slik fungerer det</Link>
           <Link href="/virkestoffer">Virkestoffer</Link>
@@ -111,7 +111,7 @@ export default function App() {
       </main>
 
       <footer className="rt-footer">
-        <div>© {new Date().getFullYear()} Royal Tan</div>
+        <div>© {new Date().getFullYear()} Ditt Produkt</div>
         <nav style={{ display: "flex", gap: 16 }}>
           <Link href="/vilkar">Vilkår</Link>
           <Link href="/integritetspolicy">Personvern</Link>

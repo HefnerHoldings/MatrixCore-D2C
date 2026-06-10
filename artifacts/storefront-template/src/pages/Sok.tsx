@@ -10,7 +10,7 @@
 // Klikk-event-strategi (jf. SS-2 code-review):
 // Template-storefronten beholder `product_click` (med `source: "search_result"`)
 // for klikk fra søkeresultater for å bevare admin-aggregeringen som ble
-// etablert før Task #2012. Royal Tan sender i tillegg `search_click` fra
+// etablert før Task #2012. Ditt Produkt sender i tillegg `search_click` fra
 // sin egen /sok-side (begge er allowlistet i tracking-routen). Begge
 // persisteres til `search_analytics_events` av server-routen, så SS-4 kan
 // aggregere på `eventName IN ('product_click','search_click')` med
@@ -99,7 +99,7 @@ export default function Sok() {
   useEffect(() => {
     if (!result) return;
     // Dedupe på queryId — hver server-respons er en ny "performed"-event,
-    // selv om brukeren re-søker samme tekst (matcher Royal Tan-mønsteret
+    // selv om brukeren re-søker samme tekst (matcher Ditt Produkt-mønsteret
     // og gir SS-4 per-spørring-fidelity).
     const key = result.queryId;
     if (lastPerformedRef.current === key) return;

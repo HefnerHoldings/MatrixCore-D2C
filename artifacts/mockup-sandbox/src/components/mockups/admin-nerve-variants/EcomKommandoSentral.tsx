@@ -179,7 +179,7 @@ export default function EcomKommandoSentral() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Butikk-puls", "Hovedoversikt"]}
       pageTitle="Butikk-puls"

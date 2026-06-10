@@ -1,4 +1,4 @@
-# Royal Tan / MatrixCORE — Systemkart og opprydningsplan
+# Ditt Produkt / MatrixCORE — Systemkart og opprydningsplan
 
 Funksjoner · Automatikk · Datamodell · Multi-front-koblinger · Vei til tom tilstand
 

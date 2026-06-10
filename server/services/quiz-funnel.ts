@@ -33,7 +33,7 @@ async function getResendCredentials(): Promise<ResendCreds | null> {
     if (!settings?.api_key) return null;
     cachedResend = {
       apiKey: settings.api_key,
-      fromEmail: settings.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
+      fromEmail: settings.from_email ?? "Ditt Produkt <noreply@betakaroten.plus>",
     };
     return cachedResend;
   } catch (err) {
@@ -78,7 +78,7 @@ async function loadFrontMeta(frontId: string): Promise<{ name: string; slug: str
   } catch {
     // ignorer
   }
-  return { name: "Royal Tan", slug: "default" };
+  return { name: "Ditt Produkt", slug: "default" };
 }
 
 function escapeHtml(value: string): string {

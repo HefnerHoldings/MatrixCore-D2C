@@ -179,7 +179,7 @@ export default function AdminNerveVariantsCopyI7tA68X4() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Butikk-puls", "Hovedoversikt"]}
       pageTitle="Butikk-puls"

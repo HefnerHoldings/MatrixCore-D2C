@@ -322,7 +322,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm"
                 value={form.accountLabel}
                 onChange={(e) => setForm({ ...form, accountLabel: e.target.value })}
-                placeholder="f.eks. Royal Tan AS Hovedkonto"
+                placeholder="f.eks. Ditt Produkt AS Hovedkonto"
                 data-testid="input-account-label"
               />
             </Field>
@@ -548,7 +548,7 @@ export default function StripeBetalinger() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Betalinger"]}
       pageTitle="Betalinger (Stripe)"

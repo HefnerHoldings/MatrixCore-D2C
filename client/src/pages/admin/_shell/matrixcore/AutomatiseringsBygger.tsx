@@ -4449,7 +4449,7 @@ export default function AutomatiseringsBygger() {
 
   return (
     <NerveShell
-      activeHub="matrixcore" brand="Royal Tan" productName="MATRIX"
+      activeHub="matrixcore" brand="Ditt Produkt" productName="MATRIX"
       pageCrumbs={["MatrixCore", "Automatiserings-bygger"]}
       pageTitle="Automatiserings-bygger" pageSubtitle={"Bygg flows som faktisk kjøres av scheduleren — hver kjøring loggføres."}
       nav={matrixcoreNav("auto")} accent={accent}

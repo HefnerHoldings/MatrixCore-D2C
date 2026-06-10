@@ -558,7 +558,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record: Artikkel
       </div>
 
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
-        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? innloggetNavn}</div>
+        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Ditt Produkt — Innhold & SEO — Sist redigert av {r.forfatter ?? innloggetNavn}</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">{"Forhåndsvis"}</button>
           <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">{"Lagre utkast"}</button>

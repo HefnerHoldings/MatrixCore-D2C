@@ -1,10 +1,11 @@
 import type { Express } from "express";
 import OpenAI from "openai";
-import { faqs, topicToCategoryMap, calculateFaqMatchScore, type FaqItem } from "../../shared/faq-data";
+import { getFaqs, topicToCategoryMap, calculateFaqMatchScore, type FaqItem, type FaqBrandContext } from "../../shared/faq-data";
+import { resolveFrontBrand } from "../services/front-brand";
 
 const LOCAL_MATCH_THRESHOLD = 0.35;
 
-function findLocalMatches(question: string, topic: string): { faqIndex: number; score: number; faq: FaqItem }[] {
+function findLocalMatches(question: string, topic: string, faqs: FaqItem[]): { faqIndex: number; score: number; faq: FaqItem }[] {
   const relevantCategories = topicToCategoryMap[topic] || Object.values(topicToCategoryMap).flat();
 
   const scored = faqs
@@ -24,7 +25,7 @@ function findLocalMatches(question: string, topic: string): { faqIndex: number; 
   return scored.filter(s => s.score >= LOCAL_MATCH_THRESHOLD);
 }
 
-async function aiMatchFaq(question: string, topic: string): Promise<{
+async function aiMatchFaq(question: string, topic: string, faqs: FaqItem[], brandName: string): Promise<{
   matched: boolean;
   faqIndex: number | null;
   aiSuggestion: string | null;
@@ -48,7 +49,7 @@ async function aiMatchFaq(question: string, topic: string): Promise<{
       messages: [
         {
           role: "system",
-          content: "Du er en kundeservice-assistent for Vita Pura (Royal Tan betakaroten-tilskudd). Svar alltid på norsk. Svar KUN med JSON."
+          content: `Du er en kundeservice-assistent for ${brandName}. Svar alltid på norsk. Svar KUN med JSON.`
         },
         {
           role: "user",
@@ -87,7 +88,7 @@ Svar i JSON-format:
 export function registerSupportRoutes(app: Express) {
   app.post("/api/support/faq-match", async (req, res) => {
     try {
-      const { question, topic } = req.body;
+      const { question, topic, frontId } = req.body;
 
       if (!question || typeof question !== "string" || question.trim().length < 3) {
         return res.status(400).json({ error: "Spørsmålet må være minst 3 tegn" });
@@ -96,7 +97,23 @@ export function registerSupportRoutes(app: Express) {
         return res.status(400).json({ error: "Tema er påkrevd" });
       }
 
-      const localMatches = findLocalMatches(question.trim(), topic);
+      const brand = await resolveFrontBrand(frontId);
+      
+      let supportEmail = "support@vitapura.com";
+      try {
+        const url = new URL(brand.brandUrl);
+        supportEmail = `support@${url.hostname.replace(/^www\./, '')}`;
+      } catch (e) {}
+
+      const ctx: FaqBrandContext = {
+        brandName: brand.brandName,
+        supportEmail,
+        returnAddress: `${brand.brandName}, Direct House Arendal AS, Bjørumsvegen 15, 4820 Froland`,
+        returnFee: "150 kr",
+      };
+
+      const faqs = getFaqs(ctx);
+      const localMatches = findLocalMatches(question.trim(), topic, faqs);
 
       if (localMatches.length > 0 && localMatches[0].score >= 0.5) {
         const best = localMatches[0];
@@ -110,7 +127,7 @@ export function registerSupportRoutes(app: Express) {
         });
       }
 
-      const aiResult = await aiMatchFaq(question.trim(), topic);
+      const aiResult = await aiMatchFaq(question.trim(), topic, faqs, brand.brandName);
 
       if (aiResult.matched && aiResult.faqIndex !== null && aiResult.faqIndex >= 0 && aiResult.faqIndex < faqs.length) {
         const matchedFaq = faqs[aiResult.faqIndex];
@@ -138,3 +155,4 @@ export function registerSupportRoutes(app: Express) {
     }
   });
 }
+

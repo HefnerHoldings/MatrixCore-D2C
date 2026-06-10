@@ -23,7 +23,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
 }) {
   const { t } = useTranslation();
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { role: "assistant", content: t("adsManager.builder.greeting", "Hei! La oss bygge en annonsekampanje for Royal Tan. Beskriv hva du vil oppnå, eller fyll ut skjemaet til venstre — jeg hjelper deg underveis. Du kan også be meg generere annonsetekster, foreslå målgrupper, eller optimalisere for lavere CPA.") },
+    { role: "assistant", content: t("adsManager.builder.greeting", "Hei! La oss bygge en annonsekampanje for Ditt Produkt. Beskriv hva du vil oppnå, eller fyll ut skjemaet til venstre — jeg hjelper deg underveis. Du kan også be meg generere annonsetekster, foreslå målgrupper, eller optimalisere for lavere CPA.") },
   ]);
   const [chatInput, setChatInput] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);

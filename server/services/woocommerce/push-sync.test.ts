@@ -30,7 +30,7 @@ import type { WooProductPayload, WooProductResponse } from "./outbound";
 
 const baseInput = {
   product: {
-    name: "Royal Tan Mousse",
+    name: "Ditt Produkt Mousse",
     slug: "royal-tan-mousse",
     description: "Selvbruning av høyeste klasse",
     basePriceOre: 49900,
@@ -139,7 +139,7 @@ test("diffFields: identiske felter gir tom liste", () => {
 test("extractPushFieldsFromWoo: normaliserer Woo-svar inkludert kategorier", () => {
   const resp: WooProductResponse = {
     id: 123,
-    name: "Royal Tan Mousse",
+    name: "Ditt Produkt Mousse",
     slug: "royal-tan-mousse",
     description: "Selvbruning av høyeste klasse",
     regular_price: "499.00",

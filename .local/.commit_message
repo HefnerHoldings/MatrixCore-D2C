@@ -1,0 +1,33 @@
+Bedre design på Drift-innboks (admin-mørk-shell)
+
+Headeren og filter-blokken brukte slate-900-tekst mot den mørke
+admin-bakgrunnen #0B1220 og ble nesten usynlig. Bygget om hele return-
+blokken med samme rolige zinc-paletten vi bruker på Moduler-siden, og
+gjorde alt dark-mode-bevisst.
+
+Endringer i client/src/pages/admin/_shell/matrixcore/DriftInnboks.tsx:
+- Header: label-stripe "MatrixCore · Drift", titler i zinc-900/zinc-100,
+  knapper i konsistent h-7 størrelse, primær "Markér alle som lest"
+  som mørk pill.
+- Filter-rad: status er nå segmentert kontroll (Ulest/Alle/Utsatt/
+  Håndtert) med aria-pressed; kategori + alvorsgrad som kompakte
+  select-pills; superadmin-checkbox med dempet label.
+- Listen: divide-y i stedet for tunge hvit-bakgrunns-kort; venstre
+  alvorsgrad-stripe (rød/amber/zinc); ulest-prikk + zinc-50-bakgrunn
+  for ulest; severity-pill viser nå norsk label (Kritisk/Advarsel/Info);
+  kategori vises som menneskelig norsk navn fra CATEGORIES-listen;
+  fire snooze-knapper er konsolidert i én segmentert "Utsett 1t/24t/7d"-
+  kontroll med "Skjul permanent" som dempet tekst-knapp ved siden av.
+- Tom tilstand og loading har fått mer luft og dempet farger.
+
+Alle eksisterende data-testid bevart. Lagt til ny `filter-status-*`
+testid pr. segmentert status-knapp. MobilePairModal røres ikke.
+
+Typecheck OK.
+
+Code-review-oppfølging:
+- Beholdt skjult <select data-testid="select-status"> for bakover-
+  kompatibilitet med eksisterende e2e-tester (segmentert UI er det
+  primære, men selectet kan fortsatt scriptes).
+- Handlings-knappene blir nå fullt synlige også ved keyboard-fokus
+  (group-focus-within:opacity-100), ikke bare ved muspeker.

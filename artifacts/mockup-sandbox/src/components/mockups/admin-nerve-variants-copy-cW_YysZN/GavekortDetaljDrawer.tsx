@@ -67,7 +67,7 @@ export function GavekortDetaljDrawerOverlay({ onClose, record }: { onClose: () =
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section className="rounded-md p-5 text-white" style={{ background: "linear-gradient(135deg, #d4af37 0%, #8a6d1f 100%)" }}>
-            <div className="text-[10px] tracking-wider uppercase opacity-80">Royal Tan</div>
+            <div className="text-[10px] tracking-wider uppercase opacity-80">Ditt Produkt</div>
             <div className="font-mono text-lg mt-2">{r.kode}</div>
             <div className="flex items-end justify-between mt-4">
               <div>

@@ -229,7 +229,7 @@ export default function FraudProfiles() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Adferds-profiler"]}
       pageTitle="Adferds-profiler"

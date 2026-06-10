@@ -8,6 +8,7 @@ import { registerApiPublicV1 } from "./api-public";
 import { registerAdminDeveloperRoutes } from "./routes/admin-developer";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter, asyncHandler } from "./routes/shared";
+import adminStudioRouter from "./routes/admin-studio";
 import { db, pool } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
@@ -130,6 +131,9 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
+import { registerAdminHostingRoutes } from "./routes/admin-hosting";
+import { registerAdminWaasRoutes } from "./routes/admin-waas";
+import { registerMcpRoutes } from "./routes/mcp-router";
 import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-config";
 import { registerAdminReferralReportRoutes } from "./routes/admin-referral-report";
 import { registerAdminSearchAnalyticsRoutes } from "./routes/admin-search-analytics";
@@ -654,8 +658,8 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
-  // Task #2294 — Multi-tenant fundament. Hefner Holdings tenant + Vita Pura
-  // AS org + Vita Pura/Royal Tan brands + assortment + sharing-policy +
+  // Task #2294 — Multi-tenant fundament. Hefner Holdings tenant + Ditt Selskap
+  // AS org + Ditt Selskap/Ditt Produkt brands + assortment + sharing-policy +
   // backfill av denormaliserte felter. Idempotent.
   try {
     const { ensureMultiTenantBootstrap } = await import("./services/multi-tenant-bootstrap");
@@ -858,9 +862,9 @@ export async function registerRoutes(
   // logger en throttlet warning per (ip, path). Selve handler-en kjører
   // som før — vi BRYTER ingen klienter, vi bare ber dem migrere.
   //
-  // Task #570 — De legacy public POST-endepunktene som KUN Royal Tan-fronten
+  // Task #570 — De legacy public POST-endepunktene som KUN Ditt Produkt-fronten
   // brukte (`POST /api/order/create`, `POST /api/reviews`, `POST /api/consent`)
-  // er fjernet. Royal Tan kjører nå utelukkende mot SDK + /api/storefront/v1/*,
+  // er fjernet. Ditt Produkt kjører nå utelukkende mot SDK + /api/storefront/v1/*,
   // og v1-handlerne kaller den interne logikken direkte (ingen callLegacy-
   // proxy lenger). Vi mounter `legacyGone` på de gamle URL-ene så eventuelle
   // glemte klienter får en tydelig 410 Gone med peker mot successor.
@@ -888,6 +892,10 @@ export async function registerRoutes(
   registerFrontsRoutes(app);
   registerAdminTemaerRoutes(app);
   registerThemesRoutes(app);
+  
+  // MatrixCore AI Studio (Web Builder) API
+  app.use("/api/admin/studio", adminStudioRouter);
+  
   // Task #774 — Designer-Oversikt: per-front design-fremdrift.
   registerDesignProgressAdminRoutes(app);
 
@@ -1554,6 +1562,8 @@ export async function registerRoutes(
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
+  registerAdminHostingRoutes(app);
+  registerAdminWaasRoutes(app);
   registerAdminTrackingConfigRoutes(app);
   registerAdminReferralReportRoutes(app);
   registerAdminSearchAnalyticsRoutes(app);

@@ -890,7 +890,7 @@ export async function sendGenericEmail(params: {
   const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
   const type = params.type ?? "marketing_generic";
   // Front-aware from-adresse: hvis kalleren oppgir frontId bruker vi
-  // brand-resolveren slik at f.eks. Vita Pura sender med Vita Pura-avsender.
+  // brand-resolveren slik at f.eks. Ditt Selskap sender med Ditt Selskap-avsender.
   const brand = await (await import('./services/front-brand')).resolveFrontBrand(params.frontId ?? null);
   const from = brand.brandFromEmail;
   // Task #905 — sendGenericEmail er kontrakt-mässig "logger alltid": kallere

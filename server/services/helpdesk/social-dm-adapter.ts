@@ -126,7 +126,7 @@ export async function sendSocialDmReply(args: {
   if (!cred) return { ok: false, error: "missing_credential", to: args.conversationId };
 
   // Task #2846 — "from" vises i ticket-tråden: foretrekk lagret display-
-  // navn (f.eks. "Royal Tan IG") og fall tilbake til side-/konto-id.
+  // navn (f.eks. "Ditt Produkt IG") og fall tilbake til side-/konto-id.
   const fromLabel = cred.displayName?.trim() || cred.externalAccountId;
 
   // Task #2805 — test-modus: hopp over alle eksterne Graph/TikTok-kall.

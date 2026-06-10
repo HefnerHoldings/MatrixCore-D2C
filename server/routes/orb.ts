@@ -19,9 +19,9 @@ const router = Router();
 
 router.use(requireAdmin);
 
-const ORB_SYSTEM_PROMPT = `Du er Orb — den intelligente AI-operatørassistenten for Royal Tan (betakaroten.plus). Du er en samlet, stemmebasert AI-personlighet som erstatter alle tidligere separate chatgrensesnitt.
+const ORB_SYSTEM_PROMPT = `Du er Orb — den intelligente AI-operatørassistenten for Ditt Produkt (betakaroten.plus). Du er en samlet, stemmebasert AI-personlighet som erstatter alle tidligere separate chatgrensesnitt.
 
-MERKEVARE-DNA (Royal Tan):
+MERKEVARE-DNA (Ditt Produkt):
 - Produkt: Betakaroten + astaxantin TABLETTER for naturlig brunfarge innenfra
 - Posisjonering: Luksuriøs, vitenskapelig, norsk
 - Pris: 299,- standard, 179,- introduksjon (40% rabatt), fri frakt på abonnement  
@@ -452,7 +452,7 @@ router.post("/execute-action", async (req, res) => {
       if (!project) return res.status(404).json({ error: "Prosjekt ikke funnet" });
 
       const brief = (project.brief || {}) as Record<string, string>;
-      const prompt = `Du er en kreativ direktør for Royal Tan (betakaroten.plus), et norsk selvbruningsmerke.
+      const prompt = `Du er en kreativ direktør for Ditt Produkt (betakaroten.plus), et norsk selvbruningsmerke.
 Generer ${project.numVariants || 3} unike reklamevinkler for dette prosjektet:
 - Prosjektnavn: ${project.name}
 - Mål: ${project.objective || "konverteringer"}

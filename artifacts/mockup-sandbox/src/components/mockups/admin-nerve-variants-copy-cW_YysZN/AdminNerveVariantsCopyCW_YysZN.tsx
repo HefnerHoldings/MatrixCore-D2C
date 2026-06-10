@@ -323,7 +323,7 @@ export default function AdminNerveVariantsCopyCW_YysZN() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Start"]}
       pageTitle="MatrixCore-panel"

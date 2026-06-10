@@ -289,7 +289,7 @@ const MOCK_ROWS: Record<ReportDataSource, Array<Record<string, unknown>>> = {
   articles: [
     {
       id: "art_1",
-      title: "Slik bruker du Royal Tan",
+      title: "Slik bruker du Ditt Produkt",
       status: "published",
       publishedAt: "2026-04-15T08:00:00.000Z",
     },

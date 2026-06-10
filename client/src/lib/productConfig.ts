@@ -1,6 +1,6 @@
 export const productConfig = {
-  brandName: "Royal Tan",
-  productName: "Royal Tan",
+  brandName: "Ditt Produkt",
+  productName: "Ditt Produkt",
   tagline: "Opplev den gylne standarden innen hudpleie",
   price: 349,
   currency: "kr",
@@ -35,7 +35,7 @@ export const productConfig = {
   features: [
     {
       title: "Deep & Golden Tan",
-      description: "Den unike formuleringen i Royal Tan er designet for å gi en dypere og mer varig glød enn tradisjonelle betakaroten-tilskudd.",
+      description: "Den unike formuleringen i Ditt Produkt er designet for å gi en dypere og mer varig glød enn tradisjonelle betakaroten-tilskudd.",
       icon: "Sun"
     },
     {
@@ -54,7 +54,7 @@ export const productConfig = {
     {
       step: 1,
       title: "Forberedelse",
-      description: "Start med Royal Tan 3-6 uker før soling for å bygge opp pigmentlagrene."
+      description: "Start med Ditt Produkt 3-6 uker før soling for å bygge opp pigmentlagrene."
     },
     {
       step: 2,
@@ -70,28 +70,28 @@ export const productConfig = {
 
   faq: [
     {
-      question: "Hvordan tar jeg Royal Tan?",
+      question: "Hvordan tar jeg Ditt Produkt?",
       answer: "Anbefalt dose er 2 tabletter daglig, tas med mat. Svelges hel med et glass vann. Matfett øker opptaket av fettløselige vitaminer som betakaroten og vitamin E."
     },
     {
       question: "Hvor lenge før soling bør jeg starte?",
-      answer: "Vi anbefaler å starte med Royal Tan 2-4 uker før du skal eksponeres for sterk sol. Dette gir kroppen tid til å bygge opp lagrene av betakaroten for optimal beskyttelse og farge."
+      answer: "Vi anbefaler å starte med Ditt Produkt 2-4 uker før du skal eksponeres for sterk sol. Dette gir kroppen tid til å bygge opp lagrene av betakaroten for optimal beskyttelse og farge."
     },
     {
-      question: "Blir jeg oransje av Royal Tan?",
-      answer: "Nei. Royal Tan bruker naturlig betakaroten fra 'Gold Source' kilder og inneholder 'Black Carrot' ekstrakt som har en dypere og mørkere pigmentering enn andre kilder. Royal tan gir en dyp, gyllen brunfarge, ikke den oransje tonen man ofte forbinder med billigere, syntetiske alternativer."
+      question: "Blir jeg oransje av Ditt Produkt?",
+      answer: "Nei. Ditt Produkt bruker naturlig betakaroten fra 'Gold Source' kilder og inneholder 'Black Carrot' ekstrakt som har en dypere og mørkere pigmentering enn andre kilder. Ditt Produkt gir en dyp, gyllen brunfarge, ikke den oransje tonen man ofte forbinder med billigere, syntetiske alternativer."
     },
     {
       question: "Hjelper det mot soleksem?",
-      answer: "Mange av våre kunder rapporterer om betydelig bedring av soleksem ved bruk av Royal Tan. Betakaroten fungerer som en naturlig solbeskyttelse innenfra, men erstatter ikke solkrem."
+      answer: "Mange av våre kunder rapporterer om betydelig bedring av soleksem ved bruk av Ditt Produkt. Betakaroten fungerer som en naturlig solbeskyttelse innenfra, men erstatter ikke solkrem."
     },
     {
-      question: "Kan jeg bruke Royal Tan hele året?",
-      answer: "Ja, absolutt! Mange bruker Royal Tan gjennom hele året for å opprettholde en sunn glød, spesielt gjennom vinterhalvåret når huden ofte blir blek og gusten."
+      question: "Kan jeg bruke Ditt Produkt hele året?",
+      answer: "Ja, absolutt! Mange bruker Ditt Produkt gjennom hele året for å opprettholde en sunn glød, spesielt gjennom vinterhalvåret når huden ofte blir blek og gusten."
     },
     {
       question: "Inneholder det allergener?",
-      answer: "Royal Tan er fritt for gluten, laktose og sukker. Produktet inneholder kollagen fra storfe. Produsert under strenge kvalitetskrav i EU-godkjent GMP-fabriek."
+      answer: "Ditt Produkt er fritt for gluten, laktose og sukker. Produktet inneholder kollagen fra storfe. Produsert under strenge kvalitetskrav i EU-godkjent GMP-fabriek."
     },
     {
       question: "Er det trygt for gravide og ammende?",
@@ -103,12 +103,12 @@ export const productConfig = {
     {
       name: "Camilla R.",
       rating: 5,
-      text: "Jeg har prøvd mange typer betakaroten, men Royal Tan er den første som faktisk gir en dyp brunfarge uten oransje skjær. Elsker at den også gjør håret og neglene sterkere!"
+      text: "Jeg har prøvd mange typer betakaroten, men Ditt Produkt er den første som faktisk gir en dyp brunfarge uten oransje skjær. Elsker at den også gjør håret og neglene sterkere!"
     },
     {
       name: "Silje, Hudpleier",
       rating: 5,
-      text: "Jeg anbefaler Royal Tan til alle mine kunder. Kombinasjonen med Biotin gjør underverker for huden og gir en fantastisk glød."
+      text: "Jeg anbefaler Ditt Produkt til alle mine kunder. Kombinasjonen med Biotin gjør underverker for huden og gir en fantastisk glød."
     },
     {
       name: "Marie L.",

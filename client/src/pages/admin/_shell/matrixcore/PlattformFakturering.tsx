@@ -278,7 +278,7 @@ export default function PlattformFakturering() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Multi-front", "Plattform-fakturering"]}
       pageTitle="Plattform-fakturering"

@@ -6,7 +6,7 @@ slik at fremtidige endringer kan gjøres uten å bryte fundamentet.
 
 ## Forretnings-kontekst
 
-Royal Tan / MatrixCore er bygd opp som **én bakside som tjener mange
+Ditt Produkt / MatrixCore er bygd opp som **én bakside som tjener mange
 fronter**. En "front" er en kunde-vendt forretningsenhet — en nettbutikk,
 en landingsside, et partner-merke, en B2B-portal. Hver front kan ha sitt
 eget domene, branding, firma-ID, MVA-nummer, tracking-piksler, e-post-

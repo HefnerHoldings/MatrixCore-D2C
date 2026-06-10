@@ -389,7 +389,7 @@ export type UpdateSubscription = Partial<InsertSubscription> & { updatedAt?: Dat
   // Task #M-5 — Multi-abo-rabatt paa kunde+front-niva. Trapp av regler:
   // admin definerer per front "fra X aktive abo gir Y% / Y oere rabatt" og
   // regelen med hoeyest min_active_subs som er truffet vinner. Reglene er
-  // front-scoped (Royal Tan kan ha en trapp, Vita Pura en annen). Pricing
+  // front-scoped (Ditt Produkt kan ha en trapp, Ditt Selskap en annen). Pricing
   // teller subscriptions WHERE status IN ('active','paused') AND front_id =
   // regelens frontId.
   export const multiSubscriptionDiscountRules = pgTable("multi_subscription_discount_rules", {
@@ -695,6 +695,11 @@ export const orders = pgTable("orders", {
   // ordrer; settes per tenant for ordrer som kommer fra eksterne eiendommer
   // (Invoyo, demo-partnere) via fraud-motorens sjekk-API.
   tenantId: varchar("tenant_id").notNull().default("matrixcore"),
+  
+  // Epic 5: Markedsplasser (Amazon / eBay)
+  externalChannelId: varchar("external_channel_id"), // Refererer til external_sales_channels.id
+  externalOrderId: text("external_order_id"), // F.eks. Amazon Order ID (114-1234567-1234567)
+  
   wooOrderId: text("woo_order_id"),
   firstName: text("first_name").notNull(),
   lastName: text("last_name").notNull(),
@@ -894,7 +899,7 @@ export const orders = pgTable("orders", {
   // Task #1861 — composite indexes for admin Ordre-listen.
   // (status, createdAt desc) dekker default-listen som filtrerer på status
   // og sorterer på `created_at desc`. (frontId, status) dekker per-front
-  // dashboards/IDOR-skoping når Vita Pura går live.
+  // dashboards/IDOR-skoping når Ditt Selskap går live.
   index("orders_status_created_idx").on(table.status, table.createdAt.desc()),
   index("orders_front_status_idx").on(table.frontId, table.status),
   // Task #2979 — håndhev kanonisk status-enum. NULL tillates (gamle rader);

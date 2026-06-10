@@ -15,7 +15,7 @@ export interface KeywordOpportunity {
 }
 
 async function generateRelatedQueries(pillarKeywords: string[]): Promise<string[]> {
-  const prompt = `Du er en SEO-ekspert for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
+  const prompt = `Du er en SEO-ekspert for Ditt Produkt, et norsk betakaroten-kosttilskuddselskap.
 
 Basert på disse kjernesøkeordene: ${pillarKeywords.join(", ")}
 
@@ -38,11 +38,11 @@ Generer 25-30 relaterte søkeord på norsk (bokmål) som dekker BREDT:
 - Skjønnhet innenfra (kollagen, hyaluronsyre, biotin, hår-hud-negler tilskudd)
 
 **Strategi:**
-- Inkluder minst 5 søkeord som IKKE nevner betakaroten direkte, men som dekker relaterte emner der Royal Tan kan posisjonere seg
+- Inkluder minst 5 søkeord som IKKE nevner betakaroten direkte, men som dekker relaterte emner der Ditt Produkt kan posisjonere seg
 - Varier mellom informational, commercial og transactional intent
 - Inkluder minst 3 søkeord med høyt søkevolum-potensial (brede termer)
 
-Kontekst: Royal Tan selger betakaroten-kosttilskudd for naturlig solbrun glød. Målgruppe er norske kvinner 25-55 år. Vi bygger tematisk autoritet innen hud, ernæring og skjønnhet innenfra.
+Kontekst: Ditt Produkt selger betakaroten-kosttilskudd for naturlig solbrun glød. Målgruppe er norske kvinner 25-55 år. Vi bygger tematisk autoritet innen hud, ernæring og skjønnhet innenfra.
 
 Returner kun en JSON-array med søkeordene, ingen forklaring:
 ["søkeord 1", "søkeord 2", ...]`;

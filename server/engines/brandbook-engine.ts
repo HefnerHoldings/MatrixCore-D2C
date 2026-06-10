@@ -115,7 +115,7 @@ export async function seedRoyalTanBrandbook(productId: string, txCtx?: DbContext
   } else {
     [book] = await ctx.insert(brandbooks).values({
       productId,
-      name: "Royal Tan Brandbook",
+      name: "Ditt Produkt Brandbook",
     }).returning();
   }
 

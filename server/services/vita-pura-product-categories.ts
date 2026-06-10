@@ -14,7 +14,7 @@ export const VITA_PURA_CATEGORIES = [
 export type VitaPuraCategory = typeof VITA_PURA_CATEGORIES[number];
 
 export const VITA_PURA_CATEGORY_LABELS: Record<VitaPuraCategory, string> = {
-  royal_tan: "Royal Tan / Betakaroten",
+  royal_tan: "Ditt Produkt / Betakaroten",
   alpha_man: "Alpha Man",
   royal_burner: "Royal Burner",
   vita_woman: "Vita Woman",

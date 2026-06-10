@@ -286,7 +286,7 @@ export default function AltTekstKatalog() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Alt-tekster (katalog)"]}
       pageTitle="Alt-tekster for hele katalogen"

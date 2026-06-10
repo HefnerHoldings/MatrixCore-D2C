@@ -69,7 +69,7 @@ const vippsBeskyttelse: { label: string; sub: string; on: boolean }[] = [
 
 const klarnaBeskyttelse: { label: string; sub: string; on: boolean }[] = [
   { label: "Klarna Risk Suite",         sub: "ML-basert svindel-deteksjon",            on: true  },
-  { label: "Auto-decline-regler",       sub: "12 aktive regler · 6 fra Royal Tan",     on: true  },
+  { label: "Auto-decline-regler",       sub: "12 aktive regler · 6 fra Ditt Produkt",     on: true  },
   { label: "Manual review-kø",          sub: "Ordre med score 60-80 til manuell sjekk", on: true  },
   { label: "Faktura-svindel-deteksjon", sub: "Identitets-verifisering for faktura",    on: false },
 ];
@@ -143,7 +143,7 @@ export default function SvindelSenter() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel-senter"]}
       pageTitle="Svindel-senter"

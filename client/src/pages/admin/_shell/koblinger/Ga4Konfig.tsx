@@ -125,7 +125,7 @@ export default function Ga4Konfig() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "GA4"]}
       pageTitle="Google Analytics 4"

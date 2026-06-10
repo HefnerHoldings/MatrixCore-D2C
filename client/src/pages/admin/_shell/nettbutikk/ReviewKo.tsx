@@ -221,7 +221,7 @@ export default function ReviewKo() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Review-kø"]}
       pageTitle={t("reviews.queue.title")}

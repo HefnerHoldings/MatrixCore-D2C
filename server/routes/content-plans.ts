@@ -45,7 +45,7 @@ async function generateSearchTermsAI(categoryName: string, existingKeywords: str
 For hver frase, estimer:
 - Månedlig søkevolum i Norge (realistisk, 50-20000)
 - Vanskelighetsgrad (1-100, der 100 er hardest)
-- Relevans for Royal Tan-kunder (1-10)
+- Relevans for Ditt Produkt-kunder (1-10)
 - Søkeintensjon (informational/commercial/transactional)
 - Estimert månedlig trafikk (søkevolum * estimert CTR basert på ranking)
 
@@ -376,7 +376,7 @@ export function registerContentPlanRoutes(app: Express) {
       const existingArticleSlugsForLinks = existingArticles.slice(0, 30).map(a => `/${a.slug}: ${a.title}`);
       const slotDates = freeSlots.map(d => d.toISOString().split("T")[0]);
 
-      const planningPrompt = `Du er en erfaren innholdsstrateg for Royal Tan — et norsk betakaroten-kosttilskudd for hudpleie og naturlig bronse.
+      const planningPrompt = `Du er en erfaren innholdsstrateg for Ditt Produkt — et norsk betakaroten-kosttilskudd for hudpleie og naturlig bronse.
 
 Din oppgave er å planlegge en komplett innholdskalender for ${freeSlots.length} datoer.
 

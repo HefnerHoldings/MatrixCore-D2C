@@ -20,8 +20,8 @@ const NOW = new Date("2026-04-15T10:00:00.000Z");
 function baseCompany(): CompanyProfile {
   return {
     id: "company-test",
-    name: "Royal Tan AS",
-    legalName: "Royal Tan AS",
+    name: "Ditt Produkt AS",
+    legalName: "Ditt Produkt AS",
     orgNumber: "123456789",
     vatNumber: null,
     vatRegistered: true,
@@ -70,7 +70,7 @@ function baseInput(
       email: "ola@example.com",
     },
     lines: [
-      { description: "Royal Tan abonnement", qty: 1, unitPrice: 80000, vatRate: 25, sum: 100000 },
+      { description: "Ditt Produkt abonnement", qty: 1, unitPrice: 80000, vatRate: 25, sum: 100000 },
     ],
     ...overrides,
   };

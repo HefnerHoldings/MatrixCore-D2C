@@ -114,7 +114,7 @@ export default function KampanjeDetalj() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Kampanjer", kortTittel]}
       pageTitle={tittel}

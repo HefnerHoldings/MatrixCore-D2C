@@ -147,7 +147,7 @@ export function Tjenester() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Tjenester"]}
       pageTitle="Tjenester"

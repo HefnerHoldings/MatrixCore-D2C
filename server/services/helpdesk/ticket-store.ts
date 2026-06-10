@@ -445,7 +445,7 @@ export async function dispatchCsatForTicket(
       if (inserted) await db.delete(helpdeskTicketCsat).where(eq(helpdeskTicketCsat.ticketId, ticket.id));
       return { status: "failed", reason: "no_template" };
     }
-    const fullVars = { ...variables, brandName: "Royal Tan" };
+    const fullVars = { ...variables, brandName: "Ditt Produkt" };
     const subject = interpolateTemplate(tpl.subject, fullVars);
     const html = interpolateTemplate(tpl.htmlContent, fullVars);
     const { makeResend } = await import("../../lib/outbound-guard");
@@ -459,7 +459,7 @@ export async function dispatchCsatForTicket(
     }
     const client = makeResend(settings.api_key);
     await client.emails.send({
-      from: settings.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
+      from: settings.from_email ?? "Ditt Produkt <noreply@betakaroten.plus>",
       to: recipient,
       subject,
       html,

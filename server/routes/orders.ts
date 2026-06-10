@@ -201,7 +201,7 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
-  // Task #570 — Legacy POST /api/order/create er fjernet. Royal Tan-fronten
+  // Task #570 — Legacy POST /api/order/create er fjernet. Ditt Produkt-fronten
   // (eneste public-konsument) er migrert til SDK + /api/storefront/v1/checkout/submit,
   // og v1-handler-en kaller `handleStorefrontOrderCreate` direkte (ingen
   // callLegacy-proxy lenger). Den gamle URL-en mountes som hard 410 Gone i
@@ -1367,7 +1367,7 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
       // 2-stegs faktura-verifisering: når fronten har skrudd på
       // `invoice_verification`-featuren krever vi en gyldig SMS-token
       // (mintet av POST /api/checkout/sms/confirm) på faktura-kjøp.
-      // Royal Tan sender ikke `paymentMethod` — vi behandler missing/
+      // Ditt Produkt sender ikke `paymentMethod` — vi behandler missing/
       // empty som "invoice" som er default for faktura-fronten. Bypass
       // siste 90 dager (`hasValidBypass`) hopper over kravet for
       // returnerende kunder.
@@ -1558,7 +1558,7 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
         orderStatus = 'fraud_held';
       }
 
-      // Resolve which product this order is for. Royal Tan is currently a
+      // Resolve which product this order is for. Ditt Produkt is currently a
       // single-SKU subscription site; we look up by the well-known slug first,
       // then fall back to "the only active product" if that's how the catalog
       // is seeded. Snapshot name/slug into the order_items row so analytics
@@ -1654,7 +1654,7 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
       const orderItemValues = submittedLines.length > 0
         ? submittedLines.map((l) => ({
             productId: l.productId,
-            productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
+            productName: lineProduct?.name ?? "Ditt Produkt Betakaroten+",
             productSlug: lineProduct?.slug ?? "royal-tan",
             sku: l.variantSku ?? l.sku ?? null,
             quantity: l.qty,
@@ -1666,7 +1666,7 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
           }))
         : [{
             productId: lineProduct?.id ?? null,
-            productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
+            productName: lineProduct?.name ?? "Ditt Produkt Betakaroten+",
             productSlug: lineProduct?.slug ?? "royal-tan",
             quantity: 1,
             unitPrice: ORDER_TOTAL_KR,

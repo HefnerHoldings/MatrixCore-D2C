@@ -99,6 +99,7 @@ export type NerveAdminUser = {
   role: string;
   roleLabel: string;
   frontId: string | null;
+  unlockedHubs?: string[];
   // Task #2929 — Profilbilde for admin (vises i user-chip og chat-widget).
   // null/undefined = ingen avatar; UI viser initialer i stedet.
   avatarUrl?: string | null;
@@ -775,7 +776,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "nav.sections.multiFront",
       items: [
         { id: "setup",                 label: "nav.items.setupWizard",     icon: <span>◐</span>, active: isActive("setup") },
-        { id: "fronts",                label: "nav.items.fronts",          icon: <span>◧</span>, active: isActive("fronts") },
+        { id: "virksomhet",            label: "Virksomhet & Kanaler",      icon: <span>◧</span>, active: isActive("virksomhet") || isActive("fronts") },
         // Task #2100 — «Temaer» har to faner (per-front overstyringer +
         // Hello-Front-håndtering). Sidebaren viser dem som under-rader så
         // brukeren kan navigere direkte til ønsket fane uten å klikke seg
@@ -810,6 +811,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "funksjoner",            label: "nav.items.features",        icon: <span>⊟</span>, active: groupActive(FUNKSJONER_IDS) },
         { id: "designer-oversikt",     label: "nav.items.designerOverview", icon: <span>▦</span>, active: isActive("designer-oversikt") },
         { id: "storefront-deploy",     label: "nav.items.storefrontDeploy",  icon: <span>⇆</span>, active: isActive("storefront-deploy") },
+        { id: "waas-hosting",          label: "WaaS Hosting",                icon: <span>☁</span>, active: isActive("waas-hosting") },
+        { id: "waas-builder",          label: "WaaS Builder",                icon: <span>⚡</span>, active: isActive("waas-builder") },
         { id: "design-slot-innhold",   label: "nav.items.designSlotContent", icon: <span>✎</span>, active: isActive("design-slot-innhold") },
       ],
     },
@@ -923,16 +926,16 @@ type Property = {
 
 const WORKSPACES: Property[] = [
   // Nettbutikker
-  { key: "royal-tan",        kind: "shop",    initials: "RT",  name: "Royal Tan",                org: "AS · Norge",    role: "Daglig leder",       members: "12 brukere", color: "#D4AF37", defaultEnv: "PROD",    domain: "royaltan.no",                  platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "ordre i dag",      metricValue: "234",         status: "live"  },
+  { key: "royal-tan",        kind: "shop",    initials: "RT",  name: "Ditt Produkt",                org: "AS · Norge",    role: "Daglig leder",       members: "12 brukere", color: "#D4AF37", defaultEnv: "PROD",    domain: "royaltan.no",                  platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "ordre i dag",      metricValue: "234",         status: "live"  },
   { key: "nordic-glow",      kind: "shop",    initials: "NG",  name: "Nordic Glow",              org: "AB · Sverige",  role: "Admin",              members: "8 brukere",  color: "#3B82F6", defaultEnv: "PROD",    domain: "nordicglow.se",                platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "ordre i dag",      metricValue: "87",          status: "live"  },
   { key: "solskinn-beauty",  kind: "shop",    initials: "SB",  name: "Solskinn Beauty",          org: "ApS · Danmark", role: "Innholds­ansvarlig", members: "5 brukere",  color: "#EC4899", defaultEnv: "PROD",    domain: "solskinnbeauty.dk",            platform: "WooCommerce", platformMark: "W", platformColor: "#7F54B3", metricLabel: "ordre i dag",      metricValue: "42",          status: "live"  },
   { key: "stellar-tan-demo", kind: "shop",    initials: "ST",  name: "Stellar Tan",              org: "Demo · sandbox", role: "Eier",              members: "1 bruker",   color: "#8B5CF6", defaultEnv: "DEV",     domain: "stellartan.dev",               platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "syntetiske data",  metricValue: "—",           status: "draft" },
   // Landingssider
-  { key: "lp-sommer-2026",   kind: "landing", initials: "S26", name: "Sommer 2026 — Bronse",     org: "Royal Tan",     role: "Daglig leder",       members: "3 brukere",  color: "#F59E0B", defaultEnv: "PROD",    domain: "royaltan.no/sommer-2026",      platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "konvertering",     metricValue: "4,2 %",       status: "live"  },
-  { key: "lp-vip-klubb",     kind: "landing", initials: "VIP", name: "VIP-klubb innmelding",     org: "Royal Tan",     role: "Daglig leder",       members: "3 brukere",  color: "#10B981", defaultEnv: "PROD",    domain: "royaltan.no/vip",              platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "innmeldinger i dag", metricValue: "18",         status: "live"  },
+  { key: "lp-sommer-2026",   kind: "landing", initials: "S26", name: "Sommer 2026 — Bronse",     org: "Ditt Produkt",     role: "Daglig leder",       members: "3 brukere",  color: "#F59E0B", defaultEnv: "PROD",    domain: "royaltan.no/sommer-2026",      platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "konvertering",     metricValue: "4,2 %",       status: "live"  },
+  { key: "lp-vip-klubb",     kind: "landing", initials: "VIP", name: "VIP-klubb innmelding",     org: "Ditt Produkt",     role: "Daglig leder",       members: "3 brukere",  color: "#10B981", defaultEnv: "PROD",    domain: "royaltan.no/vip",              platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "innmeldinger i dag", metricValue: "18",         status: "live"  },
   { key: "lp-ng-black-week", kind: "landing", initials: "BW",  name: "Black Week — Nordic Glow", org: "Nordic Glow",   role: "Admin",              members: "2 brukere",  color: "#6366F1", defaultEnv: "STAGING", domain: "nordicglow.se/black-week",     platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "lanseres",         metricValue: "om 3 dager",  status: "draft" },
   // Merkevareside
-  { key: "brand-royal-tan",  kind: "brand",   initials: "RT",  name: "Royal Tan — om-side",      org: "Royal Tan AS",  role: "Daglig leder",       members: "4 brukere",  color: "#A855F7", defaultEnv: "PROD",    domain: "om.royaltan.no",               platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "besøk i dag",      metricValue: "1 248",       status: "live"  },
+  { key: "brand-royal-tan",  kind: "brand",   initials: "RT",  name: "Ditt Produkt — om-side",      org: "Ditt Produkt AS",  role: "Daglig leder",       members: "4 brukere",  color: "#A855F7", defaultEnv: "PROD",    domain: "om.royaltan.no",               platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "besøk i dag",      metricValue: "1 248",       status: "live"  },
 ];
 
 const KIND_LABEL: Record<PropertyKind, string> = {
@@ -2209,6 +2212,12 @@ export function NerveShell({
             // felles `isFeatureEnabledIn`-helperen så `=== false`-sjekken
             // ikke dupliseres med `useFeatureMode`-hooken.
             if (user?.role === "superadmin") return true;
+
+            // Task #2294 - Subscription limits
+            if (user?.unlockedHubs && !user.unlockedHubs.includes(h.key)) {
+              return false;
+            }
+
             const moduleKey =
               h.key === "matrixcore" ? "hub:matrix-core"
                 : `hub:${h.key}`;
@@ -3070,7 +3079,31 @@ export function NerveShell({
         <SetupBanner />
 
         {/* Content */}
-        <main className="flex-1 min-h-0 overflow-y-auto px-8 py-6 space-y-6">{children}</main>
+        <main className="flex-1 min-h-0 overflow-y-auto px-8 py-6 space-y-6">
+          {user && user.role !== "superadmin" && activeHub && activeHub !== "matrixcore" && user.unlockedHubs && !user.unlockedHubs.includes(activeHub) ? (
+            <div className="flex flex-col items-center justify-center h-full text-center py-20">
+              <div className="w-16 h-16 rounded-full bg-slate-100 grid place-items-center mb-4">
+                <svg viewBox="0 0 24 24" className="w-8 h-8 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0110 0v4"></path>
+                </svg>
+              </div>
+              <h2 className="text-xl font-semibold text-slate-900 mb-2">Modulen er låst</h2>
+              <p className="text-slate-500 max-w-sm mx-auto mb-6">
+                Din nåværende plan gir ikke tilgang til {HUBS.find((h) => h.key === activeHub)?.label || "denne modulen"}.
+                Oppgrader abonnementet for å låse opp flere funksjoner.
+              </p>
+              <a
+                href="/admin/matrixcore/fakturering"
+                className="px-4 py-2 bg-slate-900 text-white rounded-md text-[13px] font-medium hover:bg-slate-800 transition shadow-sm inline-flex items-center gap-2"
+              >
+                Se oppgraderingsvalg
+              </a>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
       </div>
       </div>
       {/* Command palette overlay */}

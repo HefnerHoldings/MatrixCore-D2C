@@ -21,14 +21,14 @@ import {
 const FRONT_A = {
   id: "front-uuid-a",
   slug: "royal-tan",
-  name: "Royal Tan",
+  name: "Ditt Produkt",
   isDefault: true,
   isActive: true,
 };
 const FRONT_B = {
   id: "front-uuid-b",
   slug: "vita-pura",
-  name: "Vita Pura",
+  name: "Ditt Selskap",
   isDefault: false,
   isActive: true,
 };
@@ -168,7 +168,7 @@ describe("Verve-bilde-kort (Task #787)", () => {
     assert.match(parsed.data.url, /utm_campaign=royal-tan/);
     assert.match(parsed.data.imageUrl, /\/referral\/card\/KODE2345\.png/);
     assert.match(parsed.data.title, /Kari/);
-    assert.match(parsed.data.body, /Royal Tan/);
+    assert.match(parsed.data.body, /Ditt Produkt/);
   });
 
   it("share-payload reflekterer aktiv front i brand-tekst og kampanje-utm", async () => {
@@ -176,8 +176,8 @@ describe("Verve-bilde-kort (Task #787)", () => {
     const appB = makeApp(FRONT_B);
     const a = JSON.parse((await request(appA, `${STOREFRONT_API_BASE}/referral/share-payload?code=KODE2345`)).body.toString("utf8"));
     const b = JSON.parse((await request(appB, `${STOREFRONT_API_BASE}/referral/share-payload?code=KODE2345`)).body.toString("utf8"));
-    assert.match(a.body, /Royal Tan/);
-    assert.match(b.body, /Vita Pura/);
+    assert.match(a.body, /Ditt Produkt/);
+    assert.match(b.body, /Ditt Selskap/);
     assert.match(a.url, /utm_campaign=royal-tan/);
     assert.match(b.url, /utm_campaign=vita-pura/);
   });

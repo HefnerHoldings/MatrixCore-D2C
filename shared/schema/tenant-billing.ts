@@ -60,6 +60,8 @@ export interface TenantPlanLimits {
   api_rate_per_min: number;
   // Maksimalt antall fronter denne planen tillater for én eier.
   max_fronts: number;
+  // Hvilke Hubs (moduler) denne planen har tilgang til.
+  unlocked_hubs: string[];
 }
 
 // Pris pr enhet over kvote-grensen (i øre). Brukes til overstigning.
@@ -292,6 +294,7 @@ export const DEFAULT_TENANT_PLANS: Array<{
       workflow_runs: 1_000,
       api_rate_per_min: 60,
       max_fronts: 1,
+      unlocked_hubs: ["nettbutikk"], // Kun kjerneplattformen (Free/Start)
     },
     overageRates: {
       orders: 200, // 2,00 NOK per ekstra ordre
@@ -319,6 +322,7 @@ export const DEFAULT_TENANT_PLANS: Array<{
       workflow_runs: 10_000,
       api_rate_per_min: 240,
       max_fronts: 5,
+      unlocked_hubs: ["nettbutikk", "innhold", "marked", "service"], // Ekstra Hubs
     },
     overageRates: {
       orders: 150,
@@ -346,6 +350,7 @@ export const DEFAULT_TENANT_PLANS: Array<{
       workflow_runs: 100_000,
       api_rate_per_min: 1_200,
       max_fronts: -1,
+      unlocked_hubs: ["nettbutikk", "innhold", "marked", "service", "b2b", "booking", "salg"], // Alle Hubs
     },
     overageRates: {
       orders: 100,

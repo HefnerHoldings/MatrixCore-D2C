@@ -74,7 +74,7 @@ async function getResendCreds(): Promise<ResendCreds> {
   if (!settings.api_key) throw new Error("Resend not connected");
   cachedCreds = {
     apiKey: settings.api_key,
-    fromEmail: settings.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
+    fromEmail: settings.from_email ?? "Ditt Produkt <noreply@betakaroten.plus>",
   };
   cachedCredsExpiresAt = Date.now() + RESEND_CREDS_TTL_MS;
   return cachedCreds;

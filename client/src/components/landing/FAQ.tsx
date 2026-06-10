@@ -17,7 +17,7 @@ export function FAQ() {
             <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Kundeservice</span>
             <h2 className="text-3xl md:text-5xl font-serif text-stone-900 mb-6">Ofte stilte spørsmål</h2>
             <p className="text-stone-600 text-lg font-light leading-relaxed mb-8">
-              Lurer du på noe? Her finner du svar på de vanligste spørsmålene om Royal Tan.
+              Lurer du på noe? Her finner du svar på de vanligste spørsmålene om Ditt Produkt.
             </p>
             
             <div className="bg-white p-6 rounded-2xl border border-stone-100 shadow-lg shadow-stone-200/50 inline-flex items-center gap-4">

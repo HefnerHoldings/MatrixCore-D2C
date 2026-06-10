@@ -1399,7 +1399,7 @@ export function registerIntelligenceRoutes(app: Express) {
           .groupBy(orders.engine);
         const engineLabel: Record<string, string> = {
           woo: "WooCommerce",
-          internal: "Royal Tan (intern)",
+          internal: "Ditt Produkt (intern)",
           manual: "Manuell",
         };
         channels = rows.map(r => {
@@ -4737,7 +4737,7 @@ export function registerIntelligenceRoutes(app: Express) {
         date: o.createdAt, value: o.orderValue || 0, status: o.status, utmSource: o.utmSource,
       }));
 
-      const systemPrompt = `Du er kundeansvarlig for Royal Tan (norsk kosttilskudd). Gi 3-5 konkrete, handlingsrettede anbefalinger på norsk.
+      const systemPrompt = `Du er kundeansvarlig for Ditt Produkt (norsk kosttilskudd). Gi 3-5 konkrete, handlingsrettede anbefalinger på norsk.
 
 Returner ALLTID gyldig JSON i dette eksakte formatet (ingen markdown, ingen forklaring rundt):
 {
@@ -4759,7 +4759,7 @@ Returner ALLTID gyldig JSON i dette eksakte formatet (ingen markdown, ingen fork
 }
 
 Tillatte actionType-verdier:
-- send_email: foreslå e-post (krever subject + body i params, body på norsk, signer "Royal Tan-teamet")
+- send_email: foreslå e-post (krever subject + body i params, body på norsk, signer "Ditt Produkt-teamet")
 - adjust_rfm: foreslå nytt RFM-segment hvis relevant (krever rfmSegment)
 - block_customer: kun ved svært høy svindelrisiko
 - manual_followup: telefonoppringing eller manuell oppgave (krever note)
@@ -4902,7 +4902,7 @@ Siste ordrer: ${JSON.stringify(orderSummary)}`;
 
       const { makeResend } = await import("../lib/outbound-guard");
       const client = makeResend(settings.api_key);
-      const fromEmail = settings.from_email || "Royal Tan <noreply@betakaroten.plus>";
+      const fromEmail = settings.from_email || "Ditt Produkt <noreply@betakaroten.plus>";
 
       const { data, error: sendError } = await client.emails.send({
         from: fromEmail,

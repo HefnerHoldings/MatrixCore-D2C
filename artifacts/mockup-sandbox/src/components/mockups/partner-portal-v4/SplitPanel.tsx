@@ -58,11 +58,11 @@ export function SplitPanel() {
             <div className="w-5 h-5 rounded-sm bg-[#D4AF37] flex items-center justify-center text-black font-bold text-[10px]">
               VP
             </div>
-            <span className="font-bold text-white tracking-wide uppercase text-[11px]">Vita Pura Ads Portal</span>
+            <span className="font-bold text-white tracking-wide uppercase text-[11px]">Ditt Selskap Ads Portal</span>
           </div>
           <div className="h-4 w-px bg-stone-800"></div>
           <span className="text-stone-500 uppercase tracking-widest font-medium">Partner:</span>
-          <span className="text-[#D4AF37] font-medium">Vita Pura Media AS</span>
+          <span className="text-[#D4AF37] font-medium">Ditt Selskap Media AS</span>
         </div>
         
         <div className="flex items-center gap-4">

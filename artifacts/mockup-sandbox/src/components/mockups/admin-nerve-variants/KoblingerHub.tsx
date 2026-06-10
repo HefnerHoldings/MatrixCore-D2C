@@ -98,7 +98,7 @@ function MarkedPlatformView({ source }: { source: string }) {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Marked & vekst", "Plattform-koblinger", titles.crumb]}
       pageTitle={titles.title}
@@ -140,7 +140,7 @@ function KoblingerHubInner() {
     <NerveNavSelectProvider value={handleNavSelect}>
       <NerveShell
         activeHub="koblinger"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="KOBLINGER"
         pageCrumbs={["MatrixCore", "Koblinger", titles.crumb]}
         pageTitle={titles.title}

@@ -246,7 +246,7 @@ export default function TrafikkKonvertering() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "SEO & LLM-konvertering"]}
       pageTitle="SEO & LLM trafikk-til-konvertering"

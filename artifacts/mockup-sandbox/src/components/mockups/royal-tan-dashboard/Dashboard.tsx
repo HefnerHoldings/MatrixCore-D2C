@@ -224,7 +224,7 @@ export function Dashboard() {
               </div>
               <h1 className="text-base font-semibold text-stone-900 tracking-tight">Salgs-dashboard</h1>
               <span className="text-[11px] px-2 py-0.5 bg-stone-100 text-stone-600 uppercase tracking-wider font-medium">
-                Royal Tan
+                Ditt Produkt
               </span>
             </div>
             <p className="text-[11px] text-stone-500 mt-1.5">Fredag 24. april 2026 · Sist oppdatert kl. 09:14</p>

@@ -1037,7 +1037,7 @@ export async function uploadEnhancedConversion(orderData: EnhancedConversionData
             orderId: orderData.orderId,
             adjustmentDateTime: conversionDateTime,
             userIdentifiers,
-            userAgent: "Royal Tan Server/1.0",
+            userAgent: "Ditt Produkt Server/1.0",
           },
         ],
         partialFailure: true,

@@ -1,7 +1,7 @@
-// Task #615 — Visuell sporings-tidslinje for Royal Tan storefront.
+// Task #615 — Visuell sporings-tidslinje for Ditt Produkt storefront.
 // Kunden ser denne på "Min side" når en ordre har fått carrier-events
 // fra PostNord/Bring (poller henter status hver halvtime). Komponenten
-// er uavhengig av admin-shellet og bruker Royal Tans egne `rt-*`-klasser
+// er uavhengig av admin-shellet og bruker Ditt Produkts egne `rt-*`-klasser
 // så stylen passer resten av storefront-en.
 
 export interface TrackingTimelineEvent {

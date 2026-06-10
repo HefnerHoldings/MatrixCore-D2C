@@ -1,4 +1,4 @@
-// Task #1064 — frontend-test for multi-produkt-anmeldelse på Royal Tan.
+// Task #1064 — frontend-test for multi-produkt-anmeldelse på Ditt Produkt.
 //
 // Sikrer at radio-valget for produkt vises kun når token-en peker på en
 // ordre med >1 distinkt produkt, at "Send anmeldelse" er disabled inntil
@@ -56,7 +56,7 @@ describe("<Anmeldelse /> — multi-produkt-valg", () => {
       customerName: "Ola Nordmann",
       customerEmail: "ola@example.com",
       products: [
-        { productSlug: "royal-tan", productName: "Royal Tan" },
+        { productSlug: "royal-tan", productName: "Ditt Produkt" },
         { productSlug: "betakaroten", productName: "Betakaroten 30" },
       ],
     });
@@ -98,7 +98,7 @@ describe("<Anmeldelse /> — multi-produkt-valg", () => {
       customerName: "Kari Hansen",
       customerEmail: "kari@example.com",
       products: [
-        { productSlug: "royal-tan", productName: "Royal Tan" },
+        { productSlug: "royal-tan", productName: "Ditt Produkt" },
       ],
     });
 

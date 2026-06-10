@@ -182,7 +182,7 @@ export default function Artikler() {
     <>
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", meta.pageCrumb]}
       pageTitle={meta.pageTitle}

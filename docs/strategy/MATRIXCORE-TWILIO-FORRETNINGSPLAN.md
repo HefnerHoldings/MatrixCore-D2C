@@ -4,13 +4,13 @@
 > Konsernet eier tre **plattformer**: **MatrixCore** (D2C e-commerce PaaS), **Invoyo** (B2B-faktura/EHF/inkasso), og **LeadEasy** (B2B salgs-/CRM-OS, med **Markato** som WhatsApp-BSP).
 >
 > Konsernet eier også (minst) tre **merkeporteføljer** som *allerede kjører på MatrixCore som fronter*:
-> - **Vita Pura** — kosttilskudd-paraply med Alpha Man, Nova Dea, Royal Tan, Royal Burner, OptiSleep (5 sub-merker)
+> - **Ditt Selskap** — kosttilskudd-paraply med Alpha Man, Nova Dea, Ditt Produkt, Royal Burner, OptiSleep (5 sub-merker)
 > - **Virena** — prisvinnende norsk-utviklet hudpleie/skincare, allerede i drift i Norge (virena.no) og Sverige (virena.se)
 > - **Nordic Refined** — premium kjøkkenredskap/støpejernsgryter (jerngryter.no), levert via Norske-Handel AS
 >
 > Det betyr at **MatrixCore er allerede produksjonsbevist på minst 7 fronter, tre kategorier (supplements, skincare, cookware) og to markeder (NO+SE)** — før vi i det hele tatt har solgt det til en ekstern merchant. Vi er vår egen største kunde, og det er en strategisk fordel som er sjelden å se utenfor Amazon (AWS) og Shopify (Shop App).
 >
-> Spesielt viktig: **LeadEasy har allerede bygget store deler av det Invoyo-rapporten foreslo at "Invoyo Engage + Connect" skulle bli** — Conversation Intelligence, Selger-Copilot, multi-kanal sekvenser med SMS/WhatsApp/voice som likeverdige kanaler, Deal Rooms, signal-respons, renewal-radar, Markato BSP. Det betyr at MatrixCore Engage og Connect (§4–§5) i stor grad blir et arbeid med å *konsumere LeadEasy-motoren i en B2C-kontekst*, ikke å bygge fra null. Og Vita Pura/Virena/Nordic Refined blir de første merchants som ruller dem ut — i drift hos konsernet før de selges til eksterne.
+> Spesielt viktig: **LeadEasy har allerede bygget store deler av det Invoyo-rapporten foreslo at "Invoyo Engage + Connect" skulle bli** — Conversation Intelligence, Selger-Copilot, multi-kanal sekvenser med SMS/WhatsApp/voice som likeverdige kanaler, Deal Rooms, signal-respons, renewal-radar, Markato BSP. Det betyr at MatrixCore Engage og Connect (§4–§5) i stor grad blir et arbeid med å *konsumere LeadEasy-motoren i en B2C-kontekst*, ikke å bygge fra null. Og Ditt Selskap/Virena/Nordic Refined blir de første merchants som ruller dem ut — i drift hos konsernet før de selges til eksterne.
 
 ---
 
@@ -19,7 +19,7 @@
 Før vi snakker om Twilio: la oss være ærlige om hva vi faktisk har bygget. Etter en gjennomgang av kodebasen (~120 ruter, ~100 services, ~150 admin-sider, 6 schema-domener, 5 hubs i NerveShell):
 
 **Det MatrixCore er i dag (faktisk):**
-- En **multi-tenant e-commerce PaaS** med én delt backend og N uavhengige fronter (Royal Tan i dag, men arkitekturen er bygget for partnere/private-label).
+- En **multi-tenant e-commerce PaaS** med én delt backend og N uavhengige fronter (Ditt Produkt i dag, men arkitekturen er bygget for partnere/private-label).
 - Kjernen er produktlivssyklusen: katalog → checkout → ordre → fulfillment (Bring/PostNord) → retur → lojalitet/abonnement → reorder/replenishment.
 - En **global kundegraf** uten `frontId` på `customers` — vi vet hvem en person er på tvers av merkevarer (svindel, LTV, identitet).
 - Et **AI-tungt produksjonsapparat**: Orb-assistent (GPT-4o + 18 tools + voice), Bilde-AI 2.0, Kreativt Verksted, Brandbook v2, AI Visibility-dashboard, Visual Engine V2, content pipeline med kvalitets-gate, replenishment-prediksjon, RFM/CLV-segmentering.
@@ -28,9 +28,9 @@ Før vi snakker om Twilio: la oss være ærlige om hva vi faktisk har bygget. Et
 
 **Det MatrixCore *kan* bli hvis vi tenker bredere:**
 
-Dagens posisjonering er allerede ambisiøs ("MatrixCORE Admin"), men i praksis selger vi i dag *ett* merke: betakaroten.plus / Royal Tan. Den faktiske produktoverflaten er imidlertid bygget som en *plattform* — multi-front, partner-portal, admin-policy-lag. Hvis vi tar Twilio-stacken på alvor, går vi fra:
+Dagens posisjonering er allerede ambisiøs ("MatrixCORE Admin"), men i praksis selger vi i dag *ett* merke: betakaroten.plus / Ditt Produkt. Den faktiske produktoverflaten er imidlertid bygget som en *plattform* — multi-front, partner-portal, admin-policy-lag. Hvis vi tar Twilio-stacken på alvor, går vi fra:
 
-> *"Royal Tans interne admin-system pluss en frittstående annonsepartner-portal"*
+> *"Ditt Produkts interne admin-system pluss en frittstående annonsepartner-portal"*
 
 til:
 
@@ -50,7 +50,7 @@ Dette er den strategiske dreiningen jeg ser. Resten av dokumentet er *hvordan*.
 
 | Merke | Kategori | Sub-merker / SKU-familier | Markeder | Bor på |
 |---|---|---|---|---|
-| **Vita Pura** | Kosttilskudd (D2C subscription) | **Alpha Man** (menn), **Nova Dea** (kvinner), **Royal Tan** (beta-karoten/soltan), **Royal Burner** (vekttap), **OptiSleep** (søvn) | NO (utvidelse SE/DK mulig) | MatrixCore (5 fronter under én paraply) |
+| **Ditt Selskap** | Kosttilskudd (D2C subscription) | **Alpha Man** (menn), **Nova Dea** (kvinner), **Ditt Produkt** (beta-karoten/soltan), **Royal Burner** (vekttap), **OptiSleep** (søvn) | NO (utvidelse SE/DK mulig) | MatrixCore (5 fronter under én paraply) |
 | **Virena** | Beauty & Skincare (prisvinnende norsk-utviklet, dyretest-fri, hypoallergen, alkoholfri) | Ansiktskremer, ansiktsmasker, eksfoliering, selvbruning, applikatorer, hudpleie, kits/gavesett | **NO + SE** (multi-marked allerede i drift) | MatrixCore (2 fronter, samme merke, ulikt marked) |
 | **Nordic Refined** | Premium kjøkkenredskap/cookware (støpejernsgryter, "Røros Grytesett" som flagskip) | Gryter, panner, sett | NO | MatrixCore (jerngryter.no), levert via Norske-Handel AS |
 
@@ -68,11 +68,11 @@ Det viktigste salgsargumentet mot Shopify/Centra/Brink er ikke "vi har Vipps". D
 
 Konkurrenter har ofte *demoer*. Vi har *referanser i drift*. Det er forskjellen mellom å bli evaluert og å bli kjøpt.
 
-**B. Vita Pura-paraply-modellen er en mal for andre merchants**
+**B. Ditt Selskap-paraply-modellen er en mal for andre merchants**
 
-Vita Pura kjører 5 sub-merker (Alpha Man, Nova Dea, Royal Tan, Royal Burner, OptiSleep) som hver har egen front, eget visuelt språk, egen målgruppe — men deler backend, lager, abonnement-modell, og *cross-front kundegraf*. En kunde som kjøper Royal Tan og Alpha Man er én kunde i graf-modellen.
+Ditt Selskap kjører 5 sub-merker (Alpha Man, Nova Dea, Ditt Produkt, Royal Burner, OptiSleep) som hver har egen front, eget visuelt språk, egen målgruppe — men deler backend, lager, abonnement-modell, og *cross-front kundegraf*. En kunde som kjøper Ditt Produkt og Alpha Man er én kunde i graf-modellen.
 
-Dette er en pakke-modell vi kan selge: *"Bygg en merkevareportefølje som Vita Pura — én ryggrad, mange merker, én lojalitets-økonomi."* Eksterne merchants som driver flere submerker (vanlig i kosmetikk, kosttilskudd, mat) får en ferdig-konstruert modell.
+Dette er en pakke-modell vi kan selge: *"Bygg en merkevareportefølje som Ditt Selskap — én ryggrad, mange merker, én lojalitets-økonomi."* Eksterne merchants som driver flere submerker (vanlig i kosmetikk, kosttilskudd, mat) får en ferdig-konstruert modell.
 
 **C. Virenas NO+SE-drift beviser multi-marked-funksjonalitet**
 
@@ -84,8 +84,8 @@ Det største problemet med Identity Graph i de fleste systemer er at hver mercha
 
 | Cross-front-mønster vi kan observere internt | Hva det lærer oss |
 |---|---|
-| Person kjøper Royal Tan (Vita Pura) → 6 mnd senere abonnement på OptiSleep | Cross-sell innenfor paraply-merke virker — modell for andre paraply-merchants |
-| Person kjøper Virena hudpleie → kjøper også Royal Tan (begge "ta vare på utseendet") | Kategori-overlapp supplements↔skincare — verdifull for cross-kategori-anbefalinger |
+| Person kjøper Ditt Produkt (Ditt Selskap) → 6 mnd senere abonnement på OptiSleep | Cross-sell innenfor paraply-merke virker — modell for andre paraply-merchants |
+| Person kjøper Virena hudpleie → kjøper også Ditt Produkt (begge "ta vare på utseendet") | Kategori-overlapp supplements↔skincare — verdifull for cross-kategori-anbefalinger |
 | Person kjøper Nordic Refined Røros Grytesett → høy enkeltpris, ingen reorder på 2 år | "High-value, low-frequency"-modell for andre cookware/durables-merchants |
 | Person kjøper Virena i NO → flytter til SE → fortsetter på Virena.se | Multi-marked-overgangs-mønster — vi vet hvordan å håndtere en kunde som flytter |
 | Person bestiller Royal Burner (vekttap) → Alpha Man (menn) → samme husstand | Husstands-graf — markedsføring til "samme adresse" på tvers av sub-merker |
@@ -95,9 +95,9 @@ Dette er **trening uten ekstern merchant-tillatelse**, som gir oss en moden mode
 **E. Konsernet har egen test-bench for hver MatrixCore-funksjon**
 
 Når vi bygger MatrixCore Engage (§4) eller Connect (§5), trenger vi ikke spørre eksterne merchants om de vil være beta-testere. Vi:
-1. Ruller ut til Royal Tan (lavest risiko, vi kjenner kundene)
+1. Ruller ut til Ditt Produkt (lavest risiko, vi kjenner kundene)
 2. Justerer basert på faktiske resultater
-3. Ruller ut til de andre Vita Pura-merkene
+3. Ruller ut til de andre Ditt Selskap-merkene
 4. Justerer for kategori-forskjeller via Virena
 5. Stress-tester for høy-pris/lav-frekvens via Nordic Refined
 6. Først *deretter* selger vi til eksterne
@@ -106,17 +106,17 @@ Dette er en kvalitets-syklus konkurrenter må kjøpe ekstern beta-tilgang for å
 
 **F. Eierskaps-margin på CPaaS for konsern-egne merker går rett til bunnlinja**
 
-Hver SMS, WhatsApp og voice-minutt Vita Pura/Virena/Nordic Refined sender via konsern-Twilio betales internt — marginen vi ville tatt fra en ekstern merchant beholder vi. Dette finansierer MatrixCore-utvikling fra dag 1. Det er en intern subsidie som gjør at vi kan ta lengre tid på å vokse den eksterne merchant-basen uten å brenne kapital.
+Hver SMS, WhatsApp og voice-minutt Ditt Selskap/Virena/Nordic Refined sender via konsern-Twilio betales internt — marginen vi ville tatt fra en ekstern merchant beholder vi. Dette finansierer MatrixCore-utvikling fra dag 1. Det er en intern subsidie som gjør at vi kan ta lengre tid på å vokse den eksterne merchant-basen uten å brenne kapital.
 
 ### 1.5.3 Hva vi *ikke* skal gjøre med konsern-merkene
 
 | Idé | Anbefaling |
 |---|---|
-| Bruke konsern-merkene som "case studies" uten å spørre | **Forsiktig.** Royal Tan-kunder forventer ikke å bli en del av en MatrixCore-pitch. Bruk anonymiserte tall og pattern-snippets, eller spør spesifikt før vi bruker en ekte case-historie. |
+| Bruke konsern-merkene som "case studies" uten å spørre | **Forsiktig.** Ditt Produkt-kunder forventer ikke å bli en del av en MatrixCore-pitch. Bruk anonymiserte tall og pattern-snippets, eller spør spesifikt før vi bruker en ekte case-historie. |
 | Behandle konsern-merkene gratis på MatrixCore | **Nei.** Intern fakturering må skje (selv om den er konsern-intern bokført) — ellers får vi feil enhets-økonomi-tall når vi skal sammenligne med eksterne merchants. |
-| Bygge MatrixCore-funksjoner som *bare* passer Vita Pura/Virena/Nordic Refined | **Nei.** Hver ny funksjon må passere "ville en hypotetisk ekstern merchant betalt for dette?"-testen før den merges. Konsern-merkene er beta-testere, ikke spec-eiere. |
-| Smelte Vita Pura sub-merkene til ett merke | **Nei.** De er bygd separat fordi de adresserer ulike målgrupper. Konsern-fordelen er at de deler backend, ikke at de deler frontfasade. |
-| Markedsføre "MatrixCore" som "stacken som driver Vita Pura" som hovedpitch | **Nei.** Pitch handler om hva vi kan gjøre for *dem*, ikke om hva vi har gjort for oss. Bruk konsern-driften som *bevis*, ikke som *budskap*. |
+| Bygge MatrixCore-funksjoner som *bare* passer Ditt Selskap/Virena/Nordic Refined | **Nei.** Hver ny funksjon må passere "ville en hypotetisk ekstern merchant betalt for dette?"-testen før den merges. Konsern-merkene er beta-testere, ikke spec-eiere. |
+| Smelte Ditt Selskap sub-merkene til ett merke | **Nei.** De er bygd separat fordi de adresserer ulike målgrupper. Konsern-fordelen er at de deler backend, ikke at de deler frontfasade. |
+| Markedsføre "MatrixCore" som "stacken som driver Ditt Selskap" som hovedpitch | **Nei.** Pitch handler om hva vi kan gjøre for *dem*, ikke om hva vi har gjort for oss. Bruk konsern-driften som *bevis*, ikke som *budskap*. |
 
 ---
 
@@ -152,7 +152,7 @@ Forretningen utvides fra dagens *de facto* "ett-merkes-admin" til en flerlinjet 
 ### Linje 2: **MatrixCore Innhold + Visibility** (eksisterende kjerne)
 *Content pipeline (brief → generering → kvalitet → publisering), Brandbook v2, Visual Engine V2, AI Visibility-dashboard, Article Hub, GEO-optimering.*
 
-- **Status**: produksjonsmoden, brukes daglig på Royal Tan. Bilde-AI 2.0 med kritiker-AI og embedding-dedupe er en reell moat.
+- **Status**: produksjonsmoden, brukes daglig på Ditt Produkt. Bilde-AI 2.0 med kritiker-AI og embedding-dedupe er en reell moat.
 - **Kommersielt**: add-on til Storefront, prises per produsert artikkel + AI-credits.
 - **Posisjonering**: *"En innholdsavdeling i abonnement — fra keyword research til publisert artikkel med matchende bilder og målbar AI-synlighet."*
 
@@ -220,7 +220,7 @@ Invoyo har alt dette. Ved å koble Invoyo som en betalings-adapter i MatrixCore-
 Implementasjon-skisse: ny `invoyo-adapter.ts` i `server/services/payments/`, mønstret etter eksisterende vipps/klarna-adapters. Invoyo-API-en forblir Invoyos, vi kaller den som en hvilken som helst PSP — bare at provisjonering er konsern-internt og marginen blir konsern-marginen, ikke en pass-through-cost.
 
 ### 3.5.2 Felles kunde-graf på tvers av B2C og B2B
-Dette er den større strukturelle fordelen. I dag har MatrixCore en *cross-front kunde-graf* (Royal Tan-kunder uten `frontId` på `customers`-tabellen — vet hvem de er på tvers av D2C-merker). Med Invoyo i samme konsern utvides dette til en **cross-domain kunde-graf**:
+Dette er den større strukturelle fordelen. I dag har MatrixCore en *cross-front kunde-graf* (Ditt Produkt-kunder uten `frontId` på `customers`-tabellen — vet hvem de er på tvers av D2C-merker). Med Invoyo i samme konsern utvides dette til en **cross-domain kunde-graf**:
 
 ```
                   ┌──────────────────────────┐
@@ -241,10 +241,10 @@ Hva vi vet om hver person/organisasjon:
 
 | Datapunkt | Kun MatrixCore | Kun Invoyo | **Begge (konsern)** |
 |---|---|---|---|
-| Privatperson kjøper på Royal Tan | ✓ | ✗ | ✓ |
+| Privatperson kjøper på Ditt Produkt | ✓ | ✗ | ✓ |
 | Samme person er daglig leder i en bedrift som faktureres via Invoyo | ✗ | ✓ | **✓ — vi vet det er samme menneske** |
 | Bedriften har god/dårlig betalingsadferd hos Invoyo | ✗ | ✓ | **✓ — påvirker kreditt-vurdering når personen handler privat** |
-| Personen handler regelmessig på Royal Tan (høy LTV) | ✓ | ✗ | **✓ — Invoyo kan tilby bedre B2B-vilkår fordi vi vet personen er pålitelig** |
+| Personen handler regelmessig på Ditt Produkt (høy LTV) | ✓ | ✗ | **✓ — Invoyo kan tilby bedre B2B-vilkår fordi vi vet personen er pålitelig** |
 | Personen er i aktiv inkasso hos Invoyo | ✗ | ✓ | **✓ — MatrixCore Engage skal IKKE sende vinn-tilbake-kampanje (compliance + tone)** |
 | Personen er VIP-kunde på MatrixCore | ✓ | ✗ | **✓ — Invoyo kan vise dette i agent-skrivebordet og være mer tålmodig på en purring** |
 
@@ -268,7 +268,7 @@ Dette er reelle inntektslinjer som ingen konkurrent har, fordi de ikke eier begg
 | Vinn-tilbake-kampanje | **Ekskluder personer som har bestridt faktura siste 90d** — bevarer mulig fremtidig relasjon |
 | AI-foreslåtte svar i Agent Workspace | **"Denne kunden har 3 åpne fakturaer hos Invoyo, score 7/10 — vær tålmodig"** vises som kontekst |
 | Tone-matching i Connect Voice Agent | **Voice-tactics fra Invoyos inkasso-samtaler** (vi har dem i `voice_conversation_analyses`) trener Brain på vanskelige samtaler |
-| Cross-sell-trigger | **"Person X er VIP hos Royal Tan og daglig leder i bedrift Y som har god kreditt — tilby B2B-pakke"** |
+| Cross-sell-trigger | **"Person X er VIP hos Ditt Produkt og daglig leder i bedrift Y som har god kreditt — tilby B2B-pakke"** |
 | Risk-scoring i checkout | **Invoyos kreditt-modell** kjøres i bakgrunnen på B2C-checkout for høy-verdi-ordrer (>5000 NOK) |
 
 ### 3.5.5 CPaaS-konsern-konsolidering — direkte margin-løft
@@ -286,7 +286,7 @@ Når Invoyo og MatrixCore deler:
 MatrixCore Connect's Brain (KB + Brandbook + tactics + pgvector) er bygget per-front. Invoyos voice-agent har sitt eget tactics-bibliotek for inkasso (regulert, forutsigbart, godt forstått). I konsern-modell:
 
 - Brain blir et eget service-grensesnitt (`@matrix/brain`) som begge plattformene leser fra
-- Per-tenant isolasjon beholdes (Royal Tan ser ikke en annen merchants KB; Invoyo-debitor X ser ikke debtor Y)
+- Per-tenant isolasjon beholdes (Ditt Produkt ser ikke en annen merchants KB; Invoyo-debitor X ser ikke debtor Y)
 - *Mønster-nivå* læring deles: "Kunde-typer som responderer på vennlig SMS før purring" (anonymisert mønster fra Invoyos inkasso) → forsterker MatrixCore Engage's pre-purring-flow
 - Voice-tactics for vanskelige samtaler (sentiment-warning, de-eskalering) trent på Invoyos data → tilgjengelig i MatrixCore Connect Agent Workspace
 
@@ -410,7 +410,7 @@ Hva vi vet om hver person/organisasjon (utvidet fra §3.5.2):
 
 | Datapunkt | Kun ett selskap har det | **Konsern-effekt (alle tre kombinert)** |
 |---|---|---|
-| Person handler privat på Royal Tan | MatrixCore | + LeadEasy vet om personen er beslutningstaker i en account de jobber, + Invoyo vet om personens bedrift har god kreditt |
+| Person handler privat på Ditt Produkt | MatrixCore | + LeadEasy vet om personen er beslutningstaker i en account de jobber, + Invoyo vet om personens bedrift har god kreditt |
 | Bedrift er aktiv lead i LeadEasy-pipeline | LeadEasy | + Invoyo kan tilby B2B-vilkår basert på pipeline-stage, + MatrixCore vet om beslutningstakere har private kjøp hos D2C-merker |
 | Bedrift har dårlig betalingsadferd hos Invoyo | Invoyo | + LeadEasy viser kreditt-warning i Selger-Copilot pre-call brief, + MatrixCore Engage ekskluderer beslutningstakerens private telefon fra outbound voice |
 | Person responderer best på WhatsApp (90 d data) | LeadEasy + MatrixCore | + Felles preferanse-modell — kanalvalg-AI lærer på tvers av domener |
@@ -531,7 +531,7 @@ Invoyo har fakturadata. Vi har noe rikere: **handelsdata + atferdsdata + AI-gene
 | Voice-conversation-analyser (sentiment, personlighet, tone) | Hvis Connect kobles på: tone-matching per kunde |
 | Brandbook v2 (tone-spektrum, kanal-kort, distinctive brand assets) | Hvert utgående budskap kan rendres on-brand uten copywriter |
 | Visual Engine V2 + Bilde-AI 2.0 (per-section bilder, kritiker-score, dedupe) | Kampanje-bilder som er på-brand og *ikke* gjentar seg |
-| Cross-front kunde-graf | Vi vet at kunde X handler på Royal Tan *og* en annen front — relevans for cross-sell innenfor økosystemet |
+| Cross-front kunde-graf | Vi vet at kunde X handler på Ditt Produkt *og* en annen front — relevans for cross-sell innenfor økosystemet |
 
 Dette er **ingen** annen nordisk SMB-plattform har samtidig. Shopify har handelsdata men ikke voice-analyser eller compliant-by-design-samtykke. HubSpot har journeys men ingen norsk handelsforståelse. Klaviyo har segmenter men ingen voice + ingen brandbook + ingen lojalitet/abonnement-integrasjon.
 
@@ -856,7 +856,7 @@ For å være ekte skeptisk: ikke alt vi *kan* bygge bør vi bygge.
 | **Mailchimp** | E-post marketing | Ingen handels-data, ingen voice, ingen WhatsApp BSP |
 | **Spond / Marketo / Adobe** | Enterprise marketing | For tungt og dyrt for D2C-SMB |
 
-**Den unike kombinasjonen konsernet (MatrixCore + Invoyo + LeadEasy + Markato BSP + Vita Pura + Virena + Nordic Refined) har**: nordisk handels-stack (Vipps/Klarna/Bring/PostNord innebygd) + **innebygd faktura/EHF/inkasso via konsern-eide Invoyo** + multi-front kunde-graf + **3-veis Identity Graph (B2C handel ↔ B2B kreditt ↔ B2B salgs-pipeline)** + AI-content-pipeline + Brandbook-as-code + voice/chat-agent med felles `@konsern/brain` (forsterket av Invoyos inkasso-tactics og LeadEasys Conversation Intelligence) + compliance-by-design + replenishment-intelligence + **WhatsApp BSP allerede operativ (Markato)** + **Conversation Intelligence på NO/SE/DK/EN i produksjon (LeadEasy)** + **MatrixCore produksjonsbevist på 7+ konsern-fronter, 3 kategorier, 2 markeder før vi har solgt til én ekstern merchant**. **Ingen konkurrent har mer enn 3 av 12. Og ingen kan kopiere konsern-koblingen uten å kjøpe opp tre plattformselskaper og en merkevareportefølje. Det er forretningsplanen.**
+**Den unike kombinasjonen konsernet (MatrixCore + Invoyo + LeadEasy + Markato BSP + Ditt Selskap + Virena + Nordic Refined) har**: nordisk handels-stack (Vipps/Klarna/Bring/PostNord innebygd) + **innebygd faktura/EHF/inkasso via konsern-eide Invoyo** + multi-front kunde-graf + **3-veis Identity Graph (B2C handel ↔ B2B kreditt ↔ B2B salgs-pipeline)** + AI-content-pipeline + Brandbook-as-code + voice/chat-agent med felles `@konsern/brain` (forsterket av Invoyos inkasso-tactics og LeadEasys Conversation Intelligence) + compliance-by-design + replenishment-intelligence + **WhatsApp BSP allerede operativ (Markato)** + **Conversation Intelligence på NO/SE/DK/EN i produksjon (LeadEasy)** + **MatrixCore produksjonsbevist på 7+ konsern-fronter, 3 kategorier, 2 markeder før vi har solgt til én ekstern merchant**. **Ingen konkurrent har mer enn 3 av 12. Og ingen kan kopiere konsern-koblingen uten å kjøpe opp tre plattformselskaper og en merkevareportefølje. Det er forretningsplanen.**
 
 ---
 
@@ -883,7 +883,7 @@ Konsernet har to produkter med to målgrupper og to merkenavn — men én delt i
 
 ## 13. Konklusjon — den utvidede planen i én setning
 
-> MatrixCore går fra å være "Royal Tans interne admin + en partner-portal" til å bli **"operativ-OS for nordiske D2C-merker — med konsern-eide Invoyo som innebygd betalings-, faktura- og B2B-motor"**: vi vet hvem hver kunde er på tvers av hele økosystemet (D2C *og* B2B via Identity Graph), hvilke produkter de trenger neste uke, hvilken kanal de svarer på, hvilken kreditt-status de har, og vi snakker med dem on-brand på alle kanaler — fra første visning til siste reorder, fra B2C-impulskjøp til EHF-faktura — bygd på delt Twilio-stack under panseret og delt Brain over. **Konsern-koblingen er moaten konkurrenter ikke kan replikere uten å kjøpe opp to selskaper.**
+> MatrixCore går fra å være "Ditt Produkts interne admin + en partner-portal" til å bli **"operativ-OS for nordiske D2C-merker — med konsern-eide Invoyo som innebygd betalings-, faktura- og B2B-motor"**: vi vet hvem hver kunde er på tvers av hele økosystemet (D2C *og* B2B via Identity Graph), hvilke produkter de trenger neste uke, hvilken kanal de svarer på, hvilken kreditt-status de har, og vi snakker med dem on-brand på alle kanaler — fra første visning til siste reorder, fra B2C-impulskjøp til EHF-faktura — bygd på delt Twilio-stack under panseret og delt Brain over. **Konsern-koblingen er moaten konkurrenter ikke kan replikere uten å kjøpe opp to selskaper.**
 
 **Seks konkrete neste steg, i rekkefølge:**
 1. **Konsolider Twilio + SendGrid + Anthropic + OpenAI til konsern-kontoer** under holding/Markato (raskest margin-løft, lite teknisk risiko, 30-50% bedre CPaaS-pricing — gjelder alle tre plattformer)
@@ -896,8 +896,8 @@ Konsernet har to produkter med to målgrupper og to merkenavn — men én delt i
 **Total estimat for hele utvidelsen: 12-16 uker for et lite konsern-team**, ned fra 30+ uker hvis hver plattform hadde bygget for seg selv.
 
 **Rollout-rekkefølge for hver ny funksjon (gjelder alle steg over):**
-1. Royal Tan (kjent kundebase, lavest risiko)
-2. Resten av Vita Pura-paraplyen (Alpha Man, Nova Dea, Royal Burner, OptiSleep — validerer paraply-modell)
+1. Ditt Produkt (kjent kundebase, lavest risiko)
+2. Resten av Ditt Selskap-paraplyen (Alpha Man, Nova Dea, Royal Burner, OptiSleep — validerer paraply-modell)
 3. Virena NO (kategori-bytte: skincare-spesifikke krav)
 4. Virena SE (multi-marked-validering)
 5. Nordic Refined (high-value/low-frequency-modell)

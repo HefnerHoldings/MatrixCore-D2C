@@ -74,7 +74,7 @@ test("extractOrders bambuser purchase.completed mapper ref â†’ SKU og pris til Ã
         show_id: "show_abc",
         customer: { email: "kund@example.no", first_name: "Kari", last_name: "Nordmann" },
         products: [
-          { ref: "royal-tan", quantity: 2, price: 99.0, title: "Royal Tan" },
+          { ref: "royal-tan", quantity: 2, price: 99.0, title: "Ditt Produkt" },
           { ref: "vita-c", quantity: 1, price: 51.5 },
         ],
       },
@@ -89,7 +89,7 @@ test("extractOrders bambuser purchase.completed mapper ref â†’ SKU og pris til Ã
   assert.equal(o.bambuserShowId, "show_abc");
   assert.equal(o.customerEmail, "kund@example.no");
   assert.deepEqual(o.items, [
-    { ref: "royal-tan", quantity: 2, unitPriceOre: 9900, title: "Royal Tan" },
+    { ref: "royal-tan", quantity: 2, unitPriceOre: 9900, title: "Ditt Produkt" },
     { ref: "vita-c", quantity: 1, unitPriceOre: 5150, title: null },
   ]);
 });

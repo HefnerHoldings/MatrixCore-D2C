@@ -7,7 +7,7 @@ import { fbTrackLead } from "@/lib/fbTracking";
 import { gadsTrackGenerateLead } from "@/lib/gadsTracking";
 import { CheckCircle, Loader2, Mail, Gift, Sparkles } from "lucide-react";
 
-const CONSENT_TEXT = "Jeg samtykker til å motta nyhetsbrev og markedsføring fra Hefner Group og tilknyttede selskaper, inkludert Vita Pura, Virena og Hardworkout. Jeg kan når som helst melde meg av.";
+const CONSENT_TEXT = "Jeg samtykker til å motta nyhetsbrev og markedsføring fra Hefner Group og tilknyttede selskaper, inkludert Ditt Selskap, Virena og Hardworkout. Jeg kan når som helst melde meg av.";
 
 interface NewsletterFooterCompactProps {
   source?: string;
@@ -129,7 +129,7 @@ export function NewsletterFooterCompact({ source = "footer" }: NewsletterFooterC
                 data-testid="newsletter-compact-consent"
               />
               <label htmlFor="consent-footer" className="text-xs text-gray-400 leading-relaxed cursor-pointer">
-                Jeg godtar å motta nyhetsbrev fra Vita Pura og Hefner Group. Avmelding når som helst.
+                Jeg godtar å motta nyhetsbrev fra Ditt Selskap og Hefner Group. Avmelding når som helst.
               </label>
             </div>
             

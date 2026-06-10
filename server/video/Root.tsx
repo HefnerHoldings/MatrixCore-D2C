@@ -16,7 +16,7 @@ export const RemotionRoot: React.FC = () => {
         height={1920}
         defaultProps={{
           imageUrl: "",
-          headline: "Royal Tan",
+          headline: "Ditt Produkt",
           hookText: "Naturlig Brunfarge",
           ctaText: "Kjøp Nå",
           brandColor: "#C4956A",
@@ -37,7 +37,7 @@ export const RemotionRoot: React.FC = () => {
           imageUrl: "",
           hookText: "Visste du?",
           messageText: "Naturlig brunfarge uten sol",
-          ctaText: "Prøv Royal Tan",
+          ctaText: "Prøv Ditt Produkt",
           brandColor: "#C4956A",
           textColor: "#FFFFFF",
           fontFamily: "Inter, sans-serif",

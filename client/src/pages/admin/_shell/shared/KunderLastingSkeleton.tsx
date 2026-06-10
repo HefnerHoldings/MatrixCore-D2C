@@ -22,7 +22,7 @@ export default function KunderLastingSkeleton() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={[t("customers.skeleton.crumb"), t("customers.skeleton.crumbKunder")]}
       pageTitle={t("customers.skeleton.pageTitle")}

@@ -52,7 +52,7 @@ export default function RapportBygger() {
   return (
     <NerveShell
       activeHub={hub}
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "Rapport-bygger"]}
       pageTitle="Rapport-bygger"

@@ -27,7 +27,7 @@ export function ImageCTA() {
             Dobbel effekt,<br/>
             <span className="text-[#D4AF37]">dobbel glød</span>
           </h2>
-          <p className="text-white/90 text-lg md:text-xl mb-10 leading-relaxed max-w-lg">Akkurat nå har vi stor etterspørsel etter Royal Tan. Sikre deg din pakke før vi går tom på lager igjen.</p>
+          <p className="text-white/90 text-lg md:text-xl mb-10 leading-relaxed max-w-lg">Akkurat nå har vi stor etterspørsel etter Ditt Produkt. Sikre deg din pakke før vi går tom på lager igjen.</p>
           <Button 
             size="lg" 
             onClick={() => { trackCTA('image_cta'); scrollToOrderForm(); }}

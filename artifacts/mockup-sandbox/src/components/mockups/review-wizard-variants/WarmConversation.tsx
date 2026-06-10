@@ -14,7 +14,7 @@ export function WarmConversation() {
   // Step 2 State
   const [overallRating, setOverallRating] = useState<number>(5);
   const [reviewTitle, setReviewTitle] = useState<string>("Fantastisk naturlig glød");
-  const [reviewContent, setReviewContent] = useState<string>("Jeg har brukt Royal Tan i snart to måneder nå, og resultatet er utrolig. Huden ser sunn og frisk ut, og jeg føler meg så mye mer vel.");
+  const [reviewContent, setReviewContent] = useState<string>("Jeg har brukt Ditt Produkt i snart to måneder nå, og resultatet er utrolig. Huden ser sunn og frisk ut, og jeg føler meg så mye mer vel.");
   const [recommend, setRecommend] = useState<boolean | null>(true);
 
   // Step 3 State
@@ -108,7 +108,7 @@ export function WarmConversation() {
       <div className="text-center space-y-3 mb-10">
         <h2 className="text-3xl font-['Playfair_Display'] text-[#1C1C1C]">Hei! Så koselig å se deg her.</h2>
         <p className="text-stone-500 font-light max-w-[280px] mx-auto text-[15px] leading-relaxed">
-          Vi vil gjerne høre om din opplevelse med Royal Tan. La oss starte med det viktigste — gløden din.
+          Vi vil gjerne høre om din opplevelse med Ditt Produkt. La oss starte med det viktigste — gløden din.
         </p>
       </div>
 
@@ -156,7 +156,7 @@ export function WarmConversation() {
 
         <div className="space-y-4">
           <label className="block text-lg font-['Playfair_Display'] text-[#1C1C1C] text-center">
-            Hva var det BESTE med Royal Tan for deg?
+            Hva var det BESTE med Ditt Produkt for deg?
           </label>
           <textarea 
             value={besteMedRoyalTan}
@@ -216,7 +216,7 @@ export function WarmConversation() {
 
         <div className="space-y-4 text-center">
           <label className="block text-[#1C1C1C] text-lg font-['Playfair_Display']">
-            Ville du anbefalt Royal Tan til en venn?
+            Ville du anbefalt Ditt Produkt til en venn?
           </label>
           <div className="flex items-center justify-center gap-4 pt-2">
             <button 
@@ -338,7 +338,7 @@ export function WarmConversation() {
                 <h3 className="font-['Playfair_Display'] text-xl">Videoanmeldelse</h3>
               </div>
               <p className="text-stone-300 text-sm font-light leading-relaxed mb-4">
-                Spill inn en kort video hvor du forteller om din opplevelse med Royal Tan, og motta et <span className="text-[#D4AF37] font-medium">gavekort på 500 kr</span> hos Vita Pura & Virena.
+                Spill inn en kort video hvor du forteller om din opplevelse med Ditt Produkt, og motta et <span className="text-[#D4AF37] font-medium">gavekort på 500 kr</span> hos Ditt Selskap & Virena.
               </p>
               
               {!includeVideo ? (
@@ -493,7 +493,7 @@ export function WarmConversation() {
           </span>
         </div>
         <p className="text-xs text-stone-400 font-light px-4">
-          Kan brukes hos Vita Pura og Virena. Alle anmeldelser vurderes av AI for en upartisk gjennomgang.
+          Kan brukes hos Ditt Selskap og Virena. Alle anmeldelser vurderes av AI for en upartisk gjennomgang.
         </p>
       </div>
     </div>

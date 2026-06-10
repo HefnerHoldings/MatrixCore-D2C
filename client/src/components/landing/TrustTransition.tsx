@@ -117,7 +117,7 @@ export function TrustTransition() {
           viewport={{ once: true }}
           className="text-center mt-14"
         >
-          <p className="mb-3 font-bold text-[#222429] text-[22px]">Over 50 000 nordmenn har allerede valgt Royal Tan</p>
+          <p className="mb-3 font-bold text-[#222429] text-[22px]">Over 50 000 nordmenn har allerede valgt Ditt Produkt</p>
           <div className="flex items-center justify-center gap-2 text-[#B8962E]">
             <span className="font-medium">Fyll inn mobilnummeret ditt under for å bestille</span>
             <motion.div

@@ -63,15 +63,15 @@ export default function Takk() {
   const subtotalMinor = order.totalMinor + (showLoyalty ? loyaltyDiscountMinor : 0);
 
   // Task #284 — når ordren tilhører en annen front enn den lokalt-
-  // rendrede storefront-appen (Royal Tan), bytter vi ut den RT-spesifikke
+  // rendrede storefront-appen (Ditt Produkt), bytter vi ut den RT-spesifikke
   // rammen med en front-spesifikk visning: navnet på fronten i hilsen,
   // primærfargen som aksent, logo om tilgjengelig, og hjem-lenken peker
   // til fronten sitt eget domene istedenfor lokal `/`. I tillegg leser vi
   // facade-driven `confirmationContent` (hero-bilde, FAQ-seksjon, kryss-
   // salgs-produkter, frakt-/betalings-logoer) fra `front.confirmation
-  // Content` og rendrer dem rundt selve ordrebekreftelsen. Royal Tan-
+  // Content` og rendrer dem rundt selve ordrebekreftelsen. Ditt Produkt-
   // flyten er visuelt uendret så lenge det ikke ligger en
-  // `confirmationContent`-konfig på Royal Tan-fronten.
+  // `confirmationContent`-konfig på Ditt Produkt-fronten.
   const front = order.front ?? null;
   const isCrossFront = front !== null && front.slug !== FRONT_SLUG;
   const frontName = front?.name ?? null;

@@ -75,7 +75,7 @@ type Regel = {
 
 const regler: Regel[] = [
   { navn: "Plagiat-sjekk",                       beskrivelse: "Sjekker mot egne artikler og topp-100 Google-resultater før godkjenning.", terskel: "Maks 12 % overlapp", paa: true },
-  { navn: "Brand-stemme-validering",             beskrivelse: "AI sammenligner mot Royal Tan-stemme-prompt og avviser ved stort avvik.",   terskel: "Min. score 78/100", paa: true },
+  { navn: "Brand-stemme-validering",             beskrivelse: "AI sammenligner mot Ditt Produkt-stemme-prompt og avviser ved stort avvik.",   terskel: "Min. score 78/100", paa: true },
   { navn: "Faktasjekk mot interne kilder",       beskrivelse: "Verifiserer påstander mot produkt-blad, ingredienser og FDA-regler.",      terskel: "100 % match påkrevd", paa: true },
   { navn: "Manuell godkjenning over 1 000 ord",  beskrivelse: "Lange artikler ruter alltid til redaksjon — uavhengig av AI-konfidens.",   terskel: "Grense: 1 000 ord", paa: true },
 ];
@@ -89,7 +89,7 @@ export default function InnholdsAutomatikk() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Innholds-automatikk"]}
       pageTitle="Innholds-automatikk"

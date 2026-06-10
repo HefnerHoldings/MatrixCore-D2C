@@ -721,7 +721,7 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
         line_items: [
           {
             product_id: SUBSCRIPTION_PRODUCT_ID,
-            name: "Royal Tan Betakaroten+",
+            name: "Ditt Produkt Betakaroten+",
             quantity: 1,
           },
         ],

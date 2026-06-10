@@ -25,7 +25,7 @@ export function ComparisonTable() {
           className="text-center mb-14"
         >
           <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-4 block">Sammenligning</span>
-          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-5">Hvorfor velge Royal Tan?</h2>
+          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-5">Hvorfor velge Ditt Produkt?</h2>
           <p className="text-stone-500 text-lg max-w-xl mx-auto">Se hva som skiller oss fra vanlige betakarotentilskudd.</p>
         </motion.div>
 
@@ -45,7 +45,7 @@ export function ComparisonTable() {
               <div className="col-span-3 md:col-span-4 p-5 md:p-6 text-center" style={{ boxShadow: 'inset 1px 0 0 rgba(212,175,55,0.12), inset -1px 0 0 rgba(212,175,55,0.12)' }}>
                 <div className="flex flex-col items-center">
                   <span className="inline-flex items-center px-2.5 py-1 mb-2 rounded-full text-[9px] uppercase tracking-widest" style={{ border: '1px solid rgba(212,175,55,0.35)', color: '#D4AF37' }}>⭐ Mest komplette formel</span>
-                  <span className="text-white font-serif text-lg md:text-xl font-bold">Royal Tan</span>
+                  <span className="text-white font-serif text-lg md:text-xl font-bold">Ditt Produkt</span>
                 </div>
               </div>
               <div className="col-span-3 p-5 md:p-6 text-center">

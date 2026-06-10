@@ -98,7 +98,7 @@ export function MultiPanel() {
             <span className="text-stone-900 text-xs font-bold">RT</span>
           </div>
           <div>
-            <div className="text-[11px] font-semibold text-stone-100 leading-tight">Royal Tan</div>
+            <div className="text-[11px] font-semibold text-stone-100 leading-tight">Ditt Produkt</div>
             <div className="text-[9px] uppercase tracking-wider" style={{ color: GOLD }}>Variant 4 · Multi-panel</div>
           </div>
         </div>

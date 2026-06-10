@@ -95,7 +95,7 @@ export async function runWeeklyStrategyReview(): Promise<{
     getProductEcon(),
   ]);
 
-  const systemPrompt = `Du er MarkedsføringsAI-strateg for VitaPura / Royal Tan, et norsk betakaroten-kosttilskudd.
+  const systemPrompt = `Du er MarkedsføringsAI-strateg for VitaPura / Ditt Produkt, et norsk betakaroten-kosttilskudd.
 
 Din rolle:
 1. Analytiker: Les ytelsesdata, identifiser mønstre og anomalier
@@ -217,7 +217,7 @@ export async function runMarketResearch(): Promise<{
 }> {
   const knowledgeBase = await getKnowledgeBase();
 
-  const systemPrompt = `Du er MarkedsføringsAI-strateg for VitaPura / Royal Tan. Du gjør ukentlig markedsresearch.
+  const systemPrompt = `Du er MarkedsføringsAI-strateg for VitaPura / Ditt Produkt. Du gjør ukentlig markedsresearch.
 
 Analyser trender innen:
 1. Betakaroten/kosttilskudd-markedet i Norden
@@ -227,7 +227,7 @@ Analyser trender innen:
 
 Skriv på norsk. Returner konkrete, handlingsbare funn.`;
 
-  const userPrompt = `Basert på din kunnskap om markedet per dags dato, generer relevante markedsinnsikter for Royal Tan.
+  const userPrompt = `Basert på din kunnskap om markedet per dags dato, generer relevante markedsinnsikter for Ditt Produkt.
 
 Eksisterende kunnskapsbase har ${knowledgeBase.length} oppføringer.
 Siste kategorier: ${Array.from(new Set(knowledgeBase.map(k => k.category))).join(", ")}
@@ -328,7 +328,7 @@ export async function chatWithStrategist(
   ]);
 
   const kbSummary = knowledgeBase.slice(0, 10).map(k => `- [${k.category}] ${k.title}`).join("\n");
-  const systemPrompt = `Du er MarkedsføringsAI-strateg for VitaPura / Royal Tan.
+  const systemPrompt = `Du er MarkedsføringsAI-strateg for VitaPura / Ditt Produkt.
 Du har tilgang til all data og hele kunnskapsbasen. Chat er for diskusjon og informasjon, ikke for å gi ordrer.
 
 Ytelsesdata (30 dager): ${JSON.stringify(performanceData)}

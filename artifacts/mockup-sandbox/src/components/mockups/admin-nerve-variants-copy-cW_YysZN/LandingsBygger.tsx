@@ -62,7 +62,7 @@ export default function LandingsBygger() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Landingsside-bygger"]}
       pageTitle="Landingsside-bygger"

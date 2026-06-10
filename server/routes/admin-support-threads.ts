@@ -555,7 +555,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
             const result = await sendGenericEmail({
               to: customerEmail,
               subject: "Hvordan opplevde du svaret fra oss?",
-              html: `<p>Hei!</p><p>Vi har nå løst saken din. Vi setter pris på en rask tilbakemelding — det tar 30 sekunder.</p><p><a href="${link}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Gi tilbakemelding</a></p><p>Hilsen Royal Tan</p>`,
+              html: `<p>Hei!</p><p>Vi har nå løst saken din. Vi setter pris på en rask tilbakemelding — det tar 30 sekunder.</p><p><a href="${link}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Gi tilbakemelding</a></p><p>Hilsen Ditt Produkt</p>`,
               type: "csat_invite",
               relatedEntityType: "support_thread",
               relatedEntityId: id,
@@ -1225,7 +1225,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
             const { getResendClient } = await import("../email");
             const { client, fromEmail } = await getResendClient();
             const sendPayload: Record<string, unknown> = {
-              from: fromEmail || "Royal Tan <noreply@betakaroten.plus>",
+              from: fromEmail || "Ditt Produkt <noreply@betakaroten.plus>",
               to: toAddress,
               subject,
               html,
@@ -1492,7 +1492,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
             {
               role: "system",
               content:
-                "Du er kundeservice-agent for Royal Tan, en norsk nettbutikk for beta-karoten-tilskudd. " +
+                "Du er kundeservice-agent for Ditt Produkt, en norsk nettbutikk for beta-karoten-tilskudd. " +
                 "Skriv et utkast til svar på norsk (bokmål) i en varm, profesjonell og hjelpsom tone. " +
                 "Svar konkret på kundens spørsmål. Bruk kun fakta som finnes i samtale-historikken eller " +
                 "kunnskapsbase-utdragene — IKKE finn opp leveringsdatoer, ordre-numre, beløp eller løfter. " +
@@ -1678,7 +1678,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
 
       if (channel === "email") {
         const { sendGenericEmail } = await import("../email");
-        const subject = parsed.data.subject ?? thread.subject ?? "Svar fra Royal Tan";
+        const subject = parsed.data.subject ?? thread.subject ?? "Svar fra Ditt Produkt";
         const html = `<div style="font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${parsed.data.body.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]!))}</div>`;
         const result = await sendGenericEmail({
           to: recipient,

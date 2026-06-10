@@ -27,14 +27,14 @@ export function CardHub() {
               </div>
             </div>
             <div>
-              <h1 className="text-sm font-semibold text-white tracking-wide">Vita Pura Ads Portal</h1>
+              <h1 className="text-sm font-semibold text-white tracking-wide">Ditt Selskap Ads Portal</h1>
               <p className="text-[10px] text-stone-500 uppercase tracking-widest">Partner Dashboard</p>
             </div>
           </div>
           
           <div className="flex items-center gap-4">
             <div className="hidden sm:flex flex-col items-end">
-              <span className="text-xs font-medium text-stone-300">Vita Pura Media AS</span>
+              <span className="text-xs font-medium text-stone-300">Ditt Selskap Media AS</span>
               <span className="text-[10px] text-stone-500">Premium Partner</span>
             </div>
             <div className="w-8 h-8 rounded-full bg-stone-800 border border-white/10 overflow-hidden flex items-center justify-center">

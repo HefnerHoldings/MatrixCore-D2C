@@ -77,7 +77,7 @@ export default function SmsFlows() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "SMS-flows"]}
       pageTitle="SMS-flows"

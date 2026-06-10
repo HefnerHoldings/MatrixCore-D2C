@@ -215,7 +215,7 @@ export const orderDataSchema = z.object({
   // de faktiske cart-linjene hit slik at vi kan persistere komponent-
   // rader pr. bundle (parent_bundle_id, bundle_instance_id,
   // bundle_component_id, variant_sku) på `order_items`. Tom/utelatt
-  // ⇒ legacy single-line-fallback (Royal Tan default).
+  // ⇒ legacy single-line-fallback (Ditt Produkt default).
   // `unitPriceMinor` er ØRE og konverteres til kroner for `unitPrice`-
   // kolonnen. Felt er additive — eldre klienter forblir uberørte.
   lines: z.array(z.object({

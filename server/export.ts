@@ -76,7 +76,7 @@ export async function generateDashboardHTML(days: number = 30): Promise<string> 
 <html lang="nb">
 <head>
   <meta charset="UTF-8">
-  <title>Royal Tan Dashboard-rapport - ${dateStr}</title>
+  <title>Ditt Produkt Dashboard-rapport - ${dateStr}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Helvetica Neue', Arial, sans-serif; color: #1a1a2e; padding: 40px; max-width: 900px; margin: 0 auto; }
@@ -96,7 +96,7 @@ export async function generateDashboardHTML(days: number = 30): Promise<string> 
   </style>
 </head>
 <body>
-  <h1>Royal Tan™ Dashboard</h1>
+  <h1>Ditt Produkt™ Dashboard</h1>
   <div class="subtitle">Rapport generert ${dateStr} · Siste ${days} dager</div>
   
   <div class="kpi-grid">
@@ -149,7 +149,7 @@ export async function generateDashboardHTML(days: number = 30): Promise<string> 
     </tbody>
   </table>
   
-  <div class="footer">Royal Tan™ · betakaroten.plus · Konfidensielt</div>
+  <div class="footer">Ditt Produkt™ · betakaroten.plus · Konfidensielt</div>
 </body>
 </html>`;
 }
@@ -162,7 +162,7 @@ function addPdfHeader(doc: PDFKit.PDFDocument, title: string, subtitle: string) 
   doc.rect(0, 0, doc.page.width, 80).fill(`rgb(${DARK.join(',')})`);
   doc.fillColor(`rgb(${GOLD.join(',')})`)
     .fontSize(22)
-    .text('Royal Tan', 40, 25, { continued: true })
+    .text('Ditt Produkt', 40, 25, { continued: true })
     .fillColor('white')
     .fontSize(10)
     .text('  MatrixCORE', { baseline: 'middle' });
@@ -177,7 +177,7 @@ function addPdfHeader(doc: PDFKit.PDFDocument, title: string, subtitle: string) 
 function addPdfFooter(doc: PDFKit.PDFDocument) {
   const y = doc.page.height - 30;
   doc.fillColor(`rgb(${GRAY.join(',')})`).fontSize(8)
-    .text('Royal Tan™ · betakaroten.plus · Konfidensielt', 40, y, { align: 'center', width: doc.page.width - 80 });
+    .text('Ditt Produkt™ · betakaroten.plus · Konfidensielt', 40, y, { align: 'center', width: doc.page.width - 80 });
 }
 
 function addSectionTitle(doc: PDFKit.PDFDocument, title: string) {

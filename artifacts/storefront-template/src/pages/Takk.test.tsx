@@ -41,7 +41,7 @@ function makeOrder(overrides: Partial<OrderConfirmationResponse> = {}): OrderCon
     referralToken: "tok-abc",
     referralCode: "OLA-123",
     lines: [
-      { productSlug: "royal-tan", name: "Royal Tan", qty: 1, unitPriceMinor: 22800 },
+      { productSlug: "royal-tan", name: "Ditt Produkt", qty: 1, unitPriceMinor: 22800 },
     ],
     canAddLines: true,
     recommendations: [

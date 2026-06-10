@@ -3,7 +3,7 @@
 Et "tema" i matrixCORE er én komplett storefront-instans:
 en kopi av `artifacts/storefront-template/`, en rad i `fronts`-tabellen,
 et sett feature-flagg, og (etter hvert) eget domene, branding og
-betalings-konfig. Royal Tan, Vita Pura, Hello-Front og enhver kunde-front
+betalings-konfig. Ditt Produkt, Ditt Selskap, Hello-Front og enhver kunde-front
 er alle "temaer" i dette regnskapet.
 
 Denne filen forklarer hvordan du:

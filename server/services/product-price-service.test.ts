@@ -18,7 +18,7 @@ describe("computeMarginPct", () => {
   it("regner riktig margin på enkle tall (50%)", () => {
     expect(computeMarginPct(20000, 10000)).toBe(50);
   });
-  it("regner riktig margin på øre-skala fra Royal Tan-katalog (489 kr basis, 159 kr kost)", () => {
+  it("regner riktig margin på øre-skala fra Ditt Produkt-katalog (489 kr basis, 159 kr kost)", () => {
     // 489 kr → 48900 øre, 159 kr → 15900 øre
     // (48900 - 15900) / 48900 = 0.6748... → 67.5 %
     expect(computeMarginPct(48900, 15900)).toBe(67.5);

@@ -119,7 +119,7 @@ export default function Varsler() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Varsler"]}
       pageTitle="Varsler"

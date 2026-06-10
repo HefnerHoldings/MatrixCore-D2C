@@ -39,7 +39,7 @@ function defaultDefinition(): FlowDefinition {
   return {
     nodes: [
       { id: uid(), kind: "trigger", title: "Ny abonnent registrert", config: { event: "subscriber.created" } },
-      { id: uid(), kind: "epost", title: "Velkomst-e-post", config: { subject: "Velkommen til Royal Tan", template: "" } },
+      { id: uid(), kind: "epost", title: "Velkomst-e-post", config: { subject: "Velkommen til Ditt Produkt", template: "" } },
       { id: uid(), kind: "vent", title: "Vent 2 dager", config: { delayHours: 48 } },
       { id: uid(), kind: "slutt", title: "Slutt", config: {} },
     ],

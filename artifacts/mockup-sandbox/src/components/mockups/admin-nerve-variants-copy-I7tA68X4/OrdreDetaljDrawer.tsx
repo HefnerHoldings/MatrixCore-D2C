@@ -90,7 +90,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   useEscClose(onClose);
   const r: OrdreRecord = record ?? standardRecord;
   const init = r.initialer ?? initialer(r.kunde);
-  const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${standardRecord.tid} — Royal Tan AS`;
+  const tidLinje = r.tid ? `${r.tid} — Ditt Produkt AS` : `${standardRecord.tid} — Ditt Produkt AS`;
 
   const apiState = useMockApiResource<OrdreDetalj>("orders", r.id, {
     refetchIntervalMs: 3000,

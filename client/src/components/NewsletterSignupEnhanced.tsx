@@ -21,7 +21,7 @@ const INTEREST_OPTIONS = [
   { id: "mental_helse", label: "Mental helse" },
 ];
 
-const CONSENT_TEXT = "Jeg samtykker til å motta nyhetsbrev og markedsføring fra Hefner Group og tilknyttede selskaper, inkludert Vita Pura, Virena og Hardworkout. Jeg kan når som helst melde meg av.";
+const CONSENT_TEXT = "Jeg samtykker til å motta nyhetsbrev og markedsføring fra Hefner Group og tilknyttede selskaper, inkludert Ditt Selskap, Virena og Hardworkout. Jeg kan når som helst melde meg av.";
 
 interface NewsletterSignupEnhancedProps {
   source?: string;
@@ -152,7 +152,7 @@ export function NewsletterSignupEnhanced({
           )}
           
           <div className="mb-2">
-            <span className="text-[10px] uppercase tracking-[0.3em] text-[#D4AF37]/70">Vita Pura Nyhetsbrev</span>
+            <span className="text-[10px] uppercase tracking-[0.3em] text-[#D4AF37]/70">Ditt Selskap Nyhetsbrev</span>
           </div>
           
           <h2 className="text-2xl md:text-3xl lg:text-4xl font-serif text-white mb-4">

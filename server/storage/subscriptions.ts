@@ -666,9 +666,9 @@ export async function createOrderWithSubscription(args: {
   } | null;
 }): Promise<{ order: Order; subscription: Subscription | null }> {
   return db.transaction(async (tx) => {
-    const [createdOrder] = await tx.insert(orders).values(args.order).returning();
+    const [createdOrder] = await tx.insert(orders).values(args.order as any).returning();
     if (args.items.length > 0) {
-      await tx.insert(orderItems).values(args.items.map(i => ({ ...i, orderId: createdOrder.id })));
+      await tx.insert(orderItems).values(args.items.map(i => ({ ...i, orderId: createdOrder.id } as any)));
     }
     let createdSub: Subscription | null = null;
     if (args.subscription) {

@@ -76,7 +76,7 @@ export default function InnholdsStudio() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innholds-studio", "Hovedoversikt"]}
       pageTitle="Innholds-studio"

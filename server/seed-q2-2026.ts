@@ -108,7 +108,7 @@ const JUNE_ITEMS: PlanItem[] = [
   { keyword: "hyaluronsyre og betakaroten kombinasjon for huden", cat: "skjonnhet-fra-innsiden", day: 18, template: "informational_deep_guide" },
   { keyword: "sommermat for vakker hud oppskrifter og tips", cat: "livsstil", day: 19, template: "seasonal_topical" },
   { keyword: "lykopeninnhold tomat vs betakaroten gulrot", cat: "forskning", day: 22, template: "eeat_trust" },
-  { keyword: "Royal Tan betakaroten tilskudd komplett guide", cat: "kosttilskudd", day: 23, template: "geo_hub" },
+  { keyword: "Ditt Produkt betakaroten tilskudd komplett guide", cat: "kosttilskudd", day: 23, template: "geo_hub" },
   { keyword: "solbrun hud etter ferien slik beholder du fargen", cat: "solbrun-uten-sol", day: 25, template: "problem_solution" },
   { keyword: "hormoner og hud hvordan påvirker de utseendet", cat: "hudpleie", day: 29, template: "informational_deep_guide" },
 ];

@@ -537,7 +537,7 @@ async function runHourlyTasks(): Promise<void> {
     // Task #2213 — Hourly snapshot av AI-cache-tellerne for sparkline.
     const { processAiSuggestionCacheSnapshot } = await import("./ai-suggestion-cache-snapshot");
     // Task #2254 — varsler drift når en aktiv front mangler egen email-sender
-    // og dermed faller stille tilbake til Royal Tan-avsender. Dispatcher-en
+    // og dermed faller stille tilbake til Ditt Produkt-avsender. Dispatcher-en
     // dedup'er per (kind, entityKey=frontId) innen `dedupWindowMinutes`, så
     // hourly cadence gir én varsling per front per ~time uten spam.
     const { processFrontBrandFallbackWatch } = await import("./front-brand-fallback-watch");
@@ -705,7 +705,7 @@ async function runDailyTasks(): Promise<void> {
     const { expireInactivePoints } = await import("../services/loyalty-service");
     // Task #786 — daglig generering av re-bestillingsinvitasjoner.
     const { generateReorderInvitations } = await import("../services/reorder-service");
-    // Task #845 — Vita Pura tilfredshets-undersøkelse 2026: trigger-jobb
+    // Task #845 — Ditt Selskap tilfredshets-undersøkelse 2026: trigger-jobb
     // som plukker opp ordrer ~30 dager gamle og oppretter invitasjoner.
     const { processVitaPuraSurveyTrigger } = await import("./vita-pura-survey-trigger");
     // Task #850 — påminnelses-jobb 7 dager etter invitasjon ble sendt

@@ -434,7 +434,7 @@ export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
                   {t("emailFlow.title", "E-postmaler")}
                 </h2>
                 <p className="text-sm text-stone-500">
-                  {t("emailFlow.templatesIntro", "{{count}} ferdige e-poster i Royal Tan-stil. Klikk for å redigere.", { count: templates.length })}
+                  {t("emailFlow.templatesIntro", "{{count}} ferdige e-postmaler klare til bruk. Klikk for å redigere.", { count: templates.length })}
                 </p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -795,24 +795,24 @@ const SAMPLE_VARS: Record<string, string> = {
   orderId: "RT-23124",
   orderNumber: "23124",
   orderTotal: "538",
-  productName: "Royal Tan – Beta-karoten",
+  productName: "Ditt Produkt",
   productImage: "",
-  cartUrl: "https://betakaroten.plus/handlekurv",
-  reviewUrl: "https://betakaroten.plus/anmeldelse/abc",
-  articleTitle: "Betakaroten Dosering for Huden",
-  articleUrl: "https://betakaroten.plus/artikkel",
+  cartUrl: "https://ditt-domene.no/handlekurv",
+  reviewUrl: "https://ditt-domene.no/anmeldelse/abc",
+  articleTitle: "Relevant artikkel for din butikk",
+  articleUrl: "https://ditt-domene.no/artikkel",
   reviewerName: "Kaisa",
   reason: "Mistenkelig adresse",
   riskScore: "85",
   weekRange: "12. – 18. april",
-  partnerName: "VG",
-  campaignName: "Royal Tan Native Ads",
+  partnerName: "MediaPartner",
+  campaignName: "Høstkampanje",
   platform: "Google Ads",
   errorMessage: "OAuth2 token expired",
-  videoTitle: "Royal Tan kundereise",
-  videoUrl: "https://betakaroten.plus/video",
+  videoTitle: "Kundereise",
+  videoUrl: "https://ditt-domene.no/video",
   smsCode: "4928",
-  shortLink: "rtan.no/k/abc",
+  shortLink: "link.no/k/abc",
 };
 
 function interpolateSample(html: string): string {

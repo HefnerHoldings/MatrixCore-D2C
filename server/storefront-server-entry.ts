@@ -1,4 +1,4 @@
-// Task #539 — Bundle-entry for den frittstående Royal Tan-fronten.
+// Task #539 — Bundle-entry for den frittstående Ditt Produkt-fronten.
 //
 // All faktisk logikk lever i `./storefront-server`. Denne fila
 // eksisterer KUN slik at esbuild har en entry-point som starter serveren

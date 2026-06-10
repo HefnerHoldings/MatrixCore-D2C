@@ -198,14 +198,14 @@ export default function QuizFunnel() {
                 <p className="text-[15px] leading-relaxed text-gray-700">
                   {answers.hudtype === 'I' || answers.hudtype === 'II' ? 
                     'Din lyse hud produserer mindre melanin naturlig. Ved å tilføre høydosert betakaroten bygger du opp et lager i hudvevet, mens kobber aktiverer enzymet tyrosinase som er nødvendig for at huden skal få en dypere og mer varig farge når den eksponeres for sol.' : 
-                    'Siden huden din allerede produserer melanin greit, vil Royal Tan fungere som en katalysator for å få fargen til å sitte dypere og vare lenger, samtidig som kobber booster tyrosinase-aktiviteten i cellene dine.'}
+                    'Siden huden din allerede produserer melanin greit, vil Ditt Produkt fungere som en katalysator for å få fargen til å sitte dypere og vare lenger, samtidig som kobber booster tyrosinase-aktiviteten i cellene dine.'}
                   {answers.soleksem === 'Ja' && ' Spesielt for deg med soleksem-tendens vil kombinasjonen av vitamin C og E bidra til å beskytte cellene mot oksidativt stress, noe som gjør huden bedre rustet.'}
                 </p>
               </div>
 
               <h3 className="text-xl font-bold mb-5 flex items-center gap-2">
                 <ShieldCheck className="w-6 h-6 text-[#D4AF37]" />
-                Royal Tan er tilpasset din profil
+                Ditt Produkt er tilpasset din profil
               </h3>
 
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 mb-8">
@@ -234,7 +234,7 @@ export default function QuizFunnel() {
                 <div className="absolute inset-0 bg-gradient-to-b from-transparent to-[#D4AF37]/10 rounded-full blur-2xl opacity-50"></div>
                 <img 
                   src="/__mockup/images/bottle.png" 
-                  alt="Royal Tan Bottle" 
+                  alt="Ditt Produkt Bottle" 
                   className="w-48 relative z-10 drop-shadow-xl"
                   onError={(e) => {
                     (e.target as HTMLImageElement).style.opacity = "0.3";
@@ -245,7 +245,7 @@ export default function QuizFunnel() {
               <div className="bg-[#1A1A2E] text-white p-6 rounded-2xl text-center mb-6 shadow-xl relative overflow-hidden">
                 <div className="absolute top-0 right-0 -mr-4 -mt-4 w-24 h-24 bg-[#D4AF37] rounded-full blur-3xl opacity-20"></div>
                 
-                <h4 className="font-medium text-gray-300 mb-4 text-sm uppercase tracking-wide">Basert på din profil anbefaler vi Royal Tan</h4>
+                <h4 className="font-medium text-gray-300 mb-4 text-sm uppercase tracking-wide">Basert på din profil anbefaler vi Ditt Produkt</h4>
                 
                 <button 
                   onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}

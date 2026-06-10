@@ -318,7 +318,7 @@ export default function ApiNokler() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "API-nøkler"]}
       pageTitle="API-nøkler"

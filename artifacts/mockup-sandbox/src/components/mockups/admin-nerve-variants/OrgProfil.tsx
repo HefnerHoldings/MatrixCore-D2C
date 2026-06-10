@@ -71,7 +71,7 @@ export default function OrgProfil() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand={data?.siteName ?? "Royal Tan"}
+      brand={data?.siteName ?? "Ditt Produkt"}
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Org-profil"]}
       pageTitle="Org-profil"

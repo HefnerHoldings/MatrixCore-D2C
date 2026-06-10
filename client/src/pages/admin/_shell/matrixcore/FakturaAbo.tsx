@@ -809,7 +809,7 @@ export default function FakturaAbo() {
     <>
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Faktura & abo"]}
       pageTitle={t("accounting.subscription.title")}

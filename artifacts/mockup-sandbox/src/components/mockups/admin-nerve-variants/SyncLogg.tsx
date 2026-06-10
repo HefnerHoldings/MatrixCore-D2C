@@ -415,7 +415,7 @@ export default function SyncLogg() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Sync-logg"]}
       pageTitle="Sync-logg"

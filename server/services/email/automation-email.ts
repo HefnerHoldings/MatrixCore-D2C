@@ -19,7 +19,7 @@ async function loadResend(): Promise<{ client: Resend; fromEmail: string } | nul
     if (!settings?.api_key) return null;
     cached = {
       client: makeResend(settings.api_key),
-      fromEmail: settings.from_email || "Royal Tan <noreply@betakaroten.plus>",
+      fromEmail: settings.from_email || "Ditt Produkt <noreply@betakaroten.plus>",
     };
     return cached;
   } catch {

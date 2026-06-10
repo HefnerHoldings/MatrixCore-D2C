@@ -39,11 +39,11 @@ interface PlanSeed {
 
 const PLANS: PlanSeed[] = [
   {
-    name: "Royal Tan Månedlig",
+    name: "Ditt Produkt Månedlig",
     slug: "royaltan-manedlig",
     description:
-      "Klassisk månedslevering — én boks Royal Tan hver måned med fri frakt og fleksibel pause.",
-    productName: "Royal Tan Original 250 ml",
+      "Klassisk månedslevering — én boks Ditt Produkt hver måned med fri frakt og fleksibel pause.",
+    productName: "Ditt Produkt Original 250 ml",
     productSlug: "royaltan-original-250ml",
     basePriceOre: 44900,
     cycleFrequencyUnit: "month",
@@ -60,11 +60,11 @@ const PLANS: PlanSeed[] = [
     ],
   },
   {
-    name: "Royal Tan Premium (2-pack)",
+    name: "Ditt Produkt Premium (2-pack)",
     slug: "royaltan-premium-2pack",
     description:
       "To bokser per levering for storforbrukere — bedre pris per ml og raskere lojalitetsklatring.",
-    productName: "Royal Tan Original 250 ml",
+    productName: "Ditt Produkt Original 250 ml",
     productSlug: "royaltan-original-250ml",
     basePriceOre: 79800,
     cycleFrequencyUnit: "month",
@@ -84,7 +84,7 @@ const PLANS: PlanSeed[] = [
     slug: "royaltan-bryllup-4uker",
     description:
       "Tidsbegrenset pakke for brudefolk: ukentlig levering i 4 uker fram mot store-dagen.",
-    productName: "Royal Tan Glow Bridal 250 ml",
+    productName: "Ditt Produkt Glow Bridal 250 ml",
     productSlug: "royaltan-bridal-250ml",
     basePriceOre: 32400,
     cycleFrequencyUnit: "week",
@@ -124,7 +124,7 @@ const CAMPAIGNS: CampaignSeed[] = [
     status: "active",
     validFrom: null,
     validUntil: null,
-    heroTitle: "Få Royal Tan til halv pris",
+    heroTitle: "Få Ditt Produkt til halv pris",
     heroSubtitle: "50 % av første boks. Fri frakt. Pause når du vil.",
     displayPriceText: "224,50 kr",
     displayCycleText: "første måned, deretter 449 kr/mnd",

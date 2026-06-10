@@ -92,7 +92,7 @@ export function EditorialLuxury() {
           </div>
           <div className="text-right hidden sm:block">
             <p className="text-[#71717a] text-sm uppercase tracking-widest mb-1">Velkommen tilbake</p>
-            <p className="text-xl font-light text-white">Vita Pura Media AS</p>
+            <p className="text-xl font-light text-white">Ditt Selskap Media AS</p>
           </div>
         </header>
 
@@ -113,7 +113,7 @@ export function EditorialLuxury() {
                 <span className="text-[#d4af37] italic">ytelse.</span>
               </h2>
               <p className="text-[#a1a1aa] text-lg font-light leading-relaxed mb-8 max-w-md">
-                Dine kampanjer for Royal Tan leverer enestående resultater. 
+                Dine kampanjer for Ditt Produkt leverer enestående resultater. 
                 Gjennomgå ukens estetiske og analytiske høydepunkter.
               </p>
               <div>

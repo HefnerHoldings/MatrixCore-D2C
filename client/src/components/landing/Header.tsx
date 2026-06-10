@@ -234,7 +234,7 @@ export function Header() {
                <span className={cn(
                  "text-[8px] uppercase tracking-[0.3em] font-medium leading-none mt-1",
                  useDarkText ? "text-stone-500" : "text-stone-600 md:text-white/60"
-               )}>by Vita Pura</span>
+               )}>by Ditt Selskap</span>
              </div>
           </div>
 

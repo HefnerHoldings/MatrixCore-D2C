@@ -245,7 +245,7 @@ export default function Malgrupper() {
     <>
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Målgrupper"]}
       pageTitle={"Målgrupper"}

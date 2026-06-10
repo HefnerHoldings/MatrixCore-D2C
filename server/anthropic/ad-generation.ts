@@ -18,7 +18,7 @@ import type {
 } from './client';
 
 export async function generateAdAngles(params: GenerateAdAnglesParams): Promise<AdAngle[]> {
-  const prompt = `Du er en kreativ strateg for Royal Tan, et norsk premium betakarotentilskudd som gir naturlig bronse-glød fra innsiden.
+  const prompt = `Du er en kreativ strateg for Ditt Produkt, et norsk premium betakarotentilskudd som gir naturlig bronse-glød fra innsiden.
 
 **Produktkontekst:** ${params.productContext}
 **Målgruppe:** ${params.targetAudience}
@@ -57,10 +57,10 @@ Returner kun JSON-array (ingen markdown):
 
 export async function generateAdCopy(params: AdCopyGenerationParams): Promise<GeneratedAdVariant[]> {
   const frameworkInstructions: Record<string, string> = {
-    PAS: "Problem-Agitate-Solution: Start med et problem målgruppen kjenner seg igjen i, forsterk smertepunktet, og presenter Royal Tan som løsningen.",
+    PAS: "Problem-Agitate-Solution: Start med et problem målgruppen kjenner seg igjen i, forsterk smertepunktet, og presenter Ditt Produkt som løsningen.",
     AIDA: "Attention-Interest-Desire-Action: Fang oppmerksomhet med en hook, bygg interesse med fordeler, skap ønske med sosial bevis/resultater, og avslutt med en klar handling.",
-    before_after: "Before/After/Bridge: Beskriv situasjonen FØR (blek, sliten hud), ETTER (naturlig glød, stråle), og BROEN (Royal Tan som gjør transformasjonen mulig).",
-    social_proof: "Social Proof: Bygg annonsen rundt kundeanmeldelser, antall fornøyde kunder, og resultater andre har oppnådd med Royal Tan.",
+    before_after: "Before/After/Bridge: Beskriv situasjonen FØR (blek, sliten hud), ETTER (naturlig glød, stråle), og BROEN (Ditt Produkt som gjør transformasjonen mulig).",
+    social_proof: "Social Proof: Bygg annonsen rundt kundeanmeldelser, antall fornøyde kunder, og resultater andre har oppnådd med Ditt Produkt.",
     ugc: "UGC-stil: Skriv som en ekte kunde som deler sin opplevelse. Bruk hverdagsspråk, personlige detaljer, og autentisk entusiasme.",
     benefit_focused: "Benefit-Focused: Led med den viktigste fordelen (naturlig brunfarge innenfra), støtt med tilleggsfordeler (hudpleie, kollagen, vitaminer), og avslutt med CTA.",
   };
@@ -96,10 +96,10 @@ export async function generateAdCopy(params: AdCopyGenerationParams): Promise<Ge
 
   const platformGuide = platformLimits[params.platform || "facebook"] || platformLimits["facebook"];
 
-  const adCopyPrompt = `Du er en ekspert annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd. Plattform: ${params.platform || "facebook"}.
+  const adCopyPrompt = `Du er en ekspert annonsetekstforfatter for Ditt Produkt, et norsk premium betakarotentilskudd. Plattform: ${params.platform || "facebook"}.
 
 **Kampanjemål:** ${params.campaignObjective}
-**Produktinfo:** ${params.productInfo || "Royal Tan er et norsk premium betakarotentilskudd som gir en naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). Tablettform, 60 tabletter per flaske, 1 daglig dose."}
+**Produktinfo:** ${params.productInfo || "Ditt Produkt er et norsk premium betakarotentilskudd som gir en naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). Tablettform, 60 tabletter per flaske, 1 daglig dose."}
 **Målgruppe:** ${params.targetAudience || "Norske kvinner 25-55 år som ønsker en naturlig solbrun glød uten sol/solarium"}
 **Tone:** ${params.tone || "Casual men troverdig, premium men tilgjengelig"}
 
@@ -149,10 +149,10 @@ export async function generateTargetingSuggestions(
   productInfo?: string,
   existingAudiences?: string[]
 ): Promise<TargetingSuggestion[]> {
-  const targetingPrompt = `Du er en ekspert Facebook Ads-strateg for Royal Tan, et norsk premium betakarotentilskudd.
+  const targetingPrompt = `Du er en ekspert Facebook Ads-strateg for Ditt Produkt, et norsk premium betakarotentilskudd.
 
 **Kampanjemål:** ${campaignObjective}
-**Produkt:** ${productInfo || "Royal Tan — premium betakarotentilskudd for naturlig brunfarge innenfra. Norsk marked. Pris 299,- (intro 179,-). Målgruppe: kvinner 25-55 år."}
+**Produkt:** ${productInfo || "Ditt Produkt — premium betakarotentilskudd for naturlig brunfarge innenfra. Norsk marked. Pris 299,- (intro 179,-). Målgruppe: kvinner 25-55 år."}
 ${existingAudiences && existingAudiences.length > 0 ? `**Eksisterende målgrupper (lag NYE, ikke kopier):**\n${existingAudiences.join("\n")}` : ""}
 
 Generer 4-6 unike målgruppeforslag for Facebook Ads Manager. Inkluder:
@@ -192,7 +192,7 @@ export async function chatWithAdBuilder(
   formState: AdBuilderFormState,
   knowledgeBaseContext?: string
 ): Promise<AdBuilderChatResponse> {
-  const systemPrompt = `Du er en ekspert Facebook Ads-strateg og kreativ rådgiver for Royal Tan, et norsk premium betakarotentilskudd.
+  const systemPrompt = `Du er en ekspert Facebook Ads-strateg og kreativ rådgiver for Ditt Produkt, et norsk premium betakarotentilskudd.
 
 **DIN ROLLE:**
 Du hjelper brukeren med å bygge en komplett Facebook-annonsekampanje. Du kan:
@@ -203,7 +203,7 @@ Du hjelper brukeren med å bygge en komplett Facebook-annonsekampanje. Du kan:
 - Justere eksisterende tekster eller målgrupper etter brukerens ønske
 
 **PRODUKTINFO:**
-Royal Tan Betakaroten+ — norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). 60 tabletter per flaske, 1 daglig dose. Selges via betakaroten.plus.
+Ditt Produkt Betakaroten+ — norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). 60 tabletter per flaske, 1 daglig dose. Selges via betakaroten.plus.
 
 **EFSA-COMPLIANCE (KRITISK):**
 - ALDRI bruk medisinske påstander
@@ -296,8 +296,8 @@ export async function generateQuickLaunchVariants(description: string, platform:
     instagram: "Primærtekst: maks 125 tegn, CTA: SHOP_NOW/LEARN_MORE",
   };
 
-  const prompt = `Du er en ekspert annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd.
-Produktinfo: Royal Tan gir naturlig gylden glød innenfra. Betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin. Pris: 299,- (intro 179,-).
+  const prompt = `Du er en ekspert annonsetekstforfatter for Ditt Produkt, et norsk premium betakarotentilskudd.
+Produktinfo: Ditt Produkt gir naturlig gylden glød innenfra. Betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin. Pris: 299,- (intro 179,-).
 
 Brukerens beskrivelse av kampanjen: "${description}"
 Plattform: ${platformLabels[platform] || platform}
@@ -338,7 +338,7 @@ export async function analyzeAdPerformance(
     - CPA: ${v.cpa} kr, ROAS: ${v.roas.toFixed(2)}x`
   ).join("\n\n");
 
-  const analysisPrompt = `Du er en ekspert Facebook Ads-analytiker for Royal Tan (norsk betakarotentilskudd).
+  const analysisPrompt = `Du er en ekspert Facebook Ads-analytiker for Ditt Produkt (norsk betakarotentilskudd).
 
 Analyser følgende annonsevarianters ytelse og gi konkrete anbefalinger:
 
@@ -409,7 +409,7 @@ Svar i JSON-format:
 }
 
 export async function generateStudioAngles(params: GenerateStudioAnglesParams): Promise<StudioAngle[]> {
-  const prompt = `Du er en kreativ strategisk rådgiver for Royal Tan, et norsk premium betakarotentilskudd.
+  const prompt = `Du er en kreativ strategisk rådgiver for Ditt Produkt, et norsk premium betakarotentilskudd.
 
 **Kampanjemål:** ${params.objective}
 **Målgruppe:** ${params.targetAudience}
@@ -422,7 +422,7 @@ ${params.knowledgeBaseContext ? `**HISTORISK YTELSESDATA (bruk som kontekst):**\
 Generer 5 strategiske vinkler for denne kampanjen. Bruk en miks av disse vinklingstypene:
 - Vitenskapelig (forskning, ingredienser, EFSA-godkjente påstander)
 - Sosial bevis (antall kunder, anmeldelser, popularitet)
-- Problem-løsning (et konkret problem målgruppen kjenner igjen → Royal Tan som løsning)
+- Problem-løsning (et konkret problem målgruppen kjenner igjen → Ditt Produkt som løsning)
 - Livsstil (aspirasjon, identitet, drøm, hverdagsglede)
 - UGC (autentisk kundeperspektiv, "ekte person"-stil)
 - Emosjonell (selvfølelse, selvtillit, indre skjønnhet)
@@ -493,7 +493,7 @@ export async function generateStudioCopy(params: GenerateStudioCopyParams): Prom
     .filter(Boolean)
     .join("\n\n");
 
-  const prompt = `Du er en ekspert annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd.
+  const prompt = `Du er en ekspert annonsetekstforfatter for Ditt Produkt, et norsk premium betakarotentilskudd.
 
 **Kampanjemål:** ${params.objective}
 **Målgruppe:** ${params.targetAudience}

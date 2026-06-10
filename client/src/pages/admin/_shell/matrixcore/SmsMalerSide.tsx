@@ -9,7 +9,7 @@ export default function SmsMalerSide() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "SMS-maler"]}
       pageTitle="SMS-maler"

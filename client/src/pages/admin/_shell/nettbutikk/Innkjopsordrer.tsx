@@ -669,7 +669,7 @@ export default function Innkjopsordrer() {
     <>
       <NerveShell
         activeHub="nettbutikk"
-        brand="Royal Tan"
+        brand="Ditt Produkt"
         productName="MATRIX"
         pageCrumbs={["Nettbutikk", "Lager", "Innkjøps-ordrer"]}
         pageTitle={t("inventory.purchaseOrders.title")}

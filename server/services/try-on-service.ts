@@ -177,7 +177,7 @@ async function generateRecoloredImage(
   const file = await toFile(inputBuffer, `input.${ext}`, { type: inputMime });
 
   const prompt = [
-    "Edit this photo of a person to show what their skin would look like with a Royal Tan self-tan product applied.",
+    "Edit this photo of a person to show what their skin would look like with a Ditt Produkt self-tan product applied.",
     `Target shade: ${colorHex} — a warm bronze tone in this exact hex.`,
     "Apply the new skin tone evenly to face, neck, and any visible skin while preserving identity, hair, eyes, lighting and background.",
     "Photorealistic, no text overlays, no watermarks, do not alter facial features.",

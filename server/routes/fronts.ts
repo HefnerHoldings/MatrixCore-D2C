@@ -133,7 +133,7 @@ export function registerFrontsRoutes(app: Express): void {
 
   // Task #2251 — Helse-sjekk for front-spesifikk avsenderprofil. Når en
   // ikke-default-front mangler `emailSenderProfileId` faller `resolveFrontBrand()`
-  // stille tilbake til Royal Tan-avsender. Endepunktet eksponerer per-front
+  // stille tilbake til Ditt Produkt-avsender. Endepunktet eksponerer per-front
   // status så admin ser hvilke fronter som trenger egen avsender-binding.
   app.get("/api/admin/health/front-brand", requireAdmin, asyncHandler(async (_req, res) => {
     const { resolveFrontBrand } = await import("../services/front-brand");

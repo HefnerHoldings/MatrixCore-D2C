@@ -318,7 +318,7 @@ function WorkflowByggerInner() {
 
   const shellProps = {
     activeHub: "matrixcore" as const,
-    brand: "Royal Tan",
+    brand: "Ditt Produkt",
     productName: "MATRIX",
     pageCrumbs: ["MatrixCore", "Workflows", "Bygger"],
     pageTitle: "Workflow-bygger",
@@ -358,7 +358,7 @@ function WorkflowByggerInner() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Workflows", "Bygger"]}
       pageTitle={`Workflow: ${name}`}

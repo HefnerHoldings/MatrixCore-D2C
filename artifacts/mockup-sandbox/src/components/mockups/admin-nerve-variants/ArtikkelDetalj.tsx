@@ -144,7 +144,7 @@ export default function ArtikkelDetalj() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Artikler", article ? article.title.slice(0, 40) : "Detalj"]}
       pageTitle={article?.title ?? (publishedQ.isSuccess && !firstId ? "Ingen publiserte artikler" : "Artikkel-detalj")}

@@ -1,4 +1,4 @@
-// Task #2012 (SS-2) — verifiserer at header-søke-modalen i Royal Tan
+// Task #2012 (SS-2) — verifiserer at header-søke-modalen i Ditt Produkt
 // debouncer suggest-kallet, viser forslag, og navigerer til /sok?q=…
 // ved Enter eller forslag-klikk.
 
@@ -41,7 +41,7 @@ describe("<SearchModal /> — autocomplete", () => {
     trackEventMock.mockReset();
     searchSuggestMock.mockResolvedValue({
       suggestions: [
-        { kind: "product", text: "Royal Tan", slug: "royal-tan" },
+        { kind: "product", text: "Ditt Produkt", slug: "royal-tan" },
         { kind: "query", text: "selvbruning", slug: null },
       ],
     });

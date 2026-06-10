@@ -1,15 +1,15 @@
-// Task #2254 — Hourly drifts-varsel når en front begynner å sende som Royal Tan.
+// Task #2254 — Hourly drifts-varsel når en front begynner å sende som Ditt Produkt.
 //
 // Helse-widgeten i Task #2251 (`/api/admin/health/front-brand`) viser hvilke
 // fronter som mangler egen `emailSenderProfileId` og dermed faller stille
-// tilbake til Royal Tan-avsenderen i `resolveFrontBrand()`. Den krever at
+// tilbake til Ditt Produkt-avsenderen i `resolveFrontBrand()`. Den krever at
 // admin manuelt åpner siden — denne jobben pusher det samme funnet aktivt
 // gjennom drift-varslingskanalen så regresjoner fanges samme time.
 //
 // Logikk:
 //   1. Les alle fronter via `storage.getFronts()`.
 //   2. Filtrer til aktive, ikke-default fronter uten `emailSenderProfileId`
-//      (default-fronten er Royal Tan og «faller» derfor ikke).
+//      (default-fronten er Ditt Produkt og «faller» derfor ikke).
 //   3. For hver kandidat: enforce per-front throttle (24t) i modul-scope så
 //      en uløst front IKKE varsler på hver hourly-tick. Når throttle er
 //      passert kalles `dispatchAdHocAlert` med `kind=front_brand_fallback`
@@ -120,8 +120,8 @@ export async function processFrontBrandFallbackWatch(
       const message = [
         `Fronten "${front.name}" (slug: ${front.slug}) er aktiv, men mangler en bundet`,
         `email-sender-profil. Utgående e-post fra denne fronten faller stille tilbake`,
-        `til Royal Tan-avsenderen (noreply@betakaroten.plus), så kunder vil se`,
-        `«Royal Tan» som avsender i stedet for fronten sin egen identitet.`,
+        `til Ditt Produkt-avsenderen (noreply@betakaroten.plus), så kunder vil se`,
+        `«Ditt Produkt» som avsender i stedet for fronten sin egen identitet.`,
         ``,
         `Front-id: ${front.id}`,
         `Domene: ${front.domain ?? "(ikke satt)"}`,

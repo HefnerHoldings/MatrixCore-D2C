@@ -34,7 +34,7 @@ export default function Vilkar() {
 
       <h2>1. Selgers identitet</h2>
       <p>
-        Royal Tan er selgers handelsnavn. Alle salg er underlagt norsk
+        Ditt Produkt er selgers handelsnavn. Alle salg er underlagt norsk
         forbrukerkjøpslov og angrerettloven.
       </p>
 

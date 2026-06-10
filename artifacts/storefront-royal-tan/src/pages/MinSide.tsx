@@ -2845,14 +2845,6 @@ function auditChangeSummary(entry: B2bAuditEntry): string | null {
   }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
-
-function formatNoDateTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
-}
-
 function KollegerInviteForm({
   onInvited,
   onError,

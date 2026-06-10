@@ -23,7 +23,7 @@ interface SEOHeadProps {
 export function SEOHead({
   title,
   description,
-  keywords = 'betakaroten, beste betakaroten, betakaroten kosttilskudd, naturlig betakaroten, Royal Tan',
+  keywords = 'betakaroten, beste betakaroten, betakaroten kosttilskudd, naturlig betakaroten, Ditt Produkt',
   canonicalPath = '/',
   ogImage = '/og-image.png',
   ogType = 'website',

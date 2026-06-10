@@ -470,7 +470,7 @@ export default function KundeserviceInnboks() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={[t("customers.serviceInbox.crumbHub"), t("customers.serviceInbox.crumbInbox")]}
       pageTitle={t("customers.serviceInbox.pageTitle")}

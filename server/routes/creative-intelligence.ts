@@ -51,7 +51,7 @@ const generateBriefSchema = z.object({
 });
 
 const DEFAULT_PRODUCT_PROFILE = {
-  name: "Royal Tan",
+  name: "Ditt Produkt",
   description: "Norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber.",
   ingredients: "Betakaroten 20mg, Kollagen 300mg, Vitamin C 200mg, Vitamin E 12mg, Sink 10mg, Biotin 200µg, Selen 100µg, Piperin 1.5mg, Kobber 1mg",
   price: "349,- (intro 179,-)",
@@ -162,7 +162,7 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
       invalidateStorefrontProductsCache();
       res.json(result);
     } catch (e) {
-      res.status(500).json({ error: "Failed to seed Royal Tan data" });
+      res.status(500).json({ error: "Failed to seed Ditt Produkt data" });
     }
   });
 

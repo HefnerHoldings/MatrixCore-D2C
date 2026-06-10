@@ -323,7 +323,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const { t } = useTranslation();
   const r: OrdreRecord = record ?? STANDARD_RECORD;
   const init = r.initialer ?? initialer(r.kunde);
-  const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${STANDARD_RECORD.tid} — Royal Tan AS`;
+  const tidLinje = r.tid ? `${r.tid} — Ditt Produkt AS` : `${STANDARD_RECORD.tid} — Ditt Produkt AS`;
   const qc = useQueryClient();
 
   // Task #1865 — fane-toggle. "Detaljer" beholder den eksisterende drawer-en;

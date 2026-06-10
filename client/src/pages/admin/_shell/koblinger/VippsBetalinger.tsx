@@ -301,7 +301,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                 className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm"
                 value={form.accountLabel}
                 onChange={(e) => setForm({ ...form, accountLabel: e.target.value })}
-                placeholder="f.eks. Royal Tan AS Vipps Hovedkonto"
+                placeholder="f.eks. Ditt Produkt AS Vipps Hovedkonto"
                 data-testid="input-account-label"
               />
             </Field>
@@ -611,7 +611,7 @@ export default function VippsBetalinger() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Betalinger", "Vipps"]}
       pageTitle="Betalinger (Vipps)"

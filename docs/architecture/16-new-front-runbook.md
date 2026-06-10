@@ -129,11 +129,11 @@ ny front har du to alternativer:
    ```bash
    cp -R artifacts/storefront-template artifacts/storefront-vita-pura
    # Sett VITE_FRONT_SLUG=vita-pura i .env (kun for lokal `npm run dev`).
-   # Bygg den nye fronten ved siden av Royal Tan:
+   # Bygg den nye fronten ved siden av Ditt Produkt:
    npx vite build \
      --config artifacts/storefront-vita-pura/vite.config.ts \
      --outDir ../../dist/vita-pura
-   # Resten (admin + Royal Tan + server) bygges som vanlig:
+   # Resten (admin + Ditt Produkt + server) bygges som vanlig:
    npm run build
    ```
 2. **Framtidig — egen per-slug-server-binær.** Når vi får mange fronter
@@ -362,7 +362,7 @@ binær er framtids-arbeid (se §5 alternativ 2 og
 
 | Symptom                                                                            | Sannsynlig årsak                                                              | Sjekk / fiks                                                                                          |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Fronten viser default-fronten (Royal Tan) i stedet for min                         | Host-header matcher ikke `fronts.domain` / `host_aliases`                     | Sjekk `dig +short <domene>` + `SELECT slug,domain,host_aliases FROM fronts WHERE domain LIKE '%…%'`   |
+| Fronten viser default-fronten (Ditt Produkt) i stedet for min                         | Host-header matcher ikke `fronts.domain` / `host_aliases`                     | Sjekk `dig +short <domene>` + `SELECT slug,domain,host_aliases FROM fronts WHERE domain LIKE '%…%'`   |
 | `/healthz` returnerer feil `frontSlug`                                             | `STOREFRONT_FRONT_SLUG` er ikke satt på storefront-deploymentens env          | Sett env, restart prosessen                                                                            |
 | Browser-konsollen viser `CORS error` ved kasse-submit                              | Origin er ikke i `STOREFRONT_ALLOWED_ORIGINS` på admin-deploy                  | Legg til origin (komma-separert), restart admin                                                        |
 | Browser-konsollen viser `fetch undefined/api/...`                                  | `window.__MATRIXCORE__.baseUrl` mangler (env ikke injisert)                   | Sjekk `curl https://<domene>/config.json` — `baseUrl` må være satt; ellers fiks `STOREFRONT_ADMIN_BASE_URL` |
@@ -406,7 +406,7 @@ kaskade når noe ryker:
 ## 8. Når denne runbooken må oppdateres
 
 - `script/build.ts` lærer å emittere per-slug-binær ⇒ oppdater §5/§6
-  (fjern "anbefalt i dag — gjenbruk Royal Tan-binæren"-formuleringen og
+  (fjern "anbefalt i dag — gjenbruk Ditt Produkt-binæren"-formuleringen og
   pek på den nye `dist/storefront-<slug>.cjs`).
 - Ny env-variabel introduseres på storefront- eller admin-prosessen ⇒
   oppdater §4.

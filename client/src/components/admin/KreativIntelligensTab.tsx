@@ -1344,7 +1344,7 @@ function ProductProfilesSection() {
       queryClient.invalidateQueries({ queryKey: ["ci-products"] });
       queryClient.invalidateQueries({ queryKey: ["ci-profiles"] });
       queryClient.invalidateQueries({ queryKey: ["creative-intelligence-overview"] });
-      toast({ title: "Royal Tan-profil opprettet" });
+      toast({ title: "Ditt Produkt-profil opprettet" });
     },
     onError: () => toast({ title: "Feil", description: "Kunne ikke opprette profil", variant: "destructive" }),
   });
@@ -1387,7 +1387,7 @@ function ProductProfilesSection() {
           data-testid="button-seed-royal-tan"
         >
           {seedMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
-          Seed Royal Tan
+          Seed Ditt Produkt
         </button>
       </div>
 
@@ -1400,7 +1400,7 @@ function ProductProfilesSection() {
           <Package size={32} className="mx-auto text-stone-300 mb-3" />
           <p className="text-sm text-stone-500 mb-3">{"Ingen produkter registrert ennå."}</p>
           <button onClick={() => seedMutation.mutate()} className="text-xs text-[#D4AF37] hover:underline" data-testid="button-seed-empty">
-            {"Opprett Royal Tan-profil automatisk"}
+            {"Opprett Ditt Produkt-profil automatisk"}
           </button>
         </div>
       ) : (
@@ -1657,7 +1657,7 @@ function BrandbookSection() {
         <div className="bg-white border border-stone-200 p-8 text-center">
           <BookOpen size={32} className="mx-auto text-stone-300 mb-3" />
           <p className="text-sm text-stone-500">{"Ingen brandbook opprettet ennå."}</p>
-          <p className="text-xs text-stone-400 mt-1">{"Bruk «Seed Royal Tan» i Produktprofiler eller «Research» for å generere en automatisk."}</p>
+          <p className="text-xs text-stone-400 mt-1">{"Bruk «Seed Ditt Produkt» i Produktprofiler eller «Research» for å generere en automatisk."}</p>
         </div>
       ) : (
         <div>

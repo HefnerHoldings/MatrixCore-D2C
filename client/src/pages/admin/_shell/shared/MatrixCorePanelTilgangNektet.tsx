@@ -19,7 +19,7 @@ export default function MatrixCorePanelTilgangNektet() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Sentralpanel", "Fakturering"]}
       pageTitle="Sentralpanel — Fakturering"

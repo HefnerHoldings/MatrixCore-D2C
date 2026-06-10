@@ -115,7 +115,7 @@ export default function Mediebibliotek() {
     <>
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Mediebibliotek"]}
       pageTitle="Mediebibliotek"

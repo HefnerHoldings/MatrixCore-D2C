@@ -75,7 +75,7 @@ export default function KundeDetalj() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Kunder", navn]}
       pageTitle={navn}

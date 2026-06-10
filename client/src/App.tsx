@@ -17,7 +17,7 @@ import { MatrixCoreLoader } from "./pages/admin/MatrixCoreLoader";
 import { DisplayPreferencesSync } from "./lib/DisplayPreferencesSync";
 
 // ---------------------------------------------------------------------
-// Task #528 — Royal Tan-fronten ut av admin
+// Task #528 — Ditt Produkt-fronten ut av admin
 //
 // Den publikum-vendte storefronten lever nå som egen Vite-app under
 // `artifacts/storefront-royal-tan/` og deployes uavhengig. Admin-shellet
@@ -49,6 +49,7 @@ const FraudProfiles = lazy(() => import("@/pages/admin/_shell/nettbutikk/FraudPr
 const FraudSignatures = lazy(() => import("@/pages/admin/_shell/nettbutikk/FraudSignatures"));
 const HoldBackKo = lazy(() => import("@/pages/admin/_shell/nettbutikk/HoldBackKo"));
 const LexiAuditPage = lazy(() => import("@/pages/admin/LexiAuditPage"));
+const MatrixCoreStudio = lazy(() => import("@/pages/admin/_shell/matrixcore/MatrixCoreStudio"));
 // Task #2492 — Vendor-portal (Marketplace MVP-1).
 const VendorLoginPage = lazy(() => import("@/pages/vendor/VendorLogin"));
 const VendorActivatePage = lazy(() => import("@/pages/vendor/VendorActivate"));
@@ -57,6 +58,7 @@ const VendorPortalPage = lazy(() => import("@/pages/vendor/VendorPortal"));
 // Staff-/transaksjons-ruter (ikke storefront-publikum, ikke admin-shell):
 // disse blir i admin-bundlen fordi de er korte tokeniserte stier som
 // staff/automasjon/e-post bruker direkte.
+const WaasConfiguratorDemo = lazy(() => import("@/pages/admin/WaasConfiguratorDemo"));
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const StatusPage = lazy(() => import("@/pages/StatusPage"));
 const TenantStatusPage = lazy(() => import("@/pages/TenantStatusPage"));
@@ -285,6 +287,16 @@ function Router() {
             </AdminErrorBoundary>
           )}
         </Route>
+        {/* MatrixCore AI Studio */}
+        <Route path="/admin/studio">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<MatrixCoreLoader />}>
+                <MatrixCoreStudio />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
         {/* Hub-aware routing — canonical user-facing URLs.
             Tre-segments-rute (e.g. /admin/matrixcore/setup/company) MÅ stå
             før den to-segments — wouter Switch tar første treff. */}
@@ -322,6 +334,15 @@ function Router() {
                 <AdminRootPage />
               </Suspense>
             </AdminErrorBoundary>
+          )}
+        </Route>
+
+        {/* Task #000 - Interactive UI prototype for the WaaS Pricing/Packaging */}
+        <Route path="/waas-demo">
+          {() => (
+            <Suspense fallback={<MatrixCoreLoader />}>
+              <WaasConfiguratorDemo />
+            </Suspense>
           )}
         </Route>
 

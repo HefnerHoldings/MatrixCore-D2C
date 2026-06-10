@@ -112,7 +112,7 @@ export default function AdminNerveVariantsCopyXRAqf0ox() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Kundeverksted", "Hovedoversikt"]}
       pageTitle="Kundeverkstedet"

@@ -105,14 +105,14 @@ export function VGNativePreview({ imageUrl, headline }: { imageUrl?: string | nu
       </div>
       <div style={{ padding: "14px 16px 18px" }}>
         <span style={{ background: "#F8E8D4", color: "#5a4a38", fontSize: 11.5, padding: "4px 10px", display: "inline-block", marginBottom: 10, borderRadius: 3 }}>
-          Advert from Royal Tan
+          Advert from Ditt Produkt
         </span>
         <p style={{ margin: "0 0 18px", fontSize: 17, fontWeight: 700, color: "#111", lineHeight: 1.28, letterSpacing: "-0.01em" }}>
           {headline || <span style={{ color: "#aaa" }}>{t("adCreative.helpers.vgPreview.headlinePlaceholder", "Overskrift vises her")}</span>}
         </p>
         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "flex-end" }}>
           <div style={{ textAlign: "right" }}>
-            <p style={{ margin: 0, fontSize: 9.5, fontWeight: 700, letterSpacing: "0.1em", color: "#1a1a1a", textTransform: "uppercase" }}>ROYAL TAN™</p>
+            <p style={{ margin: 0, fontSize: 9.5, fontWeight: 700, letterSpacing: "0.1em", color: "#1a1a1a", textTransform: "uppercase" }}>Ditt Produkt™</p>
             <p style={{ margin: 0, fontSize: 7.5, color: "#999", letterSpacing: "0.03em" }}>For a Deep, Golden Tan</p>
           </div>
         </div>

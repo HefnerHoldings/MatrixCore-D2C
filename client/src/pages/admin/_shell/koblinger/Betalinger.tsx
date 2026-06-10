@@ -66,7 +66,7 @@ export default function Betalinger() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Betalinger"]}
       pageTitle="Betalinger"

@@ -213,7 +213,7 @@ export default function TomtSnart() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lager", "Tomt-snart-prognose"]}
       pageTitle="Tomt-snart-prognose"

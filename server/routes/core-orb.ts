@@ -31,7 +31,7 @@ lexiAlertBus.setMaxListeners(200);
 const researchTasks = new Map<string, { id: string; topic: string; status: string; createdAt: number }>();
 
 // ---------- Chat -----------------------------------------------------
-const CHAT_SYSTEM_PROMPT = `Du er Lexi, MatrixCORE-platformens innebygde assistent for Royal Tan-admin.
+const CHAT_SYSTEM_PROMPT = `Du er Lexi, MatrixCORE-platformens innebygde assistent for Ditt Produkt-admin.
 Svar alltid kort, vennlig og på norsk hverdagsspråk. Ingen emojis.
 
 Du SKAL svare med JSON av formen:

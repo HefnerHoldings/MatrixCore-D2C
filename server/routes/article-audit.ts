@@ -217,7 +217,7 @@ export function registerArticleAuditRoutes(app: Express) {
       }
       const { content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, excerpt } = parsed.data;
 
-      const prompt = `Du er en ekspert innholdsrevisor for et norsk kosttilskuddselskap (Royal Tan / betakaroten).
+      const prompt = `Du er en ekspert innholdsrevisor for et norsk kosttilskuddselskap (Ditt Produkt / betakaroten).
 Analyser følgende artikkel grundig og gi en strukturert vurdering med forbedringsforslag.
 
 **Artikkel-tittel:** ${title}
@@ -347,7 +347,7 @@ Gi 1-3 forslag per kategori. Prioriter de viktigste forbedringene. Vær konkret 
           instruction = description;
       }
 
-      const prompt = `Du er en ekspert innholdsredaktør for et norsk kosttilskuddselskap (Royal Tan / betakaroten).
+      const prompt = `Du er en ekspert innholdsredaktør for et norsk kosttilskuddselskap (Ditt Produkt / betakaroten).
 
 Utfør følgende forbedring på artikkelen:
 

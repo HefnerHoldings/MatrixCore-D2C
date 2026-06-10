@@ -4,7 +4,7 @@ import { installWebVitalsReporter, readRuntimeStorefrontConfig } from "@matrixco
 import App from "./App";
 import "./theme.css";
 
-// Task #2533 — Web Vitals-rapportering. Royal Tan arver oppførselen
+// Task #2533 — Web Vitals-rapportering. Ditt Produkt arver oppførselen
 // fra storefront-template ved å bruke samme SDK-helper.
 {
   const env = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};

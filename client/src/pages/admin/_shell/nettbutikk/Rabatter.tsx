@@ -189,7 +189,7 @@ export default function Rabatter() {
     <>
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Rabatt-koder"]}
       pageTitle="Rabatt-koder"

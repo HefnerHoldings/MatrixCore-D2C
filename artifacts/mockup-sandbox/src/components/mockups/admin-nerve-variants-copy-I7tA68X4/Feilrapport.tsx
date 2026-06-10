@@ -233,7 +233,7 @@ export default function Feilrapport() {
   return (
     <NerveShell
       activeHub="koblinger"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Synk & feil", "Feilrapport"]}
       pageTitle="Feilrapport"

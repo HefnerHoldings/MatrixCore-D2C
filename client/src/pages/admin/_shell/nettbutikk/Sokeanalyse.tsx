@@ -200,7 +200,7 @@ export default function Sokeanalyse() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Søke-analyse"]}
       pageTitle={"Søke-analyse"}

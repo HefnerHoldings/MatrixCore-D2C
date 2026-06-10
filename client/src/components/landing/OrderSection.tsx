@@ -309,7 +309,7 @@ export function OrderSection() {
              <div className="absolute inset-0 z-0">
                <img 
                  src={orderBgImage} 
-                 alt="Royal Tan Products" 
+                 alt="Ditt Produkt Products" 
                  loading="lazy"
                  decoding="async"
                  className="w-full h-full object-cover"
@@ -346,7 +346,7 @@ export function OrderSection() {
                   <>
                     <div className="mb-8">
                       <h2 className="font-serif text-3xl lg:text-4xl text-white mb-2" data-testid="text-hero-title">
-                        {offerData?.display.heroTitle ?? "Bestill Royal Tan™"}
+                        {offerData?.display.heroTitle ?? "Bestill Ditt Produkt™"}
                       </h2>
                       <p className="text-stone-400 mb-6" data-testid="text-hero-subtitle">
                         {offerData?.display.heroSubtitle ?? " En helhetlig skjønnhetsformel, ikke bare betakaroten - For en solbrun sommerglød, innenfra."}
@@ -511,7 +511,7 @@ export function OrderSection() {
                             <div className="bg-stone-900 border border-stone-700 rounded-lg p-4 mb-4 max-h-32 overflow-y-auto">
                               <p className="text-[10px] text-stone-400 leading-relaxed" data-testid="text-terms-paragraph">
                                 {offerData?.display.termsText
-                                  ?? "Jeg bekrefter at jeg er over 18 år, og har lest og godtatt kjøpsbetingelsene, integritetspolicyen og informasjon om angrerett og retur. Bestill Royal Tan med 40% rabatt for 30 dagers forbruk, kun kr 179,- pluss frakt 49kr, totalt kr 228. Selges som abonnement uten bindingstid. Etter velkomsttilbudet vil jeg motta tre måneders forbruk hver tredje måned frem til oppsigelse for kun kr 299,- per måned (kr 897,- pluss frakt 49kr, totalt kr 946,- hver tredje måned). For å si opp abonnementet må du kontakte kundeservice innen 14 dager etter fakturadato. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering. Vi er tilgjengelige for deg!"}
+                                  ?? "Jeg bekrefter at jeg er over 18 år, og har lest og godtatt kjøpsbetingelsene, integritetspolicyen og informasjon om angrerett og retur. Bestill Ditt Produkt med 40% rabatt for 30 dagers forbruk, kun kr 179,- pluss frakt 49kr, totalt kr 228. Selges som abonnement uten bindingstid. Etter velkomsttilbudet vil jeg motta tre måneders forbruk hver tredje måned frem til oppsigelse for kun kr 299,- per måned (kr 897,- pluss frakt 49kr, totalt kr 946,- hver tredje måned). For å si opp abonnementet må du kontakte kundeservice innen 14 dager etter fakturadato. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering. Vi er tilgjengelige for deg!"}
                               </p>
                             </div>
 

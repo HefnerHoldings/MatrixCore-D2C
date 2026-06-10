@@ -5,10 +5,10 @@ import { eq, sql } from "drizzle-orm";
 import { callAI } from "../anthropic/client";
 import { requireAdmin } from "../auth";
 
-const SYSTEM_PROMPT = `Du er en hyggelig og kunnskapsrik kundeservice-assistent for Royal Tan, et premium selvbruningsprodukt. Du snakker norsk.
+const SYSTEM_PROMPT = `Du er en hyggelig og kunnskapsrik kundeservice-assistent for Ditt Produkt, et premium selvbruningsprodukt. Du snakker norsk.
 
 PRODUKTINFO:
-- Royal Tan er et abonnementsbasert selvbruningsprodukt
+- Ditt Produkt er et abonnementsbasert selvbruningsprodukt
 - Pris: ca 329 kr/mnd (ca 11 kr/dag)
 - Inneholder naturlige ingredienser for gradvis, naturlig farge
 - Leveres månedlig hjem til døren

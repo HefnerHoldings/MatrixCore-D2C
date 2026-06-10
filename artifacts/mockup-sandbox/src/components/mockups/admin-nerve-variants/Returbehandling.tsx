@@ -69,7 +69,7 @@ export default function Returbehandling() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Returbehandling"]}
       pageTitle="Returbehandling"

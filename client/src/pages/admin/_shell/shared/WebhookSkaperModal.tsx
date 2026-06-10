@@ -42,7 +42,7 @@ export function WebhookSkaperModalOverlay({ onClose }: { onClose: () => void }) 
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Ny webhook</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Send hendelser fra Royal Tan til en ekstern tjeneste</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Send hendelser fra Ditt Produkt til en ekstern tjeneste</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>

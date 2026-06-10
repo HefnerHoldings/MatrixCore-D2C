@@ -1,11 +1,11 @@
-// Task #850 — Påminnelses-jobb for ubesvarte Vita Pura tilfredshets-
+// Task #850 — Påminnelses-jobb for ubesvarte Ditt Selskap tilfredshets-
 // undersøkelser. Plukker invitasjoner med status='sent' der `sentAt` er
 // 7+ dager tilbake i tid og vi ennå ikke har sendt påminnelse
 // (`reminderSentAt IS NULL`). Sender e-post med samme token-lenke som
 // første invitasjon, og markerer `reminderSentAt` slik at vi aldri
 // sender mer enn én påminnelse per invitasjon.
 //
-// Filtreres strengt på Vita Pura tilfredshets-undersøkelsen (samme slug
+// Filtreres strengt på Ditt Selskap tilfredshets-undersøkelsen (samme slug
 // som trigger-jobben bruker) slik at vi ikke ved et uhell sender
 // "satisfaction"-malen for andre survey-typer på samme front.
 //
@@ -75,7 +75,7 @@ export async function processVitaPuraSurveyReminders(
 
   const cutoff = new Date(now.getTime() - REMINDER_DAYS * 86400_000);
 
-  // Finn alle Vita Pura tilfredshets-undersøkelser (én per front, men
+  // Finn alle Ditt Selskap tilfredshets-undersøkelser (én per front, men
   // listen kan inneholde flere når flere fronter har aktivert flagget).
   let surveyRows: Array<typeof surveys.$inferSelect> = [];
   try {
@@ -174,7 +174,7 @@ export async function processVitaPuraSurveyReminders(
 
     const survey = surveyById.get(inv.surveyId);
     const surveyTitle =
-      survey?.title ?? "Vita Pura tilfredshets-undersøkelse 2026";
+      survey?.title ?? "Ditt Selskap tilfredshets-undersøkelse 2026";
 
     let token: string;
     try {

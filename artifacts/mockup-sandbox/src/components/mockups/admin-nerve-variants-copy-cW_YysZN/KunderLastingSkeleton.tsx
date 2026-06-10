@@ -20,7 +20,7 @@ export default function KunderLastingSkeleton() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Kunder"]}
       pageTitle="Kunder"

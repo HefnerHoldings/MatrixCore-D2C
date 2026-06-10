@@ -1,5 +1,5 @@
 // Shim — bundle-kode importerer { isAuthenticated } fra "../replitAuth".
-// Royal Tan har egen session-basert admin-auth (server/auth.ts). Denne
+// Ditt Produkt har egen session-basert admin-auth (server/auth.ts). Denne
 // middleware setter req.user.claims.sub til den innloggede admin-bruker-id-en
 // slik at lexi-orb-servicen kan slå opp tenantId via storage.getUser.
 import type { Request, Response, NextFunction } from "express";

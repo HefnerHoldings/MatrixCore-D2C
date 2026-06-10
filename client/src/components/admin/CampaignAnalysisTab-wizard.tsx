@@ -43,7 +43,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
     objective: "conversions",
     goalType: "konverteringer",
     goalValue: "",
-    variants: [{ label: "A", headline: "", primaryText: "", utmId: "", utmContent: "", imageUrl: "", landingPageUrl: "https://betakaroten.plus" }],
+    variants: [{ label: "A", headline: "", primaryText: "", utmId: "", utmContent: "", imageUrl: "", landingPageUrl: "https://ditt-domene.no" }],
   });
   const [error, setError] = useState<string | null>(null);
   const [pasteMode, setPasteMode] = useState(false);
@@ -86,7 +86,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
           name: `${form.name} — Varianter`,
           headline: form.variants[0]?.headline || "",
           primaryText: form.variants[0]?.primaryText || "",
-          landingPageUrl: "https://betakaroten.plus",
+          landingPageUrl: "https://ditt-domene.no",
           status: "active",
         }),
         headers: { "Content-Type": "application/json" },
@@ -95,7 +95,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
       const campaignSlug = form.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
       for (const v of form.variants) {
         const utmContent = v.utmContent.trim() || `rt-${v.label.toLowerCase()}-${crypto.randomUUID().substring(0, 8)}`;
-        const trackingUrl = buildUtmUrl(v.landingPageUrl || "https://betakaroten.plus", form.platform, v.utmId, utmContent, campaignSlug);
+        const trackingUrl = buildUtmUrl(v.landingPageUrl || "https://ditt-domene.no", form.platform, v.utmId, utmContent, campaignSlug);
         await apiRequest("/api/admin/ads/variants", {
           method: "POST",
           body: JSON.stringify({
@@ -129,7 +129,7 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
     const label = labels[form.variants.length] || String(form.variants.length + 1);
     setForm(f => ({
       ...f,
-      variants: [...f.variants, { label, headline: "", primaryText: "", utmId: "", utmContent: "", imageUrl: "", landingPageUrl: "https://betakaroten.plus" }],
+      variants: [...f.variants, { label, headline: "", primaryText: "", utmId: "", utmContent: "", imageUrl: "", landingPageUrl: "https://ditt-domene.no" }],
     }));
   };
 
@@ -290,8 +290,8 @@ export function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSave
                   <p className="font-medium text-stone-700">{"Format — lim inn ett avsnitt per variant:"}</p>
                   <pre className="whitespace-pre-wrap font-mono text-[10px] text-stone-500">{"Overskrift: Få naturlig gyllen hud fra innsiden\nutm_id: variant-a\nLandingsside: /bestill\n\nOverskrift: Beta-karoten — din hemmelige skjønnhetshemmelighet\nutm_id: variant-b\nLandingsside: /bestill"}{`
 utm_id: bilde1-vg
-utm_content: tekst1-royaltan
-Tekst: Royal Tan betakaroten gir deg...
+utm_content: tekst1-kampanje
+Tekst: Vårt produkt gir deg...
 Bilde: https://...
 
 Overskrift: Din sommer-hemmelighet
@@ -406,7 +406,7 @@ Tekst: 8 uker til et nytt skinn...`}</pre>
                     <div className="mt-2 p-2 bg-white border border-stone-200">
                       <p className="text-[10px] text-stone-400 mb-1">{"UTM-URL (forhåndsvisning):"}</p>
                       <p className="text-[10px] text-stone-600 font-mono break-all">
-                        {buildUtmUrl(v.landingPageUrl || "https://betakaroten.plus", form.platform, v.utmId, v.utmContent || `rt-${v.label.toLowerCase()}-preview`, form.name)}
+                        {buildUtmUrl(v.landingPageUrl || "https://ditt-domene.no", form.platform, v.utmId, v.utmContent || `rt-${v.label.toLowerCase()}-preview`, form.name)}
                       </p>
                     </div>
                   )}

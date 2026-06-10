@@ -97,7 +97,7 @@ export default function AutoRefusjoner() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Drift", "Auto-refusjoner"]}
       pageTitle="Auto-refusjoner"

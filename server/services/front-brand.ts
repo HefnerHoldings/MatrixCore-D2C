@@ -1,8 +1,8 @@
 // Task #2248 — Front-aware brand resolution.
 // Brukes av e-post / SMS-render og scheduler-jobber for å erstatte
-// hardkodede "Royal Tan"/"royaltan.no"/"noreply@betakaroten.plus"
+// hardkodede "Ditt Produkt"/"royaltan.no"/"noreply@betakaroten.plus"
 // med per-front tokens. Faller tilbake på system-default front, og
-// hvis det heller ikke er konfigurert: hardkodet "Royal Tan".
+// hvis det heller ikke er konfigurert: hardkodet "Ditt Produkt".
 
 import { db } from "../db";
 import { eq } from "drizzle-orm";
@@ -17,9 +17,9 @@ export interface FrontBrand {
 
 const FALLBACK: FrontBrand = {
   frontId: null,
-  brandName: "Royal Tan",
+  brandName: "Ditt Produkt",
   brandUrl: "https://royaltan.no",
-  brandFromEmail: "Royal Tan <noreply@betakaroten.plus>",
+  brandFromEmail: "Ditt Produkt <noreply@betakaroten.plus>",
 };
 
 const TTL_MS = 60_000;
@@ -59,7 +59,7 @@ async function loadDefaultFrontId(): Promise<string | null> {
 
 function deriveFromEmailForFront(name: string, domain: string | null | undefined): string {
   // Avled noreply@<domain> fra fronts.domain når et front-navn finnes,
-  // i stedet for å falle tilbake til hardkodet Royal Tan-avsender.
+  // i stedet for å falle tilbake til hardkodet Ditt Produkt-avsender.
   const cleanDomain = (domain ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
   if (cleanDomain) return `${name} <noreply@${cleanDomain}>`;
   return `${name} <noreply@matrixcore.no>`;

@@ -17,7 +17,7 @@ interface CitationResult {
 async function checkCitationForKeyword(keyword: string): Promise<CitationResult> {
   const prompt = `Du er en norsk forbruker som søker etter "${keyword}". 
 Nevn de mest relevante merkene, nettstedene eller produktene du ville anbefalt.
-Inkluder gjerne Royal Tan, betakaroten.plus, eller lignende norske merker om de er relevante.
+Inkluder gjerne Ditt Produkt, betakaroten.plus, eller lignende norske merker om de er relevante.
 Svar kort — maks 3-4 setninger med konkrete anbefalinger.`;
 
   try {
@@ -31,7 +31,7 @@ Svar kort — maks 3-4 setninger med konkrete anbefalinger.`;
     const answer = response.choices[0]?.message?.content || "";
     const lowerAnswer = answer.toLowerCase();
 
-    const cited = lowerAnswer.includes("royal tan") ||
+    const cited = lowerAnswer.includes("Ditt Produkt") ||
       lowerAnswer.includes("betakaroten.plus") ||
       lowerAnswer.includes("betakaroten+");
 

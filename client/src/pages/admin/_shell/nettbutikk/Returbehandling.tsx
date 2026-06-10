@@ -483,7 +483,7 @@ export default function Returbehandling() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={[t("returns.crumbStore"), t("returns.crumbReturns")]}
       pageTitle={t("returns.pageTitle")}

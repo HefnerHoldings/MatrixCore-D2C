@@ -25,11 +25,6 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@shared": path.resolve(repoRoot, "shared"),
-      react: path.resolve(repoRoot, "node_modules/react"),
-      "react-dom": path.resolve(repoRoot, "node_modules/react-dom"),
-      wouter: path.resolve(repoRoot, "node_modules/wouter"),
-      "@tanstack/react-query": path.resolve(repoRoot, "node_modules/@tanstack/react-query"),
-      "lucide-react": path.resolve(repoRoot, "node_modules/lucide-react"),
     },
     dedupe: ["react", "react-dom"],
   },

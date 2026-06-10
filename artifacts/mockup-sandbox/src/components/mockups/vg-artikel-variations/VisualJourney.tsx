@@ -34,7 +34,7 @@ export default function VisualJourney() {
           Annonsørinnhold
         </div>
         <div className="font-cormorant text-[#D4AF37] text-xl font-bold tracking-[0.2em] uppercase">
-          Royal Tan
+          Ditt Produkt
         </div>
       </header>
 
@@ -134,7 +134,7 @@ export default function VisualJourney() {
               <p className="font-cormorant text-2xl text-white italic tracking-wide mb-10">Brunt. Naturlig. Ekte.</p>
               
               <div className="relative w-32 h-48 drop-shadow-[0_10px_20px_rgba(0,0,0,0.8)]">
-                <img src="/__mockup/images/bottle.png" alt="Royal Tan Bottle" className="w-full h-full object-contain" />
+                <img src="/__mockup/images/bottle.png" alt="Ditt Produkt Bottle" className="w-full h-full object-contain" />
               </div>
             </div>
           </div>
@@ -241,7 +241,7 @@ export default function VisualJourney() {
           </div>
           
           <blockquote className="font-cormorant text-2xl text-white italic leading-relaxed mb-6">
-            "Royal Tan er det første betakaroten-produktet som faktisk virket på meg."
+            "Ditt Produkt er det første betakaroten-produktet som faktisk virket på meg."
           </blockquote>
           <p className="text-[#D4AF37] text-sm font-bold tracking-widest uppercase">— Lene A.</p>
         </div>
@@ -253,19 +253,19 @@ export default function VisualJourney() {
         
         <div className="max-w-md mx-auto">
           <div className="text-center mb-10">
-            <h2 className="font-cormorant text-5xl text-[#D4AF37] mb-4">Bestill Royal Tan</h2>
+            <h2 className="font-cormorant text-5xl text-[#D4AF37] mb-4">Bestill Ditt Produkt</h2>
             <p className="text-white/60 text-sm tracking-widest uppercase">Start din 8-ukers reise i dag</p>
           </div>
 
           <div className="flex justify-center mb-10 relative">
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 bg-[#D4AF37]/20 blur-[60px] rounded-full"></div>
-            <img src="/__mockup/images/bottle.png" alt="Royal Tan" className="w-48 relative z-10 drop-shadow-2xl" />
+            <img src="/__mockup/images/bottle.png" alt="Ditt Produkt" className="w-48 relative z-10 drop-shadow-2xl" />
           </div>
 
           <div className="bg-[#141414] border border-[#D4AF37]/30 rounded-xl p-6 mb-6">
             <div className="flex justify-between items-center mb-6 pb-6 border-b border-white/5">
               <div>
-                <h4 className="font-cormorant text-2xl text-white">Royal Tan Abonnement</h4>
+                <h4 className="font-cormorant text-2xl text-white">Ditt Produkt Abonnement</h4>
                 <p className="text-white/50 text-xs mt-1">Ingen bindingstid. Levert hjem.</p>
               </div>
               <div className="text-right">
@@ -290,7 +290,7 @@ export default function VisualJourney() {
       <div className="fixed bottom-0 left-0 right-0 z-50 bg-[#0F0F0F]/95 backdrop-blur-lg border-t border-[#D4AF37]/20 p-4 pb-safe">
         <div className="max-w-md mx-auto flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="font-cormorant text-[#D4AF37] text-xl font-bold tracking-wider">Royal Tan</span>
+            <span className="font-cormorant text-[#D4AF37] text-xl font-bold tracking-wider">Ditt Produkt</span>
             <span className="text-white/60 text-xs font-mono">249 KR</span>
           </div>
           <button 

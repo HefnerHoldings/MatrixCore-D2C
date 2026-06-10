@@ -179,7 +179,7 @@ export function SiteSettingsTab() {
               id="siteName"
               value={form.siteName}
               onChange={e => updateField("siteName", e.target.value)}
-              placeholder="Royal Tan"
+              placeholder="Ditt Produkt"
               data-testid="input-site-name"
             />
           </div>
@@ -189,7 +189,7 @@ export function SiteSettingsTab() {
               id="companyName"
               value={form.companyName}
               onChange={e => updateField("companyName", e.target.value)}
-              placeholder="Vita Pura AS"
+              placeholder="Ditt Selskap AS"
               data-testid="input-company-name"
             />
           </div>

@@ -40,7 +40,7 @@ import { _resetBotDetectionForTests } from "../services/search-bot-detection";
 const FRONT = {
   id: "front-search-pers-test",
   slug: "royal-tan",
-  name: "Royal Tan",
+  name: "Ditt Produkt",
   isDefault: true,
   isActive: true,
 };

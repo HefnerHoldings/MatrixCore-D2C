@@ -346,7 +346,7 @@ function makeApp(opts: AppOpts = {}): express.Express {
   // Mount deprecation-middleware på samme paths som prod gjør (se
   // server/routes.ts ~linje 487-501).
   //
-  // Task #570: legacy POST-stiene som KUN Royal Tan-fronten brukte
+  // Task #570: legacy POST-stiene som KUN Ditt Produkt-fronten brukte
   // (`/api/order/create`, `/api/reviews`, `/api/consent`) er fjernet og
   // mountes nå med `legacyGone` (hard 410 Gone). De andre — read-paths som
   // /api/articles og portal-stiene — er fortsatt deprecation-merket fordi
@@ -1024,7 +1024,7 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
 
   // ---- 410 Gone på fjernede legacy-POSTs (Task #570) -----------------------
 
-  // De tre legacy POST-ene som KUN Royal Tan-fronten brukte er fjernet og
+  // De tre legacy POST-ene som KUN Ditt Produkt-fronten brukte er fjernet og
   // skal returnere hard 410 Gone — ingen handler kjøres, ingen body
   // valideres. Headerne fra `legacyGone` peker klienten på successor.
   for (const [path, successor] of [

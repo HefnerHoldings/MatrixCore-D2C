@@ -180,7 +180,7 @@ function fullSideUrl(r: ProduktRecord) {
   return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/ProduktDetalj?id=${encodeURIComponent(r.sku)}`;
 }
 
-const TAB_KEYS = ["detaljer", "varianter", "lager", "anmeldelser", "ytelse"] as const;
+const TAB_KEYS = ["detaljer", "varianter", "lager", "anmeldelser", "ytelse", "salgskanaler"] as const;
 type TabKey = typeof TAB_KEYS[number];
 const TAB_LABELS: Record<TabKey, string> = {
   detaljer: "Detaljer",
@@ -188,6 +188,7 @@ const TAB_LABELS: Record<TabKey, string> = {
   lager: "Lager",
   anmeldelser: "Anmeldelser",
   ytelse: "Ytelse",
+  salgskanaler: "Salgskanaler",
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -332,6 +333,10 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
 
           {tab === "ytelse" && (
             <YtelsePanel ext={ext} loading={extQ.isLoading} error={extQ.error} hasReal={!!realProductId} fallbackTrend={data.salgsTrend} fallbackDelta={data.trendDelta} fallbackTone={data.trendTone} />
+          )}
+
+          {tab === "salgskanaler" && (
+            <SalgskanalerPanel realProductId={realProductId} />
           )}
         </div>
 
@@ -989,6 +994,54 @@ function YtelsePanel({ ext, loading, error, hasReal, fallbackTrend, fallbackDelt
         )}
       </div>
     </section>
+  );
+}
+
+function SalgskanalerPanel({ realProductId }: { realProductId: string | null }) {
+  if (!realProductId) {
+    return (
+      <div className="text-center py-10 border rounded-md border-dashed border-slate-300">
+        <Globe className="h-8 w-8 text-slate-300 mx-auto mb-3" />
+        <p className="text-sm text-slate-500">Du må lagre produktet før du kan publisere det til eksterne kanaler.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center pb-2 border-b">
+        <div>
+          <h3 className="text-sm font-semibold">Publiser til markedsplasser</h3>
+          <p className="text-xs text-muted-foreground">Velg hvilke kanaler dette produktet skal selges på.</p>
+        </div>
+      </div>
+
+      <div className="border rounded-md p-4 flex justify-between items-center bg-white shadow-sm">
+        <div className="flex gap-3 items-center">
+          <div className="h-8 w-8 bg-orange-100 text-orange-600 rounded flex items-center justify-center">
+            <Globe className="h-4 w-4" />
+          </div>
+          <div>
+            <p className="font-medium text-sm">Amazon EU</p>
+            <p className="text-xs text-muted-foreground">Status: <span className="text-amber-600">Pending Sync</span></p>
+          </div>
+        </div>
+        <Button variant="outline" size="sm">Publiser</Button>
+      </div>
+
+      <div className="border rounded-md p-4 flex justify-between items-center bg-white shadow-sm">
+        <div className="flex gap-3 items-center">
+          <div className="h-8 w-8 bg-blue-100 text-blue-600 rounded flex items-center justify-center">
+            <ShoppingBag className="h-4 w-4" />
+          </div>
+          <div>
+            <p className="font-medium text-sm">eBay UK</p>
+            <p className="text-xs text-muted-foreground">Status: <span className="text-slate-400">Ikke publisert</span></p>
+          </div>
+        </div>
+        <Button variant="outline" size="sm">Publiser</Button>
+      </div>
+    </div>
   );
 }
 

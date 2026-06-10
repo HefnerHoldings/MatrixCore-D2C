@@ -154,7 +154,7 @@ export default function TaxKonfig() {
   }
 
   return (
-    <NerveShell activeHub="matrixcore" brand="Royal Tan" productName="MATRIX" pageCrumbs={["MatrixCore", "Drift", "Skatt-konfig"]} pageTitle="Skatt-konfig" pageSubtitle="" accent={accent} nav={nav}>
+    <NerveShell activeHub="matrixcore" brand="Ditt Produkt" productName="MATRIX" pageCrumbs={["MatrixCore", "Drift", "Skatt-konfig"]} pageTitle="Skatt-konfig" pageSubtitle="" accent={accent} nav={nav}>
       <div className="grid gap-6">
         <Card title="Tax-providers per land" subtitle="Hvilken motor som brukes for å beregne MVA/sales-tax per destinasjon. Manuell sats overstyrer provider når satt.">
           {loading ? <div className="text-zinc-400 text-sm">Laster …</div> : (

@@ -550,7 +550,7 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
             to: offer.customerEmail,
             templateType: "survey_offer_approved",
             variables: {
-              surveyTitle: survey?.title ?? "Royal Tan-undersøkelse",
+              surveyTitle: survey?.title ?? "Ditt Produkt-undersøkelse",
               offerType: offer.offerType,
               rewardKr: String(Math.round(offer.rewardOre / 100)),
               giftCardId: issuedGiftCardId ?? "",
@@ -611,7 +611,7 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
             to: offer.customerEmail,
             templateType: "survey_offer_rejected",
             variables: {
-              surveyTitle: survey?.title ?? "Royal Tan-undersøkelse",
+              surveyTitle: survey?.title ?? "Ditt Produkt-undersøkelse",
               offerType: offer.offerType,
               reasonLabel: REJECTION_REASON_LABELS[body.reason],
               comment: body.comment ?? "",

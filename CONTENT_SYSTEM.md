@@ -2,7 +2,7 @@
 
 ## System Overview
 
-Automated AI-powered content production pipeline for Royal Tan (betakaroten.plus). The system generates SEO-optimized Norwegian articles, manages editorial review workflows, and tracks content ROI. Built on Anthropic Claude with a three-layer AI memory system for continuous improvement.
+Automated AI-powered content production pipeline for Ditt Produkt (betakaroten.plus). The system generates SEO-optimized Norwegian articles, manages editorial review workflows, and tracks content ROI. Built on Anthropic Claude with a three-layer AI memory system for continuous improvement.
 
 ## Architecture
 
@@ -95,7 +95,7 @@ AI Memory Update (feedback rules + performance data)
 | estimated_volume | integer | Monthly search volume |
 | estimated_traffic | integer | Expected clicks |
 | competition | text | low/medium/high |
-| relevance_score | integer | 1-10 for Royal Tan customers |
+| relevance_score | integer | 1-10 for Ditt Produkt customers |
 | notes | text | Admin notes |
 | created_at | timestamp | Auto |
 
@@ -151,7 +151,7 @@ AI Memory Update (feedback rules + performance data)
 #### `keyword_suggestions` - Additional columns
 | Column | Type | Description |
 |--------|------|-------------|
-| relevance_score | integer | 1-10 for Royal Tan customers |
+| relevance_score | integer | 1-10 for Ditt Produkt customers |
 | category_id | varchar | FK → categories |
 | search_intent | text | informational/commercial/transactional |
 | estimated_traffic | integer | Expected monthly clicks |

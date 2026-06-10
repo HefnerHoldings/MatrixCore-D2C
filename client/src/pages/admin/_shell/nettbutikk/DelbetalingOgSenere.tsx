@@ -153,7 +153,7 @@ export default function DelbetalingOgSenere() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Delbetaling og senere"]}
       pageTitle="Delbetaling og senere"

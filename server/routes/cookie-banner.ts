@@ -452,7 +452,7 @@ export function registerCookieBannerRoutes(app: Express): void {
     }
   });
 
-  // Task #570 — Legacy POST /api/consent er fjernet. Royal Tan-fronten er
+  // Task #570 — Legacy POST /api/consent er fjernet. Ditt Produkt-fronten er
   // migrert til SDK + /api/storefront/v1/consent (som skriver direkte til
   // `consent_log` via samme `recordConsent`-helper). Den gamle URL-en
   // mountes som hard 410 Gone i server/routes.ts via `legacyGone`-middleware.

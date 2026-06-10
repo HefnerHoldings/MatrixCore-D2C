@@ -13,7 +13,7 @@ export function PremiumSteppedDesktop() {
   // Step 2
   const [totalRating, setTotalRating] = useState(5);
   const [tittel, setTittel] = useState("Fantastisk produkt!");
-  const [anmeldelse, setAnmeldelse] = useState("Jeg har brukt Royal Tan i noen uker nå og ser en tydelig forskjell. Fargen er dypere og ser veldig naturlig ut.");
+  const [anmeldelse, setAnmeldelse] = useState("Jeg har brukt Ditt Produkt i noen uker nå og ser en tydelig forskjell. Fargen er dypere og ser veldig naturlig ut.");
   const [anbefalt, setAnbefalt] = useState<boolean | null>(true);
 
   // Step 3
@@ -92,8 +92,8 @@ export function PremiumSteppedDesktop() {
         </div>
 
         <div className="relative z-10 p-12">
-          <h1 className="font-['Playfair_Display'] text-3xl tracking-widest text-[#D4AF37] drop-shadow-lg">ROYAL TAN</h1>
-          <p className="text-[11px] uppercase tracking-[0.4em] text-stone-300 mt-2">By Vita Pura</p>
+          <h1 className="font-['Playfair_Display'] text-3xl tracking-widest text-[#D4AF37] drop-shadow-lg">Ditt Produkt</h1>
+          <p className="text-[11px] uppercase tracking-[0.4em] text-stone-300 mt-2">By Ditt Selskap</p>
         </div>
 
         <div className="relative z-10 p-12 pb-16">
@@ -180,7 +180,7 @@ export function PremiumSteppedDesktop() {
                 <div className="h-px w-full bg-white/5" />
                 
                 <div className="flex flex-col gap-4">
-                  <label className="text-stone-300 text-sm tracking-wide uppercase font-medium">Hva var det beste med Royal Tan?</label>
+                  <label className="text-stone-300 text-sm tracking-wide uppercase font-medium">Hva var det beste med Ditt Produkt?</label>
                   <textarea 
                     value={beste}
                     onChange={(e) => setBeste(e.target.value)}
@@ -306,7 +306,7 @@ export function PremiumSteppedDesktop() {
                     <h3 className="font-['Playfair_Display'] text-2xl text-[#D4AF37] mb-2">Belønn deg selv</h3>
                     <p className="text-base text-stone-300 leading-relaxed">
                       Del din erfaring med andre og bli belønnet. Velg alternativet som passer deg best.
-                      Alle gavekort er gyldige hos både Vita Pura og Virena.
+                      Alle gavekort er gyldige hos både Ditt Selskap og Virena.
                     </p>
                   </div>
                 </div>
@@ -504,7 +504,7 @@ export function PremiumSteppedDesktop() {
                     <div className="bg-gradient-to-r from-[#D4AF37]/10 to-transparent p-6 rounded-xl border border-[#D4AF37]/20 flex justify-between items-center">
                       <div>
                         <p className="text-xs text-[#D4AF37] uppercase tracking-widest font-bold mb-1">Din Belønning</p>
-                        <p className="text-stone-300 text-sm">Gavekort gyldig hos Vita Pura & Virena</p>
+                        <p className="text-stone-300 text-sm">Gavekort gyldig hos Ditt Selskap & Virena</p>
                       </div>
                       <div className="text-2xl font-bold text-[#D4AF37] bg-[#1C1C1C] px-6 py-2 rounded-lg border border-[#D4AF37]/30 shadow-lg">
                         {videoType === "video" ? "500 kr" : "100 kr"}

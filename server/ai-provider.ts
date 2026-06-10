@@ -27,11 +27,11 @@ const FAIL_THRESHOLD = 3;
 const RECOVERY_CHECK_MS = 5 * 60 * 1000;
 
 export const anthropicClient = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
+  apiKey: process.env.ANTHROPIC_API_KEY || "missing",
 });
 
 const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
+  apiKey: process.env.OPENAI_API_KEY || "missing",
 });
 
 export const ANTHROPIC_MODEL = "claude-sonnet-4-20250514";

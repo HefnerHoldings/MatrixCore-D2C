@@ -25,7 +25,7 @@ export function IngredientsPanel() {
               <div className="mb-8 rounded-xl overflow-hidden shadow-2xl border border-stone-200 aspect-[4/5] relative group">
                  <img 
                     src={ingredientsImage} 
-                    alt="Royal Tan Tablets" 
+                    alt="Ditt Produkt Tablets" 
                     loading="lazy"
                     decoding="async"
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -51,7 +51,7 @@ export function IngredientsPanel() {
               <div className="bg-white p-8 rounded-xl border border-stone-200 shadow-xl shadow-stone-200/50">
                 <h3 className="text-xl font-serif text-stone-900 mb-4">Allergi & Trygghet</h3>
                 <p className="text-stone-600 text-sm">
-                  Royal Tan er fri for gluten, laktose og sukker. Produktet er produsert under streng GMP-standard i EU.
+                  Ditt Produkt er fri for gluten, laktose og sukker. Produktet er produsert under streng GMP-standard i EU.
                 </p>
               </div>
               

@@ -39,7 +39,7 @@ export default function Gavekort() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Gavekort"]}
       pageTitle="Gavekort"
@@ -115,7 +115,7 @@ export default function Gavekort() {
                     style={{ background: d.bg }}
                     data-testid={`design-${d.id}`}
                   >
-                    <span className="font-semibold tracking-wider text-[10px] uppercase">Royal Tan</span>
+                    <span className="font-semibold tracking-wider text-[10px] uppercase">Ditt Produkt</span>
                     <span className="text-[9px] opacity-80">{d.navn}</span>
                     {d.aktiv && <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-white shadow" />}
                   </button>

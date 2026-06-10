@@ -1,0 +1,211 @@
+ Subscriptions 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ var storedColorMode = `system` === 'system' ? window.localStorage.getItem('color-scheme') : `system`
+document.querySelector('[data-color-mode]').setAttribute('data-color-mode', storedColorMode) For AI agents: visit https://developer.fastspring.com/llms.txt for an index of all pages formatted in Markdown and endpoints in OpenAPI. Jump to Content Home Guides Developer Hub Changelog API Reference Webhooks FastSpring JS FastSpring.com Sign In Developer Hub Search Ask AI Sign In Home Guides Developer Hub Changelog API Reference Webhooks FastSpring JS FastSpring.com Subscriptions JUMP TO Subscriptions Copy Page /*! tailwindcss v4.1.17 | MIT License | https://tailwindcss.com */
+@layer theme, base, components, utilities;
+@layer utilities;
+ Each subscription instance has a unique subscription ID, which you can obtain through webhooks or API requests. The API allows you to search for subscription instances, edit subscriptions, and initiate rebills on managed subscriptions. 
+ Search for Subscription by Parameter 
+ Append one or more parameters to the URL to filter search results. Use a ? to append the first result. For subsequent search results, use & . 
+ 👍 Working with parameters Always include the event type when you use begin and end parameters, otherwise the URL variables won&#x27;t filter results based on date ranges. 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Parameter Value accountId Add the account ID associated with the subscriptions. begin Specify the beginning of a date range in yyyy-mm-dd-format. end Specify the end of a date range in yyyy-mm-dd format. 
+ Events 
+ In each event, use begin and end dates to retrieve corresponding subscriptions 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Parameter Value canceled Retrieve subscriptions that were canceled within a given date range. charged Retrieve subscription rebills from a specific date range. created Retrieve subscriptions that were created in a specific date range. deactivated Retrieve subscriptions that were deactivated in a specific date range. trialended Retrieve subscriptions with free trials that ended in a specific date range. trialstarted Retrieve subscriptions with free trials that began in a specific date range. product Enter product IDs to filter by specific subscriptions. 
+ Scope 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Parameter Value all Unnecessary; if you do not pass a scope parameter, the API returns both live and test-mode subscriptions by default. live Specify scope=live to retrieve only live (non-test-mode) subscriptions test Specify scope=test to retrieve only test-mode (non-live) subscriptions 
+ Status 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Parameter Value active Specify status=active to retrieve only subscriptions that are currently active (note: this includes subscriptions with free trial days that are still in trial status). canceled Specify status=canceled to retrieve only subscriptions that have been canceled but not yet deactivated. deactivated Specify status=deactivated to retrieve only subscriptions that have been deactivated. overdue Specify status=overdue to retrieve only subscriptions that are currently overdue due to a failed rebill charge. trial Specify status=trial to retrieve only subscriptions that are currently in trial status (for example, through a Free Trial. Updated 4 months ago Updated 4 months ago Search for Subscription by Parameter Events Scope Status var is_hub = true;
+var is_hub2 = true;
+var is_hub_edit = true;
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-5KQFCD66W9'); 

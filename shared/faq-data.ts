@@ -4,7 +4,14 @@ export interface FaqItem {
   category: "subscription" | "shipping" | "payment" | "product";
 }
 
-export const faqs: FaqItem[] = [
+export interface FaqBrandContext {
+  brandName: string;
+  supportEmail: string;
+  returnAddress: string;
+  returnFee: string;
+}
+
+export const getFaqs = (ctx: FaqBrandContext): FaqItem[] => [
   {
     question: "Kan jeg bestille enkeltprodukt uten abonnement?",
     answer: "Produktene selges kun som abonnement, men uten bindingstid. Hvis du ikke ønsker flere pakker etter første bestilling, må du si opp innen 14 dager fra fakturadato.",
@@ -12,7 +19,7 @@ export const faqs: FaqItem[] = [
   },
   {
     question: "Hvordan sier jeg opp abonnementet?",
-    answer: "Oppsigelse må skje innen 14 dager etter fakturadato. Du kan si opp ved å sende e-post til support@vitapura.com. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering før abonnementet opphører.",
+    answer: `Oppsigelse må skje innen 14 dager etter fakturadato. Du kan si opp ved å sende e-post til ${ctx.supportEmail}. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering før abonnementet opphører.`,
     category: "subscription"
   },
   {
@@ -47,7 +54,7 @@ export const faqs: FaqItem[] = [
   },
   {
     question: "Hvor sender jeg retur?",
-    answer: "Returer sendes til: Vita Pura, Direct House Arendal AS, Bjørumsvegen 15, 4820 Froland. Husk at retur av pakker utenfor angrerett (f.eks. ved nektet mottak eller uavhentet pakke) medfører et returgebyr på 150 kr.",
+    answer: `Returer sendes til: ${ctx.returnAddress}. Husk at retur av pakker utenfor angrerett (f.eks. ved nektet mottak eller uavhentet pakke) medfører et returgebyr på ${ctx.returnFee}.`,
     category: "shipping"
   },
   {
@@ -57,22 +64,22 @@ export const faqs: FaqItem[] = [
   },
   {
     question: "Adresseendring",
-    answer: "Du må melde adresseendring til oss så raskt som mulig på support@vitapura.com. Kostnader ved forsendelser sendt til feil adresse (f.eks. portogebyr på 79 kr for ny utsendelse) må dekkes av deg som kunde.",
+    answer: `Du må melde adresseendring til oss så raskt som mulig på ${ctx.supportEmail}. Kostnader ved forsendelser sendt til feil adresse (f.eks. portogebyr på 79 kr for ny utsendelse) må dekkes av deg som kunde.`,
     category: "shipping"
   },
   {
-    question: "Hva inneholder Royal Tan betakaroten?",
-    answer: "Royal Tan inneholder naturlig betakaroten (provitamin A) som bidrar til en sunn, gyllen hudtone innenfra. Produktet er et kosttilskudd og skal tas daglig for best effekt. Se pakningsvedlegget for fullstendig innholdsfortegnelse og anbefalt dosering.",
+    question: `Hva inneholder ${ctx.brandName}?`,
+    answer: `${ctx.brandName} inneholder virkestoffer som bidrar til en sunn kropp innenfra. Produktet er et kosttilskudd og skal tas daglig for best effekt. Se pakningsvedlegget for fullstendig innholdsfortegnelse og anbefalt dosering.`,
     category: "product"
   },
   {
-    question: "Hvordan bruker jeg Royal Tan?",
+    question: `Hvordan bruker jeg ${ctx.brandName}?`,
     answer: "Ta anbefalt dose daglig, helst til et måltid for bedre opptak. Effekten bygger seg opp gradvis over tid. Hver pakke inneholder 90 dagers forbruk. Se pakningsvedlegget for detaljert informasjon om dosering.",
     category: "product"
   },
   {
     question: "Jeg har ikke fått svar på e-posten min?",
-    answer: "Kundeservice svarer normalt innen 1-3 virkedager (mandag til fredag, kl. 09:00–15:00). Henvendelser registreres fra dato og tid de mottas, ikke når de blir besvart. Hvis du ikke har fått svar, vennligst sjekk følgende: 1) At du har sendt til riktig e-postadresse (support@vitapura.com) uten skrivefeil. 2) Sjekk spam- og søppelpostmappen din, da vårt svar kan ha havnet der. 3) Legg til support@vitapura.com som en godkjent avsender i din e-postklient.",
+    answer: `Kundeservice svarer normalt innen 1-3 virkedager (mandag til fredag, kl. 09:00–15:00). Henvendelser registreres fra dato og tid de mottas, ikke når de blir besvart. Hvis du ikke har fått svar, vennligst sjekk følgende: 1) At du har sendt til riktig e-postadresse (${ctx.supportEmail}) uten skrivefeil. 2) Sjekk spam- og søppelpostmappen din, da vårt svar kan ha havnet der. 3) Legg til ${ctx.supportEmail} som en godkjent avsender i din e-postklient.`,
     category: "subscription"
   }
 ];

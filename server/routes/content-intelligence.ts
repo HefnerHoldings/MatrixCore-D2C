@@ -604,7 +604,7 @@ export function registerContentIntelligenceRoutes(app: Express) {
         messages: [
           {
             role: "system",
-            content: `Du er en strategisk rådgiver for en norsk e-handelsbutikk som selger betakaroten-tilskudd (Royal Tan). Svar alltid på norsk. Svar KUN med JSON.
+            content: `Du er en strategisk rådgiver for en norsk e-handelsbutikk som selger betakaroten-tilskudd (Ditt Produkt). Svar alltid på norsk. Svar KUN med JSON.
 
 Nåværende ytelse (siste 30 dager):
 - Omsetning: ${metrics.revenue30d} kr
@@ -697,7 +697,7 @@ Svar med JSON:
         messages: [
           {
             role: "system",
-            content: `Du er en strategisk analytiker for en norsk e-handelsbutikk (Royal Tan betakaroten). Svar alltid på norsk. Svar KUN med JSON.`,
+            content: `Du er en strategisk analytiker for en norsk e-handelsbutikk (Ditt Produkt betakaroten). Svar alltid på norsk. Svar KUN med JSON.`,
           },
           {
             role: "user",
@@ -787,7 +787,7 @@ Svar med JSON:
         messages: [
           {
             role: "system",
-            content: `Du er en strategisk forretningsrådgiver for Royal Tan, en norsk e-handelsbutikk som selger betakaroten-tilskudd. Svar alltid på norsk. Svar KUN med JSON.`,
+            content: `Du er en strategisk forretningsrådgiver for Ditt Produkt, en norsk e-handelsbutikk som selger betakaroten-tilskudd. Svar alltid på norsk. Svar KUN med JSON.`,
           },
           {
             role: "user",

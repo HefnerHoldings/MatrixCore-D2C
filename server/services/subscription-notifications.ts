@@ -30,29 +30,29 @@ function buildSms(type: SubscriptionNotificationType, v: Record<string, string>)
   const firstName = v.firstName || "kunde";
   switch (type) {
     case "subscription_date_changed":
-      return `Hei ${firstName}! Neste leveranse er flyttet til ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Neste leveranse er flyttet til ${v.newDate}. — Ditt Produkt`;
     case "subscription_skip_next":
-      return `Hei ${firstName}! Vi hopper over neste leveranse. Neste blir ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Vi hopper over neste leveranse. Neste blir ${v.newDate}. — Ditt Produkt`;
     case "subscription_paused":
-      return `Hei ${firstName}! Abonnementet ditt er pauset. ${v.untilLine ?? ""} — Royal Tan`;
+      return `Hei ${firstName}! Abonnementet ditt er pauset. ${v.untilLine ?? ""} — Ditt Produkt`;
     case "subscription_resumed":
-      return `Hei ${firstName}! Abonnementet ditt er aktivt igjen. Neste leveranse: ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Abonnementet ditt er aktivt igjen. Neste leveranse: ${v.newDate}. — Ditt Produkt`;
     case "subscription_cancelled":
-      return `Hei ${firstName}! Vi har registrert din oppsigelse. ${v.endingLine ?? ""} — Royal Tan`;
+      return `Hei ${firstName}! Vi har registrert din oppsigelse. ${v.endingLine ?? ""} — Ditt Produkt`;
     case "subscription_swapped":
-      return `Hei ${firstName}! Du har byttet til ${v.newPlanName}. Neste leveranse: ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Du har byttet til ${v.newPlanName}. Neste leveranse: ${v.newDate}. — Ditt Produkt`;
     case "subscription_payment_failed_1":
-      return `Hei ${firstName}! Vi fikk ikke trukket betaling for abonnementet ditt. Vi prøver igjen ${v.newDate}. Sjekk gjerne kortet ditt på Min side. — Royal Tan`;
+      return `Hei ${firstName}! Vi fikk ikke trukket betaling for abonnementet ditt. Vi prøver igjen ${v.newDate}. Sjekk gjerne kortet ditt på Min side. — Ditt Produkt`;
     case "subscription_payment_failed_2":
-      return `Hei ${firstName}! Vi får fortsatt ikke trukket betaling. Nytt forsøk ${v.newDate}. Oppdater kortet på Min side. — Royal Tan`;
+      return `Hei ${firstName}! Vi får fortsatt ikke trukket betaling. Nytt forsøk ${v.newDate}. Oppdater kortet på Min side. — Ditt Produkt`;
     case "subscription_payment_failed_3":
-      return `Hei ${firstName}! Siste forsøk på å trekke betaling ${v.newDate}. Vi kansellerer abonnementet om det fortsatt feiler. — Royal Tan`;
+      return `Hei ${firstName}! Siste forsøk på å trekke betaling ${v.newDate}. Vi kansellerer abonnementet om det fortsatt feiler. — Ditt Produkt`;
     case "subscription_payment_recovered":
-      return `Hei ${firstName}! Betalingen gikk i orden. Neste leveranse: ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Betalingen gikk i orden. Neste leveranse: ${v.newDate}. — Ditt Produkt`;
     case "subscription_card_expiring_30d":
-      return `Hei ${firstName}! Kortet ditt utløper ${v.expiryMonth}/${v.expiryYear}. Oppdater det på Min side så du ikke mister leveranser. — Royal Tan`;
+      return `Hei ${firstName}! Kortet ditt utløper ${v.expiryMonth}/${v.expiryYear}. Oppdater det på Min side så du ikke mister leveranser. — Ditt Produkt`;
     case "subscription_pause_ending_7d":
-      return `Hei ${firstName}! Pausen din avsluttes ${v.newDate} og leveransene starter igjen. — Royal Tan`;
+      return `Hei ${firstName}! Pausen din avsluttes ${v.newDate} og leveransene starter igjen. — Ditt Produkt`;
   }
 }
 

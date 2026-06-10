@@ -11,6 +11,7 @@ import {
   shopifyConnector,
   pullOrders as shopifyPullOrders,
   pushOrderStatus as shopifyPushOrderStatus,
+  pushProductUpdate as shopifyPushProductUpdate,
   shopifyActions,
   SHOPIFY_PROVIDER_ID,
 } from "./shopify";
@@ -183,6 +184,19 @@ describe("shopifyConnector", () => {
     );
     assert.equal(res.ok, true);
     assert.match(calls[0].url, /orders\/42\/cancel\.json$/);
+  });
+
+  it("pushProductUpdate poster til graphql API", async () => {
+    const { fn, calls } = makeMockFetch([{ status: 200, body: { data: { productUpdate: { product: { id: "gid://shopify/Product/123", title: "New Title" } } } } }]);
+    const res = await shopifyPushProductUpdate(
+      ctx({ config: { shop_domain: "x.myshopify.com" }, secrets: { access_token: "tk" } }),
+      { productId: "123", title: "New Title", seoTitle: "SEO", fetchImpl: fn },
+    );
+    assert.equal(res.ok, true);
+    assert.match(calls[0].url, /graphql\.json$/);
+    const body = JSON.parse(String(calls[0].init?.body));
+    assert.equal(body.variables.input.title, "New Title");
+    assert.equal(body.variables.input.seo.title, "SEO");
   });
 });
 

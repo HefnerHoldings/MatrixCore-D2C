@@ -79,7 +79,7 @@ export default function EpostFlows() {
     <>
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "E-post & flows"]}
       pageTitle="E-post & flows"

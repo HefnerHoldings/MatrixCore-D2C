@@ -3,7 +3,7 @@ import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
-import { users } from "@shared/schema";
+import { users, tenantSubscriptions, tenantPlans } from "@shared/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { type UserRole, type Section, hasSection, canDelete as canDeleteRole } from "@shared/permissions";
 import { logger } from "./logger";
@@ -76,7 +76,7 @@ export function setupAuth(app: any) {
   const isProduction = process.env.NODE_ENV === "production";
   const adminSession = session({
     name: isProduction ? "__Host-sid" : "sid",
-    secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+    secret: SESSION_SECRET || randomBytes(32).toString("hex"),
     resave: false,
     saveUninitialized: false,
     store: new PgStore({
@@ -120,7 +120,7 @@ export function setupStorefrontB2bSession(app: any) {
     "/api/storefront/b2b",
     session({
       name: isProduction ? "__Secure-b2bsid" : "b2bsid",
-      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      secret: SESSION_SECRET || randomBytes(32).toString("hex"),
       resave: false,
       saveUninitialized: false,
       store: new PgStore({
@@ -148,7 +148,7 @@ export function setupVendorPortalSession(app: any) {
     "/api/vendor",
     session({
       name: isProduction ? "__Secure-vendorsid" : "vendorsid",
-      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      secret: SESSION_SECRET || randomBytes(32).toString("hex"),
       resave: false,
       saveUninitialized: false,
       store: new PgStore({
@@ -227,7 +227,7 @@ export function setupPartnerPortalSession(app: any) {
     "/api/partner",
     session({
       name: cfg.name,
-      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      secret: SESSION_SECRET || randomBytes(32).toString("hex"),
       resave: false,
       saveUninitialized: false,
       store: new PgStore({
@@ -257,7 +257,7 @@ export function setupCustomerPortalSession(app: any) {
     "/api/customer-portal",
     session({
       name: isProduction ? "__Secure-csid" : "csid",
-      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      secret: SESSION_SECRET || randomBytes(32).toString("hex"),
       resave: false,
       saveUninitialized: false,
       store: new PgStore({
@@ -590,6 +590,36 @@ export async function getAdminMe(req: Request, res: Response) {
     }
 
     const name = user.displayName || user.email;
+
+    // Finn unlocked hubs for denne brukerens front
+    let unlockedHubs: string[] = ["matrixcore"]; // Minimum fallback
+    if (user.role === "superadmin") {
+      unlockedHubs = ["matrixcore", "nettbutikk", "innhold", "marked", "koblinger", "prosjekter"];
+    } else if (req.session.frontId) {
+      const sub = await db
+        .select({ planCode: tenantSubscriptions.planCode })
+        .from(tenantSubscriptions)
+        .where(
+          and(
+            eq(tenantSubscriptions.frontId, req.session.frontId),
+            eq(tenantSubscriptions.status, "active")
+          )
+        )
+        .limit(1);
+
+      if (sub.length > 0 && sub[0].planCode) {
+        const plan = await db
+          .select({ limits: tenantPlans.limits })
+          .from(tenantPlans)
+          .where(eq(tenantPlans.code, sub[0].planCode))
+          .limit(1);
+
+        if (plan.length > 0 && plan[0].limits && (plan[0].limits as any).unlocked_hubs) {
+          unlockedHubs = (plan[0].limits as any).unlocked_hubs;
+        }
+      }
+    }
+
     return res.json({
       id: user.id,
       name,
@@ -600,6 +630,7 @@ export async function getAdminMe(req: Request, res: Response) {
       // Aktiv front i sesjonen. Switching skjer via
       // POST /api/admin/me/active-front (Task #480).
       frontId: req.session.frontId ?? null,
+      unlockedHubs,
       // Task #1668 — UI-språk-preferanse, brukes av AdminLocaleSync til
       // å adoptere lagret valg på en ny enhet.
       preferredLocale: user.preferredLocale ?? null,

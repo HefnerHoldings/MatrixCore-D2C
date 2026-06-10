@@ -5,7 +5,7 @@
 //                 — per-front på/av/melding for storefront-kontrakten.
 //   - Admin:      Hubs + Sider toggles via det nye `feature_toggles`-API-et
 //                 (mode=on/off/rollout/test, presets-klar).
-//   - Profiler:   ferdige presets ("Royal Tan standard", "B2B-faktura", ...)
+//   - Profiler:   ferdige presets ("Ditt Produkt standard", "B2B-faktura", ...)
 //                 med ett-trykks anvendelse — atomisk batch på serveren.
 //
 // Sidemenyen (`_shell.tsx`) leser samme `/api/admin/feature-toggles/effective`-

@@ -232,7 +232,7 @@ export default function BlokkBibliotek() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Blokker", "Bibliotek"]}
       pageTitle="Blokk-bibliotek"

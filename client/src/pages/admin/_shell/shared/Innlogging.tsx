@@ -12,7 +12,7 @@ export default function Innlogging() {
         <div className="bg-white rounded-lg border border-slate-200 shadow-sm px-8 py-9">
           <div className="flex flex-col items-center text-center">
             <span className="w-10 h-10 rounded-md bg-slate-900 text-white grid place-items-center text-base" aria-hidden>◧</span>
-            <div className="mt-3 text-[15px] font-semibold text-slate-900">Royal Tan</div>
+            <div className="mt-3 text-[15px] font-semibold text-slate-900">Ditt Produkt</div>
             <div className="text-[12px] text-slate-500 mt-0.5">{"Logg inn på MatrixCORE Admin"}</div>
           </div>
 

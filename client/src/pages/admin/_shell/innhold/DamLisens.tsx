@@ -107,7 +107,7 @@ export default function DamLisens() {
   return (
     <NerveShell
       activeHub="innhold"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["Innhold & SEO", "DAM-lisenser"]}
       pageTitle="DAM-lisenser"

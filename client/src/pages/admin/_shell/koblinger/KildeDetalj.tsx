@@ -156,7 +156,7 @@ export default function KildeDetalj() {
   return (
     <>
     <NerveShell
-      activeHub="koblinger" brand="Royal Tan" productName="MATRIX"
+      activeHub="koblinger" brand="Ditt Produkt" productName="MATRIX"
       pageCrumbs={["Koblinger", "Kilder", sourceId]}
       pageTitle={`Kilde — ${sourceId}`}
       pageSubtitle="Tilkobling og helsestatus"

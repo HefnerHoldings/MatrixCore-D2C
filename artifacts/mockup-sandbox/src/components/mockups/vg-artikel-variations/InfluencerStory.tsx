@@ -92,15 +92,15 @@ export default function InfluencerStory() {
         {/* 7. Product Discovery */}
         <section className="px-6 py-6 flex flex-col items-center">
           <h3 className="text-2xl font-['Playfair_Display'] font-bold mb-6 text-center">
-            Royal Tan var annerledes
+            Ditt Produkt var annerledes
           </h3>
           <img 
             src="/__mockup/images/bottle.png" 
-            alt="Royal Tan Flaske" 
+            alt="Ditt Produkt Flaske" 
             className="w-48 h-auto object-contain drop-shadow-xl mb-6"
           />
           <p className="text-[17px] leading-relaxed mb-4">
-            Da jeg kom over Royal Tan, var det som om brikkene falt på plass. Det har 20mg betakaroten – en klinisk relevant dose. Pluss kobber for å faktisk aktivere pigmenteringen, kollagen, biotin og vitamin C. Etter 8 uker: jeg ser endelig forskjellen jeg har lett etter i 2 år.
+            Da jeg kom over Ditt Produkt, var det som om brikkene falt på plass. Det har 20mg betakaroten – en klinisk relevant dose. Pluss kobber for å faktisk aktivere pigmenteringen, kollagen, biotin og vitamin C. Etter 8 uker: jeg ser endelig forskjellen jeg har lett etter i 2 år.
           </p>
         </section>
 
@@ -108,7 +108,7 @@ export default function InfluencerStory() {
         <section className="px-6 py-6">
           <div className="bg-white p-5 rounded-2xl shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] border border-[#f0e6d8]">
             <p className="text-[16px] leading-relaxed italic text-[#2D1B0E]">
-              💬 <strong>Marianne H., 44:</strong> Jeg har soleksem og hadde gitt opp. Lenes anbefaling fikk meg til å prøve Royal Tan. Etter 6 uker merket jeg forskjell. Dypere farge, ingen rødhet i solen. ❤️
+              💬 <strong>Marianne H., 44:</strong> Jeg har soleksem og hadde gitt opp. Lenes anbefaling fikk meg til å prøve Ditt Produkt. Etter 6 uker merket jeg forskjell. Dypere farge, ingen rødhet i solen. ❤️
             </p>
           </div>
         </section>
@@ -119,7 +119,7 @@ export default function InfluencerStory() {
             Min ærlige anbefaling
           </h3>
           <p className="text-[16px] leading-relaxed mb-6">
-            Prøv Royal Tan i 8 uker. Hvis du ikke ser forskjell, vil du i det minste vite at du prøvde det eneste produktet med riktig dose og riktig sammensetning. 
+            Prøv Ditt Produkt i 8 uker. Hvis du ikke ser forskjell, vil du i det minste vite at du prøvde det eneste produktet med riktig dose og riktig sammensetning. 
           </p>
           <button 
             onClick={handleScrollToOrder}
@@ -136,7 +136,7 @@ export default function InfluencerStory() {
         <section id="order" className="px-6 py-10 bg-[#f9f4ec] mt-4 pb-32">
           <div className="bg-white p-6 rounded-3xl shadow-sm border border-[#E8C4A0]">
             <h3 className="text-2xl font-['Playfair_Display'] font-bold mb-2 text-center">
-              Bestill Royal Tan
+              Bestill Ditt Produkt
             </h3>
             <p className="text-center text-xl text-[#C9A85C] font-bold mb-6">
               249 kr <span className="text-sm font-normal text-gray-500 line-through">498 kr</span>
@@ -182,7 +182,7 @@ export default function InfluencerStory() {
         <div className="max-w-[390px] mx-auto flex items-center justify-between gap-4">
           <div className="flex flex-col">
             <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">Lenes valg</span>
-            <span className="text-sm font-bold text-[#2D1B0E]">Royal Tan • 249 kr</span>
+            <span className="text-sm font-bold text-[#2D1B0E]">Ditt Produkt • 249 kr</span>
           </div>
           <button 
             onClick={handleScrollToOrder}

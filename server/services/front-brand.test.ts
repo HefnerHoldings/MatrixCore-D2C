@@ -97,7 +97,7 @@ test("resolveFrontBrand → faller tilbake på default-front fra system_settings
 
 test("brandTokens returnerer brandName/brandUrl/brandFromEmail", () => {
   const tokens = brandTokens(FRONT_BRAND_FALLBACK);
-  assert.equal(tokens.brandName, "Royal Tan");
+  assert.equal(tokens.brandName, "Ditt Produkt");
   assert.equal(tokens.brandUrl, "https://royaltan.no");
   assert.ok(tokens.brandFromEmail.includes("noreply@"));
 });

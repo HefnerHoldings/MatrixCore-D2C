@@ -3,7 +3,7 @@
 // Produkter lagrer pris i mindre enhet (øre/cent) på `products.base_price_ore`
 // og valuta på `products.currency`. UI MÅ bruke valutaen som faktisk
 // ligger på raden (ikke en hardkodet NOK-konstant) slik at multi-front-
-// oppsett (Royal Tan / Vita Pura / Shopify-import) viser riktig
+// oppsett (Ditt Produkt / Ditt Selskap / Shopify-import) viser riktig
 // valutasymbol pr. produkt. NOK brukes kun som fallback når `currency`
 // faktisk er null (f.eks. uimporterte produkter).
 import { formatPrice as formatPriceShared } from "@shared/lib/money";

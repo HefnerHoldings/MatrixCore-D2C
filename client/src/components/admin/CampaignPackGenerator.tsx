@@ -167,7 +167,7 @@ function PlatformCopyCard({ copy }: { copy: PackPlatformCopy }) {
 export function CampaignPackGenerator({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [brief, setBrief] = useState<PackBrief>({
-    productFocus: "Royal Tan er et norsk premium betakarotentilskudd med betakaroten (20mg), kollagen (300mg), vitamin C, E, sink og biotin. Gir naturlig gyllen glød innenfra.",
+    productFocus: "Ditt Produkt er et norsk premium betakarotentilskudd med betakaroten (20mg), kollagen (300mg), vitamin C, E, sink og biotin. Gir naturlig gyllen glød innenfra.",
     targetAudience: "Norske kvinner 25–55 år som ønsker naturlig solbrun glød uten sol/solarium",
     campaignGoal: "",
     seasonOrSituation: "",

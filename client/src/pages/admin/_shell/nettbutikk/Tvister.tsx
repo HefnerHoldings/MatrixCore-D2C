@@ -339,7 +339,7 @@ export default function Tvister() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Tvister"]}
       pageTitle="Tviste-innboks"

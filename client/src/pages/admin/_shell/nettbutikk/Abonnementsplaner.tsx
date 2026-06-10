@@ -367,7 +367,7 @@ export default function Abonnementsplaner() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Abonnementer", "Abo-planer"]}
       pageTitle="Abonnementsplaner"

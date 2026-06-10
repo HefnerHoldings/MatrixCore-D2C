@@ -1,7 +1,7 @@
 export default function Teknologi() {
   return (
     <article className="rt-article-prose" data-testid="page-teknologi">
-      <h1>Teknologien bak Royal Tan</h1>
+      <h1>Teknologien bak Ditt Produkt</h1>
 
       <h2>Mikrokapslet DHA</h2>
       <p>
@@ -13,7 +13,7 @@ export default function Teknologi() {
 
       <h2>pH-balansert formulering</h2>
       <p>
-        Royal Tan har pH 5.5 — samme som hudens egen barriere. De fleste
+        Ditt Produkt har pH 5.5 — samme som hudens egen barriere. De fleste
         selvbruninger ligger på pH 3–4, som forklarer rødflammen og
         irritasjonen mange opplever.
       </p>

@@ -458,7 +458,7 @@ export default function AiStemme() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "Merkevare", "AI-stemme"]}
       pageTitle="AI-stemme"

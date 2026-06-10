@@ -176,7 +176,7 @@ export function registerBrandbookRoutes(app: Express) {
         return res.status(400).json({ error: "Missing or invalid scrapedData" });
       }
 
-      const prompt = `Du er en senior merkevare-strateg som skal lage en fullstendig merkevarebok (brandbook) for Royal Tan / Vita Pura.
+      const prompt = `Du er en senior merkevare-strateg som skal lage en fullstendig merkevarebok (brandbook) for Ditt Produkt / Ditt Selskap.
 
 Basert på følgende data scraped fra betakaroten.plus og eksisterende brand-konfigurajon:
 

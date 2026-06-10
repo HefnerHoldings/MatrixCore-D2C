@@ -38,7 +38,7 @@ export async function ensureBehavioralTables(): Promise<void> {
         INSERT INTO tenant_registry (id, display_name, api_key_hash)
         VALUES (
           'matrixcore',
-          'matrixCORE (Royal Tan / betakaroten.plus)',
+          'matrixCORE (Ditt Produkt / betakaroten.plus)',
           '0000000000000000000000000000000000000000000000000000000000000000'
         )
         ON CONFLICT (id) DO NOTHING

@@ -157,7 +157,7 @@ export default function SalgskanalerHub() {
               <input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="Royal Tan – Google Shopping NO"
+                placeholder="Ditt Produkt – Google Shopping NO"
                 className="px-2 py-1 border border-stone-300 rounded text-sm"
                 data-testid="input-channel-name"
               />

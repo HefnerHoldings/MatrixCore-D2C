@@ -35,7 +35,7 @@ export async function generateCampaignReportAI(data: ReportData): Promise<string
     ? `Targeting-forslag:\n${data.targetingSuggestions.map(t => `- ${t.creative}: ${t.suggestion} (${t.rationale})`).join("\n")}`
     : "";
 
-  const prompt = `Du er en senior performance marketing-analytiker for et norsk kosttilskudd-selskap (Royal Tan / Vita Pura).
+  const prompt = `Du er en senior performance marketing-analytiker for et norsk kosttilskudd-selskap (Ditt Produkt / Ditt Selskap).
 Generer en ukentlig kampanjerapport på norsk basert på følgende data.
 
 ${data.summary}

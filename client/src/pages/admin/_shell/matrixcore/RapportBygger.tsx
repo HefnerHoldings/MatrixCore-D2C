@@ -1208,7 +1208,7 @@ export default function RapportBygger() {
 
   return (
     <NerveShell
-      activeHub={hub} brand="Royal Tan" productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
+      activeHub={hub} brand="Ditt Produkt" productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "Rapport-bygger"]}
       pageTitle={"Rapport-bygger"} pageSubtitle={"Bygg, lagre og planlegg rapporter på tvers av alle hubs"}
       nav={navForHub(hub, "rapport")} accent={accent}

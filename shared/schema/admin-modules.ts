@@ -1429,7 +1429,7 @@ export type InsertReplenishmentPrediction = z.infer<typeof insertReplenishmentPr
 export type ReplenishmentPrediction = typeof replenishmentPredictions.$inferSelect;
 
 // ---------------------------------------------------------------------
-// Task #785 — AR-lett "før-etter"-overlay for fargevalg på Royal Tan.
+// Task #785 — AR-lett "før-etter"-overlay for fargevalg på Ditt Produkt.
 //
 // Hver rad er én generering: kunden lastet opp et bilde, valgte en
 // fargenyanse, og vi kjørte OpenAI image-edit. `inputImageKey` peker på

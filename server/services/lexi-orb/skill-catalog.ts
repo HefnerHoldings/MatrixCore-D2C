@@ -273,7 +273,7 @@ const trackSmsSkill: SkillDef<z.infer<typeof trackSmsParamsSchema>> = {
     const link = ship?.trackingUrl ?? ship?.trackingNumber
       ? `Spor pakken din: ${ship?.trackingUrl ?? ship?.trackingNumber}`
       : "Vi sender deg sporingslenke så snart pakken er hentet av frakt.";
-    const body = `Hei! Her er sporingsinfo for din ordre ${orderId.slice(0, 8)}: ${link} - Royal Tan`;
+    const body = `Hei! Her er sporingsinfo for din ordre ${orderId.slice(0, 8)}: ${link} - Ditt Produkt`;
     const sms = await sendSmsRaw({ to: phone, body });
     await storage.createCommunicationLog?.({
       channel: "sms",

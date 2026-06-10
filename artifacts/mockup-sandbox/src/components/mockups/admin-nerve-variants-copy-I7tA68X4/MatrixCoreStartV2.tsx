@@ -314,7 +314,7 @@ export default function MatrixCoreStartV2() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Start"]}
       pageTitle="God kveld, Silje"

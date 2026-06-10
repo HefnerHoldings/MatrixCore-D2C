@@ -472,7 +472,7 @@ export default function StudioRenderKo() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Studio render-kø"]}
       pageTitle={"Studio render-kø"}

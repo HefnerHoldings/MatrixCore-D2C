@@ -1,7 +1,7 @@
 // Task #539 — Standalone storefront-server.
 //
 // Dette er en bevisst minimal Express-prosess som KUN serverer den
-// pre-byggede Royal Tan-fronten (`dist/royal-tan/`). Den deler ikke kode,
+// pre-byggede Ditt Produkt-fronten (`dist/royal-tan/`). Den deler ikke kode,
 // ikke node_modules-grafen og ikke prosess med admin-deploymenten.
 // Hensikten er at admin-deployer kan rulle uten å rive ned kassen, og
 // vice versa (jf. `docs/architecture/14-front-vs-admin.md` §1).

@@ -7,7 +7,7 @@
 //   2. Vi POST-er parallelt:
 //        - /api/checkout/sms/request          → starter SMS-koden
 //        - /api/order/lookup-token + /lookup  → henter navn/adresse
-//          (samme system som det eksisterende Royal Tan bestillingsskjema
+//          (samme system som det eksisterende Ditt Produkt bestillingsskjema
 //          bruker — signert engangs-token, 5 min TTL, rate-limit)
 //   3. Vi viser steg 2: pre-fylte felt + 6-sifret kode-input
 //   4. Kunden taster koden → POST /api/checkout/sms/confirm → vi får token

@@ -758,7 +758,7 @@ export async function sendSupportAutoAck(
       const { getResendClient } = await import("../email");
       const { client, fromEmail } = await getResendClient();
       const result = await client.emails.send({
-        from: fromEmail || "Royal Tan <noreply@betakaroten.plus>",
+        from: fromEmail || "Ditt Produkt <noreply@betakaroten.plus>",
         to: input.toAddress,
         subject,
         // body kan være ren tekst eller HTML — Resend håndterer begge via

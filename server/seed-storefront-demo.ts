@@ -1,7 +1,7 @@
 // Task #487 — Idempotent oppstart-seed for demo-fronten.
 //
 // Sørger for at det alltid finnes én "demo"-front i databasen som vi kan
-// teste storefront-kontrakten mot uten å påvirke Royal Tan eller andre
+// teste storefront-kontrakten mot uten å påvirke Ditt Produkt eller andre
 // faktiske fronter. Trygt å kjøre flere ganger — sjekker først om den
 // finnes.
 import { db } from "./db";

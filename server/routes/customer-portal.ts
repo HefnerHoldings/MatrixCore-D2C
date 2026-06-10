@@ -2098,7 +2098,7 @@ export function registerCustomerPortalRoutes(app: Express) {
 
         const firstName = cust.firstName || "kunde";
         if (channel === "sms") {
-          const body = `Hei ${firstName}! Engangskode for å vise gavekortet ditt: ${start.rawCode}. Gyldig i 5 minutter. — Royal Tan`;
+          const body = `Hei ${firstName}! Engangskode for å vise gavekortet ditt: ${start.rawCode}. Gyldig i 5 minutter. — Ditt Produkt`;
           sendCustomerPortalActionSMS(destination, body, "gift_card_reveal_code").catch((err) =>
             logger.error("CustomerPortal", "Gift card reveal SMS failed", {
               cardId: card.id,
@@ -2919,8 +2919,8 @@ export function registerCustomerPortalRoutes(app: Express) {
             ? "Vi har mottatt din forespørsel om data-eksport"
             : "Vi har mottatt din forespørsel om sletting",
           html: parsed.data.kind === "export"
-            ? `<p>Hei!</p><p>Vi har registrert din forespørsel om eksport av personopplysninger. Du får filen klar innen 30 dager, normalt mye raskere.</p><p>Hilsen Royal Tan</p>`
-            : `<p>Hei!</p><p>Vi har registrert din forespørsel om å slette kontoen din. Etter 30 dager (${slaDeadline.toLocaleDateString("nb-NO")}) anonymiseres alle dine personopplysninger. Du kan trekke tilbake forespørselen når som helst i denne perioden ved å logge inn på Min side.</p><p>Hilsen Royal Tan</p>`,
+            ? `<p>Hei!</p><p>Vi har registrert din forespørsel om eksport av personopplysninger. Du får filen klar innen 30 dager, normalt mye raskere.</p><p>Hilsen Ditt Produkt</p>`
+            : `<p>Hei!</p><p>Vi har registrert din forespørsel om å slette kontoen din. Etter 30 dager (${slaDeadline.toLocaleDateString("nb-NO")}) anonymiseres alle dine personopplysninger. Du kan trekke tilbake forespørselen når som helst i denne perioden ved å logge inn på Min side.</p><p>Hilsen Ditt Produkt</p>`,
         });
       }
     } catch (err) {
@@ -3063,19 +3063,19 @@ function buildSmsMessageFor(
   const firstName = v.firstName || "kunde";
   switch (type) {
     case "subscription_date_changed":
-      return `Hei ${firstName}! Neste leveranse er flyttet til ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Neste leveranse er flyttet til ${v.newDate}. — Ditt Produkt`;
     case "subscription_skip_next":
-      return `Hei ${firstName}! Vi hopper over neste leveranse. Neste blir ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Vi hopper over neste leveranse. Neste blir ${v.newDate}. — Ditt Produkt`;
     case "subscription_paused":
-      return `Hei ${firstName}! Abonnementet ditt er pauset. ${v.untilLine} — Royal Tan`;
+      return `Hei ${firstName}! Abonnementet ditt er pauset. ${v.untilLine} — Ditt Produkt`;
     case "subscription_resumed":
-      return `Hei ${firstName}! Abonnementet ditt er aktivt igjen. Neste leveranse: ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Abonnementet ditt er aktivt igjen. Neste leveranse: ${v.newDate}. — Ditt Produkt`;
     case "subscription_cancelled":
-      return `Hei ${firstName}! Vi har registrert din oppsigelse. ${v.endingLine} — Royal Tan`;
+      return `Hei ${firstName}! Vi har registrert din oppsigelse. ${v.endingLine} — Ditt Produkt`;
     case "subscription_swapped":
-      return `Hei ${firstName}! Du har byttet til ${v.newPlanName}. Neste leveranse: ${v.newDate}. — Royal Tan`;
+      return `Hei ${firstName}! Du har byttet til ${v.newPlanName}. Neste leveranse: ${v.newDate}. — Ditt Produkt`;
     case "customer_address_changed":
-      return `Hei ${firstName}! Vi har oppdatert leveringsadressen din til ${v.fullAddress}. — Royal Tan`;
+      return `Hei ${firstName}! Vi har oppdatert leveringsadressen din til ${v.fullAddress}. — Ditt Produkt`;
     default:
       return null;
   }

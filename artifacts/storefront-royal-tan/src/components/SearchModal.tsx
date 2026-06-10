@@ -1,4 +1,4 @@
-// Task #2012 (SS-2) — Royal Tan: header-søk med live autocomplete.
+// Task #2012 (SS-2) — Ditt Produkt: header-søk med live autocomplete.
 //
 // Åpnes fra header-knappen, debouncer input ~200 ms, henter top-5
 // forslag fra `sdk.searchSuggest` og lar brukeren navigere til

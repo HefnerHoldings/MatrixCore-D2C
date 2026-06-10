@@ -756,7 +756,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                         <div className="pb-3">
                           <div className="bg-white border border-stone-200 p-3">
                             <p className="text-sm text-stone-700 hover:underline cursor-pointer leading-snug truncate" data-testid="preview-google-title">
-                              {metaTitle || t("pageStudio.googlePreview.fallbackTitle", "{{name}} – Royal Tan", { name: page.name })}
+                              {metaTitle || t("pageStudio.googlePreview.fallbackTitle", "{{name}} – Ditt Produkt", { name: page.name })}
                             </p>
                             <p className="text-xs text-stone-700 mt-0.5 truncate" data-testid="preview-google-url">
                               https://royaltan.no{page.path}

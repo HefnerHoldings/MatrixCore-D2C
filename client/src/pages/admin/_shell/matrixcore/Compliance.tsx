@@ -193,7 +193,7 @@ export default function Compliance() {
   return (
     <NerveShell
       activeHub="matrixcore"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["MatrixCORE", "Compliance"]}
       pageTitle="Compliance"

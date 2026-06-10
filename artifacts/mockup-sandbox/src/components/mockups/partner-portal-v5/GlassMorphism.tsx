@@ -78,7 +78,7 @@ export function GlassMorphism() {
                 <span className="text-black font-bold text-lg">V</span>
               </div>
               <div>
-                <h1 className="text-white font-semibold text-lg tracking-wide leading-tight">Vita Pura</h1>
+                <h1 className="text-white font-semibold text-lg tracking-wide leading-tight">Ditt Selskap</h1>
                 <p className="text-amber-500/80 text-xs font-medium tracking-widest uppercase">ADS PORTAL</p>
               </div>
             </div>
@@ -89,7 +89,7 @@ export function GlassMorphism() {
                   VP
                 </div>
                 <div className="overflow-hidden">
-                  <p className="text-sm text-white font-medium truncate">Vita Pura Media AS</p>
+                  <p className="text-sm text-white font-medium truncate">Ditt Selskap Media AS</p>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     <p className="text-xs text-white/50 truncate">4 Aktive kampanjer</p>

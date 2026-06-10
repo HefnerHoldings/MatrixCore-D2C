@@ -493,8 +493,6 @@ export function registerDriftInboxRoutes(app: Express) {
       res.status(500).json({ error: "Kunne ikke sende anbefaling" });
     }
   });
-    }
-  });
 
   // GET /api/admin/drift-inbox/banner — { active, dismissed }
   app.get("/api/admin/drift-inbox/banner", requireAdmin, async (req, res) => {

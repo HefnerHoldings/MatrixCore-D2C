@@ -31,7 +31,7 @@ describe("autopilot LLM — text-variant generering", () => {
     const budget = newLlmBudget();
     const result = await generateTextVariant(
       "education", "professional", "soft", "cold", "meta",
-      { productSlug: "vita-pura", productName: "Vita Pura" },
+      { productSlug: "vita-pura", productName: "Ditt Selskap" },
       "Brief: vinter-kampanje", 0, budget,
     );
     assert.equal(calls.length, 1);
@@ -41,7 +41,7 @@ describe("autopilot LLM — text-variant generering", () => {
     assert.equal(calls[0].variables.tone, "professional");
     assert.equal(calls[0].variables.ctaType, "soft");
     assert.equal(calls[0].variables.platform, "meta");
-    assert.equal(calls[0].variables.productName, "Vita Pura");
+    assert.equal(calls[0].variables.productName, "Ditt Selskap");
     assert.ok(String(calls[0].variables.briefSummary).includes("vinter"));
     assert.equal(typeof calls[0].variables.styleHints, "string");
     assert.equal(result.primaryText, "Glød innenfra.");

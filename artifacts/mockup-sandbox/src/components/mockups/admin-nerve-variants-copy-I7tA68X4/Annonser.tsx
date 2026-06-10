@@ -141,7 +141,7 @@ export default function Annonser() {
     <>
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Annonser"]}
       pageTitle="Annonser"

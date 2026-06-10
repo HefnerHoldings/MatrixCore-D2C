@@ -1,4 +1,4 @@
-// Task #2176 — Royal Tan SDK skal feile tydelig når slug-kilden mangler.
+// Task #2176 — Ditt Produkt SDK skal feile tydelig når slug-kilden mangler.
 //
 // Tidligere defaultet vi til "royal-tan" — det betød at samme bundle
 // stille kunne bli servert som feil front. Nå skal modul-init kaste
@@ -17,7 +17,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 // fallbacken testes separat i storefront-template/src/lib/sdk-init.test.ts
 // som tester pickBaseUrl/pickSlug-uttrykket isolert.
 
-describe("Royal Tan SDK init — slug-prioritet (Task #2176)", () => {
+describe("Ditt Produkt SDK init — slug-prioritet (Task #2176)", () => {
   beforeEach(() => {
     vi.resetModules();
     delete (globalThis as { window?: unknown }).window;

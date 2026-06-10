@@ -28,7 +28,7 @@ export interface FeaturePreset {
 export const FEATURE_PRESETS: ReadonlyArray<FeaturePreset> = [
   {
     id: "royal_tan_standard",
-    label: "Royal Tan standard",
+    label: "Ditt Produkt standard",
     description: "Vår egen oppsett: abo, lojalitet, faktura, cookie-banner og tracking.",
     summary: "Aktiverer abonnement, lojalitet, cookie-banner, tracking og partner-portal.",
     toggles: [

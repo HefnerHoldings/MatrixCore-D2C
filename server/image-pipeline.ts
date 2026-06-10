@@ -404,7 +404,7 @@ async function injectProductImageOverCta(html: string): Promise<string> {
     return html;
   }
   const ctaRegex = /(<div\s+data-widget="cta")/gi;
-  const productImageHtml = `<figure class="product-image-cta" style="margin: 2rem auto; text-align: center; max-width: 400px;"><img src="${imgUrl}" alt="Royal Tan betakaroten kosttilskudd" loading="lazy" style="width: 100%; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);" /></figure>`;
+  const productImageHtml = `<figure class="product-image-cta" style="margin: 2rem auto; text-align: center; max-width: 400px;"><img src="${imgUrl}" alt="Ditt Produkt betakaroten kosttilskudd" loading="lazy" style="width: 100%; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);" /></figure>`;
   return html.replace(ctaRegex, `${productImageHtml}$1`);
 }
 

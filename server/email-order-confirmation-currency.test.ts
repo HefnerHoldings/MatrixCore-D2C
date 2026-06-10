@@ -106,7 +106,7 @@ test("order_confirmation-malen rendrer EUR-symbol + NOK-parens når displayCurre
   const html = interpolateTemplate(tpl!.htmlContent, {
     firstName: "Ola",
     orderNumber: "RT-1234",
-    productName: "Royal Tan",
+    productName: "Ditt Produkt",
     productDescription: "Velkomstpakke",
     productPrice: "179",
     shippingPrice: "49",
@@ -140,7 +140,7 @@ test("order_confirmation-malen rendrer kun NOK-format når displayCurrency mangl
   const html = interpolateTemplate(tpl!.htmlContent, {
     firstName: "Ola",
     orderNumber: "RT-1234",
-    productName: "Royal Tan",
+    productName: "Ditt Produkt",
     productDescription: "Velkomstpakke",
     productPrice: "179",
     shippingPrice: "49",

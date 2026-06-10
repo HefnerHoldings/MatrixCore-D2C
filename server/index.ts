@@ -449,8 +449,7 @@ function gracefulShutdown(signal: string) {
   httpServer.listen(
     {
       port,
-      host: "0.0.0.0",
-      reusePort: true,
+      host: "127.0.0.1",
     },
     async () => {
       log(`serving on port ${port}`);
@@ -485,6 +484,12 @@ function gracefulShutdown(signal: string) {
         await logLaunchChecklistOnBoot();
       } catch (err: any) {
         logger.info("Startup", `Launch checklist boot-log skipped: ${err.message}`);
+      }
+      try {
+        const { startDeploymentSimulator } = await import("./services/deployment-simulator");
+        startDeploymentSimulator();
+      } catch (err: any) {
+        logger.warn("Startup", `Deployment simulator failed to start: ${err.message}`);
       }
     },
   );

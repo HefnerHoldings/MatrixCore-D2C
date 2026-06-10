@@ -13,7 +13,7 @@ export function VisualJourneyDesktop() {
   // Step 2 Data
   const [totalVurdering, setTotalVurdering] = useState(5);
   const [tittel, setTittel] = useState("Fantastisk glød på kort tid!");
-  const [anmeldelse, setAnmeldelse] = useState("Jeg har prøvd mange forskjellige betakaroten-produkter, men Royal Tan er uten tvil det beste. Magen tåler det kjempegodt, og fargen er utrolig fin og naturlig.");
+  const [anmeldelse, setAnmeldelse] = useState("Jeg har prøvd mange forskjellige betakaroten-produkter, men Ditt Produkt er uten tvil det beste. Magen tåler det kjempegodt, og fargen er utrolig fin og naturlig.");
   const [anbefale, setAnbefale] = useState<boolean | null>(true);
   const [bilder, setBilder] = useState<string[]>([]);
 
@@ -142,7 +142,7 @@ export function VisualJourneyDesktop() {
               <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
                 <div className="mb-12">
                   <h2 className="text-3xl font-['Playfair_Display'] font-semibold mb-3">Din produktopplevelse</h2>
-                  <p className="text-stone-500 text-lg">Hva likte du best med Royal Tan?</p>
+                  <p className="text-stone-500 text-lg">Hva likte du best med Ditt Produkt?</p>
                 </div>
 
                 <div className="space-y-10">
@@ -176,7 +176,7 @@ export function VisualJourneyDesktop() {
                   </div>
 
                   <div className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/30 bg-gradient-to-b from-white to-[#D4AF37]/5">
-                    <label className="block text-base font-medium mb-4 text-[#1C1C1C]">Hva var det BESTE med Royal Tan?</label>
+                    <label className="block text-base font-medium mb-4 text-[#1C1C1C]">Hva var det BESTE med Ditt Produkt?</label>
                     <textarea
                       value={besteTing}
                       onChange={(e) => setBesteTing(e.target.value)}
@@ -197,7 +197,7 @@ export function VisualJourneyDesktop() {
                     <p className="text-stone-500 text-lg">Hva er helhetsinntrykket ditt?</p>
                   </div>
                   <div className="hidden md:block w-16 h-16 opacity-50 mix-blend-multiply">
-                    <img src="/__mockup/images/bottle.png" alt="Royal Tan" className="w-full h-full object-contain" />
+                    <img src="/__mockup/images/bottle.png" alt="Ditt Produkt" className="w-full h-full object-contain" />
                   </div>
                 </div>
 
@@ -234,7 +234,7 @@ export function VisualJourneyDesktop() {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="bg-white rounded-2xl p-8 border border-stone-100 shadow-sm flex flex-col justify-center">
-                      <p className="text-base font-medium mb-5 text-[#1C1C1C]">Ville du anbefalt Royal Tan til en venn?</p>
+                      <p className="text-base font-medium mb-5 text-[#1C1C1C]">Ville du anbefalt Ditt Produkt til en venn?</p>
                       <div className="flex gap-4">
                         <button
                           onClick={() => setAnbefale(true)}
@@ -333,7 +333,7 @@ export function VisualJourneyDesktop() {
                         </div>
                         <div>
                           <p className="font-semibold text-lg">Tekstanmeldelse</p>
-                          <p className="text-sm text-stone-400 mt-1">Du har sikret 100 kr gavekort til Vita Pura & Virena</p>
+                          <p className="text-sm text-stone-400 mt-1">Du har sikret 100 kr gavekort til Ditt Selskap & Virena</p>
                         </div>
                       </div>
                       
@@ -488,7 +488,7 @@ export function VisualJourneyDesktop() {
                     <div className="col-span-1 md:col-span-2 mt-4 bg-[#1C1C1C] rounded-xl p-6 flex justify-between items-center shadow-md">
                       <div>
                         <p className="text-stone-400 text-sm uppercase tracking-wider mb-1">Opptjent belønning</p>
-                        <p className="text-white font-medium">Gavekort hos Vita Pura & Virena</p>
+                        <p className="text-white font-medium">Gavekort hos Ditt Selskap & Virena</p>
                       </div>
                       <span className="text-3xl font-semibold text-[#D4AF37] font-['Playfair_Display']">
                         {videoOpplastet ? "500 kr" : "100 kr"}

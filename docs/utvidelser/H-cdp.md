@@ -445,7 +445,7 @@ Alt under `.admin-nerve-scope`, route-prefix `/admin/innsikt/`. Bruker shadcn/ui
 - Bundle som UMD + ESM via `tsup`. Storefront-server injecter `<script src="/sdk/cdp.js">` per feature-flag.
 - Akseptanse:
   1. Pakke bygger og publiseres internt under `/public/sdk/cdp.js`.
-  2. `cdp.track("test")` på Royal Tan-storefront landet i `cdp_events` med riktig `tenantId`/`frontId`.
+  2. `cdp.track("test")` på Ditt Produkt-storefront landet i `cdp_events` med riktig `tenantId`/`frontId`.
   3. Offline-queue tester: events buffres når `navigator.onLine === false` og flushes ved reconnect.
   4. Idempotency-Key sendes pr. batch.
 - Filer: `packages/cdp-sdk-js/`, `server/storefront-server.ts`, `server/routes/public-cdp.ts`.
@@ -492,7 +492,7 @@ Alt under `.admin-nerve-scope`, route-prefix `/admin/innsikt/`. Bruker shadcn/ui
   1. Bruker kan dra trait/event/computed/prediction-blokker inn i AND/OR/NOT-tre.
   2. Live count oppdateres innen 1 s etter siste edit.
   3. Lagre/oppdatering kaller `POST/PUT /segments` og scheduler første rebuild.
-  4. UI sjekket i Royal Tan-tenant + Vita Pura-tenant uten cross-leak.
+  4. UI sjekket i Ditt Produkt-tenant + Ditt Selskap-tenant uten cross-leak.
 - Filer: `client/src/pages/admin/cdp/SegmentDetalj.tsx`, `client/src/components/admin/cdp/SegmentBuilder.tsx`, `client/src/components/admin/cdp/FilterBlokk.tsx`, `client/src/components/admin/cdp/LiveCountPanel.tsx`.
 
 ### S0-7. Meta + Google reverse-ETL adapters (3 d)

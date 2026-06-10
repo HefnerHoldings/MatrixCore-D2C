@@ -15,14 +15,14 @@ export function LuksusMork() {
             </h1>
             <div style={{ width: 40, height: 1, background: "linear-gradient(to left, transparent, #D4AF37)" }} />
           </div>
-          <p style={{ color: "#999", margin: 0, fontSize: 10, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+          <p style={{ color: "#999", margin: 0, fontSize: 10, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Ditt Selskap</p>
         </div>
 
         {/* Hero Image */}
         <div style={{ position: "relative", width: "100%", height: 240, overflow: "hidden" }}>
           <img 
             src="/__mockup/images/email-hero-poolside.png" 
-            alt="Royal Tan Lifestyle" 
+            alt="Ditt Produkt Lifestyle" 
             style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
           />
           <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to bottom, rgba(28,28,28,0.4) 0%, transparent 30%, rgba(28,28,28,0.8) 80%, #1C1C1C 100%)" }} />
@@ -48,10 +48,10 @@ export function LuksusMork() {
 
             <div style={{ display: "flex", alignItems: "center", gap: 20, marginBottom: 24 }}>
               <div style={{ width: 80, height: 80, background: "#111", borderRadius: 8, padding: 8, display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #333" }}>
-                <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan Product" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+                <img src="/__mockup/images/rt-bottle-box.png" alt="Ditt Produkt Product" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
               </div>
               <div style={{ flex: 1 }}>
-                <h3 style={{ color: "#fff", margin: "0 0 4px", fontSize: 15, fontWeight: 500 }}>Royal Tan — 30 dagers forbruk</h3>
+                <h3 style={{ color: "#fff", margin: "0 0 4px", fontSize: 15, fontWeight: 500 }}>Ditt Produkt — 30 dagers forbruk</h3>
                 <p style={{ color: "#D4AF37", margin: "0 0 8px", fontSize: 13 }}>Velkomstpakke</p>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ color: "#999", fontSize: 13 }}>Pris</span>
@@ -105,7 +105,7 @@ export function LuksusMork() {
           
           <div style={{ height: 1, background: "#222", margin: "0 auto 24px", width: "50%" }} />
           
-          <p style={{ color: "#444", fontSize: 11, margin: 0 }}>© 2026 Royal Tan — Vita Pura AS</p>
+          <p style={{ color: "#444", fontSize: 11, margin: 0 }}>© 2026 Ditt Produkt — Ditt Selskap AS</p>
         </div>
       </div>
     </div>

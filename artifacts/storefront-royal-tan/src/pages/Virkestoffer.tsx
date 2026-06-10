@@ -24,7 +24,7 @@ export default function Virkestoffer() {
 
   return (
     <article className="rt-article-prose" data-testid="page-virkestoffer">
-      <h1>Virkestoffene i Royal Tan</h1>
+      <h1>Virkestoffene i Ditt Produkt</h1>
       <p>
         Vi tror på åpenhet. Hver ingrediens er valgt fordi den bidrar til
         sluttresultatet — ingen fyllstoffer, ingen parfymer som dekker over

@@ -43,7 +43,7 @@ export function TabletShowcase() {
           <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Alt i én tablett</span>
           <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C]">6 balanserte effekter</h2>
           <p className="text-stone-600 mt-4 max-w-2xl mx-auto">
-            Royal Tan er utviklet for alle som ønsker en dypere brunfarge og sunnere hud, uansett årstid.
+            Ditt Produkt er utviklet for alle som ønsker en dypere brunfarge og sunnere hud, uansett årstid.
           </p>
         </div>
 
@@ -52,7 +52,7 @@ export function TabletShowcase() {
           <div className="relative z-10 w-64 h-64 md:w-80 md:h-80 rounded-full bg-stone-50 flex items-center justify-center shadow-2xl shadow-stone-200 overflow-hidden border border-stone-100">
              <img 
                src={tabletImage} 
-               alt="Royal Tan Tablet" 
+               alt="Ditt Produkt Tablet" 
                loading="lazy"
                decoding="async"
                className="w-full h-full object-cover scale-110"

@@ -121,7 +121,7 @@ export default function SmsFlows() {
 
   return (
     <NerveShell
-      activeHub="marked" brand="Royal Tan" productName="MATRIX"
+      activeHub="marked" brand="Ditt Produkt" productName="MATRIX"
       pageCrumbs={["Markedsføring", "SMS-flows"]}
       pageTitle="SMS-flows" pageSubtitle={twilioConnected ? "Twilio er tilkoblet — flowene kan sende ekte SMS" : "Twilio er ikke tilkoblet ennå"}
       nav={markedNav("sms")} accent={accent}

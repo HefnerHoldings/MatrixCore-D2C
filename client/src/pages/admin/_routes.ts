@@ -66,9 +66,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       epostmaler: "EpostMalerSide",
       // Task #633 — SMS-mal-overstyringer (mirror av EpostMalerSide).
       "sms-maler": "SmsMalerSide",
-      // Multi-front fundament (Task #222)
       setup: "Setup",
-      fronts: "Fronts",
+      virksomhet: "VirksomhetHub",
+      // Backwards compatibility for deep links
+      fronts: "VirksomhetHub",
       // Task #638 — Temaer (Hello-Front-mal, kontrakt-sjekk og demo-data-rens).
       temaer: "Temaer",
       // Task #480 — Network-admin (super-admin oversikt over alle fronter)
@@ -145,6 +146,13 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       gdpr: "GdprSaker",
       // Task #2755 — Modul J: Compliance-hub (WCAG + DPA + residency).
       compliance: "Compliance",
+      // Task #149 — WaaS Hosting Management
+      "waas-hosting": "HostingManager",
+      // Epic 5 — Eksterne Markedsplasser
+      "markedsplasser": "MarketplaceHub",
+      // Epic 7 — AI Website Builder
+      "ai-builder": "AiWebsiteBuilder",
+      "waas-builder": "WaasBuilder",
       // Task #607 — Brandbook synlig som nav-item under MatrixCore.
       // Task #609 — Flyttet til ny "MERKEVARE"-seksjon, sammen med to
       // søsken-flater (AI-stemme og Annonse-DNA) som samles i én kontekst-
@@ -440,7 +448,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       undersokelser: "UndersokelseBygger",
       "undersokelse-bygger": "UndersokelseBygger",
       // Task #852 — status og resultat for tilfredshets-undersøkelser
-      // (Vita Pura): per-uke invitasjoner, påminnelser, svar og
+      // (Ditt Selskap): per-uke invitasjoner, påminnelser, svar og
       // før/etter-påminnelse-fordeling. Filtrert på aktiv front.
       "und-status": "UndersokelseStatus",
       // Admin-godkjennings-kø for survey-tilbud (UGC + intervju).

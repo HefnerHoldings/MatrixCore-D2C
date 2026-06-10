@@ -431,7 +431,7 @@ export function KeywordsTab() {
 
             <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4">
-                {"Populære emneområder for Royal Tan"}
+                {"Populære emneområder for Ditt Produkt"}
               </h3>
               
               <div className="space-y-3">

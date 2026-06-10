@@ -13,7 +13,7 @@ export function PremiumStepped() {
   // Step 2
   const [totalRating, setTotalRating] = useState(5);
   const [tittel, setTittel] = useState("Fantastisk produkt!");
-  const [anmeldelse, setAnmeldelse] = useState("Jeg har brukt Royal Tan i noen uker nå og ser en tydelig forskjell. Fargen er dypere og ser veldig naturlig ut.");
+  const [anmeldelse, setAnmeldelse] = useState("Jeg har brukt Ditt Produkt i noen uker nå og ser en tydelig forskjell. Fargen er dypere og ser veldig naturlig ut.");
   const [anbefalt, setAnbefalt] = useState<boolean | null>(true);
 
   // Step 3
@@ -72,8 +72,8 @@ export function PremiumStepped() {
     <div className="min-h-[100dvh] bg-[#0C0C0C] text-white flex flex-col font-sans selection:bg-[#D4AF37] selection:text-[#0C0C0C]">
       {/* Header */}
       <header className="p-6 text-center border-b border-white/5 relative z-10">
-        <h1 className="font-['Playfair_Display'] text-2xl tracking-widest text-[#D4AF37]">ROYAL TAN</h1>
-        <p className="text-[10px] uppercase tracking-[0.3em] text-stone-500 mt-1">By Vita Pura</p>
+        <h1 className="font-['Playfair_Display'] text-2xl tracking-widest text-[#D4AF37]">Ditt Produkt</h1>
+        <p className="text-[10px] uppercase tracking-[0.3em] text-stone-500 mt-1">By Ditt Selskap</p>
       </header>
 
       {/* Progress */}
@@ -138,7 +138,7 @@ export function PremiumStepped() {
                 <div className="h-px w-full bg-gradient-to-r from-transparent via-white/10 to-transparent" />
                 
                 <div className="flex flex-col gap-4">
-                  <label className="text-stone-300 text-sm tracking-wide uppercase">Hva var det beste med Royal Tan?</label>
+                  <label className="text-stone-300 text-sm tracking-wide uppercase">Hva var det beste med Ditt Produkt?</label>
                   <textarea 
                     value={beste}
                     onChange={(e) => setBeste(e.target.value)}
@@ -182,7 +182,7 @@ export function PremiumStepped() {
               </div>
 
               <div className="flex flex-col gap-4 mt-4">
-                <label className="text-stone-400 text-xs uppercase tracking-widest">Ville du anbefalt Royal Tan til en venn?</label>
+                <label className="text-stone-400 text-xs uppercase tracking-widest">Ville du anbefalt Ditt Produkt til en venn?</label>
                 <div className="flex gap-4">
                   <button 
                     onClick={() => setAnbefalt(true)}
@@ -255,7 +255,7 @@ export function PremiumStepped() {
               <Gift className="mx-auto text-[#D4AF37] mb-3" size={32} strokeWidth={1.5} />
               <h3 className="font-['Playfair_Display'] text-xl text-[#D4AF37] mb-2">Gjør mer ut av anmeldelsen din</h3>
               <p className="text-sm text-stone-300 leading-relaxed max-w-sm mx-auto">
-                Velg hvordan du vil dele din opplevelse. Alle gavekort er gyldige hos både Vita Pura og Virena.
+                Velg hvordan du vil dele din opplevelse. Alle gavekort er gyldige hos både Ditt Selskap og Virena.
               </p>
             </div>
 
@@ -334,7 +334,7 @@ export function PremiumStepped() {
                 <Award className="text-[#D4AF37] mt-1 shrink-0" size={24} />
                 <div>
                   <h4 className="font-['Playfair_Display'] text-lg mb-1">Eksklusivt tilbud</h4>
-                  <p className="text-sm text-stone-400 mb-4 leading-relaxed">Kunne du tenke deg å delta i et intervju med VG om din opplevelse med Royal Tan? Honoreres med 5000 kr gavekort eller et årsforbruk.</p>
+                  <p className="text-sm text-stone-400 mb-4 leading-relaxed">Kunne du tenke deg å delta i et intervju med VG om din opplevelse med Ditt Produkt? Honoreres med 5000 kr gavekort eller et årsforbruk.</p>
                   
                   <div className="flex gap-3 mb-5">
                     <button 
@@ -435,7 +435,7 @@ export function PremiumStepped() {
                   <p className="text-2xl font-['Playfair_Display'] text-[#D4AF37]">
                     {videoType === "video" ? "500 kr" : "100 kr"}
                   </p>
-                  <p className="text-[10px] text-stone-500 uppercase tracking-wider mt-1">Gavekort hos Vita Pura & Virena</p>
+                  <p className="text-[10px] text-stone-500 uppercase tracking-wider mt-1">Gavekort hos Ditt Selskap & Virena</p>
                 </div>
               </div>
             </div>

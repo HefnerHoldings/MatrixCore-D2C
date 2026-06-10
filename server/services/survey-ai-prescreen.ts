@@ -8,7 +8,7 @@
 // heuristikk inntil vi kobler på en transcoder. Innholdet vurderes mot:
 //   - Kvalitet (skarphet/lyd/lys, vurdert subjektivt av modellen)
 //   - Representerbart (egnet for offentlig bruk i markedsføring)
-//   - Relevant (relatert til selvbruning / huden, tema "Royal Tan")
+//   - Relevant (relatert til selvbruning / huden, tema "Ditt Produkt")
 
 import OpenAI from "openai";
 import { logger } from "../logger";

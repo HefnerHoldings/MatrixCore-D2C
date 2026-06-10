@@ -138,7 +138,7 @@ export default function SvindelSenter() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Svindel & risiko", "Svindel-senter"]}
       pageTitle="Svindel-senter"

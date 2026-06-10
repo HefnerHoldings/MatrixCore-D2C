@@ -231,7 +231,7 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
           subjectOverride: variant.subject ?? undefined,
           variables: {
             firstName: "",
-            surveyTitle: survey.title ?? "Vita Pura tilfredshets-undersøkelse 2026",
+            surveyTitle: survey.title ?? "Ditt Selskap tilfredshets-undersøkelse 2026",
             surveyUrl,
             rewardDescription:
               "100 kr gavekort utstedes automatisk når du fullfører undersøkelsen.",

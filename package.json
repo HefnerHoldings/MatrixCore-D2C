@@ -104,6 +104,7 @@
     "@uppy/core": "^5.2.0",
     "@uppy/dashboard": "^5.1.0",
     "@uppy/react": "^5.1.1",
+    "@webcontainer/api": "^1.6.4",
     "@xmldom/xmldom": "^0.9.10",
     "@xyflow/react": "^12.10.2",
     "acme-client": "^5.4.0",

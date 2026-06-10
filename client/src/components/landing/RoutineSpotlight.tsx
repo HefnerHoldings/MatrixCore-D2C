@@ -29,7 +29,7 @@ export function RoutineSpotlight() {
             </h2>
             
             <p className="text-stone-600 text-lg font-light leading-relaxed mb-10 max-w-md">
-              Glem klissete selvbruning og skadelig solarium. Royal Tan er utviklet for å passe sømløst inn i din rutine.
+              Glem klissete selvbruning og skadelig solarium. Ditt Produkt er utviklet for å passe sømløst inn i din rutine.
             </p>
 
             <div className="space-y-6 mb-12">

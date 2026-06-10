@@ -373,7 +373,7 @@ router.post("/api/admin/email-templates/:type/test", async (req: Request, res: R
 
     const { makeResend } = await import("../lib/outbound-guard");
     const client = makeResend(settings.api_key);
-    const fromEmail = settings.from_email || 'Royal Tan <noreply@betakaroten.plus>';
+    const fromEmail = settings.from_email || 'Ditt Produkt <noreply@betakaroten.plus>';
 
     await client.emails.send({
       from: fromEmail,

@@ -63,7 +63,7 @@ export type FakturaBetalingsInfo = {
 // Avsender = MatrixCore som SaaS-leverandør. Plattform-info — ikke kunde-
 // konfigurerbart, så holdes som konstant. Mottaker (kunde-firmaet) og
 // betalings-info hentes fra `company_profiles` via `useFakturaParts()` slik at
-// vi ikke hardkoder Royal Tan-data — fallback brukes hvis ingen
+// vi ikke hardkoder Ditt Produkt-data — fallback brukes hvis ingen
 // company-profile finnes.
 export const fakturaAvsender: FakturaPart = {
   navn: "MATRIXCORE AS",

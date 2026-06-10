@@ -29,7 +29,7 @@ export async function generateFullArticleFromOutline(
   <div class="cta-block" style="background:#1C1C1C;padding:24px 32px;margin:32px 0;text-align:center;">
     <p style="color:#D4AF37;font-weight:bold;font-size:18px;margin-bottom:8px;">Relevant CTA-overskrift</p>
     <p style="color:#e5e5e5;margin-bottom:16px;">Kort overbevisende tekst</p>
-    <a href="/bestill" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:12px 24px;font-weight:bold;text-decoration:none;">Bestill Royal Tan →</a>
+    <a href="/bestill" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:12px 24px;font-weight:bold;text-decoration:none;">Bestill Ditt Produkt →</a>
   </div>`
     : "";
 
@@ -45,10 +45,10 @@ export async function generateFullArticleFromOutline(
       }
     } catch (e: unknown) { logger.warn("Anthropic", "Optional operation failed", { error: String(e) }); }
   } else {
-    templateInstructions += `\n**PRODUKTNEVNELSE:** Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget.\n`;
+    templateInstructions += `\n**PRODUKTNEVNELSE:** Nevn Ditt Produkt naturlig 2-3 ganger, ikke salgspreget.\n`;
   }
 
-  const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
+  const prompt = `Du er en ekspert SEO-innholdsskribent for Ditt Produkt (norsk betakaroten-kosttilskudd).
 
 Skriv en komplett, høykvalitets artikkel basert på følgende plan:
 
@@ -100,7 +100,7 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - UNNGÅ disse AI-markørene: "Det er viktig å", "Det er verdt å merke seg", "Overordnet sett", "I tillegg til dette", "For å oppsummere", "Det er ingen tvil om at", "Som nevnt tidligere", "Det er avgjørende å"
 - Varier avsnittslengde: noen avsnitt er 1-2 setninger, andre er 4-5. Ingen ensformig rytme.
 - Bruk ellipser (...) og tankestrek (—) naturlig for å skape menneskelig rytme
-- Inkluder tidvis et konkret eksempel fra "virkeligheten": "En 45-åring fra Stavanger forteller at...", "Mange som bruker Royal Tan daglig merker at..."
+- Inkluder tidvis et konkret eksempel fra "virkeligheten": "En 45-åring fra Stavanger forteller at...", "Mange som bruker Ditt Produkt daglig merker at..."
 
 **GEO/LLM-OPTIMALISERING (for AI-søkemotorer som ChatGPT, Perplexity, Gemini):**
 - Start HVER H2-seksjon med 1-2 setninger som direkte besvarer spørsmålet i overskriften
@@ -135,9 +135,9 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Første CTA: Plasser etter ca. 30% av innholdet, når nok kjøpsgrunner er gitt. Bruk style="primary" (lys bakgrunn).
 - Andre CTA: Plasser etter ca. 65-70% av innholdet, etter en sterk punchline/argument. Bruk style="secondary" (mørk bakgrunn).
 - Tredje CTA (valgfri): Plasser rett før FAQ/definisjoner som en siste oppfordring. Bruk style="primary".
-- CTA-tekster skal være naturlige og relatert til seksjonens innhold, ikke generiske. Knytt fordeler fra teksten til Royal Tan.
+- CTA-tekster skal være naturlige og relatert til seksjonens innhold, ikke generiske. Knytt fordeler fra teksten til Ditt Produkt.
 - Eksempler på gode CTA-titler: "Klar for naturlig glød?", "Gi huden din det den trenger", "Start din hudreise i dag"
-- Eksempler på gode beskrivelser: "Royal Tan med naturlig betakaroten gir huden din næring innenfra. Prøv 30 dagers forsyning.", "Tusenvis av nordmenn har oppdaget hemmeligheten bak naturlig solbrun glød."
+- Eksempler på gode beskrivelser: "Ditt Produkt med naturlig betakaroten gir huden din næring innenfra. Prøv 30 dagers forsyning.", "Tusenvis av nordmenn har oppdaget hemmeligheten bak naturlig solbrun glød."
 
 4. Relatert innhold (for internlinking, plasser 1-2 steder):
 <div data-widget="related-content" data-title="Les også">
@@ -282,7 +282,7 @@ export async function generateArticleComplete(
       }
     } catch (e: unknown) { logger.warn("Anthropic", "Optional operation failed", { error: String(e) }); }
   } else {
-    templateInstructions += `\n**PRODUKTNEVNELSE:** Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget.\n`;
+    templateInstructions += `\n**PRODUKTNEVNELSE:** Nevn Ditt Produkt naturlig 2-3 ganger, ikke salgspreget.\n`;
   }
 
   let ctaStyleInstructions = "";
@@ -309,10 +309,10 @@ export async function generateArticleComplete(
       ctaStyleInstructions = `**CTA-STIL: AUTORITATIV (2 CTAs)**\n- Etter datatabell/sammenligningstabell. Tone: Autoritativ, datarik`;
       break;
     default:
-      ctaStyleInstructions = `**CTA-STIL: STANDARD**\n- Naturlig kobling mellom tema og Royal Tan. Inkluder 40% velkomstrabatt. Pris: 179,-/299,-`;
+      ctaStyleInstructions = `**CTA-STIL: STANDARD**\n- Naturlig kobling mellom tema og Ditt Produkt. Inkluder 40% velkomstrabatt. Pris: 179,-/299,-`;
   }
 
-  const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
+  const prompt = `Du er en ekspert SEO-innholdsskribent for Ditt Produkt (norsk betakaroten-kosttilskudd).
 
 Skriv en komplett, høykvalitets artikkel OG returner alle tilhørende metadata i ett JSON-svar.
 
@@ -449,8 +449,8 @@ Returner kun JSON (ingen markdown):
       howToSteps: extractArr("howToSteps") as ArticleCompleteResult['howToSteps'],
       citations: extractArr("citations") as ArticleCompleteResult['citations'],
       ctaHeadline: extractStr("ctaHeadline") || "Klar for naturlig glød?",
-      ctaSubheadline: extractStr("ctaSubheadline") || "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling.",
-      ctaCallToAction: extractStr("ctaCallToAction") || "Bestill Royal Tan",
+      ctaSubheadline: extractStr("ctaSubheadline") || "Prøv Ditt Produkt og få 40% velkomstrabatt på din første bestilling.",
+      ctaCallToAction: extractStr("ctaCallToAction") || "Bestill Ditt Produkt",
       internalLinkSlugs: extractArr("internalLinkSlugs") as string[],
     } as ArticleCompleteResult;
     if (!parsed.title || !parsed.content) {
@@ -459,8 +459,8 @@ Returner kun JSON (ingen markdown):
   }
 
   parsed.ctaHeadline = parsed.ctaHeadline || "Klar for naturlig glød?";
-  parsed.ctaSubheadline = parsed.ctaSubheadline || "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling.";
-  parsed.ctaCallToAction = parsed.ctaCallToAction || "Bestill Royal Tan";
+  parsed.ctaSubheadline = parsed.ctaSubheadline || "Prøv Ditt Produkt og få 40% velkomstrabatt på din første bestilling.";
+  parsed.ctaCallToAction = parsed.ctaCallToAction || "Bestill Ditt Produkt";
   parsed.internalLinkSlugs = parsed.internalLinkSlugs || [];
 
   parsed.usage = {

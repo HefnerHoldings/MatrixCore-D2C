@@ -58,7 +58,7 @@ export default function ScienceReport() {
               <thead>
                 <tr className="bg-[#2D6A4F] text-white">
                   <th className="px-3 py-3 font-semibold border-b border-[#2D6A4F]">Kriterie</th>
-                  <th className="px-3 py-3 font-semibold border-b border-[#2D6A4F]">Royal Tan</th>
+                  <th className="px-3 py-3 font-semibold border-b border-[#2D6A4F]">Ditt Produkt</th>
                   <th className="px-3 py-3 font-semibold border-b border-[#2D6A4F]">Andre</th>
                 </tr>
               </thead>
@@ -120,11 +120,11 @@ export default function ScienceReport() {
           <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-4">Klinisk Erfaring</h2>
           <div className="space-y-6">
             <blockquote className="border-l-2 border-[#E2E8F0] pl-4 py-1">
-              <p className="text-sm italic text-gray-700 mb-2 leading-relaxed">"Hudlegen min anbefalte betakaroten for soleksem. Royal Tan er den eneste med klinisk relevant dose."</p>
+              <p className="text-sm italic text-gray-700 mb-2 leading-relaxed">"Hudlegen min anbefalte betakaroten for soleksem. Ditt Produkt er den eneste med klinisk relevant dose."</p>
               <footer className="text-xs font-bold text-[#1C2526]">— Marianne H., 44, Oslo</footer>
             </blockquote>
             <blockquote className="border-l-2 border-[#E2E8F0] pl-4 py-1">
-              <p className="text-sm italic text-gray-700 mb-2 leading-relaxed">"Jeg testet mange produkter. Bare Royal Tan ga faktisk resultat."</p>
+              <p className="text-sm italic text-gray-700 mb-2 leading-relaxed">"Jeg testet mange produkter. Bare Ditt Produkt ga faktisk resultat."</p>
               <footer className="text-xs font-bold text-[#1C2526]">— Lene A., 31</footer>
             </blockquote>
           </div>
@@ -132,10 +132,10 @@ export default function ScienceReport() {
 
         {/* 7. CTA Section */}
         <section className="bg-[#1C2526] text-white -mx-5 px-5 py-10 text-center">
-          <h2 className="text-xl font-bold mb-8">Bestill Royal Tan — 249 kr</h2>
+          <h2 className="text-xl font-bold mb-8">Bestill Ditt Produkt — 249 kr</h2>
           <div className="flex justify-center mb-8 relative">
             <div className="absolute inset-0 bg-[#2D6A4F]/20 blur-xl rounded-full" />
-            <img src="/__mockup/images/bottle.png" alt="Royal Tan" className="h-56 object-contain relative z-10" />
+            <img src="/__mockup/images/bottle.png" alt="Ditt Produkt" className="h-56 object-contain relative z-10" />
           </div>
           <a href="#order" className="block w-full bg-white text-[#2D6A4F] font-bold text-lg py-4 rounded shadow-lg transition-transform active:scale-95 mb-4 border border-transparent">
             Bestill nå
@@ -152,7 +152,7 @@ export default function ScienceReport() {
                 <img src="/__mockup/images/bottle.png" alt="Product" className="h-16 w-auto object-contain mix-blend-multiply" />
               </div>
               <div>
-                <h3 className="font-bold text-[#1C2526]">Royal Tan</h3>
+                <h3 className="font-bold text-[#1C2526]">Ditt Produkt</h3>
                 <p className="text-sm text-gray-500">1 mnd forbruk</p>
                 <p className="text-sm font-bold mt-1 text-[#2D6A4F]">249 kr</p>
               </div>
@@ -176,7 +176,7 @@ export default function ScienceReport() {
 
       {/* 9. Sticky Mobile CTA */}
       <div className="fixed bottom-0 left-0 right-0 w-full max-w-[390px] mx-auto bg-white border-t border-[#E2E8F0] p-3 flex items-center justify-between z-50 shadow-[0_-4px_10px_-1px_rgba(0,0,0,0.05)]">
-        <div className="font-bold text-[#1C2526]">Royal Tan <span className="text-gray-500 font-normal ml-1">249 kr</span></div>
+        <div className="font-bold text-[#1C2526]">Ditt Produkt <span className="text-gray-500 font-normal ml-1">249 kr</span></div>
         <a href="#order" className="bg-[#2D6A4F] text-white px-6 py-2.5 rounded font-bold text-sm flex items-center gap-2 shadow-sm active:scale-95 transition-transform">
           Bestill nå <ArrowRight className="w-4 h-4" />
         </a>

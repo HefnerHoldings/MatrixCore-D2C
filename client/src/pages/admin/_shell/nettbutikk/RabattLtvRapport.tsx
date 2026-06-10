@@ -16,7 +16,7 @@ export default function RabattLtvRapport() {
   const rows = data?.rows ?? [];
   return (
     <NerveShell
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "LTV-rapport"]}
       pageTitle="Rabatt-koder — LTV-rapport (12 mnd)"

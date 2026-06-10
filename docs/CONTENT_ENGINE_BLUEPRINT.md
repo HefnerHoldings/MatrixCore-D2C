@@ -316,7 +316,7 @@ Systemet har 6 distinkte artikkelmaler med svært ulike DNA-er:
 - **Struktur:** Smerte → Forståelse → Løsning → Bevis → Handling
 - **Påkrevde elementer:** Smertepunkt-åpning, ingrediensseksjon, sosialt bevis, sammenligningstabell, prisframing
 - **Produktregel:** Produktet er hele artikkelens fokus
-- **Eksempel:** "Naturlig solbrunhet uten sol — slik virker Royal Tan"
+- **Eksempel:** "Naturlig solbrunhet uten sol — slik virker Ditt Produkt"
 
 #### `commercial_comparison` — Sammenligning
 - **Ord:** 800-1200 | **H2-er:** 5-6 | **CTA-er:** 2 (direkte)
@@ -344,7 +344,7 @@ Systemet har 6 distinkte artikkelmaler med svært ulike DNA-er:
 | Mal | CTA-stil | Antall | Eksempel-tekst |
 |-----|----------|--------|---------------|
 | `informational_deep_guide` | `subtle` | 1 | "Lær mer om naturlige tilskudd" |
-| `eeat_trust` | `trust` | 1 | "Se forskningen bak Royal Tan" |
+| `eeat_trust` | `trust` | 1 | "Se forskningen bak Ditt Produkt" |
 | `commercial_comparison` | `direct` | 2 | "Bestill med 40% rabatt" |
 | `problem_solution` | `empathetic` | 2-3 | "Vi forstår — prøv løsningen" |
 | `conversion_landing` | `urgent` | 3-4 | "Start i dag — 179,- første måned" |
@@ -554,7 +554,7 @@ Genererer ulike CTA-er basert på maltype:
 | Maltype | CTA-stil | Eksempel |
 |---------|----------|---------|
 | Dybdeguide | Subtil | "Utforsk forskningen bak betakaroten" |
-| E-E-A-T | Tillitsbasert | "Se forskningen bak Royal Tan" |
+| E-E-A-T | Tillitsbasert | "Se forskningen bak Ditt Produkt" |
 | Sammenligning | Direkte | "Prøv vinneren — 179,- første måned" |
 | Problem/løsning | Empatisk | "Vi forstår frustrasjonen — prøv løsningen" |
 | Konvertering | Urgent | "Bestill nå med 40% rabatt — fri frakt" |
@@ -784,11 +784,11 @@ GET /llms.txt
 En kuratert Markdown-fil designet for AI-søkemotorer (ChatGPT, Perplexity, Gemini):
 
 ```markdown
-# Royal Tan - Betakaroten kosttilskudd
+# Ditt Produkt - Betakaroten kosttilskudd
 > Norges ledende betakaroten-tilskudd med 21 aktive virkestoffer...
 
 ## Hovedsider
-- [Bestill Royal Tan](https://betakaroten.plus/bestill)
+- [Bestill Ditt Produkt](https://betakaroten.plus/bestill)
 - [Ingredienser](https://betakaroten.plus/ingredienser)
 - [Om oss](https://betakaroten.plus/om-oss)
 

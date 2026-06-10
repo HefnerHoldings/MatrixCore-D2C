@@ -15,7 +15,7 @@ function makeDoc(): Document {
 const baseTheme: Theme = {
   frontId: "00000000-0000-0000-0000-000000000001",
   frontSlug: "vita-pura",
-  frontName: "Vita Pura",
+  frontName: "Ditt Selskap",
   primaryColor: "#9b8a6b",
   logoUrl: "https://cdn.example/logo.svg",
   faviconUrl: "https://cdn.example/favicon.ico",
@@ -82,11 +82,11 @@ describe("applyTheme (Task #2176)", () => {
 
   it("erstatter placeholder-tittel med frontName, men rører ikke kunde-satt tittel", () => {
     applyTheme(baseTheme, doc);
-    expect(doc.title).toBe("Vita Pura");
+    expect(doc.title).toBe("Ditt Selskap");
 
-    const customDoc = (new JSDOM("<!doctype html><html><head><title>Royal Tan</title></head><body></body></html>").window.document) as unknown as Document;
+    const customDoc = (new JSDOM("<!doctype html><html><head><title>Ditt Produkt</title></head><body></body></html>").window.document) as unknown as Document;
     applyTheme(baseTheme, customDoc);
-    expect(customDoc.title).toBe("Royal Tan");
+    expect(customDoc.title).toBe("Ditt Produkt");
   });
 
   it("applikerer brandingExtra som --mc-extra-* CSS-variabler (kebab-case)", () => {

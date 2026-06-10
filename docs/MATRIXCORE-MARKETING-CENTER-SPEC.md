@@ -224,7 +224,7 @@ Request:
 {
   "category": "internal_learning",
   "title": "Video-annonser konverterer bedre enn statiske",
-  "content": "Basert på 3 måneders testing: video-ads har 40% høyere CR enn statiske bilder for Royal Tan",
+  "content": "Basert på 3 måneders testing: video-ads har 40% høyere CR enn statiske bilder for Ditt Produkt",
   "source": "manual",
   "tags": ["video", "creative", "meta"],
   "confidence": 0.85
@@ -262,7 +262,7 @@ Request:
   {
     "platform": "meta",
     "campaignId": "camp_123",
-    "campaignName": "Royal Tan - Sommer 2026",
+    "campaignName": "Ditt Produkt - Sommer 2026",
     "date": "2026-02-01",
     "spend": 500,
     "impressions": 12000,
@@ -297,7 +297,7 @@ Request:
   "data": [
     {
       "id": "pe_1",
-      "productName": "Royal Tan",
+      "productName": "Ditt Produkt",
       "productSlug": "royal-tan",
       "introPrice": 179,
       "monthlyPrice": 299,

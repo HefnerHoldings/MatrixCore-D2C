@@ -144,7 +144,7 @@ export default function OnboardingVeiviser() {
         <div className="px-6 py-6 border-b border-slate-200 flex items-center gap-2.5">
           <span className="w-7 h-7 rounded-md bg-slate-900 text-white grid place-items-center text-sm" aria-hidden>◧</span>
           <div>
-            <div className="text-[13px] font-semibold text-slate-900">Royal Tan</div>
+            <div className="text-[13px] font-semibold text-slate-900">Ditt Produkt</div>
             <div className="text-[10px] tracking-wider text-slate-500 uppercase">Onboarding</div>
           </div>
         </div>
@@ -294,7 +294,7 @@ export default function OnboardingVeiviser() {
                 <label className="text-[12px] font-medium text-slate-700">Brand-navn</label>
                 <input
                   type="text"
-                  defaultValue="Royal Tan"
+                  defaultValue="Ditt Produkt"
                   className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-900"
                   data-testid="input-brand-navn"
                 />

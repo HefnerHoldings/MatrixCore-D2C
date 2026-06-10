@@ -41,7 +41,7 @@ export default function Returrate() {
   return (
     <NerveShell
       activeHub="nettbutikk"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Returer", "Innsikt"]}
       pageTitle="Returrate"

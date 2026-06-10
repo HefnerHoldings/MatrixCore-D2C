@@ -1,6 +1,6 @@
 # ECommerce Analytics & Fraud Detection — Technical Specification
 
-**Project**: Betakaroten.plus (Royal Tan™)
+**Project**: Betakaroten.plus (Ditt Produkt™)
 **Version**: 2.0 — ECommerce Intelligence Module
 **Date**: 2026-02-15
 **Status**: Pre-build specification
@@ -46,7 +46,7 @@ This module transforms the existing order/analytics system into a full ECommerce
 
 ### Business Context
 
-Royal Tan sells beta-carotene subscriptions via invoice (faktura) in Norway. This payment model creates fraud risk because products ship before payment. The system must:
+Ditt Produkt sells beta-carotene subscriptions via invoice (faktura) in Norway. This payment model creates fraud risk because products ship before payment. The system must:
 
 1. Score fraud risk BEFORE creating WooCommerce orders
 2. Auto-hold high-risk orders for manual review
@@ -538,9 +538,9 @@ contents: [
     id: "royal-tan-betakaroten",          // Product SKU
     quantity: 1,
     item_price: 179,                      // Price in NOK
-    title: "Royal Tan Betakaroten",
+    title: "Ditt Produkt Betakaroten",
     description: "Beta-karoten kosttilskudd",
-    brand: "Royal Tan",
+    brand: "Ditt Produkt",
     category: "Kosttilskudd",
     delivery_category: "home_delivery",   // Only on Purchase
   }

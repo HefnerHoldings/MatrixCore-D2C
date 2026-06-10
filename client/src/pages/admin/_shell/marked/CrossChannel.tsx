@@ -17,7 +17,7 @@ export default function CrossChannel() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Royal Tan"
+      brand="Ditt Produkt"
       productName="MATRIX"
       pageCrumbs={["Marked", "Kryss-kanal"]}
       pageTitle="Kryss-kanal-utsendelser"

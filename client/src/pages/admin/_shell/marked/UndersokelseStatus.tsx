@@ -1,5 +1,5 @@
 // Task #852 — Admin-side: status og resultat for tilfredshets-
-// undersøkelser (Vita Pura). Viser per-uke invitasjoner sendt,
+// undersøkelser (Ditt Selskap). Viser per-uke invitasjoner sendt,
 // påminnelser sendt, svar (antall + andel av invitasjoner) og
 // fordeling før/etter påminnelse. Filtre: front og dato-vindu (uker).
 
@@ -99,11 +99,11 @@ export default function UndersokelseStatus() {
   return (
     <NerveShell
       activeHub="marked"
-      brand="Vita Pura"
+      brand="Ditt Selskap"
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Innsikt", "Undersøkelser", "Status"]}
       pageTitle={"Undersøkelser — Status"}
-      pageSubtitle={"Status og resultat for Vita Pura tilfredshets-undersøkelse — per uke."}
+      pageSubtitle={"Status og resultat for Ditt Selskap tilfredshets-undersøkelse — per uke."}
       nav={markedNav("und-status")}
       accent={accent}
     >

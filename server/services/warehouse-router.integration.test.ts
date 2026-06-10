@@ -216,7 +216,7 @@ describe("Task #1989 — warehouse-router DB-integrasjon", { skip: SKIP }, () =>
     const wh = await insertWarehouse({
       code: nextCode("SHIP"),
       name: "Override-lager",
-      shipFromName: "Royal Tan Bergen AS",
+      shipFromName: "Ditt Produkt Bergen AS",
       shipFromStreet: "Bryggen 7",
       shipFromZip: "5003",
       shipFromCity: "Bergen",
@@ -226,7 +226,7 @@ describe("Task #1989 — warehouse-router DB-integrasjon", { skip: SKIP }, () =>
     });
 
     const addr = await getShipFromAddressForWarehouse(wh.id);
-    assert.equal(addr.name, "Royal Tan Bergen AS");
+    assert.equal(addr.name, "Ditt Produkt Bergen AS");
     assert.equal(addr.street, "Bryggen 7");
     assert.equal(addr.zip, "5003");
     assert.equal(addr.city, "Bergen");
